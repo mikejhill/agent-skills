@@ -99,7 +99,10 @@ jobs:
       - name: Mutate
         id: run
         continue-on-error: true        # the score step classifies the outcome
-        run: ./run-mutation-tool       # placeholder
+        # Placeholder. Map the tool's documented exit codes so surviving mutants
+        # still succeed here (cargo-mutants exits 2 for survivors); fail only
+        # when the run is incomplete.
+        run: ./run-mutation-tool
       - name: Score
         id: score
         if: always()
@@ -162,7 +165,7 @@ jobs:
 
 ## Dependency Audit
 
-Audit the project's locked dependencies, not the audit tool's own environment: `uv export --frozen --no-emit-project --format requirements-txt -o audit.txt && uvx pip-audit --disable-pip --require-hashes -r audit.txt`, `npm audit --omit=dev`, `cargo audit`, or `osv-scanner --lockfile=<file>`. Bare `uvx pip-audit` scans only its isolated tool environment. Use `--no-emit-workspace` too when the project has local workspace members, which have no registry hash. Fail on known vulnerabilities with a fix available; record accepted exceptions with an expiry next to the config.
+Audit the project's locked dependencies, not the audit tool's own environment, and apply the gate to structured output rather than the scanner's exit code (most exit nonzero for any finding): `uv export --frozen --no-emit-project --format requirements-txt -o audit.txt && uvx pip-audit --disable-pip --require-hashes -r audit.txt`, `npm audit --omit=dev`, `cargo audit`, or `osv-scanner --lockfile=<file>`. Bare `uvx pip-audit` scans only its isolated tool environment. Use `--no-emit-workspace` too when the project has local workspace members, which have no registry hash. Fail on known vulnerabilities with a fix available (for pip-audit: `-f json`, exit codes 0 or 1 mean the scan completed, then fail when any `vulns[].fix_versions` is nonempty); treat other exit codes as scanner errors, not findings. Record accepted exceptions with an expiry next to the config.
 
 ## Performance and UX Evidence
 

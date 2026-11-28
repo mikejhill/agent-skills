@@ -43,7 +43,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 
 ## Release sequence
 
-1. Release Please job: open or update the release PR, then make sure every required check runs on its head. `GITHUB_TOKEN` events start no workflows, so approve that PR's held runs or dispatch each required workflow on its branch, or use a GitHub App token.
+1. Release Please job: open or update the release PR, then make sure every required check runs on its head. `GITHUB_TOKEN` events start no workflows, so use a GitHub App token, or approve that PR's held runs and dispatch each remaining required workflow on its branch. Use the App token when PR-title or code-scanning checks are required, since they need real PR events.
 2. On the release PR's merge, Release Please tags it and creates a draft release. Resolve the tag to its commit and build once from it; if that is not the run's commit, hand off to a run from the tag so provenance matches.
 3. Check the artifact version equals the tag, install the artifact in a clean environment, and run it.
 4. Attest provenance, attach files (never replacing an attached asset), then publish the draft release.

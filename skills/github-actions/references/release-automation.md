@@ -77,7 +77,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: release
+  # Default-branch runs share one queue. Tag runs (handoff and recovery) get
+  # their own group, so a later push cannot replace a pending tag run.
+  group: ${{ github.ref_type == 'tag' && format('release-{0}', github.ref_name) || 'release' }}
   cancel-in-progress: false
 
 env:
@@ -141,7 +143,11 @@ jobs:
                 --json databaseId,status,conclusion,headBranch --jq "[.[] | select(.headBranch == \"$branch\")]")
               # A held run reports action_required as its conclusion.
               held=$(jq -r '.[] | select(.conclusion == "action_required" or .status == "action_required") | .databaseId' <<< "$runs")
-              for id in $held; do gh api -X POST "repos/$repo/actions/runs/$id/approve"; done
+              rejected=false
+              for id in $held; do
+                gh api -X POST "repos/$repo/actions/runs/$id/approve" || rejected=true
+              done
+              if [ "$rejected" = true ]; then break; fi   # fall back to dispatch
               if [ "$(jq length <<< "$runs")" != "0" ]; then started=true; [ -z "$held" ] && break; fi
               sleep 10
             done
@@ -176,7 +182,6 @@ jobs:
         run: |
           tag="${CREATED:-$GITHUB_REF_NAME}"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Not a release tag: $tag"; exit 1; }
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null   # the release must exist
           sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)
           {
             echo "tag=$tag"; echo "sha=$sha"; echo "version=${tag#v}"
@@ -213,6 +218,11 @@ jobs:
       id-token: write
       attestations: write
     steps:
+      - name: The release must exist (drafts are visible only with write access)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
       - uses: actions/download-artifact@v5
         with:
           name: release-files
@@ -266,13 +276,13 @@ Events created with `GITHUB_TOKEN` start no workflows, so a release PR opened wi
 
 | Option | Setup | Trade-off |
 | --- | --- | --- |
-| Approve or dispatch (default) | The step above: for each required workflow, approve its held runs on the release PR's head; if it has no run, `workflow_dispatch` it on the PR branch. Needs `actions: write` and `workflow_dispatch` on those workflows | No secret. Dispatched runs report on the head commit, which satisfies required status checks |
-| GitHub App token | `actions/create-github-app-token` minting a per-run token for an App installed on this repository only (Contents, Pull requests: read/write) | Normal PR events, so every check runs; one App to create and maintain |
+| Approve or dispatch | The step above: for each required workflow, approve its held runs on the release PR's head; if it has none or approval is refused, `workflow_dispatch` it on the PR branch. Needs `actions: write` and `workflow_dispatch` on those workflows | No secret. Works when every required check accepts `workflow_dispatch` |
+| GitHub App token (preferred) | `actions/create-github-app-token` minting a per-run token for an App installed on this repository only (Contents, Pull requests: read/write) | Normal PR events, so every check runs, including PR-title and code-scanning gates; also the only identity that can bypass a tag creation rule; one App to create and maintain |
 | Fine-grained PAT | `RELEASE_PLEASE_TOKEN` secret scoped to this repository | Normal PR events; expires, so record the expiry |
 
 - The `token` input falls back to `GITHUB_TOKEN` when no secret exists, so the same workflow serves all three. With a token, normal runs exist and the step dispatches nothing.
-- List every required workflow in `REQUIRED_WORKFLOWS`. A check that needs the PR payload (such as a PR-title check) cannot be dispatched; it runs only through the approve path or a token. Its title is fixed by `pull-request-title-pattern`, so it passes once it runs.
-- Dispatched CodeQL does not satisfy code-scanning merge protection, which evaluates PR analyses. When that gate is required, rely on the approve path or use a token.
+- List every required workflow in `REQUIRED_WORKFLOWS`. The approve endpoint is meant for fork PRs and may be refused for a same-repository PR; the step then dispatches.
+- A check that needs the PR payload (such as a PR-title check) cannot be dispatched, and dispatched CodeQL does not satisfy code-scanning merge protection. When either is required, use an App token.
 - After the step, confirm on the release PR that every required check reported. Missing checks block the merge; report them rather than bypassing.
 - The repository must also allow Actions to create pull requests (*Settings → Actions → General → Workflow permissions*). That setting belongs to repository setup; verify it and report it when missing.
 
@@ -393,7 +403,10 @@ Run the binary for the runner's platform with `--version` and compare it with `V
           VERSION: ${{ steps.tag.outputs.version }}
         run: |
           ls release-files/*-"$VERSION".crate
-          ./target/release/example --version   # binary crates
+          # Build the staged crate outside the source tree (binary crates).
+          dir=$(mktemp -d) && tar -xzf release-files/*.crate -C "$dir"
+          cargo install --locked --path "$dir"/* --root "$dir/out"
+          "$dir/out/bin/example" --version
 ```
 
 ### .NET (NuGet)
@@ -415,7 +428,7 @@ Check the `.nupkg` name carries `VERSION`, install it as a local tool or into a 
 
 ### Docker
 
-Build and push in its own job on the tag commit with `docker/build-push-action`, tagging `v$VERSION` and `latest`, and gate it like a registry job. Use `cache-from`/`cache-to: type=gha`, and log in to GHCR with `GITHUB_TOKEN` and `packages: write`.
+Build and push in its own job on the tag commit with `docker/build-push-action`, gated like a registry job. Always push `v$VERSION`; push `latest` only when the tag is GitHub's latest stable release (`gh release view --json tagName --jq .tagName` without a tag argument equals it), so a recovery or prerelease never moves `latest` backward. Use `cache-from`/`cache-to: type=gha`, and log in to GHCR with `GITHUB_TOKEN` and `packages: write`.
 
 ## Deployment
 
@@ -464,11 +477,9 @@ Version tags are immutable. Never delete or move a published tag.
 
 ## Tag Protection
 
-Use two tag rulesets for `v*`:
+| Ruleset | Rules | Bypass | When |
+| --- | --- | --- | --- |
+| Release tag immutability | *Restrict updates*, *Restrict deletions* on `v*` | None | Always |
+| Release tag creation | *Restrict creations* on `v*` | Only the release App | Only with an App token passed to Release Please. `GITHUB_TOKEN` cannot be granted this bypass, so the rule would block every release |
 
-| Ruleset | Rules | Bypass |
-| --- | --- | --- |
-| Release tag creation | *Restrict creations* | Only the release identity (GitHub Actions, or the App) |
-| Release tag immutability | *Restrict updates*, *Restrict deletions* | None |
-
-Keeping them separate lets automation create tags without also being able to move or delete them.
+Keep them separate so the release identity can create tags without being able to move or delete them.
