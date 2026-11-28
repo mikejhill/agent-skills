@@ -11,6 +11,8 @@ folder is a separate SkillSinc source routed to that harness alone, so:
   two different items with the same name;
 - a harness folder may not be empty, because a configured source whose
   folder is missing fails.
+
+It also checks that every instruction file is always-on (applyTo "**").
 """
 
 from __future__ import annotations
@@ -137,3 +139,21 @@ def test_item_name_classification(tmp_path: Path) -> None:
     for name in ("bad name.prompt.md", "Bad.prompt.md", "good-one.prompt.md"):
         (prompts / name).write_text("x", encoding="utf-8")
     assert bad_names(prompts) == ["Bad", "bad name"]
+
+
+def test_instructions_apply_everywhere() -> None:
+    """Instructions are always-on; path-scoped guidance belongs in a skill.
+
+    Harnesses honour applyTo globs inconsistently (agent-context:
+    references/instructions.md), so every instruction file uses "**".
+    """
+    files = sorted(REPO.glob("instructions/*.instructions.md"))
+    files += sorted(HARNESSES.glob("*/instructions/*.instructions.md"))
+    assert files
+    scoped = []
+    for f in files:
+        head = f.read_text(encoding="utf-8").split("---")[1]
+        match = re.search(r"^applyTo:\s*[\"']?(.*?)[\"']?\s*$", head, re.MULTILINE)
+        if not match or match.group(1) != "**":
+            scoped.append(str(f.relative_to(REPO)))
+    assert not scoped, f'instructions without applyTo: "**": {scoped}'

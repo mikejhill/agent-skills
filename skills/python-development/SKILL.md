@@ -24,7 +24,8 @@ Default to **FullProject** when ambiguous. Details and guardrails: [references/m
 
 **Toolchain**
 
-- uv for Python versions, environments, dependencies, locking, and running (`uv add`, `uv sync`, `uv run`). Never `pip`, `venv`, `poetry`, or `requirements.txt`.
+- uv for Python versions, environments, dependencies, locking, and running (`uv add`, `uv sync`, `uv run`). Never `pip`, `venv`, `poetry`, or `requirements.txt`; uv creates and syncs the environment, never by hand.
+- Global command-line tools install with `uv tool install`, not into a project or the system Python.
 - ruff for linting and formatting; ty for type checking with **every rule set to error** (`[tool.ty.rules] all = "error"`).
 - poe (`poethepoet`) for project tasks: `uv run poe check` must pass before delivery.
 - All tool config lives in `pyproject.toml`; no separate config files.

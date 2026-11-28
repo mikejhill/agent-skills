@@ -12,7 +12,7 @@ The library is a [SkillSinc](https://github.com/mikejhill/skillsinc) source: Ski
 | Directory       | Contents                                                     |
 | --------------- | ------------------------------------------------------------ |
 | `skills/`       | One folder per skill: `SKILL.md`, `README.md`, `INTENT.md`, and optional `references/`, `scripts/`, `assets/` (standards: `skills/agent-context`) |
-| `instructions/` | Always-on or scoped instruction files (`<name>.instructions.md`) |
+| `instructions/` | Always-on instruction files (`<name>.instructions.md`) |
 | `agents/`       | Custom agent definitions (`<name>.agent.md`)                 |
 | `prompts/`      | Explicit, repeatable prompt files (`<name>.prompt.md`)       |
 | `harnesses/<harness>/` | Items for one harness only, in the same kind folders (`skills/`, `instructions/`, `agents/`, `prompts/`); see [Harness-specific items](#harness-specific-items) |
@@ -101,7 +101,7 @@ Without SkillSinc, copy a skill folder into your harness's skills directory (for
 | Skill format | Every skill (`skills/` and `harnesses/*/skills/`) against the [skills-ref](https://github.com/agentskills/agentskills/tree/main/skills-ref) reference validator and the `agent-context` checker |
 | Code lint | Python (ruff), shell (shellcheck), PowerShell (PSScriptAnalyzer), YAML (yamllint), and workflows (actionlint) |
 | Markdown lint | markdownlint-cli2 with [.markdownlint-cli2.jsonc](.markdownlint-cli2.jsonc) |
-| Tests | Layout checks for `harnesses/`, skill unit tests and script smoke tests on Linux (Python 3.9 and latest), Windows, and macOS |
+| Tests | Layout checks for `harnesses/` and always-on instruction scope, skill unit tests and script smoke tests on Linux (Python 3.9 and latest), Windows, and macOS |
 | Language coverage | Fails when a skill adds a script in a language no job lints or tests (for example Go or TypeScript); add a job for it first |
 | PR title | Conventional Commits |
 
