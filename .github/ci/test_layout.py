@@ -144,32 +144,44 @@ def test_item_name_classification(tmp_path: Path) -> None:
     assert bad_names(prompts) == ["Bad", "bad name"]
 
 
+def instruction_dirs() -> list[Path]:
+    return [REPO / "instructions", *sorted(HARNESSES.glob("*/instructions"))]
+
+
+def test_instruction_files_use_the_suffix() -> None:
+    """SkillSinc also reads plain .md files as instructions; the library uses .instructions.md only."""
+    stray = [
+        str(f.relative_to(REPO))
+        for d in instruction_dirs()
+        for f in sorted(d.glob("*.md"))
+        if not f.name.endswith((".instructions.md", ".intent.md"))
+    ]
+    assert not stray, f"instruction folders hold non-.instructions.md files: {stray}"
+
+
 def test_instructions_apply_everywhere() -> None:
     """Instructions are always-on; path-scoped guidance belongs in a skill.
 
     Harnesses honour applyTo globs inconsistently (agent-context:
     references/instructions.md), so every instruction file uses "**".
     """
-    files = sorted(REPO.glob("instructions/*.instructions.md"))
-    files += sorted(HARNESSES.glob("*/instructions/*.instructions.md"))
+    files = [f for d in instruction_dirs() for f in sorted(d.glob("*.instructions.md"))]
     assert files
     scoped = [str(f.relative_to(REPO)) for f in files if apply_to(f) != "**"]
     assert not scoped, f'instructions without applyTo: "**": {scoped}'
 
 
-def apply_to(path: Path) -> object:
-    """The parsed top-level applyTo value of a file's YAML frontmatter, or None.
+# SkillSinc's frontmatter grammar (skillsinc/frontmatter.py): fences at column
+# zero, only ASCII spaces or tabs after them, \n or \r\n line endings.
+FENCE = re.compile(r"\A---[ \t]*\r?\n(?P<yaml>.*?)^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE)
 
-    Matches how the distributor reads frontmatter: an optional UTF-8 BOM, and
-    `---` fences at column zero.
-    """
-    lines = path.read_text(encoding="utf-8-sig").splitlines()
-    if not lines or lines[0].rstrip() != "---":
+
+def apply_to(path: Path) -> object:
+    """The parsed top-level applyTo value of a file's frontmatter, or None, read as SkillSinc reads it."""
+    match = FENCE.match(path.read_bytes().decode("utf-8-sig"))
+    if match is None:
         return None
-    end = next((i for i, line in enumerate(lines[1:], 1) if line.rstrip() == "---"), None)
-    if end is None:
-        return None
-    data = yaml.safe_load("\n".join(lines[1:end]))
+    data = yaml.safe_load(match.group("yaml"))
     return data.get("applyTo") if isinstance(data, dict) else None
 
 
@@ -186,8 +198,11 @@ def test_apply_to_parses_yaml(tmp_path: Path) -> None:
         assert apply_to(f) == expected
     f.write_text('\ufeff---\napplyTo: "**"\n---\n', encoding="utf-8")
     assert apply_to(f) == "**"
-    f.write_text('  ---\napplyTo: "**"\n  ---\n', encoding="utf-8")
-    assert apply_to(f) is None
+    for text in ('  ---\napplyTo: "**"\n  ---\n', '---\u00a0\napplyTo: "**"\n---\n', '---\rapplyTo: "**"\r---\r'):
+        f.write_text(text, encoding="utf-8", newline="")
+        assert apply_to(f) is None
+    f.write_text('---\r\napplyTo: "**"\r\n---\r\n', encoding="utf-8", newline="")
+    assert apply_to(f) == "**"
     f.write_text("---\napplyTo: **\n---\n", encoding="utf-8")
     with pytest.raises(yaml.YAMLError):
         apply_to(f)
