@@ -16,6 +16,7 @@ on:
   pull_request:
     branches: [main]
   merge_group:
+  workflow_dispatch:   # lets the release workflow start CI on its PR
 
 permissions:
   contents: read
@@ -136,6 +137,7 @@ on:
   pull_request:
     branches: [main]
   merge_group:
+  workflow_dispatch:   # lets the release workflow start CI on its PR
 
 permissions:
   contents: read
@@ -236,6 +238,7 @@ on:
   pull_request:
     branches: [main]
   merge_group:
+  workflow_dispatch:   # lets the release workflow start CI on its PR
 
 permissions:
   contents: read
@@ -346,6 +349,7 @@ on:
   pull_request:
     branches: [main]
   merge_group:
+  workflow_dispatch:   # lets the release workflow start CI on its PR
 
 permissions:
   contents: read
@@ -446,6 +450,7 @@ on:
   pull_request:
     branches: [main]
   merge_group:
+  workflow_dispatch:   # lets the release workflow start CI on its PR
 
 permissions:
   contents: read
@@ -530,6 +535,7 @@ on:
   pull_request:
     branches: [main]
   merge_group:
+  workflow_dispatch:   # lets the release workflow start CI on its PR
 
 permissions:
   contents: read

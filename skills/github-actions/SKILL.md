@@ -22,10 +22,10 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 | Workflow | File | Trigger | Job |
 | --- | --- | --- | --- |
 | CI | `ci.yml` | `push` to default branch, `pull_request`, `merge_group` | Validate. Never publishes. |
-| Release | `release.yml` | Default-branch `push`; `workflow_dispatch` with a tag for recovery only | Release PR; on its merge, build from the tag, attest, publish |
+| Release | `release.yml` | Default-branch `push`; `workflow_dispatch` from a release tag for recovery only | Release PR; on its merge, build from the tag, attest, publish |
 | CodeQL | `codeql.yml` | `pull_request`, default-branch `push`, weekly | Security gate |
 | Mutation | `mutation.yml` | Weekly `schedule`, `workflow_dispatch`. Never on PRs | Score; open or close alert issues |
-| Deploy (optional) | `deploy.yml` | `release` or `workflow_dispatch` | Promote a release to an environment |
+| Deploy (optional) | `deploy.yml` | `workflow_dispatch` from the release workflow's final job | Promote a release to an environment |
 
 ## CI rules
 
@@ -33,7 +33,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 - Explicit top-level `permissions` (CI: `contents: read`, `checks: write`, `pull-requests: read`).
 - `concurrency` with `group: ci-${{ github.ref }}` and `cancel-in-progress: true`. Releases use `cancel-in-progress: false`.
 - No `paths-ignore` in CI. On `pull_request` it blocks required checks.
-- Add `workflow_dispatch` to CI and CodeQL, so the release workflow can start them on its PR.
+- Add `workflow_dispatch` to every required workflow that can run without a PR payload, so the release workflow can start it on its PR.
 - Keep slow signals off the PR path. Mutation testing runs on a schedule and reports through issues ([verification-workflows.md](references/verification-workflows.md)).
 - `timeout-minutes` on every job, at 2-3 times the expected duration.
 - Linux runners unless the project needs another OS (Windows costs 2x, macOS 10x).
@@ -43,13 +43,13 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 
 ## Release sequence
 
-1. Release Please job: open or update the release PR, then make sure its required checks run. `GITHUB_TOKEN` events start no workflows, so approve held runs or dispatch CI and CodeQL on its branch, or use a GitHub App token.
-2. On the release PR's merge, the same run gets `release_created`. Build once from the tag.
+1. Release Please job: open or update the release PR, then make sure every required check runs on its head. `GITHUB_TOKEN` events start no workflows, so approve that PR's held runs or dispatch each required workflow on its branch, or use a GitHub App token.
+2. On the release PR's merge, the same run gets `release_created`. Resolve the tag to its commit and build once from it.
 3. Check the artifact version equals the tag, install the artifact in a clean environment, and run it.
 4. Attest provenance and attach files to the GitHub Release.
-5. Publish to registries in separate jobs, preferring OIDC trusted publishing.
+5. Publish to registries in separate jobs that wait for step 4, preferring OIDC trusted publishing. Dispatch any deploy from the final job, not on `release: published`.
 
-Any failure stops the run. A `workflow_dispatch` with an existing tag rebuilds steps 2-5 and never creates a release. Full YAML and permissions: [release-automation.md](references/release-automation.md).
+Any failure stops the run. A `workflow_dispatch` run from an existing release tag (`--ref vX.Y.Z`) repeats steps 2-5 for transient failures and never creates a release; a defect in the tagged source needs a new patch release. Full YAML and permissions: [release-automation.md](references/release-automation.md).
 
 ## Security
 

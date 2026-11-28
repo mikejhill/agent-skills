@@ -160,7 +160,7 @@ jobs:
 
 ## Dependency Audit
 
-Run the ecosystem's audit against the lockfile in CI (`uvx pip-audit`, `npm audit --omit=dev`, `cargo audit`, `osv-scanner`). Fail on known vulnerabilities with a fix available; record accepted exceptions with an expiry next to the config.
+Audit the project's locked dependencies, not the audit tool's own environment: `uv export --frozen --format requirements-txt -o audit.txt && uvx pip-audit --disable-pip --require-hashes -r audit.txt`, `npm audit --omit=dev`, `cargo audit`, or `osv-scanner --lockfile=<file>`. Bare `uvx pip-audit` scans only its isolated tool environment. Fail on known vulnerabilities with a fix available; record accepted exceptions with an expiry next to the config.
 
 ## Performance and UX Evidence
 
