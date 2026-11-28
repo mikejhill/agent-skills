@@ -26,3 +26,4 @@ One predictable, OS-cleaned place for files that serve only the current task, so
 
 - 2026-11-28: [operator] "A prior instruction directed agents to use a temp directory. This was recently removed under the impression that harnesses would consistently direct toward standard temp directory locations. However, recent agent runs have proven otherwise, such as by using immediate sub-paths of my user profile." Wants OS-standard isolation and auto-cleaning, date/session/task uniqueness, harness-aligned, human-navigable.
 - 2026-11-28: [operator] "Make sure this remains very concise." [agent] Cut to four rules; dropped code snippets.
+- 2026-11-28: [agent] Codex (gpt-6.2-astra) fixes: verify the Unix root mode on reuse, ignore relative `TMPDIR`, suffix on name clashes, defer to locations the user or a skill names, and treat OS cleanup as possible, not guaranteed.
