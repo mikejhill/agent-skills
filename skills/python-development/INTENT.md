@@ -15,7 +15,7 @@ Codify Python development standards — from one-off snippets to packaged CLI to
 ## Requirements
 
 - Three modes: OneOff (inline), Script (single-file PEP 723 run with `uv run`), FullProject (packaged, `src/<package>/`).
-- Toolchain: uv for Python versions, environments, dependencies, locking, and running; ruff for linting and formatting; ty with every rule set to error; poe for tasks. No pip, venv, poetry, or `requirements.txt`. All tool config in `pyproject.toml`.
+- Toolchain: uv for Python versions, environments, dependencies, locking, and running; ruff for linting and formatting; ty with every rule set to error; poe for tasks. No pip, venv, poetry, or `requirements.txt`; never a hand-made virtual environment. Global CLIs via `uv tool install`. All tool config in `pyproject.toml`.
 - Strongly class-based: behaviour in methods; module-level functions only where a tool requires them (pytest fixtures); entry points are classmethods.
 - Every file, class, and method has a concise docstring. Comments are short logical headers, not inline narration.
 - Strict typing: annotate everything, no `Any`, no bare `type: ignore`; convert untyped boundaries to typed dataclasses.
@@ -42,3 +42,5 @@ Codify Python development standards — from one-off snippets to packaged CLI to
   progressive discovery. Templates verified with ruff 0.16.10, ty 0.0.84,
   uv 0.11.32
 - 2026-11-22: [agent] Migrated to the `skill-development` standard: shorter description, README added, and a Requirements section reconstructed from the goals and log above. No rule changes.
+- 2026-11-28: [agent] Absorbed the last two rules of the removed path-scoped Python setup instruction (hand-made venvs forbidden, `uv tool install` for global CLIs). Operator: the instruction's path conditions were flaky across harnesses and its content isn't needed on every prompt; this skill already covered the rest.
+- 2026-11-28: [agent] Codex review: description now also triggers on Python project setup and configuration; `Pipfile` added to the forbidden files.

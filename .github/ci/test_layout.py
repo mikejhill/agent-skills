@@ -11,12 +11,17 @@ folder is a separate SkillSinc source routed to that harness alone, so:
   two different items with the same name;
 - a harness folder may not be empty, because a configured source whose
   folder is missing fails.
+
+It also checks that every instruction file is always-on (applyTo "**").
 """
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
+
+import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 HARNESSES = REPO / "harnesses"
@@ -137,3 +142,67 @@ def test_item_name_classification(tmp_path: Path) -> None:
     for name in ("bad name.prompt.md", "Bad.prompt.md", "good-one.prompt.md"):
         (prompts / name).write_text("x", encoding="utf-8")
     assert bad_names(prompts) == ["Bad", "bad name"]
+
+
+def instruction_dirs() -> list[Path]:
+    return [REPO / "instructions", *sorted(HARNESSES.glob("*/instructions"))]
+
+
+def test_instruction_files_use_the_suffix() -> None:
+    """SkillSinc also reads plain .md files as instructions; the library uses .instructions.md only."""
+    stray = [
+        str(f.relative_to(REPO))
+        for d in instruction_dirs()
+        for f in sorted(d.glob("*.md"))
+        if not f.name.endswith((".instructions.md", ".intent.md"))
+    ]
+    assert not stray, f"instruction folders hold non-.instructions.md files: {stray}"
+
+
+def test_instructions_apply_everywhere() -> None:
+    """Instructions are always-on; path-scoped guidance belongs in a skill.
+
+    Harnesses honour applyTo globs inconsistently (agent-context:
+    references/instructions.md), so every instruction file uses "**".
+    """
+    files = [f for d in instruction_dirs() for f in sorted(d.glob("*.instructions.md"))]
+    assert files
+    scoped = [str(f.relative_to(REPO)) for f in files if apply_to(f) != "**"]
+    assert not scoped, f'instructions without applyTo: "**": {scoped}'
+
+
+# SkillSinc's frontmatter grammar (skillsinc/frontmatter.py): fences at column
+# zero, only ASCII spaces or tabs after them, \n or \r\n line endings.
+FENCE = re.compile(r"\A---[ \t]*\r?\n(?P<yaml>.*?)^---[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE)
+
+
+def apply_to(path: Path) -> object:
+    """The parsed top-level applyTo value of a file's frontmatter, or None, read as SkillSinc reads it."""
+    match = FENCE.match(path.read_bytes().decode("utf-8-sig"))
+    if match is None:
+        return None
+    data = yaml.safe_load(match.group("yaml"))
+    return data.get("applyTo") if isinstance(data, dict) else None
+
+
+def test_apply_to_parses_yaml(tmp_path: Path) -> None:
+    cases = {
+        'applyTo: "**" # all files': "**",
+        "applyTo: '**'": "**",
+        'applyTo: "**/*.py"': "**/*.py",
+        "name: X": None,
+    }
+    for body, expected in cases.items():
+        f = tmp_path / "x.instructions.md"
+        f.write_text(f"---\n{body}\n---\n# X\n", encoding="utf-8")
+        assert apply_to(f) == expected
+    f.write_text('\ufeff---\napplyTo: "**"\n---\n', encoding="utf-8")
+    assert apply_to(f) == "**"
+    for text in ('  ---\napplyTo: "**"\n  ---\n', '---\u00a0\napplyTo: "**"\n---\n', '---\rapplyTo: "**"\r---\r'):
+        f.write_bytes(text.encode("utf-8"))
+        assert apply_to(f) is None
+    f.write_bytes(b'---\r\napplyTo: "**"\r\n---\r\n')
+    assert apply_to(f) == "**"
+    f.write_text("---\napplyTo: **\n---\n", encoding="utf-8")
+    with pytest.raises(yaml.YAMLError):
+        apply_to(f)

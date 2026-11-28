@@ -17,14 +17,14 @@ Pick the narrowest type that fits.
 
 | Need | Type | Portable form | Read |
 | --- | --- | --- | --- |
-| On-demand capability, optionally with scripts or references | Skill | `skills/<name>/SKILL.md` | [skills.md](references/skills.md) |
+| On-demand capability or rules for one language, file type, or task, optionally with scripts or references | Skill | `skills/<name>/SKILL.md` | [skills.md](references/skills.md) |
 | Rules for every task in one repository | Repository instructions | `AGENTS.md` at the repository root | [repository-instructions.md](references/repository-instructions.md) |
-| Rules for most work, or for a file pattern, across repositories | Instruction file | `<name>.instructions.md` | [instructions.md](references/instructions.md) |
+| Rules for all work across repositories | Instruction file | `<name>.instructions.md` | [instructions.md](references/instructions.md) |
 | A role with its own context, scope, or tool limits | Agent | `<name>.agent.md` | [agent-definitions.md](references/agent-definitions.md) |
 | A short, explicit, user-run task | Prompt | `<name>.prompt.md` | [prompts.md](references/prompts.md) |
 | A guaranteed action at a lifecycle event | Hook | Harness configuration, not an instruction set | — |
 
-- Prefer a skill to an instruction file unless the rule applies to most work. Always-on text costs context on every request; a skill costs only its description until it is used.
+- Prefer a skill to an instruction file unless the rule applies to all work. Always-on text costs context on every request; a skill costs only its description until it is used.
 - Prefer a skill to a prompt. A user-only skill does the same job and can carry files.
 - Use a hook, not text, when an action must happen every time. Instructions are advisory; hooks are enforced.
 

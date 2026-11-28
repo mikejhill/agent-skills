@@ -2,3 +2,5 @@
 # and pytest 9 needs 3.10+, so the oldest leg uses pytest 8.
 pytest==9.2.0; python_version >= "3.10"
 pytest==8.4.2; python_version < "3.10"
+# Parses instruction frontmatter in test_layout.py.
+PyYAML==6.0.3

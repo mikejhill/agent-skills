@@ -77,7 +77,7 @@ project-name/
 | Local secrets | `.env` (gitignored); document variables in `.env.example` |
 | Build output, caches, venvs | Never committed (`dist/`, `.venv/`, `.ruff_cache/`, `.pytest_cache/`, `.coverage`) |
 
-Do NOT create `main.py`, `setup.py`, `setup.cfg`, `requirements*.txt`, `tox.ini`, `.flake8`, `mypy.ini`, `ruff.toml`, or `pytest.ini`. Everything those files did lives in `pyproject.toml`.
+Do NOT create `main.py`, `setup.py`, `setup.cfg`, `requirements*.txt`, `Pipfile`, `tox.ini`, `.flake8`, `mypy.ini`, `ruff.toml`, or `pytest.ini`. Everything those files did lives in `pyproject.toml`.
 
 ## pyproject.toml
 
