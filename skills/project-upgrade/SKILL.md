@@ -27,9 +27,9 @@ If no installed standard defines a project baseline, ask the user for one, or fo
 ## Procedure
 
 1. **Read the standards.** List the installed skills and instructions, and read each one that applies to this repository's languages, platform, and host. Note where two disagree; follow the user's explicit rules, then the more specific standard, and report the conflict.
-2. **Inventory the repository.** Languages, build, test and lint commands, CI, release process, docs, host settings you can read. Run the build and the full test suite and record the result as the starting point. Production code changes need a green build and full suite first, because a red suite cannot prove behavior is unchanged. If the baseline is red and cannot be made green without changing behavior, report the blocker and limit the run to layers that change no production code (docs, CI configuration, repository files).
+2. **Inventory the repository.** Languages, build, test and lint commands, CI, release process, docs, host settings you can read. Run the build and the full test suite and record the result as the starting point. Changes that can affect what users receive need a green build and full suite first, because a red suite cannot prove behavior is unchanged. If the baseline is red and cannot be made green without changing behavior, report the blocker and limit the run to layers that change no production code (docs, CI configuration, repository files).
 3. **Audit.** Compare every baseline layer with what exists. Write a gap list: layer, gap, planned change, and whether it needs the user ([Skip rules](#skip-rules)). Follow the focus when given.
-4. **Build the safety net** before touching production code, when the run changes any ([Safety net](#safety-net)). It lands first, in its own pull request or as the first commits of each change.
+4. **Build the safety net** before any change that can affect what users receive: production code, packaging, build, or runtime resources ([Safety net](#safety-net)). It lands first, in its own pull request or as the first commits of each change.
 5. **Close the gaps.** Group the work into pull requests as you see fit, typically one per layer or concern, ordered so each builds on merged work. Keep each reviewable. The full suite, including the new characterization tests, passes before you move from one change to the next, not only before a pull request.
 6. **Merge** each pull request only under the user's own merge and review rules, and only when CI is green on its latest commit. Without such rules, open the pull requests and leave them for the user.
 7. **Report** ([Report](#report)).
@@ -40,7 +40,8 @@ If no installed standard defines a project baseline, ask the user for one, or fo
 2. For each area you will change, check that tests pin its current observable behavior: outputs, side effects, errors, exit codes, public interfaces, file and wire formats.
 3. Where they do not, add characterization tests that assert what the code does now, including quirks. Confirm each passes on the unmodified code before you change that code. Read [characterization.md](references/characterization.md) for techniques.
 4. A suspected bug stays as it is. Pin it with a test named or commented as current behavior, and list it in the report. Fixing it is a behavior change.
-5. Where behavior cannot be tested in this environment (hardware, paid services, UI with no harness), change it only where a check proves the specific transformation equivalent, such as identical compiled output or a formatter that changes only whitespace. Automated refactors are not proof: a rename can miss callers found by string or reflection. Otherwise leave that code unchanged and report the gap.
+5. For packaging or build changes, build and install the artifact before and after, and compare its entry points, bundled resources, and essential behavior.
+6. Where behavior cannot be tested in this environment (hardware, paid services, UI with no harness), change it only where a check proves the specific transformation equivalent, such as identical compiled output or bytecode. A whitespace-only diff and automated refactors are not proof: whitespace can be significant inside literals and here-documents, and a rename can miss callers found by string or reflection. Otherwise leave that code unchanged and report the gap.
 
 ## Behavior rules
 
