@@ -116,6 +116,8 @@ jobs:
       - name: Run required checks on the release PR
         env:
           GH_TOKEN: ${{ github.token }}
+          # Same identity that opened the PR, so a branch update keeps PR events.
+          PR_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           CREATED_PR: ${{ steps.release.outputs.pr }}
           BASE: ${{ github.event.repository.default_branch }}
         run: |
@@ -132,7 +134,7 @@ jobs:
           branch=$(gh api "repos/$repo/pulls/$number" --jq .head.ref)
           # A push with nothing releasable leaves the PR on an older base.
           if [ "$(gh api "repos/$repo/compare/$branch...$GITHUB_SHA" --jq .ahead_by)" != "0" ]; then
-            gh api -X PUT "repos/$repo/pulls/$number/update-branch" --silent
+            GH_TOKEN=$PR_TOKEN gh api -X PUT "repos/$repo/pulls/$number/update-branch" --silent
             sleep 15
           fi
           sha=$(gh api "repos/$repo/pulls/$number" --jq .head.sha)
@@ -161,7 +163,8 @@ jobs:
     needs: release-please
     if: >-
       always() &&
-      (needs.release-please.outputs.release_created == 'true' ||
+      ((needs.release-please.result == 'success' &&
+        needs.release-please.outputs.release_created == 'true') ||
        (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -251,8 +254,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.build.outputs.tag }}
         run: |
+          pre=false; [[ "$TAG" == *-* ]] && pre=true   # v1.2.3-rc.1 is a prerelease
           if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ]; then
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease="$pre" --draft=false
           fi
 
   # INSERT: one publish job per registry, each with
@@ -347,9 +351,10 @@ These replace the `INSERT` placeholders. Each build stages only the release deli
         env:
           VERSION: ${{ steps.tag.outputs.version }}
         run: |
-          test "$(node -p 'require("./package.json").version')" = "$VERSION"
           dir=$(mktemp -d) && npm install --prefix "$dir" release-files/*.tgz
-          "$dir/node_modules/.bin/example" --version
+          # Check the installed manifest, which is what the tarball ships.
+          test "$(node -p "require('$dir/node_modules/example/package.json').version")" = "$VERSION"
+          test "$("$dir/node_modules/.bin/example" --version)" = "$VERSION"
 ```
 
 Publish in its own job with `id-token: write` (required for `--provenance`): `npm publish release-files/*.tgz --provenance --access public`, using trusted publishing or `NODE_AUTH_TOKEN`.
@@ -424,15 +429,15 @@ Check the `.nupkg` name carries `VERSION`, install it as a local tool or into a 
 
 ### Registries That Package From Source
 
-`cargo publish` and Gradle's `publish` or `publishPlugin` build their own upload from source. Run them from the tag commit with locked dependencies, have them write their package first (`cargo package`, the Gradle publication's local repository), and compare its SHA-256 with the attested file in `release-files/` before uploading. Stop on a mismatch rather than publish bytes nobody attested. Pass signing and registry secrets through `env:` in that job only, and prefer trusted publishing (crates.io, Maven Central portal tokens scoped to the namespace).
+`cargo publish` and Gradle's `publish` or `publishPlugin` build their own upload from source, so the attested file and the uploaded bytes can differ. Prefer uploading the staged files directly where the registry allows it (Maven Central's portal bundle upload, a marketplace upload API). Otherwise run the publish command from the tag commit with locked dependencies, then download the published artifact and compare its digest with the attested file; report a mismatch as a release defect. State in the project's release doc which guarantee applies. Pass signing and registry secrets through `env:` in that job only, and prefer trusted publishing (crates.io, Maven Central portal tokens scoped to the namespace).
 
 ### Docker
 
-Build and push in its own job on the tag commit with `docker/build-push-action`, gated like a registry job. Always push `v$VERSION`; push `latest` only when the tag is GitHub's latest stable release (`gh release view --json tagName --jq .tagName` without a tag argument equals it), so a recovery or prerelease never moves `latest` backward. Use `cache-from`/`cache-to: type=gha`, and log in to GHCR with `GITHUB_TOKEN` and `packages: write`.
+Build and push `v$VERSION` in its own job on the tag commit with `docker/build-push-action`, gated like a registry job. Promote `latest` in a separate job with `concurrency: docker-latest` (shared across tags, `cancel-in-progress: false`): immediately before promoting, recheck that the tag is GitHub's latest stable release (`gh release view --json tagName,isPrerelease` without a tag argument), then retag the pushed digest (`docker buildx imagetools create -t <image>:latest <image>@<digest>`). A recovery or prerelease then never moves `latest` backward. Use `cache-from`/`cache-to: type=gha`, and log in to GHCR with `GITHUB_TOKEN` and `packages: write`.
 
 ## Deployment
 
-Do not trigger deployment on `release: published`: with `GITHUB_TOKEN` it never fires, and with a token it fires when Release Please creates the release, before files are built and attached. Add a final job that needs the publish jobs and dispatches the deploy workflow with the verified tag (`gh workflow run deploy.yml -f tag=$TAG`, with `actions: write`). The deploy workflow checks the tag's release and attestation before using its files. Use GitHub environments; add required reviewers only where the project explicitly requires them (typically production).
+Do not trigger deployment on `release: published`: with `GITHUB_TOKEN` it never fires, and with a token it fires when Release Please creates the release, before files are built and attached. Add a final job that needs the publish jobs and dispatches the deploy workflow with the verified tag: `permissions: actions: write`, `env: GH_TOKEN: ${{ github.token }}`, and `gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" -f tag="$TAG"` (no checkout, so name the repository). The deploy workflow checks the tag's release and attestation before using its files. Use GitHub environments; add required reviewers only where the project explicitly requires them (typically production).
 
 ## Artifact Attestation
 
