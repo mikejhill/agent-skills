@@ -48,7 +48,7 @@ Dependencies point inward. The core knows nothing about frameworks, I/O, deliver
 - **Configuration:** load once at the edge into a typed, validated, immutable object; pass it in. No global settings lookups in the core.
 - **Errors:** the core raises domain errors. Adapters translate technology errors into them. Interfaces translate them into exit codes, messages, or responses, once.
 - **Side effects:** store intent before acting, make inputs idempotent, keep waits and retries as data rather than scheduler state, and re-read state inside a transaction before deciding.
-- **External data is hostile:** validate and normalize at the adapter; skip unreadable records rather than failing the whole operation.
+- **External data is hostile:** validate and normalize at the adapter. The operation's contract decides bad records: fail when completeness is required (migrations, restores, exports); skip and report them when partial results are allowed.
 - **Long or blocking work:** never on a UI or request thread; give every blocking call a timeout or watchdog.
 
 ## Testing Seams

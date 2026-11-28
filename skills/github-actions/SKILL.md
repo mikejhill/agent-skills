@@ -44,9 +44,9 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 ## Release sequence
 
 1. Release Please job: open or update the release PR, then make sure every required check runs on its head. `GITHUB_TOKEN` events start no workflows, so approve that PR's held runs or dispatch each required workflow on its branch, or use a GitHub App token.
-2. On the release PR's merge, the same run gets `release_created`. Resolve the tag to its commit and build once from it.
+2. On the release PR's merge, Release Please tags it and creates a draft release. Resolve the tag to its commit and build once from it; if that is not the run's commit, hand off to a run from the tag so provenance matches.
 3. Check the artifact version equals the tag, install the artifact in a clean environment, and run it.
-4. Attest provenance and attach files to the GitHub Release.
+4. Attest provenance, attach files (never replacing an attached asset), then publish the draft release.
 5. Publish to registries in separate jobs that wait for step 4, preferring OIDC trusted publishing. Dispatch any deploy from the final job, not on `release: published`.
 
 Any failure stops the run. A `workflow_dispatch` run from an existing release tag (`--ref vX.Y.Z`) repeats steps 2-5 for transient failures and never creates a release; a defect in the tagged source needs a new patch release. Full YAML and permissions: [release-automation.md](references/release-automation.md).

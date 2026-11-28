@@ -22,6 +22,8 @@ The release PR is the batching point and the release decision. An agent may merg
   "include-component-in-tag": false,
   "include-v-in-tag": true,
   "pull-request-title-pattern": "chore: release ${version}",
+  "draft": true,
+  "force-tag-creation": true,
   "packages": {
     ".": {
       "package-name": "example",
@@ -54,6 +56,7 @@ The release PR is the batching point and the release decision. An agent may merg
   ```
 
 - `pull-request-title-pattern` keeps the release PR title valid for the PR-title check.
+- `draft` with `force-tag-creation` makes Release Please create the tag and a draft release. The workflow attaches files and then publishes the release, which works with immutable releases (they reject assets added after publication). Check both keys against the installed release-please version.
 - Release Please owns `CHANGELOG.md`. Do not hand-edit released entries or keep an `[Unreleased]` section.
 - Force a version with a commit footer `Release-As: 1.0.0`.
 
@@ -106,8 +109,9 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
       # See "Checks on the Release PR".
+      # Runs even when this push also created a release: one invocation can
+      # release and open the next release PR.
       - name: Run required checks on the release PR
-        if: steps.release.outputs.release_created != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           CREATED_PR: ${{ steps.release.outputs.pr }}
@@ -134,10 +138,11 @@ jobs:
             started=false
             for _ in $(seq 1 12); do
               runs=$(gh run list --repo "$repo" --workflow "$wf" --commit "$sha" \
-                --json databaseId,status,headBranch --jq "[.[] | select(.headBranch == \"$branch\")]")
-              held=$(jq -r '.[] | select(.status == "action_required") | .databaseId' <<< "$runs")
+                --json databaseId,status,conclusion,headBranch --jq "[.[] | select(.headBranch == \"$branch\")]")
+              # A held run reports action_required as its conclusion.
+              held=$(jq -r '.[] | select(.conclusion == "action_required" or .status == "action_required") | .databaseId' <<< "$runs")
               for id in $held; do gh api -X POST "repos/$repo/actions/runs/$id/approve"; done
-              if [ "$(jq length <<< "$runs")" != "0" ]; then started=true; break; fi
+              if [ "$(jq length <<< "$runs")" != "0" ]; then started=true; [ -z "$held" ] && break; fi
               sleep 10
             done
             if [ "$started" = false ]; then
@@ -154,10 +159,14 @@ jobs:
        (github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      actions: write        # hand off to a run from the tag
+      contents: read
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       sha: ${{ steps.tag.outputs.sha }}
       version: ${{ steps.tag.outputs.version }}
+      deferred: ${{ steps.tag.outputs.deferred }}
     steps:
       - name: Resolve the release tag
         id: tag
@@ -169,26 +178,34 @@ jobs:
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Not a release tag: $tag"; exit 1; }
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null   # the release must exist
           sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v6
+          {
+            echo "tag=$tag"; echo "sha=$sha"; echo "version=${tag#v}"
+          } >> "$GITHUB_OUTPUT"
+          # Provenance names this run's commit. If the tag points elsewhere
+          # (another push landed first), rerun from the tag instead.
+          if [ "$sha" != "$GITHUB_SHA" ]; then
+            gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
+            echo "deferred=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.tag.outputs.deferred != 'true'
+        uses: actions/checkout@v6
         with:
           ref: ${{ steps.tag.outputs.sha }}
           persist-credentials: false
       # INSERT: ecosystem build into release-files/, a check that the artifact
       # version equals steps.tag.outputs.version, and a smoke test of the
-      # installed artifact.
-      - uses: actions/upload-artifact@v4
+      # installed artifact. Give each step `if: steps.tag.outputs.deferred != 'true'`.
+      - if: steps.tag.outputs.deferred != 'true'
+        uses: actions/upload-artifact@v4
         with:
           name: release-files
           path: release-files/
           if-no-files-found: error
 
   github-release:
-    name: Attest and attach
+    name: Attest, attach, and publish the release
     needs: build
-    if: always() && needs.build.result == 'success'
+    if: always() && needs.build.result == 'success' && needs.build.outputs.deferred != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -203,10 +220,30 @@ jobs:
       - uses: actions/attest-build-provenance@v3
         with:
           subject-path: release-files/*
-      - env:
+      - name: Attach files, keeping any already attached
+        env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.build.outputs.tag }}
-        run: gh release upload "$TAG" release-files/* --repo "$GITHUB_REPOSITORY" --clobber
+        run: |
+          assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets')
+          for f in release-files/*; do
+            name=$(basename "$f")
+            have=$(jq -r --arg n "$name" '.[] | select(.name == $n) | .digest // empty' <<< "$assets")
+            want="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
+            if [ -z "$have" ]; then
+              gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY"
+            elif [ "$have" != "$want" ]; then
+              echo "::error::$name differs from the attached asset; ship a new patch release"; exit 1
+            fi
+          done
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          fi
 
   # INSERT: one publish job per registry, each with
   # `needs: [build, github-release]`,
@@ -217,9 +254,9 @@ jobs:
 
 ### Notes
 
-- On a release merge, the run is a default-branch push, so `github.sha` is the merge commit that Release Please tagged and provenance names it. On recovery, dispatch from the tag (`--ref vX.Y.Z`), so the workflow ref and SHA are the tag's and provenance names the tagged commit. Never dispatch recovery from a branch with the tag as an input.
+- On a release merge, the run is a default-branch push and `github.sha` is normally the tagged merge commit. When another push landed first, `build` hands off to a run from the tag rather than attest the wrong commit. On recovery, dispatch from the tag (`--ref vX.Y.Z`), so the workflow ref and SHA are the tag's and provenance names the tagged commit. Never dispatch recovery from a branch with the tag as an input.
 - `always()` lets `build` run on a recovery dispatch, where `release-please` is skipped. Each downstream job still checks its `needs` results.
-- Build once, from the tag commit, and publish those exact files. Never rebuild per registry.
+- Build once, from the tag commit, and publish those exact files. Never rebuild per registry. A rebuild never replaces an attached asset: identical files are skipped and a different digest stops the run.
 - Verify the distributable, not the source tree: install the built artifact in a clean environment and run one essential command.
 - Gate a registry job on a repository variable (for example `vars.PYPI_PUBLISH == 'true'`) when publishing must start later than tagging. It pauses publishing without editing the workflow.
 
@@ -296,6 +333,13 @@ These replace the `INSERT` placeholders. Each build stages only the release deli
       - run: npm ci
       - run: npm run build
       - run: mkdir -p release-files && npm pack --pack-destination release-files
+      - name: Version matches and the package runs
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          test "$(node -p 'require("./package.json").version')" = "$VERSION"
+          dir=$(mktemp -d) && npm install --prefix "$dir" release-files/*.tgz
+          "$dir/node_modules/.bin/example" --version
 ```
 
 Publish in its own job with `id-token: write` (required for `--provenance`): `npm publish release-files/*.tgz --provenance --access public`, using trusted publishing or `NODE_AUTH_TOKEN`.
@@ -312,9 +356,13 @@ Use `release-type: simple` or `java` with the version in `gradle.properties` as 
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew build
       - run: mkdir -p release-files && cp build/libs/*.jar release-files/
+      - name: Version matches and the jar runs
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          ls release-files/*-"$VERSION".jar
+          java -jar release-files/*-"$VERSION".jar --version   # application jars
 ```
-
-Publish with `./gradlew publish` (Maven Central) or `./gradlew publishPlugin` (JetBrains Marketplace), passing signing and registry secrets through `env:` in the publish job only.
 
 ### Go
 
@@ -331,7 +379,7 @@ Publish with `./gradlew publish` (Maven Central) or `./gradlew publishPlugin` (J
           GOOS=windows GOARCH=amd64 go build -ldflags "-X main.version=$VERSION" -o release-files/app-windows-amd64.exe .
 ```
 
-Go modules publish through the tag; no registry step.
+Run the binary for the runner's platform with `--version` and compare it with `VERSION`. Go modules publish through the tag; no registry step.
 
 ### Rust (crates.io)
 
@@ -341,9 +389,12 @@ Go modules publish through the tag; no registry step.
       - run: cargo build --release
       - run: cargo package
       - run: mkdir -p release-files && cp target/package/*.crate release-files/
+      - env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          ls release-files/*-"$VERSION".crate
+          ./target/release/example --version   # binary crates
 ```
-
-Publish with `cargo publish` in its own job, using crates.io trusted publishing where available, else `CARGO_REGISTRY_TOKEN`.
 
 ### .NET (NuGet)
 
@@ -356,7 +407,11 @@ Publish with `cargo publish` in its own job, using crates.io trusted publishing 
         run: dotnet pack -c Release -p:PackageVersion=$VERSION -o release-files/
 ```
 
-Publish with `dotnet nuget push release-files/*.nupkg --source https://api.nuget.org/v3/index.json`, preferring NuGet trusted publishing over an API key.
+Check the `.nupkg` name carries `VERSION`, install it as a local tool or into a scratch project, and run it. Publish with `dotnet nuget push release-files/*.nupkg --source https://api.nuget.org/v3/index.json`, preferring NuGet trusted publishing over an API key.
+
+### Registries That Package From Source
+
+`cargo publish` and Gradle's `publish` or `publishPlugin` build their own upload from source. Run them from the tag commit with locked dependencies, have them write their package first (`cargo package`, the Gradle publication's local repository), and compare its SHA-256 with the attested file in `release-files/` before uploading. Stop on a mismatch rather than publish bytes nobody attested. Pass signing and registry secrets through `env:` in that job only, and prefer trusted publishing (crates.io, Maven Central portal tokens scoped to the namespace).
 
 ### Docker
 
@@ -401,9 +456,9 @@ Add one entry per package ecosystem with `prefix: build` (runtime) and `prefix-d
 | --- | --- |
 | Release PR missing or stale | Push any commit to the default branch, or re-run the release workflow's latest push run |
 | Release PR lacks a required check | Re-run the release job; check `REQUIRED_WORKFLOWS`, `actions: write`, and `workflow_dispatch` on those workflows |
-| Tagged, build failed for a transient reason (runner, network, registry outage) | `gh workflow run release.yml --ref vX.Y.Z` |
+| Tagged, build failed for a transient reason (runner, network, registry outage) | `gh workflow run release.yml --ref vX.Y.Z`. Already attached files are kept; a rebuild that produces different bytes stops |
 | Tagged, build failed because of the tagged source, lockfile, or build script | Fix on the default branch with a `fix:` commit and ship the next patch release. Dispatching the same tag rebuilds the same defect |
-| Registry publish failed | Re-run the failed publish job. Registries reject duplicate versions, so a partial publish needs a new patch release |
+| Registry publish failed | Re-run the failed publish job, which reuses the run's attested files. Registries reject duplicate versions, so a partial publish needs a new patch release |
 
 Version tags are immutable. Never delete or move a published tag.
 

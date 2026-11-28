@@ -4,7 +4,7 @@ Security analysis and slow quality signals that sit beside CI.
 
 | Workflow | File | Trigger | Gate |
 | --- | --- | --- | --- |
-| CodeQL | `codeql.yml` | `pull_request`, default-branch `push`, weekly `schedule`, `workflow_dispatch` | Code-scanning merge protection |
+| CodeQL | `codeql.yml` | `pull_request`, `merge_group`, default-branch `push`, weekly `schedule`, `workflow_dispatch` | Code-scanning merge protection |
 | Mutation testing | `mutation.yml` | Weekly `schedule`, `workflow_dispatch` | None. Opens or closes issues |
 | Dependency audit | Job in `ci.yml` | With CI | `ci-pass` |
 
@@ -15,6 +15,7 @@ name: CodeQL
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
   schedule:
@@ -35,6 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
+      actions: read          # workflow metadata, needed in private repositories
       contents: read
       security-events: write
     strategy:
@@ -160,7 +162,7 @@ jobs:
 
 ## Dependency Audit
 
-Audit the project's locked dependencies, not the audit tool's own environment: `uv export --frozen --format requirements-txt -o audit.txt && uvx pip-audit --disable-pip --require-hashes -r audit.txt`, `npm audit --omit=dev`, `cargo audit`, or `osv-scanner --lockfile=<file>`. Bare `uvx pip-audit` scans only its isolated tool environment. Fail on known vulnerabilities with a fix available; record accepted exceptions with an expiry next to the config.
+Audit the project's locked dependencies, not the audit tool's own environment: `uv export --frozen --no-emit-project --format requirements-txt -o audit.txt && uvx pip-audit --disable-pip --require-hashes -r audit.txt`, `npm audit --omit=dev`, `cargo audit`, or `osv-scanner --lockfile=<file>`. Bare `uvx pip-audit` scans only its isolated tool environment. Use `--no-emit-workspace` too when the project has local workspace members, which have no registry hash. Fail on known vulnerabilities with a fix available; record accepted exceptions with an expiry next to the config.
 
 ## Performance and UX Evidence
 
