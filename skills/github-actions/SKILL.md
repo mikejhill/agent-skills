@@ -1,36 +1,40 @@
 ---
 name: github-actions
 description: >-
-  Standards for GitHub Actions workflows: CI design, tag-driven releases with
-  changelog automation, Conventional Commits checks, caching, matrices, test
-  reporting, security, and trusted actions. Use when creating, changing, or
-  reviewing workflow files.
+  Standards for GitHub Actions workflows: CI design, Release Please releases,
+  CodeQL, scheduled mutation testing, Conventional Commits checks, caching,
+  matrices, test reporting, security, and trusted actions. Use when creating,
+  changing, or reviewing workflow files.
 ---
 
 # GitHub Actions
 
-Produce CI, release, and deploy workflows that are fast, secure, and leave visible evidence. Configuring repository settings (rulesets, required checks, release permissions) is out of scope; follow any repository-setup standards the user has. Still verify the settings these workflows depend on, such as the `v*` tag ruleset and the release-push bypass, and report any that are missing.
+Produce CI, release, and deploy workflows that are fast, secure, and leave visible evidence. Configuring repository settings (rulesets, required checks, release permissions) is out of scope; follow any repository-setup standards the user has. Still verify the settings these workflows depend on, such as the `v*` tag ruleset and permission for Actions to create pull requests, and report any that are missing.
 
 ## Required practices
 
 1. **Conventional Commits.** `type(scope)!: description`. `fix` bumps PATCH, `feat` MINOR, breaking MAJOR. CI validates PR titles for squash-merge repositories (`amannn/action-semantic-pull-request`), or each commit with `commitlint` otherwise.
-2. **Tag-driven releases.** Tags `vMAJOR.MINOR.PATCH` (pre-release `-rc.1`) are created only by the release workflow. Protect `v*` tags with a ruleset. One tag, one release, one set of artifacts.
-3. **Keep a Changelog.** `CHANGELOG.md` with an `## [Unreleased]` section that the release workflow promotes to a dated version. Categories: Added, Changed, Deprecated, Removed, Fixed, Security. GitHub Release notes are generated separately.
+2. **Release Please.** Every default-branch push updates one release PR that bumps versions and writes `CHANGELOG.md` from commits. Merging it tags `vMAJOR.MINOR.PATCH` and publishes. Nobody tags, edits released changelog entries, or creates releases by hand. Protect `v*` tags with a ruleset. One tag, one release, one set of artifacts.
+3. **Agents release autonomously.** The release PR is the only release decision. It passes the same required checks as any PR and needs no bypass, dispatch button, or reviewer, so an agent can merge it when green.
 
 ## Workflows
 
 | Workflow | File | Trigger | Job |
 | --- | --- | --- | --- |
 | CI | `ci.yml` | `push` to default branch, `pull_request`, `merge_group` | Validate. Never publishes. |
-| Release | `release.yml` | Automatic: `workflow_run` after CI succeeds on a default-branch push. No manual trigger | Version, tag, release, publish |
-| Deploy (optional) | `deploy.yml` | `release` or `workflow_dispatch` | Promote a release to an environment |
+| Release | `release.yml` | Default-branch `push`; `workflow_dispatch` from a release tag for recovery only | Release PR; on its merge, build from the tag, attest, publish |
+| CodeQL | `codeql.yml` | `pull_request`, default-branch `push`, weekly | Security gate |
+| Mutation | `mutation.yml` | Weekly `schedule`, `workflow_dispatch`. Never on PRs | Score; open or close alert issues |
+| Deploy (optional) | `deploy.yml` | `workflow_dispatch` from the release workflow's final job | Promote a release to an environment |
 
 ## CI rules
 
 - Parallel jobs, no `needs` without a real dependency: commit lint (PRs only), lint, test, build (no publish). Add a `ci-pass` aggregator job as the single required check ([advanced-patterns.md](references/advanced-patterns.md)).
 - Explicit top-level `permissions` (CI: `contents: read`, `checks: write`, `pull-requests: read`).
 - `concurrency` with `group: ci-${{ github.ref }}` and `cancel-in-progress: true`. Releases use `cancel-in-progress: false`.
-- No `paths-ignore` in CI. On `pull_request` it blocks required checks; on default-branch `push` it hides the newest tip from the release workflow, which can strand a release.
+- No `paths-ignore` in CI. On `pull_request` it blocks required checks.
+- Add `workflow_dispatch` to every required workflow that can run without a PR payload, so the release workflow can start it on its PR.
+- Keep slow signals off the PR path. Mutation testing runs on a schedule and reports through issues ([verification-workflows.md](references/verification-workflows.md)).
 - `timeout-minutes` on every job, at 2-3 times the expected duration.
 - Linux runners unless the project needs another OS (Windows costs 2x, macOS 10x).
 - Matrices use `fail-fast: false`, only supported combinations, and descriptive job names. Collect coverage on one leg and enforce the threshold with the ecosystem tool.
@@ -39,27 +43,20 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 
 ## Release sequence
 
-Strictly in order; any failure stops the run:
+1. Release Please job: open or update the release PR, then make sure every required check runs on its head. `GITHUB_TOKEN` events start no workflows, so use a GitHub App token, or approve that PR's held runs and dispatch each remaining required workflow on its branch. Use the App token when PR-title or code-scanning checks are required, since they need real PR events.
+2. On the release PR's merge, Release Please tags it and creates a draft release. Resolve the tag to its commit and build once from it; if that is not the run's commit, hand off to a run from the tag so provenance matches.
+3. Check the artifact version equals the tag, install the artifact in a clean environment, and run it.
+4. Attest provenance, attach files (never replacing an attached asset), then publish the draft release.
+5. Publish to registries in separate jobs that wait for step 4, preferring OIDC trusted publishing. Dispatch any deploy from the final job, not on `release: published`.
 
-1. Checkout the commit CI verified (`workflow_run.head_sha`) with `fetch-depth: 0`.
-2. Compute the next version from commits since the last tag (dry run).
-3. If nothing is releasable, end the run successfully without releasing.
-4. Run the full lint and test suite.
-5. Promote `[Unreleased]` in `CHANGELOG.md`, checking the section exists before and the new header after.
-6. Bump version files (`package.json`, `pyproject.toml`, and so on).
-7. Build artifacts.
-8. Commit all changed files as the bot, tag, and push both atomically with a lease on the verified SHA.
-9. Create the GitHub Release with artifacts and generated notes.
-10. Publish to registries, preferring OIDC trusted publishing.
-
-The release push needs a ruleset bypass or a GitHub App token. Full YAML is in [release-automation.md](references/release-automation.md).
+Any failure stops the run. A `workflow_dispatch` run from an existing release tag (`--ref vX.Y.Z`) repeats steps 2-5 for transient failures and never creates a release; a defect in the tagged source needs a new patch release. Full YAML and permissions: [release-automation.md](references/release-automation.md).
 
 ## Security
 
 - Never put `${{ github.event.* }}` user-controlled values (titles, branch names, bodies) directly in `run:`. Pass them through `env:`.
 - Never use `pull_request_target` with a checkout of PR code. Use the two-workflow pattern.
 - Grant `id-token: write` and other write scopes per job, only where needed.
-- `GITHUB_TOKEN` events do not trigger other workflows. Use a GitHub App token when one must.
+- `GITHUB_TOKEN` events do not trigger other workflows, except `workflow_dispatch` and `repository_dispatch`. Dispatch the target, or use a GitHub App token.
 - Pin actions to the latest major tag, or to a full SHA in release workflows. Verify the tag exists, and that a JavaScript action runs on `node24` (Docker and composite actions have no Node runtime). Never set `FORCE_JAVASCRIPT_ACTIONS_TO_NODE*` or `ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION`.
 - Use only trusted, maintained actions ([actions.md](references/actions.md)), and enable Dependabot for `github-actions`.
 
@@ -67,7 +64,7 @@ Details: [security.md](references/security.md).
 
 ## Avoid
 
-Manual or tag-triggered releases, publishing without tests, default permissions, `continue-on-error: true` to hide failures, `version: latest` in lint actions, mixing CI and release, and stale action majors.
+Manual tags or releases, hand-edited released changelog entries, release pushes that need a ruleset bypass, mutation testing as a PR gate, publishing without tests, default permissions, `continue-on-error: true` to hide failures, `version: latest` in lint actions, mixing CI and release, and stale action majors.
 
 ## Checklist
 
@@ -78,7 +75,8 @@ Manual or tag-triggered releases, publishing without tests, default permissions,
 ## References
 
 - [ci-workflow-examples.md](references/ci-workflow-examples.md): read for a complete CI workflow per ecosystem (Gradle, Python with uv, Node.js, Go, Rust, .NET).
-- [release-automation.md](references/release-automation.md): read when writing a release or deploy workflow, attestation, or recovery steps.
+- [release-automation.md](references/release-automation.md): read when writing a release or deploy workflow, Release Please config, attestation, or recovery steps.
+- [verification-workflows.md](references/verification-workflows.md): read when adding CodeQL, mutation testing, dependency audits, or performance and UX evidence.
 - [advanced-patterns.md](references/advanced-patterns.md): read for reusable workflows, composite actions, the `ci-pass` job, fork PRs, dynamic matrices, monorepos, and debugging.
 - [security.md](references/security.md): read when setting permissions, tokens, publishing auth, or action pinning.
 - [actions.md](references/actions.md): read when choosing an action.

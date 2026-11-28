@@ -72,17 +72,18 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
      release-please:
        runs-on: ubuntu-latest
        permissions:
+         actions: write   # only when the job starts the PR's checks
          contents: write
          pull-requests: write
          issues: write
        steps:
-         - uses: googleapis/release-please-action@v4
+         - uses: googleapis/release-please-action@v5
            with:
              token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
    ```
 
 3. **Organization policy.** If the PUT returns `409` or the checkbox is greyed out, the organization or enterprise disables it. Ask an org owner to allow it (*Organization settings → Actions → General → Workflow permissions*), or use the fallback below. Do not report the setup complete while the PR path is blocked.
-4. **Required checks.** PRs and pushes made with `GITHUB_TOKEN` do not trigger other workflows, so required CI never reports on the release PR and it cannot merge. If the release PR must pass required checks, use the fallback token from the start.
+4. **Required checks.** PRs and pushes made with `GITHUB_TOKEN` do not trigger other workflows, so required CI never reports on the release PR and it cannot merge. Either have the release workflow start the checks itself (approve the held PR runs, or `workflow_dispatch` CI and CodeQL on the PR branch, which needs `actions: write` on that job and `workflow_dispatch` on those workflows), or use the fallback token from the start. Dispatched CodeQL runs do not satisfy code-scanning merge protection; approve the held PR runs or use the fallback token when that gate is required.
 5. **Fallback token.** Prefer a GitHub App installed only on this repository with *Contents* and *Pull requests* read/write; mint a short-lived token per run with `actions/create-github-app-token` and pass it as `token`. A fine-grained PAT scoped to the one repository with the same permissions is acceptable for personal repositories; store it as a repository secret (for example `RELEASE_PLEASE_TOKEN`) and record its expiry. Never use a classic PAT with `repo` scope. Adding an App, PAT, or secret needs user authorization like any other credential change.
 6. **Verify.** Run the workflow once (`gh workflow run` or a qualifying push) and confirm the bot PR opens and its required checks report. A saved setting is not proof.
 

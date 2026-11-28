@@ -39,7 +39,9 @@ Only use actions that meet ALL of these requirements:
 | Test reporter    | `dorny/test-reporter@v3`                        |
 | JUnit reporter   | `mikepenz/action-junit-report@v6`               |
 | PR title lint    | `amannn/action-semantic-pull-request@v6`        |
-| Semantic release | `go-semantic-release/action@v1`                 |
+| Release PR       | `googleapis/release-please-action@v5`           |
+| Provenance       | `actions/attest-build-provenance@v3`            |
+| CodeQL           | `github/codeql-action/init@v4`, `/analyze@v4`   |
 | Markdown lint    | `DavidAnson/markdownlint-cli2-action@v23`       |
 
 The table above reflects current latest major versions. Action versions

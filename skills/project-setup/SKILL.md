@@ -3,13 +3,38 @@ name: project-setup
 description: >-
   Foundations for a repository: layout, root files, review and integration
   rules, quality and security checks, tests, and automated releases, with a
-  GitHub profile. Use when setting up a repository or designing or reviewing
-  its policies.
+  GitHub profile and a new-project sequence. Use when starting a project,
+  setting up a repository, or designing or reviewing its policies.
 ---
 
 # Project setup
 
 Build the smallest maintainable project that its users can discover, run, test, and release.
+
+## New Project Sequence
+
+Run these phases in order. Each phase follows any standards the user has for its subject; this skill only orders them and defines the baseline.
+
+1. **Philosophy.** Purpose, principles, architecture, prior art, and out of scope, before any code. Fold the design and UX method into it.
+2. **Name and brand.** A marketable name that states the intent, then brand assets for light and dark surfaces.
+3. **Repository.** The baseline below, created with the repository and verified on the host.
+4. **Implementation.** Follow the language standards and any language-agnostic architecture standards the user has.
+5. **Verification.** Lint, type checks, and every relevant test suite (unit, integration, end to end, performance, UX), plus SAST and dependency audit. Mutation testing runs on a schedule.
+6. **Workflows and release.** CI, security analysis, mutation schedule, and automated releases that agents can complete without manual steps, matching the owner's sibling projects.
+
+Inspect two or three recent sibling projects first when the user has them, and copy their current patterns over older ones.
+
+## Baseline
+
+| Area | Expected |
+| --- | --- |
+| Root files | `README.md` (logo, badges, one-line purpose, quick start), `LICENSE`, `CHANGELOG.md` (generated), `CONTRIBUTING.md`, `SECURITY.md`, `.gitignore`, `.editorconfig` where useful |
+| Documentation | `docs/design/philosophy.md`, `docs/design/ux-contract.md` (user-facing tools), `docs/architecture.md` or the architecture section of the philosophy, `docs/testing.md`, `docs/releasing.md`, `docs/brand/`, `docs/decisions/` |
+| Host | Default branch protected by PR-only rules, required CI and security checks, linear history; Actions may open PRs; private vulnerability reporting, secret scanning, and push protection on |
+| Automation | CI with one aggregate required check, PR-title check, CodeQL, scheduled mutation testing that opens issues, Dependabot with grouping and cooldown, release-PR-based releases with provenance |
+| Quality | Formatter, strict linter and type checker, coverage floor, diff coverage on PRs, every suite documented with its command |
+
+Skip rows that do not apply, and say which were skipped and why.
 
 ## Establish the foundation
 

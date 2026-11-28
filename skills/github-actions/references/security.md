@@ -6,7 +6,7 @@ Declare explicit permissions in every workflow. Never rely on repository
 defaults. Start from zero and add only what each workflow requires.
 
 - CI: `contents: read`, `checks: write`, `pull-requests: read`
-- Release: `contents: write` (push tags, create releases)
+- Release: `contents: write`, `pull-requests: write`, `issues: write` (Release Please), plus `actions: write` to start checks on its PR
 - OIDC publishing: add `id-token: write`
 - PR interactions: add `pull-requests: write`
 
@@ -39,9 +39,10 @@ two-workflow pattern.
 
 ## GITHUB_TOKEN Scope
 
-`GITHUB_TOKEN` cannot trigger other workflows. If the release workflow
-must trigger a deployment workflow, use a GitHub App installation token
-or a fine-grained PAT with minimum necessary scopes.
+`GITHUB_TOKEN` cannot trigger other workflows, except through
+`workflow_dispatch` and `repository_dispatch`. Dispatch the target
+workflow, or use a GitHub App installation token or a fine-grained PAT
+with minimum necessary scopes.
 
 ## Authentication
 

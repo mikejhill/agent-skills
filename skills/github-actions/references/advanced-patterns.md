@@ -194,6 +194,10 @@ This means:
    required scopes. Less preferred because it's tied to a user account.
 3. **Single workflow** — Keep all release steps (build, tag, publish,
    deploy) in one workflow to avoid the trigger limitation entirely.
+4. **Dispatch** — `workflow_dispatch` and `repository_dispatch` are the
+   exceptions: `gh workflow run` with `GITHUB_TOKEN` and `actions: write`
+   starts the target workflow. The release PR pattern in
+   [release-automation.md](release-automation.md) uses this.
 
 ### Token Permissions Reference
 
@@ -201,7 +205,7 @@ This means:
 | ----------------- | ------------------------------------------------- |
 | CI (read-only)    | `contents: read`, `checks: write`                 |
 | CI (PR comments)  | `contents: read`, `pull-requests: write`           |
-| Release           | `contents: write`                                 |
+| Release PR        | `contents: write`, `pull-requests: write`, `issues: write`, `actions: write` |
 | OIDC publish      | `contents: write`, `id-token: write`              |
 | Attestation       | `contents: write`, `id-token: write`, `attestations: write` |
 | Deployment        | `contents: read`, `deployments: write`            |
