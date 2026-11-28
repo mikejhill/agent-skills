@@ -61,3 +61,4 @@ Teach agents to build and review agent context (skills, instruction files, agent
 - 2026-11-27: [agent] `references/instructions.md`: harness-only files in a library go in a folder per harness, routed as a folder, so adding one needs no per-file routing config.
 - 2026-11-27: [agent] `check_skill.py` coupling check counts skills and instruction files across every `skills/` and `instructions/` folder of a library, including `harnesses/<harness>/`, so a dependency across that boundary still warns (Codex review on PR #38).
 - 2026-11-28: [agent] Instructions are always-on (`applyTo: "**"`) only; path-scoped guidance goes in a skill. Operator: path conditions on instructions are flaky across harnesses, and that content doesn't need to apply to every prompt.
+- 2026-11-28: [agent] Codex review: the type picker now routes file-pattern rules to skills and reserves instruction files for all work.

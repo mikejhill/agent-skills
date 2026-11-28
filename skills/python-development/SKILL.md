@@ -3,7 +3,8 @@ name: python-development
 description: >-
   Python standards for snippets, PEP 723 scripts, and packaged projects: uv,
   ruff, strict ty, poe, src layout, class-based design, docstrings, logging,
-  and pytest. Use when writing, refactoring, or reviewing Python code.
+  and pytest. Use when writing, refactoring, or reviewing Python code, or
+  setting up or configuring a Python project or its dependencies.
 ---
 
 # Python Development
@@ -24,7 +25,7 @@ Default to **FullProject** when ambiguous. Details and guardrails: [references/m
 
 **Toolchain**
 
-- uv for Python versions, environments, dependencies, locking, and running (`uv add`, `uv sync`, `uv run`). Never `pip`, `venv`, `poetry`, or `requirements.txt`; uv creates and syncs the environment, never by hand.
+- uv for Python versions, environments, dependencies, locking, and running (`uv add`, `uv sync`, `uv run`). Never `pip`, `venv`, `poetry`, `Pipfile`, or `requirements.txt`; uv creates and syncs the environment, never by hand.
 - Global command-line tools install with `uv tool install`, not into a project or the system Python.
 - ruff for linting and formatting; ty for type checking with **every rule set to error** (`[tool.ty.rules] all = "error"`).
 - poe (`poethepoet`) for project tasks: `uv run poe check` must pass before delivery.

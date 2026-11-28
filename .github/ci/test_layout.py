@@ -20,6 +20,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+import yaml
+
 REPO = Path(__file__).resolve().parents[2]
 HARNESSES = REPO / "harnesses"
 # Kinds each SkillSinc profile writes (`skillsinc harnesses`, SkillSinc 0.10).
@@ -150,10 +153,33 @@ def test_instructions_apply_everywhere() -> None:
     files = sorted(REPO.glob("instructions/*.instructions.md"))
     files += sorted(HARNESSES.glob("*/instructions/*.instructions.md"))
     assert files
-    scoped = []
-    for f in files:
-        head = f.read_text(encoding="utf-8").split("---")[1]
-        match = re.search(r"^applyTo:\s*[\"']?(.*?)[\"']?\s*$", head, re.MULTILINE)
-        if not match or match.group(1) != "**":
-            scoped.append(str(f.relative_to(REPO)))
+    scoped = [str(f.relative_to(REPO)) for f in files if apply_to(f) != "**"]
     assert not scoped, f'instructions without applyTo: "**": {scoped}'
+
+
+def apply_to(path: Path) -> object:
+    """The parsed top-level applyTo value of a file's YAML frontmatter, or None."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if not lines or lines[0].strip() != "---":
+        return None
+    end = next((i for i, line in enumerate(lines[1:], 1) if line.strip() == "---"), None)
+    if end is None:
+        return None
+    data = yaml.safe_load("\n".join(lines[1:end]))
+    return data.get("applyTo") if isinstance(data, dict) else None
+
+
+def test_apply_to_parses_yaml(tmp_path: Path) -> None:
+    cases = {
+        'applyTo: "**" # all files': "**",
+        "applyTo: '**'": "**",
+        'applyTo: "**/*.py"': "**/*.py",
+        "name: X": None,
+    }
+    for body, expected in cases.items():
+        f = tmp_path / "x.instructions.md"
+        f.write_text(f"---\n{body}\n---\n# X\n", encoding="utf-8")
+        assert apply_to(f) == expected
+    f.write_text("---\napplyTo: **\n---\n", encoding="utf-8")
+    with pytest.raises(yaml.YAMLError):
+        apply_to(f)

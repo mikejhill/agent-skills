@@ -43,3 +43,4 @@ Codify Python development standards — from one-off snippets to packaged CLI to
   uv 0.11.32
 - 2026-11-22: [agent] Migrated to the `skill-development` standard: shorter description, README added, and a Requirements section reconstructed from the goals and log above. No rule changes.
 - 2026-11-28: [agent] Absorbed the last two rules of the removed path-scoped Python setup instruction (hand-made venvs forbidden, `uv tool install` for global CLIs). Operator: the instruction's path conditions were flaky across harnesses and its content isn't needed on every prompt; this skill already covered the rest.
+- 2026-11-28: [agent] Codex review: description now also triggers on Python project setup and configuration; `Pipfile` added to the forbidden files.
