@@ -27,27 +27,27 @@ If no installed standard defines a project baseline, ask the user for one, or fo
 ## Procedure
 
 1. **Read the standards.** List the installed skills and instructions, and read each one that applies to this repository's languages, platform, and host. Note where two disagree; follow the user's explicit rules, then the more specific standard, and report the conflict.
-2. **Inventory the repository.** Languages, build, test and lint commands, CI, release process, docs, host settings you can read. Run the build and the full test suite and record the result as the starting point. If anything fails, report it and do not rewrite code the failure touches, because a red suite cannot prove behavior is unchanged. Layers that change no production code (docs, CI configuration, repository files) may proceed.
+2. **Inventory the repository.** Languages, build, test and lint commands, CI, release process, docs, host settings you can read. Run the build and the full test suite and record the result as the starting point. Production code changes need a green build and full suite first, because a red suite cannot prove behavior is unchanged. If the baseline is red and cannot be made green without changing behavior, report the blocker and limit the run to layers that change no production code (docs, CI configuration, repository files).
 3. **Audit.** Compare every baseline layer with what exists. Write a gap list: layer, gap, planned change, and whether it needs the user ([Skip rules](#skip-rules)). Follow the focus when given.
-4. **Build the safety net** before touching code ([Safety net](#safety-net)). It lands first, in its own pull request or as the first commits of each change.
+4. **Build the safety net** before touching production code, when the run changes any ([Safety net](#safety-net)). It lands first, in its own pull request or as the first commits of each change.
 5. **Close the gaps.** Group the work into pull requests as you see fit, typically one per layer or concern, ordered so each builds on merged work. Keep each reviewable. The full suite, including the new characterization tests, passes before you move from one change to the next, not only before a pull request.
 6. **Merge** each pull request only under the user's own merge and review rules, and only when CI is green on its latest commit. Without such rules, open the pull requests and leave them for the user.
 7. **Report** ([Report](#report)).
 
 ## Safety net
 
-1. Measure coverage with the project's coverage tool, adding one in the project's ecosystem if none exists. Record line and branch coverage per module.
+1. Measure coverage with the project's coverage tool, adding one in the project's ecosystem if none exists and the focus allows tooling changes; otherwise report coverage as unmeasured. Record line and branch coverage per module.
 2. For each area you will change, check that tests pin its current observable behavior: outputs, side effects, errors, exit codes, public interfaces, file and wire formats.
 3. Where they do not, add characterization tests that assert what the code does now, including quirks. Confirm each passes on the unmodified code before you change that code. Read [characterization.md](references/characterization.md) for techniques.
 4. A suspected bug stays as it is. Pin it with a test named or commented as current behavior, and list it in the report. Fixing it is a behavior change.
-5. Where behavior cannot be tested in this environment (hardware, paid services, UI with no harness), limit changes there to ones a tool proves equivalent, such as formatter output or automated refactors, and list the area as unverified.
+5. Where behavior cannot be tested in this environment (hardware, paid services, UI with no harness), change it only where a check proves the specific transformation equivalent, such as identical compiled output or a formatter that changes only whitespace. Automated refactors are not proof: a rename can miss callers found by string or reflection. Otherwise leave that code unchanged and report the gap.
 
 ## Behavior rules
 
 - Public interfaces stay compatible: exported APIs, CLI flags and output, configuration keys, file formats, exit codes, environment variables, and documented defaults. Internals are free to change.
 - A standard that would require a breaking change, such as a renamed package or a new minimum runtime, needs a product decision. List it and skip it.
 - Never edit a characterization test's expected values, skip, delete, or loosen a test to get green. If a test fails, the change is wrong, or the test pinned something that was not behavior; say which in the pull request.
-- Where a mutation-testing tool exists or the standards require one, run it on the modules you will change after adding characterization tests and before changing production code. Rerun it with the same configuration afterwards and compare; a lower score means behavior lost its tests.
+- Where a mutation-testing tool exists or the standards require one, run it on the modules you will change after adding characterization tests and before changing production code. Rerun it with the same configuration afterwards. A rewrite changes the set of mutants, so a lower score is a reason to inspect the new survivors; it is a regression only when a survivor shows an observable change no test catches.
 
 ## Skip rules
 

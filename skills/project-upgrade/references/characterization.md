@@ -23,6 +23,6 @@ Characterization tests record what code does today so a rewrite can prove it sti
 
 ## Coverage tooling
 
-- Use the project's existing coverage tool and configuration. If none exists, add the ecosystem's standard tool and wire it into the documented test command.
+- Use the project's existing coverage tool and configuration. If none exists and the run's scope allows tooling changes, add the ecosystem's standard tool and wire it into the documented test command.
 - Report line and branch coverage together; branch coverage reveals untested error paths.
 - When coverage cannot run (unsupported runtime, generated code), state it and fall back to a manual inventory of public entry points and the tests that exercise each.
