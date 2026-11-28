@@ -19,7 +19,7 @@ Run only when the user invokes this skill. Never start it on your own because a 
 
 | Input | Use |
 | --- | --- |
-| Focus (optional) | Free text after the invocation. Narrows or orders the work, or excludes layers. Everything not excluded is still in scope. |
+| Focus (optional) | Free text after the invocation. "Only X" is an allowlist: nothing else is in scope. "X first" orders the work. "Skip X" or "not X" excludes a layer. With no focus, every layer is in scope. |
 | Standards | The baseline comes from the skills and instructions the user has installed: any that define project setup, repository layout, CI and releases, testing, architecture, documentation, branding, or language development. Read every one that applies. This skill defines no baseline of its own. |
 
 If no installed standard defines a project baseline, ask the user for one, or for sibling repositories to copy, before changing anything.
@@ -27,10 +27,10 @@ If no installed standard defines a project baseline, ask the user for one, or fo
 ## Procedure
 
 1. **Read the standards.** List the installed skills and instructions, and read each one that applies to this repository's languages, platform, and host. Note where two disagree; follow the user's explicit rules, then the more specific standard, and report the conflict.
-2. **Inventory the repository.** Languages, build, test and lint commands, CI, release process, docs, host settings you can read. Run the build and the full test suite once and record the result as the starting point. Pre-existing failures are reported, never hidden, and not counted as yours.
+2. **Inventory the repository.** Languages, build, test and lint commands, CI, release process, docs, host settings you can read. Run the build and the full test suite and record the result as the starting point. If anything fails, report it and do not rewrite code the failure touches, because a red suite cannot prove behavior is unchanged. Layers that change no production code (docs, CI configuration, repository files) may proceed.
 3. **Audit.** Compare every baseline layer with what exists. Write a gap list: layer, gap, planned change, and whether it needs the user ([Skip rules](#skip-rules)). Follow the focus when given.
 4. **Build the safety net** before touching code ([Safety net](#safety-net)). It lands first, in its own pull request or as the first commits of each change.
-5. **Close the gaps.** Group the work into pull requests as you see fit, typically one per layer or concern, ordered so each builds on merged work. Keep each reviewable. After every change, run the affected tests; before each pull request, run the full suite.
+5. **Close the gaps.** Group the work into pull requests as you see fit, typically one per layer or concern, ordered so each builds on merged work. Keep each reviewable. The full suite, including the new characterization tests, passes before you move from one change to the next, not only before a pull request.
 6. **Merge** each pull request only under the user's own merge and review rules, and only when CI is green on its latest commit. Without such rules, open the pull requests and leave them for the user.
 7. **Report** ([Report](#report)).
 
@@ -47,7 +47,7 @@ If no installed standard defines a project baseline, ask the user for one, or fo
 - Public interfaces stay compatible: exported APIs, CLI flags and output, configuration keys, file formats, exit codes, environment variables, and documented defaults. Internals are free to change.
 - A standard that would require a breaking change, such as a renamed package or a new minimum runtime, needs a product decision. List it and skip it.
 - Never edit a characterization test's expected values, skip, delete, or loosen a test to get green. If a test fails, the change is wrong, or the test pinned something that was not behavior; say which in the pull request.
-- Where a mutation-testing tool exists or the standards require one, run it on the modules you changed and compare the result with the starting point.
+- Where a mutation-testing tool exists or the standards require one, run it on the modules you will change after adding characterization tests and before changing production code. Rerun it with the same configuration afterwards and compare; a lower score means behavior lost its tests.
 
 ## Skip rules
 

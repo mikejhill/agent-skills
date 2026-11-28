@@ -22,3 +22,4 @@ Bring an existing repository up to the user's current project baseline and stand
 ## Log
 
 - 2026-11-28: Created from the user's revised upgrade prompt. User-only invocation via frontmatter and the Codex sidecar. [agent] GitHub Copilot CLI documents no flag that blocks model invocation; the description's "Run only when the user explicitly invokes it" is the only guard there. Isolating the skill per harness would not help, because Copilot CLI and Codex share `~/.agents/skills`.
+- 2026-11-28: [agent] Codex review (gpt-6.2-astra) fixes: a red starting suite blocks rewriting the code it touches; the full suite passes between changes, not only before a pull request; "only X" focus is an allowlist; mutation baseline captured before production changes; recorded fixtures must be sanitized and read before staging.

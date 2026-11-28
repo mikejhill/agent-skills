@@ -17,6 +17,7 @@ Characterization tests record what code does today so a rewrite can prove it sti
 - Test through the interface that will survive the rewrite. A test that imports a private function you are about to delete pins nothing.
 - Normalize only what is truly volatile: timestamps, temp paths, random IDs, ordering that is documented as unordered. Normalizing anything else hides a behavior change.
 - Make captured tests deterministic: fixed seeds, fixed clock, isolated temp directories, no network unless the test is about the network.
+- Keep secrets and personal data out of fixtures. Prefer synthetic inputs and test accounts. Strip authorization headers, cookies, tokens, and personal fields from recordings, and read every captured file before staging it.
 - Commit golden files alongside the tests. Regenerating them is a behavior change and needs the same scrutiny as editing an expected value.
 - Coverage is a map, not proof. A line counted as covered can still have unasserted behavior. For each changed module, check that its observable results are asserted, not only executed.
 
