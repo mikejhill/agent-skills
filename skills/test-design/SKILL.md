@@ -64,6 +64,10 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 - Negative tests assert the documented error, not just "no crash".
 - Targets: 90%+ lines for core logic, 70%+ for CLI or UI orchestration. A number alone is not a pass; shallow assertions at 95% are worse than rigorous ones at 80%.
 
+**Suites**
+
+- Choose suites by risk and keep each runnable alone ([suites.md](references/suites.md)). Performance budgets and mutation runs stay off the fast path.
+
 **Regressions**
 
 - For each fixed bug, add a test that reproduces the original failure, named for the behavior, asserting the specific wrong result. Keep it unless the behavior is removed on purpose.
@@ -78,4 +82,5 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 - [anti-patterns.md](references/anti-patterns.md): read when reviewing tests or before declaring new tests done.
 - [coverage.md](references/coverage.md): read when measuring coverage or analyzing gaps across a codebase.
 - [isolation.md](references/isolation.md): read when the code under test imports a framework missing from the test environment.
+- [suites.md](references/suites.md): read when choosing which suites a project needs (unit, property, integration, end to end, contract, performance, UX, mutation) or documenting them.
 - [examples.md](references/examples.md): read for worked examples of builders, boundary sets, and regression tests.

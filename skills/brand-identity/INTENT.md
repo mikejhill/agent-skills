@@ -1,0 +1,20 @@
+# Intent
+
+Give every project a marketable name that states its intent and a small, consistent brand asset set that works on light and dark surfaces.
+
+## Goals
+
+1. Names are effective, marketable, and accurate to the project's intent.
+2. Brand assets exist from one editable master, in light and dark variants, and are regenerable.
+3. Projects stay presentable: the README and repository show the brand.
+
+## Requirements
+
+- "Branding: Select an effective name. Generate effective branding surrounding this."
+- "Establish an effective name which is both marketable and accurately reflects the intent. Design branding around this."
+- "Branding: Name choice, branding assets (including light/dark support), keeping projects marketable, etc."
+- Layout matches the owner's recent projects: `docs/brand/README.md` with an assets table, `icon.svg` master, light and dark wordmarks, raster exports.
+
+## Log
+
+- 2026-11-28: Created from the owner's project prompts and the brand folders in recent projects.

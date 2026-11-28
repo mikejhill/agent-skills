@@ -1,206 +1,249 @@
 # Release Automation Reference
 
-Complete release workflow patterns for the GitHub Actions skill.
-This reference provides the full workflow template and
-ecosystem-specific publishing snippets.
+Release Please workflow, ecosystem build and publish steps, attestation, and recovery.
 
-## Complete Release Workflow Template
+## Model
 
-This template implements the full release sequence. Adapt it to your
-ecosystem by replacing the validation, build, and publish steps.
+1. Every push to the default branch runs Release Please. It opens or updates one release PR (`chore: release X.Y.Z`) that bumps version files and writes `CHANGELOG.md` from Conventional Commits.
+2. Required checks run on the release PR like any other PR.
+3. Merging the release PR creates the `vX.Y.Z` tag and GitHub Release. The same workflow run then builds once from the tag, verifies the installed artifact, attests provenance, attaches files, and publishes.
 
-### Language-Agnostic Core
+The release PR is the batching point and the release decision. An agent may merge it like any other green PR; no dispatch button or environment reviewer is the default gate. All release changes flow through PRs, so no ruleset bypass is needed for the release workflow.
+
+## Configuration
+
+`release-please-config.json`:
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "python",
+  "bump-minor-pre-major": true,
+  "include-component-in-tag": false,
+  "include-v-in-tag": true,
+  "pull-request-title-pattern": "chore: release ${version}",
+  "packages": {
+    ".": {
+      "package-name": "example",
+      "changelog-path": "CHANGELOG.md"
+    }
+  },
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug Fixes" },
+    { "type": "perf", "section": "Performance" },
+    { "type": "revert", "section": "Reverts" },
+    { "type": "docs", "section": "Documentation" },
+    { "type": "build", "section": "Build System", "hidden": true },
+    { "type": "ci", "section": "Continuous Integration", "hidden": true },
+    { "type": "refactor", "section": "Refactoring", "hidden": true },
+    { "type": "test", "section": "Tests", "hidden": true },
+    { "type": "chore", "section": "Miscellaneous", "hidden": true }
+  ]
+}
+```
+
+`.release-please-manifest.json` holds the current version: `{ ".": "0.1.0" }`.
+
+- Pick `release-type` for the ecosystem (`python`, `node`, `rust`, `maven`, `go`, `simple`). Use `extra-files` for any other file that carries the version, such as a lockfile entry:
+
+  ```json
+  "extra-files": [
+    { "type": "toml", "path": "uv.lock", "jsonpath": "$.package[?(@.name.value=='example')].version" }
+  ]
+  ```
+
+- `pull-request-title-pattern` keeps the release PR title valid for the PR-title check.
+- Release Please owns `CHANGELOG.md`. Do not hand-edit released entries or keep an `[Unreleased]` section.
+- Force a version with a commit footer `Release-As: 1.0.0`.
+
+## Workflow
 
 ```yaml
 name: Release
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
+    branches: [main]
+  # Recovery only: rebuild and attach the files of an existing release.
+  # It never creates a tag or a release.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to rebuild, such as v0.1.0
+        required: true
+        type: string
 
-permissions: {}
+permissions:
+  contents: read
 
-# Serialize the whole release sequence, downstream publish and deploy jobs
-# included. Ineligible CI completions (PRs, feature branches, failures) get
-# their own unique group, so they never enter or displace the release queue.
-# A newer pending release replacing an older one is safe: it contains it.
 concurrency:
-  group: >-
-    ${{ github.event.workflow_run.conclusion == 'success' &&
-        github.event.workflow_run.event == 'push' &&
-        github.event.workflow_run.head_branch == github.event.repository.default_branch &&
-        'release' || format('release-skip-{0}', github.run_id) }}
+  group: release
   cancel-in-progress: false
 
 jobs:
-  # Read-only gate: exact, case-sensitive branch match before any
-  # privileged job starts. (Expression `==` ignores case.)
-  gate:
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push'
+  release-please:
+    name: Version and changelog
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 2
-    outputs:
-      ok: ${{ steps.check.outputs.ok }}
-    steps:
-      - id: check
-        env:
-          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          if [ "$HEAD_BRANCH" = "$DEFAULT_BRANCH" ]; then ok=true; else ok=false; fi
-          echo "ok=$ok" >> "$GITHUB_OUTPUT"
-
-  release:
-    needs: gate
-    if: needs.gate.outputs.ok == 'true'
-    # Grant every scope this job needs here: a job-level map replaces the
-    # workflow-level one. Add `id-token: write` for npm provenance, and
-    # `id-token: write`, `attestations: write`, `artifact-metadata: write`
-    # for attestation, only when this job performs them.
+    timeout-minutes: 10
     permissions:
+      actions: write        # approve and dispatch checks on the release PR
       contents: write
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+      pull-requests: write
+      issues: write         # release labels
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
+      - id: release
+        uses: googleapis/release-please-action@v5
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-          fetch-depth: 0
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      # See "Checks on the release PR".
+      - name: Run required checks on the release PR
+        if: steps.release.outputs.release_created != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+            --label "autorelease: pending" --json number,headRefName --jq '.[0] // empty')
+          [ -z "$pr" ] && { echo "No open release PR"; exit 0; }
+          number=$(jq -r .number <<< "$pr"); branch=$(jq -r .headRefName <<< "$pr")
+          # A push with nothing releasable leaves the PR on an older base.
+          behind=$(gh api "repos/$GITHUB_REPOSITORY/compare/$branch...$GITHUB_SHA" --jq .ahead_by)
+          if [ "$behind" != "0" ]; then
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/pulls/$number/update-branch" --silent
+            sleep 10
+          fi
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .head.sha)
+          for attempt in $(seq 1 18); do
+            ids=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$sha" \
+              --event pull_request --status action_required --json databaseId --jq '.[].databaseId')
+            if [ -n "$ids" ]; then
+              for id in $ids; do gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/approve"; done
+              exit 0
+            fi
+            sleep 10
+          done
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
+          gh workflow run codeql.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
 
-      - name: Determine next version
-        id: version
-        uses: go-semantic-release/action@v1
+  build:
+    name: Build and verify
+    needs: release-please
+    if: >-
+      always() &&
+      (needs.release-please.outputs.release_created == 'true' ||
+       (github.event_name == 'workflow_dispatch' && inputs.tag != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - name: Choose the tag
+        id: tag
+        env:
+          CREATED: ${{ needs.release-please.outputs.tag_name }}
+          REQUESTED: ${{ inputs.tag }}
+        run: |
+          tag="${CREATED:-$REQUESTED}"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "Not a release tag: $tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          allow-initial-development-versions: true
-          dry: true
-
-      # Nothing releasable (docs, chore, ci): later steps skip and the run
-      # ends green.
-
-      # ── Validation ──────────────────────────────────────────
-      # INSERT: ecosystem-specific lint + test steps here.
-      # These must pass before any release artifacts are created.
-      # Add `if: steps.version.outputs.version != ''` to every step
-      # from here on, so non-releasable pushes skip them.
-      # ────────────────────────────────────────────────────────
-
-      - name: Validate CHANGELOG structure
-        if: steps.version.outputs.version != ''
-        run: |
-          grep -q "^## \[Unreleased\]" CHANGELOG.md || {
-            echo "::error::CHANGELOG.md missing [Unreleased] section"
-            exit 1
-          }
-
-      - name: Update CHANGELOG.md
-        if: steps.version.outputs.version != ''
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          # CHANGELOG.md MUST use LF line endings — sed fails on CRLF
-          DATE=$(date -u +%Y-%m-%d)
-          sed -i "s/^## \[Unreleased\]$/## [Unreleased]\n\n## [$VERSION] - $DATE/" CHANGELOG.md
-          grep -q "## \[$VERSION\]" CHANGELOG.md || {
-            echo "::error::CHANGELOG.md update failed — version header not found after sed"
-            exit 1
-          }
-
-      # ── Build ───────────────────────────────────────────────
-      # INSERT: ecosystem-specific build steps here.
-      # ────────────────────────────────────────────────────────
-
-      - name: Commit release changes and push tag
-        if: steps.version.outputs.version != ''
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          BRANCH: ${{ github.event.repository.default_branch }}
-          VERIFIED_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "chore(release): v$VERSION"
-          git tag "v$VERSION"
-          # The lease rejects the push if the branch moved since CI
-          # verified this commit, forward or back. Forward is safe: CI
-          # runs on every default-branch push (no paths-ignore), and its
-          # release run includes these changes. After a rollback, nothing
-          # is pushed. GITHUB_TOKEN pushes do not trigger CI, so no loop.
-          git push --atomic --force-with-lease="refs/heads/$BRANCH:$VERIFIED_SHA" \
-            origin "HEAD:refs/heads/$BRANCH" "v$VERSION"
-
-      - name: Create GitHub Release
-        if: steps.version.outputs.version != ''
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: "v${{ steps.version.outputs.version }}"
-          name: "v${{ steps.version.outputs.version }}"
-          generate_release_notes: true
-          files: |
-            dist/*
-
-      # ── Publish ─────────────────────────────────────────────
-      # INSERT: ecosystem-specific publish steps here,
-      # or use a separate job (see OIDC patterns below).
-      # ────────────────────────────────────────────────────────
-```
-
-### Trigger notes
-
-- `workflow_run` fires only from the workflow file on the default branch, and `workflows:` must match the CI workflow's `name:` exactly. The gate compares `head_branch` with the repository's default branch in shell, case-sensitively, so no branch name is hard-coded.
-- Only successful `push` runs of CI on the default branch qualify, so PR and feature-branch runs never release. CI must run on every default-branch push, with no `paths-ignore`, or a docs-only push can strand a pending release.
-- There is no manual trigger: every release comes from a CI-verified commit. To release when no `feat`/`fix` commit is pending, merge one (for example `fix: ...` for the change that warrants it).
-- Every merged `feat`/`fix` releases. To batch releases, merge less often or use a release PR tool such as Release Please; do not add a dispatch button as the gate.
-
-## Ecosystem-Specific Snippets
-
-Replace the placeholder sections in the template above with the
-appropriate snippets for your ecosystem.
-
-### Python (UV + PyPI via OIDC)
-
-```yaml
-      # ── Validation ──
-      - uses: astral-sh/setup-uv@v7
-      - run: uv sync --group dev
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run mypy src
-      - run: uv run pytest
-
-      # ── Build ──
-      - run: uv build
-        env:
-          SETUPTOOLS_SCM_PRETEND_VERSION: ${{ steps.version.outputs.version }}
-
+          ref: ${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+      # INSERT: ecosystem build, a check that the artifact version equals
+      # steps.tag.outputs.version, and a smoke test of the installed artifact.
       - uses: actions/upload-artifact@v4
         with:
           name: dist
           path: dist/
+
+  github-release:
+    name: Attest and attach
+    needs: build
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: dist
+          path: dist/
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: dist/*
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+
+  # INSERT: one publish job per registry, each `needs: build` with
+  # `if: always() && needs.build.result == 'success'` and its own permissions.
 ```
 
-PyPI publishing uses OIDC trusted publishers and runs as a separate
-job so permissions are scoped. Gate every downstream job on
-`needs.release.outputs.version`, so non-releasable pushes publish nothing:
+### Notes
+
+- `always()` lets `build` run on a recovery dispatch, where `release-please` is skipped. Each downstream job still checks `needs.build.result`.
+- Build once, from the tag, and publish those exact files. Never rebuild per registry.
+- Verify the distributable, not the source tree: install the built artifact in a clean environment and run one essential command.
+- Gate a registry job on a repository variable (for example `vars.PYPI_PUBLISH == 'true'`) when publishing must start later than tagging. It pauses publishing without editing the workflow.
+
+## Checks on the Release PR
+
+Events created with `GITHUB_TOKEN` start no workflows, so a release PR opened with it gets no required checks and cannot merge. Pick one:
+
+| Option | Setup | Trade-off |
+| --- | --- | --- |
+| Approve or dispatch (default) | The step above: approve held `pull_request` runs on the release PR's head, else `workflow_dispatch` CI and CodeQL on its branch. Needs `actions: write` and `workflow_dispatch` on those workflows | No secret. Dispatched runs report on the head commit, which satisfies required checks |
+| GitHub App token | `actions/create-github-app-token` minting a per-run token for an App installed on this repository only (Contents, Pull requests: read/write) | Normal PR events; one App to create and maintain |
+| Fine-grained PAT | `RELEASE_PLEASE_TOKEN` secret scoped to this repository | Expires; record the expiry |
+
+The `token` input above falls back to `GITHUB_TOKEN` when no secret exists, so the same workflow works for all three. A dispatched CodeQL run does not satisfy code-scanning merge protection, which evaluates PR analyses; when that gate is required, approve the held runs or use an App token.
+
+The repository must also allow Actions to create pull requests (*Settings → Actions → General → Workflow permissions*). That setting belongs to repository setup; verify it and report it when missing.
+
+## Ecosystem Build and Publish Steps
+
+These replace the `INSERT` placeholders. `VERSION` is `needs.build.outputs.version` or `steps.tag.outputs.version`. Release Please already bumps the version file for its release types, so these steps check the version rather than set it.
+
+### Python (uv, PyPI via OIDC)
 
 ```yaml
-  pypi:
-    needs: release
-    if: needs.release.outputs.version != ''
+      - uses: astral-sh/setup-uv@v8
+      - run: uv build
+      - run: uvx twine check --strict dist/*
+      - name: Version matches the tag
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: ls dist/*-"$VERSION"-*.whl
+      - name: Install the wheel and run it
+        run: |
+          uv venv .smoke && uv pip install --python .smoke dist/*.whl
+          .smoke/bin/example --version
+```
+
+```yaml
+  publish-pypi:
+    needs: build
+    if: always() && needs.build.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: pypi
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           name: dist
           path: dist/
@@ -210,284 +253,91 @@ job so permissions are scoped. Gate every downstream job on
 ### Node.js (npm)
 
 ```yaml
-      # ── Validation ──
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           registry-url: https://registry.npmjs.org
       - run: npm ci
-      - run: npm run lint
-      - run: npm test
-
-      # ── Build ──
-      - name: Set version and build
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          npm version "$VERSION" --no-git-tag-version
       - run: npm run build
-      - run: npm pack
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist
-          path: "*.tgz"
-
-      # ── Publish ──
-      # npm --provenance requires OIDC: add id-token: write to this
-      # job's permissions (workflow-level grants do not reach it).
-      - run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - run: npm pack --pack-destination dist
 ```
 
-For OIDC-based npm publishing, the job that runs `npm publish` needs
-`id-token: write` in its own `permissions` for `--provenance` to work.
-Without it, npm publish fails at runtime.
+Publish in its own job with `id-token: write` (required for `--provenance`): `npm publish dist/*.tgz --provenance --access public`, using trusted publishing or `NODE_AUTH_TOKEN`.
 
 ### Gradle (Java/Kotlin)
 
+Use `release-type: simple` or `java` with the version in `gradle.properties` as an `extra-files` entry.
+
 ```yaml
-      # ── Validation ──
       - uses: actions/setup-java@v4
         with:
           java-version: 21
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew check
-
-      # ── Build ──
-      - name: Build
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: ./gradlew build -Pversion="$VERSION"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: build-artifacts
-          path: build/libs/
+      - run: ./gradlew build
 ```
 
-For Maven Central publishing:
-
-```yaml
-      # ── Publish (Maven Central) ──
-      - name: Publish to Maven Central
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
-          MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
-          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
-          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
-        run: ./gradlew publish -Pversion="$VERSION"
-```
-
-For JetBrains Marketplace publishing:
-
-```yaml
-      # ── Publish (JetBrains Marketplace) ──
-      - name: Publish to JetBrains Marketplace
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          PUBLISH_TOKEN: ${{ secrets.JETBRAINS_TOKEN }}
-        run: ./gradlew publishPlugin -Pversion="$VERSION"
-```
+Publish with `./gradlew publish` (Maven Central) or `./gradlew publishPlugin` (JetBrains Marketplace), passing signing and registry secrets through `env:` in the publish job only.
 
 ### Go
 
 ```yaml
-      # ── Validation ──
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go vet ./...
-      - run: go test ./...
-
-      # ── Build ──
       - name: Build binaries
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.tag.outputs.version }}
         run: |
           GOOS=linux   GOARCH=amd64 go build -ldflags "-X main.version=$VERSION" -o dist/app-linux-amd64 .
           GOOS=darwin  GOARCH=arm64 go build -ldflags "-X main.version=$VERSION" -o dist/app-darwin-arm64 .
           GOOS=windows GOARCH=amd64 go build -ldflags "-X main.version=$VERSION" -o dist/app-windows-amd64.exe .
 ```
 
-Go modules are published automatically via git tags — no registry
-push step is needed. The tag push in the core template is sufficient.
+Go modules publish through the tag; no registry step.
 
 ### Rust (crates.io)
 
 ```yaml
-      # ── Validation ──
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy -- -D warnings
-      - run: cargo test
-
-      # ── Build ──
-      - name: Set version
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          # Target only the [package] section version to avoid
-          # matching dependency version lines in workspace Cargo.toml
-          sed -i '0,/^version = ".*"/s//version = "'"$VERSION"'"/' Cargo.toml
       - run: cargo build --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-binary
-          path: target/release/
-
-      # ── Publish ──
-      - run: cargo publish
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      - run: cargo package
 ```
+
+Publish with `cargo publish` in its own job, using crates.io trusted publishing where available, else `CARGO_REGISTRY_TOKEN`.
 
 ### .NET (NuGet)
 
 ```yaml
-      # ── Validation ──
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 9.x
-      - run: dotnet restore
-      - run: dotnet build --no-restore
-      - run: dotnet test --no-build
-
-      # ── Build ──
-      - name: Pack
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: >-
-          dotnet pack -c Release
-          -p:PackageVersion=$VERSION
-          -o dist/
-
-      # ── Publish ──
-      - run: >-
-          dotnet nuget push dist/*.nupkg
-          --api-key ${{ secrets.NUGET_API_KEY }}
-          --source https://api.nuget.org/v3/index.json
+      - env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: dotnet pack -c Release -p:PackageVersion=$VERSION -o dist/
 ```
+
+Publish with `dotnet nuget push dist/*.nupkg --source https://api.nuget.org/v3/index.json`, preferring NuGet trusted publishing over an API key.
 
 ### Docker
 
-```yaml
-      # ── Build and Publish ──
-      - uses: docker/setup-buildx-action@v3
+Build and push in its own job on the release tag with `docker/build-push-action`, tagging `v$VERSION` and `latest`. Use `cache-from`/`cache-to: type=gha`, and log in to GHCR with `GITHUB_TOKEN` and `packages: write`.
 
-      - uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+## Deployment
 
-      - uses: docker/build-push-action@v6
-        with:
-          push: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          tags: |
-            ${{ github.repository }}:v${{ steps.version.outputs.version }}
-            ${{ github.repository }}:latest
-```
+Deploy is a separate workflow triggered by `release: published` or `workflow_dispatch`. Use GitHub environments; add required reviewers only where the project explicitly requires them (typically production).
 
-For multi-platform images, add `platforms: linux/amd64,linux/arm64`.
-The `cache-from`/`cache-to` with `type=gha` uses GitHub Actions cache
-for Docker layer caching, typically providing 5–10× build speedups.
+## Artifact Attestation
 
-For GHCR (GitHub Container Registry):
+`actions/attest-build-provenance` signs a provenance record for each file. The attesting job needs `id-token: write` and `attestations: write`. Consumers verify with `gh attestation verify <file> --repo <owner>/<repo>`.
 
-```yaml
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-```
+## Artifact Retention
 
-## Deployment Patterns
+Set `retention-days` on uploads: 3-7 days for CI artifacts, 30-90 for release builds. Released files live on the GitHub Release, not in workflow artifacts.
 
-### Environment-Gated Deployments
-
-For projects that deploy to infrastructure (not just publish packages),
-use GitHub environments with protection rules:
-
-```yaml
-  deploy-staging:
-    needs: release
-    if: needs.release.outputs.version != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: staging
-    steps:
-      - name: Deploy to staging
-        run: echo "Deploy to staging..."
-
-  deploy-production:
-    needs: deploy-staging
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment:
-      name: production
-      url: https://example.com
-    steps:
-      - name: Deploy to production
-        run: echo "Deploy to production..."
-```
-
-Configure each environment in repository settings:
-
-- **staging** — No restrictions (auto-deploys after release)
-- **production** — Required reviewers, wait timer, deployment branch
-  restrictions (`main` only)
-
-### Multi-Registry Publishing
-
-Some projects publish to multiple registries (e.g., npm + GitHub
-Packages, or PyPI + GitHub Packages). Use separate jobs for each, all
-depending on the `release` job:
-
-```yaml
-  npm:
-    needs: release
-    if: needs.release.outputs.version != ''
-    # ... npm publish steps
-
-  github-packages:
-    needs: release
-    if: needs.release.outputs.version != ''
-    # ... GitHub Packages publish steps
-```
-
-## Tag Protection Setup
-
-Configure repository rulesets (Settings → Rules → Rulesets):
-
-1. Create a new ruleset targeting **tags** matching `v*`
-2. Under "Bypass list", add only the **GitHub Actions** actor
-3. Enable **Restrict creations** and **Restrict deletions**
-4. This ensures only the release workflow can create or delete version
-   tags
-
-## CHANGELOG.md Template
-
-New projects should start with this file:
-
-```markdown
-# Changelog
-
-All notable changes to this project will be documented in this file.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-## [Unreleased]
-```
-
-## Dependabot Configuration
-
-Keep action versions current automatically:
+## Dependabot
 
 ```yaml
 # .github/dependabot.yml
@@ -498,80 +348,27 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: "ci"
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+    cooldown:
+      default-days: 7
 ```
 
-This ensures action version updates are proposed as PRs with
-conventional commit messages (`ci(deps): bump actions/checkout from
-v4.1.0 to v4.2.0`).
+Add one entry per package ecosystem with `prefix: build` (runtime) and `prefix-development: chore`, grouped by dependency type. `ci` and `build` commits do not release; a security fix that must ship needs a `fix:` commit.
 
-## Artifact Attestation
+## Recovery
 
-Generate build provenance attestations for release artifacts using
-GitHub's official attestation action. This creates a signed,
-verifiable record of what was built, by whom, and from which source.
+| Failure | Action |
+| --- | --- |
+| Release PR missing or stale | Push any commit to the default branch, or re-run the release workflow's latest push run |
+| Release PR has no checks | Re-run the release job; check `actions: write` and `workflow_dispatch` on CI |
+| Tagged, but build or attach failed | Fix on the default branch, then `gh workflow run release.yml -f tag=vX.Y.Z` |
+| Registry publish failed | Re-run the failed publish job, or dispatch recovery for the tag. Registries reject duplicate versions, so a partial publish needs a new patch release |
 
-```yaml
-      - name: Attest build provenance
-        uses: actions/attest@v4
-        with:
-          subject-path: dist/*
-```
+Version tags are immutable. Never delete or move a published tag.
 
-Requires `attestations: write`, `artifact-metadata: write`, and
-`id-token: write` in the attesting job's own `permissions`. Consumers verify with
-`gh attestation verify`.
+## Tag Protection
 
-## Artifact Retention
-
-Set explicit retention periods on uploaded artifacts to control storage
-costs:
-
-```yaml
-      - uses: actions/upload-artifact@v4
-        with:
-          name: dist
-          path: dist/
-          retention-days: 7
-```
-
-Use short retention (3–7 days) for CI build artifacts and longer
-retention (30–90 days) for release artifacts. The repository default is
-90 days.
-
-## Release Failure Recovery
-
-If the release workflow fails mid-execution:
-
-1. **Failed before tag push** — Safe to re-run. No state has been
-   published externally.
-2. **Failed after tag push but before GitHub Release** — Delete the
-   orphan tag (`git push --delete origin v1.2.3`) and re-run.
-3. **Failed after GitHub Release but before publish** — Delete the
-   GitHub Release and tag, then re-run. Alternatively, manually publish
-   the artifacts from the release.
-4. **Failed during publish** — The tag and release exist. Manually push
-   to the registry using the artifacts from the GitHub Release, or
-   re-run only the publish job if the workflow supports it.
-
-Design release workflows to be idempotent where possible: check whether
-the tag already exists before creating it, and check whether the package
-version already exists before publishing.
-
-## Branch Protection Considerations
-
-The release workflow pushes commits and tags directly to the default
-branch. This conflicts with branch protection rules that require PR
-reviews or status checks.
-
-Options:
-
-1. **Ruleset bypass** — Add the `github-actions[bot]` actor to the
-   bypass list in repository rulesets (preferred).
-2. **GitHub App token** — Use a GitHub App installation token
-   (`actions/create-github-app-token@v1`) with bypass permissions
-   instead of `GITHUB_TOKEN`.
-3. **Deploy key** — Use a deploy key with write access (least
-   preferred; no audit trail per-workflow).
-
-Document the chosen approach in the repository's contributing guide.
+Create a tag ruleset for `v*` with *Restrict updates* and *Restrict deletions*. Release Please creates tags through the API with the workflow token; if *Restrict creations* is also set, add the token's actor (GitHub Actions or the App) to the bypass list.

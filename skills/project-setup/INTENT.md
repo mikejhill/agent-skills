@@ -8,6 +8,7 @@ Build the smallest maintainable project that its users can discover, run, test, 
 2. Every change, including the owner's, integrates through a reviewable proposal with verified quality and security evidence.
 3. Releases are automated from verified source and artifacts, with least-privilege identities.
 4. No policy change happens without the user's explicit authorization.
+5. Every new project meets the same minimum baseline through a repeatable sequence: philosophy, name and brand, repository, implementation, verification, workflows and release.
 
 ## Requirements
 
@@ -27,3 +28,4 @@ Build the smallest maintainable project that its users can discover, run, test, 
 - 2026-11 (PR #8): GitHub Actions workflows may open release PRs; setup configures this instead of opening bot PRs by hand.
 - 2026-11-22: [agent] Migrated to the `skill-development` standard: clearer description, a reference index, README and INTENT. No rule changes.
 - 2026-11-22: [agent] Removed named references to other skills and instruction files; adjacent concerns are now described by capability ("any ... standards the user has") so the skill stands alone.
+- 2026-11-28: [operator] "I would like to ensure that all created projects meet a certain minimum baseline." Layers named: repository structure (common Markdown files, permissions, constraints, CodeQL), workflows, releases (Release Please, agents release autonomously with low friction), verification, per-language patterns, design methodology, branding, documentation (`docs/`, visuals, GitHub Pages). Added the New Project Sequence (mirrors the owner's project prompts) and a Baseline table taken from the owner's recent projects; workflow-opened PR guidance now covers starting checks by dispatch without a secret.
