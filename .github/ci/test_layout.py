@@ -199,9 +199,9 @@ def test_apply_to_parses_yaml(tmp_path: Path) -> None:
     f.write_text('\ufeff---\napplyTo: "**"\n---\n', encoding="utf-8")
     assert apply_to(f) == "**"
     for text in ('  ---\napplyTo: "**"\n  ---\n', '---\u00a0\napplyTo: "**"\n---\n', '---\rapplyTo: "**"\r---\r'):
-        f.write_text(text, encoding="utf-8", newline="")
+        f.write_bytes(text.encode("utf-8"))
         assert apply_to(f) is None
-    f.write_text('---\r\napplyTo: "**"\r\n---\r\n', encoding="utf-8", newline="")
+    f.write_bytes(b'---\r\napplyTo: "**"\r\n---\r\n')
     assert apply_to(f) == "**"
     f.write_text("---\napplyTo: **\n---\n", encoding="utf-8")
     with pytest.raises(yaml.YAMLError):
