@@ -1,0 +1,45 @@
+"""Every action ref in a skill doc matches the trusted-actions table."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+_spec = importlib.util.spec_from_file_location("check_action_pins", Path(__file__).with_name("check_action_pins.py"))
+pins = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(pins)
+
+
+def test_table_has_pins():
+    table = pins.table_pins()
+    assert table.get("actions/checkout", "").startswith("v")
+    assert len(table) > 20
+
+
+def test_every_doc_pin_matches_the_table():
+    table = pins.table_pins()
+    drift = [
+        f"{path.relative_to(pins.REPO)}:{line}: {action}@{ref} (table: {table.get(action, 'no entry')})"
+        for path, line, action, ref in pins.doc_pins()
+        if table.get(action) != ref
+    ]
+    assert not drift, "Pins differ from actions.md:\n" + "\n".join(drift)
+
+
+@pytest.mark.parametrize(
+    ("pin", "tags", "expected"),
+    [
+        ("v7", ["v6", "v7", "v7.0.1", "v6.0.0"], (False, "v7")),
+        ("v6", ["v6", "v7", "v7.0.1"], (True, "v7")),
+        # No floating tag for the newest major: recommend the exact release.
+        ("v7", ["v7", "v7.6.0", "v10.4.0", "v10.3.3"], (True, "v10.4.0")),
+        ("v10.3.3", ["v10.4.0", "v10.3.3"], (True, "v10.4.0")),
+        ("v10.4.0", ["v10.4.0", "v11.0.0-rc.1"], (False, "v10.4.0")),
+        ("v2", ["v2", "v2.9.3", "latest"], (False, "v2")),
+        ("v1", ["nightly"], (False, "v1")),
+    ],
+)
+def test_verdict(pin, tags, expected):
+    assert pins.verdict(pin, tags) == expected

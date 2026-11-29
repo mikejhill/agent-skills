@@ -48,7 +48,7 @@ If no installed standard defines a project baseline, ask the user for one, or fo
 - Public interfaces stay compatible: exported APIs, CLI flags and output, configuration keys, file formats, exit codes, environment variables, and documented defaults. Internals are free to change.
 - A standard that would require a breaking change, such as a renamed package or a new minimum runtime, needs a product decision. List it and skip it.
 - Never edit a characterization test's expected values, skip, delete, or loosen a test to get green. If a test fails, the change is wrong, or the test pinned something that was not behavior; say which in the pull request.
-- Where a mutation-testing tool exists or the standards require one, run it on the modules you will change after adding characterization tests and before changing production code. Rerun it with the same configuration afterwards. A rewrite changes the set of mutants, so a lower score is a reason to inspect the new survivors; it is a regression only when a survivor shows an observable change no test catches.
+- Where a mutation-testing tool exists or the standards require one, run it on the modules you will change after adding characterization tests and before changing production code. Rerun it with the same configuration afterwards. If the tool cannot run on this machine (some are POSIX-only), run the project's mutation workflow on the branch before merging instead of after. A rewrite changes the set of mutants, so a lower score is a reason to inspect the new survivors; it is a regression only when a survivor shows an observable change no test catches.
 
 ## Skip rules
 

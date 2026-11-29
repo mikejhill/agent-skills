@@ -52,7 +52,7 @@ results is operationally equivalent to one that never ran tests.
 
 ## Build Scans (Gradle)
 
-`gradle/actions/setup-gradle@v4` links build scans in workflow output
+`gradle/actions/setup-gradle@v6` links build scans in workflow output
 automatically. Add `--scan` to Gradle commands for public URLs.
 
 ## Annotations

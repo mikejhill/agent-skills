@@ -96,7 +96,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      actions: write        # approve and dispatch checks on the release PR
+      actions: write        # fallback only: approve or dispatch the release PR's checks
       contents: write
       pull-requests: write
       issues: write         # release labels
@@ -104,20 +104,27 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
+      # Default identity: a GitHub App (see "Checks on the Release PR").
+      - id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       - id: release
         uses: googleapis/release-please-action@v5
         with:
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          token: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-      # See "Checks on the Release PR".
       # Runs even when this push also created a release: one invocation can
       # release and open the next release PR.
-      - name: Run required checks on the release PR
+      - name: Find the release PR and bring it up to date
+        id: pr
         env:
           GH_TOKEN: ${{ github.token }}
           # Same identity that opened the PR, so a branch update keeps PR events.
-          PR_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          PR_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           CREATED_PR: ${{ steps.release.outputs.pr }}
           BASE: ${{ github.event.repository.default_branch }}
         run: |
@@ -137,12 +144,24 @@ jobs:
             GH_TOKEN=$PR_TOKEN gh api -X PUT "repos/$repo/pulls/$number/update-branch" --silent
             sleep 15
           fi
-          sha=$(gh api "repos/$repo/pulls/$number" --jq .head.sha)
+          { echo "number=$number"; echo "branch=$branch"; } >> "$GITHUB_OUTPUT"
+      # Fallback for GITHUB_TOKEN only: its PR events start no workflows.
+      - name: Run required checks on the release PR
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOT_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          BRANCH: ${{ steps.pr.outputs.branch }}
+        run: |
+          [ -n "$BOT_TOKEN" ] && { echo "PR events from the App or PAT start the checks"; exit 0; }
+          repo=$GITHUB_REPOSITORY
+          sha=$(gh api "repos/$repo/pulls/$NUMBER" --jq .head.sha)
           for wf in $REQUIRED_WORKFLOWS; do
             started=false
             for _ in $(seq 1 12); do
               runs=$(gh run list --repo "$repo" --workflow "$wf" --commit "$sha" \
-                --json databaseId,status,conclusion,headBranch --jq "[.[] | select(.headBranch == \"$branch\")]")
+                --json databaseId,status,conclusion,headBranch --jq "[.[] | select(.headBranch == \"$BRANCH\")]")
               # A held run reports action_required as its conclusion.
               held=$(jq -r '.[] | select(.conclusion == "action_required" or .status == "action_required") | .databaseId' <<< "$runs")
               rejected=false
@@ -154,9 +173,21 @@ jobs:
               sleep 10
             done
             if [ "$started" = false ]; then
-              gh workflow run "$wf" --repo "$repo" --ref "$branch"
+              gh workflow run "$wf" --repo "$repo" --ref "$BRANCH"
             fi
           done
+      # Opt-in: the release PR merges itself once its required checks pass.
+      # Needs the App or PAT: a merge made with GITHUB_TOKEN would not start
+      # this workflow, so nothing would build the release.
+      - name: Arm auto-merge on the release PR
+        if: steps.pr.outputs.number != '' && vars.RELEASE_AUTO_MERGE == 'true'
+        env:
+          BOT_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          [ -z "$BOT_TOKEN" ] && { echo "::warning::RELEASE_AUTO_MERGE needs the release App or PAT"; exit 0; }
+          # Use the repository's merge method (squash or rebase for linear history).
+          GH_TOKEN=$BOT_TOKEN gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash
 
   build:
     name: Build and verify
@@ -196,7 +227,7 @@ jobs:
             echo "deferred=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.tag.outputs.deferred != 'true'
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.tag.outputs.sha }}
           persist-credentials: false
@@ -204,7 +235,7 @@ jobs:
       # version equals steps.tag.outputs.version, and a smoke test of the
       # installed artifact. Give each step `if: steps.tag.outputs.deferred != 'true'`.
       - if: steps.tag.outputs.deferred != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-files
           path: release-files/
@@ -226,11 +257,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.build.outputs.tag }}
         run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: release-files
           path: release-files/
-      - uses: actions/attest-build-provenance@v3
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: release-files/*
       - name: Attach files, keeping any already attached
@@ -276,19 +307,24 @@ jobs:
 
 ## Checks on the Release PR
 
-Events created with `GITHUB_TOKEN` start no workflows, so a release PR opened with it gets no required checks and cannot merge. Pick one:
+Events created with `GITHUB_TOKEN` start no workflows, so a release PR opened with it gets no required checks, and a merge made with it does not start the release run. The workflow picks the first identity configured:
 
-| Option | Setup | Trade-off |
+| Identity | Setup | Result |
 | --- | --- | --- |
-| Approve or dispatch | The step above: for each required workflow, approve its held runs on the release PR's head; if it has none or approval is refused, `workflow_dispatch` it on the PR branch. Needs `actions: write` and `workflow_dispatch` on those workflows | No secret. Works when every required check accepts `workflow_dispatch` |
-| GitHub App token (preferred) | `actions/create-github-app-token` minting a per-run token for an App installed on this repository only (Contents, Pull requests: read/write) | Normal PR events, so every check runs, including PR-title and code-scanning gates; also the only identity that can bypass a tag creation rule; one App to create and maintain |
-| Fine-grained PAT | `RELEASE_PLEASE_TOKEN` secret scoped to this repository | Normal PR events; expires, so record the expiry |
+| GitHub App token (default) | Variable `RELEASE_APP_CLIENT_ID` and secret `RELEASE_APP_PRIVATE_KEY` for an App installed on this repository (Contents, Pull requests: read/write). One App can serve all of an owner's repositories | Normal PR events: every check starts at once, including PR-title and code-scanning gates. Can arm auto-merge. The only identity that can bypass a tag creation rule |
+| Fine-grained PAT | `RELEASE_PLEASE_TOKEN` secret scoped to this repository | Normal PR events and auto-merge; expires, so record the expiry |
+| `GITHUB_TOKEN` (fallback) | Nothing | The step above approves held runs or dispatches each required workflow on the PR branch: slower, needs `actions: write` and `workflow_dispatch` on those workflows, cannot satisfy PR-title or code-scanning gates, no auto-merge |
 
-- The `token` input falls back to `GITHUB_TOKEN` when no secret exists, so the same workflow serves all three. With a token, normal runs exist and the step dispatches nothing.
+- Installing the App and storing its key are credential changes for the user. Until they are done the fallback keeps releases working, so set up the workflow first and report the missing App.
 - List every required workflow in `REQUIRED_WORKFLOWS`. The approve endpoint is meant for fork PRs and may be refused for a same-repository PR; the step then dispatches.
-- A check that needs the PR payload (such as a PR-title check) cannot be dispatched, and dispatched CodeQL does not satisfy code-scanning merge protection. When either is required, use an App token.
-- After the step, confirm on the release PR that every required check reported. Missing checks block the merge; report them rather than bypassing.
-- The repository must also allow Actions to create pull requests (*Settings → Actions → General → Workflow permissions*). That setting belongs to repository setup; verify it and report it when missing.
+- After the run, confirm on the release PR that every required check reported. Missing checks block the merge; report them rather than bypassing.
+- The repository must also allow Actions to create pull requests (*Settings → Actions → General → Workflow permissions*) for the fallback. That setting belongs to repository setup; verify it and report it when missing.
+
+## Release Latency
+
+- **Identity.** The App token removes the fallback's polling and dispatched duplicate runs.
+- **Auto-merge.** With `vars.RELEASE_AUTO_MERGE == 'true'` and an App or PAT, the release job arms auto-merge on its PR, so every releasable change ships once checks pass instead of when someone notices the release PR. Pushes that land before the checks finish still batch into the same release. The repository must allow auto-merge. Leave the variable unset where a person decides when to release.
+- **Parallel native builds.** Go and Python build every target from one Linux runner; keep those in `build`. When targets need native runners (Windows or macOS installers, Rust targets without cross-compilation), keep tag resolution in `build` and add a matrix job that needs it, checks out `needs.build.outputs.sha`, and uploads `release-files-<target>`. `github-release` then needs both and downloads with `pattern: release-files*` and `merge-multiple: true`. Legs run in parallel, so the build takes as long as the slowest target, not the sum.
 
 ## Ecosystem Build and Publish Steps
 
@@ -297,7 +333,7 @@ These replace the `INSERT` placeholders. Each build stages only the release deli
 ### Python (uv, PyPI via OIDC)
 
 ```yaml
-      - uses: astral-sh/setup-uv@v8
+      - uses: astral-sh/setup-uv@v10.4.0
       - run: uv build --out-dir release-files
       - run: uvx twine check --strict release-files/*
       - name: Version matches the tag
@@ -329,7 +365,7 @@ These replace the `INSERT` placeholders. Each build stages only the release deli
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: release-files
           path: dist/
@@ -339,7 +375,7 @@ These replace the `INSERT` placeholders. Each build stages only the release deli
 ### Node.js (npm)
 
 ```yaml
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -364,11 +400,11 @@ Publish in its own job with `id-token: write` (required for `--provenance`): `np
 Use `release-type: simple` or `java` with the version in `gradle.properties` as an `extra-files` entry.
 
 ```yaml
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           java-version: 21
           distribution: temurin
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew build
       - run: mkdir -p release-files && cp build/libs/*.jar release-files/
       - name: Version matches and the jar runs
@@ -382,7 +418,7 @@ Use `release-type: simple` or `java` with the version in `gradle.properties` as 
 ### Go
 
 ```yaml
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: Build binaries
@@ -417,7 +453,7 @@ Run the binary for the runner's platform with `--version` and compare it with `V
 ### .NET (NuGet)
 
 ```yaml
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 9.x
       - env:

@@ -59,7 +59,7 @@ Pin to major version tags for readability, or full commit SHAs for
 maximum security in release workflows:
 
 ```yaml
-uses: actions/checkout@v6                                              # Major tag
+uses: actions/checkout@v7                                              # Major tag
 uses: actions/checkout@<full-commit-sha>                               # SHA pin
 ```
 

@@ -1,0 +1,69 @@
+name: Action pins
+
+# Weekly: compare the trusted-actions table with each action's newest release and keep
+# one issue open while any pin is stale. Dependabot cannot update refs inside Markdown.
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: action-pins
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check action pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Compare pins with the latest releases
+        id: pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set +e; python .github/ci/check_action_pins.py --online --report pins.md; code=$?; set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          cat pins.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Open, update, or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.pins.outputs.code }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          label=action-pins
+          gh label create "$label" --repo "$GITHUB_REPOSITORY" --color FBCA04 2>/dev/null || true
+          gh label create agent-ready --repo "$GITHUB_REPOSITORY" --color 0E8A16 2>/dev/null || true
+          n=$(gh issue list --repo "$GITHUB_REPOSITORY" --label "$label" --state open --json number --jq '.[0].number // empty')
+          case "$CODE" in
+            0)
+              [ -n "$n" ] && gh issue close "$n" --repo "$GITHUB_REPOSITORY" --comment "All pins current. Run: $RUN_URL"
+              exit 0 ;;
+            1|2)
+              body="$(cat pins.md)
+
+          Run: $RUN_URL"
+              if [ -n "$n" ]; then
+                gh issue edit "$n" --repo "$GITHUB_REPOSITORY" --body "$body"
+                gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body "Still open. Run: $RUN_URL"
+              else
+                gh issue create --repo "$GITHUB_REPOSITORY" --label "$label" --label agent-ready \
+                  --title "Stale action pins in skill docs" --body "$body"
+              fi
+              # An incomplete check is a failure of this job, not a clean result.
+              [ "$CODE" = 2 ] && exit 1
+              exit 0 ;;
+            *) echo "::error::Pin check crashed (exit $CODE)"; exit 1 ;;
+          esac

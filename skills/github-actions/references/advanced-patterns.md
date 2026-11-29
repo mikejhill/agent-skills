@@ -41,8 +41,8 @@ jobs:
       run:
         working-directory: ${{ inputs.working-directory }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ inputs.node-version }}
           cache: npm
@@ -56,8 +56,8 @@ jobs:
       run:
         working-directory: ${{ inputs.working-directory }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ inputs.node-version }}
           cache: npm
@@ -116,7 +116,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@v7
       with:
         node-version: ${{ inputs.node-version }}
         cache: npm
@@ -130,7 +130,7 @@ Usage in a workflow:
 
 ```yaml
 steps:
-  - uses: actions/checkout@v6
+  - uses: actions/checkout@v7
   - uses: ./.github/actions/setup-and-build
     with:
       node-version: "22"
@@ -187,7 +187,7 @@ This means:
 ### Workarounds
 
 1. **GitHub App installation token** — Use
-   `actions/create-github-app-token@v1` to generate a token from a
+   `actions/create-github-app-token@v3` to generate a token from a
    GitHub App. Events created with this token DO trigger other
    workflows.
 2. **Fine-grained PAT** — Use a personal access token with minimum
@@ -260,7 +260,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Download artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -336,7 +336,7 @@ jobs:
     outputs:
       packages: ${{ steps.find.outputs.packages }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - id: find
         run: |
           PACKAGES=$(ls -d packages/*/  | jq -R -s -c 'split("\n") | map(select(length > 0))')
@@ -349,43 +349,51 @@ jobs:
       matrix:
         package: ${{ fromJSON(needs.discover.outputs.packages) }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: npm test --prefix "${{ matrix.package }}"
 ```
 
-## Monorepo Path Filtering
+## Path-Aware Jobs
 
-For monorepos, use `dorny/paths-filter@v3` or the built-in `paths`
-filter to run only relevant jobs:
+Workflow-level `paths` or `paths-ignore` filters stop the whole workflow, so its required check never reports. Filter inside the workflow instead: a `changes` job decides, heavy jobs skip, and `ci-pass` still reports because skipped counts as passed.
 
 ```yaml
 jobs:
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read   # paths-filter reads the PR's file list from the API
     outputs:
-      frontend: ${{ steps.filter.outputs.frontend }}
-      backend: ${{ steps.filter.outputs.backend }}
+      # Anything but a pull request runs everything.
+      code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: dorny/paths-filter@v3
-        id: filter
+      - id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v4
         with:
+          predicate-quantifier: every   # a file counts only if it matches every rule
           filters: |
-            frontend:
-              - 'frontend/**'
-            backend:
-              - 'backend/**'
+            code:
+              - '**'
+              - '!**/*.md'
+              - '!docs/**'
 
-  frontend-ci:
+  test:
     needs: changes
-    if: needs.changes.outputs.frontend == 'true'
-    # ... frontend CI jobs
+    if: needs.changes.outputs.code == 'true'
+    # ...
 
-  backend-ci:
-    needs: changes
-    if: needs.changes.outputs.backend == 'true'
-    # ... backend CI jobs
+  ci-pass:
+    if: always()
+    needs: [changes, lint, test, build]
+    # ... fails on any result other than success or skipped
 ```
+
+- Filter only on `pull_request`. Default-branch pushes and merge groups run every job, so the default branch keeps full results and warm caches.
+- Keep cheap checks that docs changes can break (Markdown lint, link checks, PR title) unfiltered.
+- `changes` is in `ci-pass`'s `needs`, so a failed filter fails CI instead of silently skipping tests.
+- For monorepos, add one filter per package (`frontend: ['frontend/**']`) and gate each package's jobs on its output.
 
 ## Retry Strategies
 
@@ -394,7 +402,7 @@ retry logic:
 
 ```yaml
 - name: Publish with retry
-  uses: nick-fields/retry@v3
+  uses: nick-fields/retry@v4
   with:
     timeout_minutes: 5
     max_attempts: 3

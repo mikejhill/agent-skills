@@ -20,7 +20,7 @@ Run these phases in order. Each phase follows any standards the user has for its
 3. **Repository.** The baseline below, created with the repository and verified on the host.
 4. **Implementation.** Follow the language standards and any language-agnostic architecture standards the user has.
 5. **Verification.** Lint, type checks, and every relevant test suite (unit, integration, end to end, performance, UX), plus SAST and dependency audit. Mutation testing runs on a schedule.
-6. **Workflows and release.** CI, security analysis, mutation schedule, and automated releases that agents can complete without manual steps, matching the owner's sibling projects.
+6. **Workflows and release.** CI, security analysis, mutation schedule, and automated releases that agents can complete without manual steps, matching the owner's sibling projects. Ask the user to install their release GitHub App on the repository and store its credentials; that is the one step an agent cannot do for them.
 
 Inspect two or three recent sibling projects first when the user has them, and copy their current patterns over older ones.
 
@@ -30,8 +30,8 @@ Inspect two or three recent sibling projects first when the user has them, and c
 | --- | --- |
 | Root files | `README.md` (logo, badges, one-line purpose, quick start), `LICENSE`, `CHANGELOG.md` (generated), `CONTRIBUTING.md`, `SECURITY.md`, `.gitignore`, `.editorconfig` where useful |
 | Documentation | `docs/design/philosophy.md`, `docs/design/ux-contract.md` (user-facing tools), `docs/architecture.md` or the architecture section of the philosophy, `docs/testing.md`, `docs/releasing.md`, `docs/brand/`, `docs/decisions/` |
-| Host | Default branch protected by PR-only rules, required CI and security checks, linear history; Actions may open PRs; private vulnerability reporting, secret scanning, and push protection on |
-| Automation | CI with one aggregate required check, PR-title check, CodeQL, scheduled mutation testing that opens issues, Dependabot with grouping and cooldown, release-PR-based releases with provenance |
+| Host | Default branch protected by PR-only rules, required CI and security checks (not strict), linear history, auto-merge allowed; Actions may open PRs; release GitHub App installed; private vulnerability reporting, secret scanning, and push protection on |
+| Automation | CI with one aggregate required check and path-aware jobs, PR-title check, CodeQL, mutation testing (advisory on PR diffs, scheduled full runs that open issues for agents and ratchet the floor), Dependabot with grouping and cooldown, release-PR-based releases with provenance |
 | Quality | Formatter, strict linter and type checker, coverage floor, diff coverage on PRs, every suite documented with its command |
 
 Skip rows that do not apply, and say which were skipped and why.
@@ -57,7 +57,8 @@ Skip rows that do not apply, and say which were skipped and why.
 
 - Make core tests deterministic, isolated, and reproducible through the same documented commands locally and in CI. Pin the necessary runtime and dependency inputs.
 - Cover observable behavior, error paths, and meaningful boundaries. Use integration tests at real boundaries; keep mocks from becoming the behavior being tested.
-- Separate fast PR feedback from expensive analysis. Run mutation testing asynchronously on the default branch, without making it an eager PR gate.
+- Separate fast PR feedback from expensive analysis. Run full mutation testing asynchronously on the default branch, never as a merge or release gate; an advisory run on the PR's changed lines is welcome.
+- Close the loop without blocking: a below-floor score becomes a self-contained work item (survivors listed, labelled for agents) that gets worked like any other issue, and the floor only rises, automatically by PR when the score clears it by a margin. Lowering it is a deliberate, labelled change.
 - Compare a complete, valid mutation score with the configured required threshold. Create or update a durable score finding only when the score is **below** that threshold. Equality passes. Passing survivors remain in reports. Deduplicate findings and retain run/commit evidence.
 - Treat crashed, incomplete, missing, or invalid mutation results as separate execution failures. Never infer a passing score or classify them as score findings. If the threshold is undefined, report the configuration gap instead of inventing one.
 - Version released behavior consistently and record user-visible changes. Identify the source revision, build inputs, and produced artifacts.

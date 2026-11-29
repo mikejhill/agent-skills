@@ -1,6 +1,8 @@
 # Trusted actions
 
-Pins below were current when written. Check each with `gh api repos/<owner>/<repo>/releases/latest --jq .tag_name` before use.
+This table is the single source for pins: every example in this skill uses the same ref. Pins were current when written; check each with `gh api repos/<owner>/<repo>/releases/latest --jq .tag_name` before use.
+
+Pin the floating major tag (`@v7`) where the publisher maintains one. Some publishers stop moving major tags (`astral-sh/setup-uv` has none after `v7`); pin those to the exact release (`@v10.4.0`) and confirm the tag exists with `git ls-remote --tags https://github.com/<owner>/<repo> <tag>`.
 
 ## Selection Criteria
 
@@ -16,33 +18,36 @@ Only use actions that meet ALL of these requirements:
 
 | Purpose          | Action                                          |
 | ---------------- | ----------------------------------------------- |
-| Checkout         | `actions/checkout@v6`                           |
+| Checkout         | `actions/checkout@v7`                           |
 | Artifacts        | `actions/upload-artifact@v7`                    |
 | Artifacts        | `actions/download-artifact@v8`                  |
 | Attestation      | `actions/attest@v4`                             |
-| Cache            | `actions/cache@v4`                              |
-| Java             | `actions/setup-java@v4`                         |
-| Node.js          | `actions/setup-node@v4`                         |
-| Python           | `actions/setup-python@v5`                       |
-| Go               | `actions/setup-go@v5`                           |
-| .NET             | `actions/setup-dotnet@v4`                       |
-| Gradle           | `gradle/actions/setup-gradle@v4`                |
-| UV (Python)      | `astral-sh/setup-uv@v8.1.0`                     |
+| Cache            | `actions/cache@v6`                              |
+| Java             | `actions/setup-java@v6`                         |
+| Node.js          | `actions/setup-node@v7`                         |
+| Python           | `actions/setup-python@v7`                       |
+| Go               | `actions/setup-go@v7`                           |
+| .NET             | `actions/setup-dotnet@v6`                       |
+| Gradle           | `gradle/actions/setup-gradle@v6`                |
+| UV (Python)      | `astral-sh/setup-uv@v10.4.0` (exact; no major tag) |
 | Rust toolchain   | `dtolnay/rust-toolchain@stable`                 |
 | Rust cache       | `Swatinem/rust-cache@v2`                        |
-| Go lint          | `golangci/golangci-lint-action@v6`              |
+| Path filter      | `dorny/paths-filter@v4`                         |
+| Retry            | `nick-fields/retry@v4`                          |
+| Go lint          | `golangci/golangci-lint-action@v9`              |
 | GitHub Release   | `softprops/action-gh-release@v3`                |
-| Docker buildx    | `docker/setup-buildx-action@v3`                 |
-| Docker build     | `docker/build-push-action@v6`                   |
-| Docker login     | `docker/login-action@v3`                        |
+| Docker buildx    | `docker/setup-buildx-action@v4`                 |
+| Docker build     | `docker/build-push-action@v7`                   |
+| Docker login     | `docker/login-action@v4`                        |
 | PyPI publish     | `pypa/gh-action-pypi-publish@release/v1`        |
 | Test reporter    | `dorny/test-reporter@v3`                        |
 | JUnit reporter   | `mikepenz/action-junit-report@v6`               |
 | PR title lint    | `amannn/action-semantic-pull-request@v6`        |
 | Release PR       | `googleapis/release-please-action@v5`           |
-| Provenance       | `actions/attest-build-provenance@v3`            |
+| GitHub App token | `actions/create-github-app-token@v3`            |
+| Provenance       | `actions/attest-build-provenance@v4`            |
 | CodeQL           | `github/codeql-action/init@v4`, `/analyze@v4`   |
-| Markdown lint    | `DavidAnson/markdownlint-cli2-action@v23`       |
+| Markdown lint    | `DavidAnson/markdownlint-cli2-action@v25`       |
 
 The table above reflects current latest major versions. Action versions
 move; see [Action Version Currency](security.md#action-version-currency) for how to
