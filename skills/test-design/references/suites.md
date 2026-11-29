@@ -11,7 +11,7 @@ Pick the suites a project needs by risk. Keep each in its own folder or marker s
 | Contract | A boundary matches its schema or the other side's expectations | Validate against the published schema or recorded consumer contract |
 | Performance | Budgets for hot paths and whole operations | Named budgets with headroom; run without coverage tracing; fail on regression, not on noise |
 | UX | Each promised user-facing behavior, by ID | One or more tests per promise; drive real widgets or terminal output; capture screenshots in each theme |
-| Mutation | The suite notices small code changes | Scheduled, never a PR gate; track the score against a floor; fix survivors retroactively |
+| Mutation | The suite notices small code changes | Scheduled full run, optional advisory run on changed lines, never a gate; track the score against a floor that only rises; fix survivors retroactively |
 
 - Map each user-facing promise to the test that proves it, in a table in the project's docs. A promise without a test is not a promise.
 - Document every suite with its folder, where it runs, and the command that runs it. One command runs everything except slow budgets and mutation.

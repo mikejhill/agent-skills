@@ -102,8 +102,11 @@ Without SkillSinc, copy a skill folder into your harness's skills directory (for
 | Code lint | Python (ruff), shell (shellcheck), PowerShell (PSScriptAnalyzer), YAML (yamllint), and workflows (actionlint) |
 | Markdown lint | markdownlint-cli2 with [.markdownlint-cli2.jsonc](.markdownlint-cli2.jsonc) |
 | Tests | Layout checks for `harnesses/` and always-on instruction scope, skill unit tests and script smoke tests on Linux (Python 3.9 and latest), Windows, and macOS |
+| Action pins | Every `owner/repo@vN` in a skill doc matches the trusted-actions table (`skills/github-actions/references/actions.md`) |
 | Language coverage | Fails when a skill adds a script in a language no job lints or tests (for example Go or TypeScript); add a job for it first |
 | PR title | Conventional Commits |
+
+A weekly [Action pins](.github/workflows/action-pins.yml) workflow compares that table with each action's newest release and keeps one `action-pins` issue open while any pin is stale.
 
 Run them locally from the repository root (needs Python 3.11+, Node.js, and PowerShell 7):
 

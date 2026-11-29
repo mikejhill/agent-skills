@@ -24,7 +24,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 | CI | `ci.yml` | `push` to default branch, `pull_request`, `merge_group` | Validate. Never publishes. |
 | Release | `release.yml` | Default-branch `push`; `workflow_dispatch` from a release tag for recovery only | Release PR; on its merge, build from the tag, attest, publish |
 | CodeQL | `codeql.yml` | `pull_request`, default-branch `push`, weekly | Security gate |
-| Mutation | `mutation.yml` | Weekly `schedule`, `workflow_dispatch`. Never on PRs | Score; open or close alert issues |
+| Mutation | `mutation.yml`; `mutation-pr.yml` | Weekly `schedule`, `workflow_dispatch`; `pull_request` for the diff run, never required | Score against `.mutation-floor`; open `agent-ready` issues; raise the floor by PR; annotate PR survivors |
 | Deploy (optional) | `deploy.yml` | `workflow_dispatch` from the release workflow's final job | Promote a release to an environment |
 
 ## CI rules
@@ -32,18 +32,18 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 - Parallel jobs, no `needs` without a real dependency: commit lint (PRs only), lint, test, build (no publish). Add a `ci-pass` aggregator job as the single required check ([advanced-patterns.md](references/advanced-patterns.md)).
 - Explicit top-level `permissions` (CI: `contents: read`, `checks: write`, `pull-requests: read`).
 - `concurrency` with `group: ci-${{ github.ref }}` and `cancel-in-progress: true`. Releases use `cancel-in-progress: false`.
-- No `paths-ignore` in CI. On `pull_request` it blocks required checks.
+- No `paths` or `paths-ignore` triggers in CI: a workflow that never starts leaves its required check pending. To spare docs-only PRs the heavy jobs, gate those jobs on a `changes` job instead; `ci-pass` still reports and counts skipped as passed. Filter only on `pull_request`; default-branch pushes and merge groups run everything ([advanced-patterns.md](references/advanced-patterns.md#path-aware-jobs)).
 - Add `workflow_dispatch` to every required workflow that can run without a PR payload, so the release workflow can start it on its PR.
-- Keep slow signals off the PR path. Mutation testing runs on a schedule and reports through issues ([verification-workflows.md](references/verification-workflows.md)).
+- Keep slow signals off the merge path. Mutation testing never blocks: a diff run annotates PRs, a weekly full run opens issues for agents and ratchets the floor, and a small required check only stops the floor from dropping silently ([verification-workflows.md](references/verification-workflows.md)).
 - `timeout-minutes` on every job, at 2-3 times the expected duration.
 - Linux runners unless the project needs another OS (Windows costs 2x, macOS 10x).
 - Matrices use `fail-fast: false`, only supported combinations, and descriptive job names. Collect coverage on one leg and enforce the threshold with the ecosystem tool.
-- Use setup actions' built-in caching before manual `actions/cache`.
+- Use setup actions' built-in caching before manual `actions/cache`. Restore caches on every run, but save them only from the default branch: PR caches are rarely reused and evict the default branch's warm caches from the repository quota. Use `save-cache` (setup-uv) or `save-if` (rust-cache); setup-gradle already writes only from the default branch. For setup actions without a switch, split `actions/cache/restore` and `actions/cache/save` once eviction shows up.
 - Emit JUnit XML and publish it with a reporter in an `if: always()` step. A green run with no visible test results counts as no tests ([presentation.md](references/presentation.md)).
 
 ## Release sequence
 
-1. Release Please job: open or update the release PR, then make sure every required check runs on its head. `GITHUB_TOKEN` events start no workflows, so use a GitHub App token, or approve that PR's held runs and dispatch each remaining required workflow on its branch. Use the App token when PR-title or code-scanning checks are required, since they need real PR events.
+1. Release Please job: open or update the release PR with a GitHub App token, so its PR events start every required check. Without the App, fall back to approving the PR's held runs and dispatching each remaining required workflow on its branch; that cannot satisfy PR-title or code-scanning checks. Optionally arm auto-merge on the release PR (App or PAT only) so releases ship when checks pass.
 2. On the release PR's merge, Release Please tags it and creates a draft release. Resolve the tag to its commit and build once from it; if that is not the run's commit, hand off to a run from the tag so provenance matches.
 3. Check the artifact version equals the tag, install the artifact in a clean environment, and run it.
 4. Attest provenance, attach files (never replacing an attached asset), then publish the draft release.
@@ -69,7 +69,7 @@ Manual tags or releases, hand-edited released changelog entries, release pushes 
 ## Checklist
 
 - [ ] `actionlint` passes on every changed workflow.
-- [ ] Each `uses:` is on its latest major, verified with `gh api repos/<owner>/<repo>/releases/latest`.
+- [ ] Each `uses:` is on its latest major, verified with `gh api repos/<owner>/<repo>/releases/latest`; actions without a floating major tag are pinned to the exact release.
 - [ ] README has CI, Release, and License badges under the title ([presentation.md](references/presentation.md)).
 
 ## References
