@@ -22,7 +22,7 @@ def test_every_doc_pin_matches_the_table():
     table = pins.table_pins()
     drift = [
         f"{path.relative_to(pins.REPO)}:{line}: {action}@{ref} (table: {table.get(action, 'no entry')})"
-        for path, line, action, ref in pins.doc_pins()
+        for path, line, action, ref in pins.doc_pins(known=set(table))
         if table.get(action) != ref
     ]
     assert not drift, "Pins differ from actions.md:\n" + "\n".join(drift)
@@ -56,8 +56,12 @@ def test_uninterpretable_tags_are_an_error():
 
 
 def test_doc_pins_capture_the_whole_ref(tmp_path):
-    (tmp_path / "x.md").write_text("uses: actions/checkout@v7-beta\nSee `actions/cache@v6`.\n", encoding="utf-8")
-    assert [(a, r) for _, _, a, r in pins.doc_pins([tmp_path])] == [
+    (tmp_path / "x.md").write_text(
+        "uses: actions/checkout@v7-beta\nSee `actions/cache@v6`.\nRun `go install example.org/team/tool@v1.2.3`.\n",
+        encoding="utf-8",
+    )
+    found = pins.doc_pins([tmp_path], known={"actions/cache"})
+    assert [(a, r) for _, _, a, r in found] == [
         ("actions/checkout", "v7-beta"),
         ("actions/cache", "v6"),
     ]

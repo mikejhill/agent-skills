@@ -173,6 +173,7 @@ jobs:
           permission-issues: write
       - uses: actions/download-artifact@v8
         if: needs.mutate.outputs.verdict == 'below-floor'
+        continue-on-error: true        # the issue still opens without the survivor list
         with:
           name: mutation-results
       - env:
@@ -212,7 +213,7 @@ jobs:
 
           Kill or justify each survivor below, in a PR that links this issue. The next run at or above the floor closes it.
 
-          $(head -c 60000 survivors.md)"
+          $(head -c 60000 survivors.md 2>/dev/null || echo "Survivor list unavailable; see the run's summary.")"
               raise mutation-score "Mutation score below the floor" "$body" ;;
             *) raise mutation-run-failure "Mutation testing did not complete" "No valid score on $GITHUB_SHA. Run: $RUN_URL" ;;
           esac
@@ -330,6 +331,9 @@ jobs:
     name: mutation-floor
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
@@ -338,7 +342,8 @@ jobs:
           persist-credentials: false
       - if: github.event_name == 'pull_request'
         env:
-          ALLOWED: ${{ contains(github.event.pull_request.labels.*.name, 'floor-decrease') }}
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
         run: |
           # Prints the one number in the text (surrounding whitespace allowed) if it is 0-100.
           floor_of() {
@@ -349,13 +354,16 @@ jobs:
           new=$(floor_of "$raw") || { echo "::error::.mutation-floor must hold one number from 0 to 100, found '$raw'"; exit 1; }
           old=$(floor_of "$(git show HEAD^1:.mutation-floor 2>/dev/null)") || { echo "No valid floor on the base; nothing to compare"; exit 0; }
           if awk -v o="$old" -v n="$new" 'BEGIN { exit !(n < o) }'; then
-            [ "$ALLOWED" = true ] && { echo "::warning::Mutation floor lowered from $old to $new (floor-decrease)"; exit 0; }
+            # Current labels, not the event payload, so a rerun after removal fails; fail closed.
+            labels=$(gh pr view "$NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name') \
+              || { echo "::error::Could not read the PR's labels"; exit 1; }
+            grep -qx floor-decrease <<< "$labels" && { echo "::warning::Mutation floor lowered from $old to $new (floor-decrease)"; exit 0; }
             echo "::error::.mutation-floor dropped from $old to $new. Explain why in the PR and add the floor-decrease label."
             exit 1
           fi
 ```
 
-- The `labeled` and `unlabeled` events start a fresh run with the current labels, so adding the label approves the decrease and removing it withdraws approval. Rerunning an old job reuses its original labels.
+- The `labeled` and `unlabeled` events start a fresh run, and the job reads the PR's current labels, so adding the label approves the decrease and removing it withdraws approval, even for a rerun of an older job.
 
 ## Dependency Audit
 

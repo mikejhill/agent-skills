@@ -53,8 +53,13 @@ def skill_roots() -> list[Path]:
     return [SKILLS, *sorted((REPO / "harnesses").glob("*/skills"))]
 
 
-def doc_pins(roots: list[Path] | None = None) -> list[tuple[Path, int, str, str]]:
-    """Every versioned action ref in skill Markdown: (file, line, action, ref)."""
+def doc_pins(roots: list[Path] | None = None, known: set[str] | None = None) -> list[tuple[Path, int, str, str]]:
+    """Versioned action refs in skill Markdown: (file, line, action, ref).
+
+    A ref counts on a `uses:` line, or anywhere when its action is in `known`
+    (the table), so prose such as `go install host/org/tool@v1.2.3` is ignored.
+    """
+    known = known or set()
     found = []
     paths = sorted(p for root in (roots or skill_roots()) for p in root.rglob("*.md"))
     for path in paths:
@@ -62,7 +67,8 @@ def doc_pins(roots: list[Path] | None = None) -> list[tuple[Path, int, str, str]
             continue
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             for m in PIN.finditer(line):
-                found.append((path, number, m.group(1), m.group(2)))
+                if "uses:" in line or m.group(1) in known:
+                    found.append((path, number, m.group(1), m.group(2)))
     return found
 
 
@@ -119,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
 
     table = table_pins()
     if not args.online:
-        drift = [(p, n, a, r) for p, n, a, r in doc_pins() if table.get(a) != r]
+        drift = [(p, n, a, r) for p, n, a, r in doc_pins(known=set(table)) if table.get(a) != r]
         for path, number, action, ref in drift:
             print(f"{path.relative_to(REPO)}:{number}: {action}@{ref}, table has {table.get(action, 'no entry')}")
         return 1 if drift else 0
