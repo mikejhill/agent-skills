@@ -53,3 +53,16 @@ def test_verdict(pin, tags, expected):
 def test_uninterpretable_tags_are_an_error():
     with pytest.raises(ValueError):
         pins.verdict("v1", ["nightly", "latest"])
+
+
+def test_doc_pins_capture_the_whole_ref(tmp_path):
+    (tmp_path / "x.md").write_text("uses: actions/checkout@v7-beta\nSee `actions/cache@v6`.\n", encoding="utf-8")
+    assert [(a, r) for _, _, a, r in pins.doc_pins([tmp_path])] == [
+        ("actions/checkout", "v7-beta"),
+        ("actions/cache", "v6"),
+    ]
+
+
+def test_harness_skill_trees_are_scanned():
+    assert pins.SKILLS in pins.skill_roots()
+    assert all(root.name == "skills" for root in pins.skill_roots())

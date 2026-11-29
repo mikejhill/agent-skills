@@ -87,7 +87,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: mutation
+  # Per ref: a branch dispatch never displaces the pending weekly run.
+  group: mutation-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -124,10 +125,12 @@ jobs:
         env:
           RUN_OUTCOME: ${{ steps.run.outcome }}
         run: |
-          floor=$(tr -d '[:space:]' < .mutation-floor 2>/dev/null || true)
-          if ! [[ "$floor" =~ ^[0-9]+(\.[0-9]+)?$ ]] || awk -v f="$floor" 'BEGIN { exit !(f > 100) }'; then
+          raw=$(cat .mutation-floor 2>/dev/null || true)
+          # Exactly one number, surrounding whitespace allowed.
+          [[ "$raw" =~ ^[[:space:]]*([0-9]+(\.[0-9]+)?)[[:space:]]*$ ]] && floor=${BASH_REMATCH[1]} || floor=""
+          if [ -z "$floor" ] || awk -v f="$floor" 'BEGIN { exit !(f > 100) }'; then
             echo "verdict=execution-failure" >> "$GITHUB_OUTPUT"
-            echo "::error::.mutation-floor must hold one number from 0 to 100, found '$floor'"; exit 1
+            echo "::error::.mutation-floor must hold one number from 0 to 100, found '$raw'"; exit 1
           fi
           # Placeholder: print the score (0-100) and write one "- path:line: mutant"
           # line per survivor to survivors.md; exit nonzero if results are invalid.
@@ -159,7 +162,8 @@ jobs:
       issues: write
     steps:
       # Issues created with GITHUB_TOKEN start no workflows. A label-triggered agent
-      # queue needs the App token; a polling queue works with either.
+      # queue needs the App token (the App must have Issues: write); a polling queue
+      # works with either.
       - id: app-token
         if: vars.RELEASE_APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@v3
@@ -336,11 +340,14 @@ jobs:
         env:
           ALLOWED: ${{ contains(github.event.pull_request.labels.*.name, 'floor-decrease') }}
         run: |
-          valid() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v f="$1" 'BEGIN { exit !(f <= 100) }'; }
-          new=$(tr -d '[:space:]' < .mutation-floor)
-          valid "$new" || { echo "::error::.mutation-floor must hold one number from 0 to 100, found '$new'"; exit 1; }
-          old=$(git show HEAD^1:.mutation-floor 2>/dev/null | tr -d '[:space:]')
-          valid "$old" || { echo "No valid floor on the base; nothing to compare"; exit 0; }
+          # Prints the one number in the text (surrounding whitespace allowed) if it is 0-100.
+          floor_of() {
+            [[ "$1" =~ ^[[:space:]]*([0-9]+(\.[0-9]+)?)[[:space:]]*$ ]] || return 1
+            awk -v f="${BASH_REMATCH[1]}" 'BEGIN { exit !(f <= 100) }' && echo "${BASH_REMATCH[1]}"
+          }
+          raw=$(cat .mutation-floor 2>/dev/null || true)
+          new=$(floor_of "$raw") || { echo "::error::.mutation-floor must hold one number from 0 to 100, found '$raw'"; exit 1; }
+          old=$(floor_of "$(git show HEAD^1:.mutation-floor 2>/dev/null)") || { echo "No valid floor on the base; nothing to compare"; exit 0; }
           if awk -v o="$old" -v n="$new" 'BEGIN { exit !(n < o) }'; then
             [ "$ALLOWED" = true ] && { echo "::warning::Mutation floor lowered from $old to $new (floor-decrease)"; exit 0; }
             echo "::error::.mutation-floor dropped from $old to $new. Explain why in the PR and add the floor-decrease label."

@@ -27,7 +27,8 @@ REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "skills"
 TABLE = SKILLS / "github-actions" / "references" / "actions.md"
 # owner/repo, optional sub-path, then a version ref (vN, vN.N, vN.N.N).
-PIN = re.compile(r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/[A-Za-z0-9_./-]+)?@(v\d+(?:\.\d+){0,2})\b")
+# The whole ref is captured (v7-beta stays v7-beta), minus trailing punctuation.
+PIN = re.compile(r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/[A-Za-z0-9_./-]+)?@(v\d(?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?)")
 RELEASE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 MAJOR = re.compile(r"^v(\d+)$")
 # Logs record history, so old refs there are expected.
@@ -47,10 +48,16 @@ def table_pins(path: Path = TABLE) -> dict[str, str]:
     return pins
 
 
-def doc_pins(root: Path = SKILLS) -> list[tuple[Path, int, str, str]]:
+def skill_roots() -> list[Path]:
+    """The root skills/ tree plus each harnesses/<harness>/skills/ tree."""
+    return [SKILLS, *sorted((REPO / "harnesses").glob("*/skills"))]
+
+
+def doc_pins(roots: list[Path] | None = None) -> list[tuple[Path, int, str, str]]:
     """Every versioned action ref in skill Markdown: (file, line, action, ref)."""
     found = []
-    for path in sorted(root.rglob("*.md")):
+    paths = sorted(p for root in (roots or skill_roots()) for p in root.rglob("*.md"))
+    for path in paths:
         if path.name in SKIP_NAMES:
             continue
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):

@@ -181,6 +181,8 @@ jobs:
       # this workflow, so nothing would build the release.
       - name: Arm auto-merge on the release PR
         if: steps.pr.outputs.number != '' && vars.RELEASE_AUTO_MERGE == 'true'
+        # Optional: a failure here must not fail the job that gates this run's release.
+        continue-on-error: true
         env:
           BOT_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN }}
           NUMBER: ${{ steps.pr.outputs.number }}
@@ -314,7 +316,7 @@ Events created with `GITHUB_TOKEN` start no workflows, so a release PR opened wi
 
 | Identity | Setup | Result |
 | --- | --- | --- |
-| GitHub App token (default) | Variable `RELEASE_APP_CLIENT_ID` and secret `RELEASE_APP_PRIVATE_KEY` for an App installed on this repository (Contents, Pull requests: read/write). One App can serve all of an owner's repositories | Normal PR events: every check starts at once, including PR-title and code-scanning gates. Can arm auto-merge. The only identity that can bypass a tag creation rule |
+| GitHub App token (default) | Variable `RELEASE_APP_CLIENT_ID` and secret `RELEASE_APP_PRIVATE_KEY` for an App installed on this repository (Contents, Pull requests, Issues: read/write). One App can serve all of an owner's repositories | Normal PR events: every check starts at once, including PR-title and code-scanning gates. Can arm auto-merge. The only identity that can bypass a tag creation rule |
 | Fine-grained PAT | `RELEASE_PLEASE_TOKEN` secret scoped to this repository | Normal PR events and auto-merge; expires, so record the expiry |
 | `GITHUB_TOKEN` (fallback) | Nothing | The step above approves held runs or dispatches each required workflow on the PR branch: slower, needs `actions: write` and `workflow_dispatch` on those workflows, cannot satisfy PR-title or code-scanning gates, no auto-merge |
 
@@ -327,7 +329,7 @@ Events created with `GITHUB_TOKEN` start no workflows, so a release PR opened wi
 
 - **Identity.** The App token removes the fallback's polling and dispatched duplicate runs.
 - **Auto-merge.** With `vars.RELEASE_AUTO_MERGE == 'true'` and an App or PAT, the release job arms auto-merge on its PR, so every releasable change ships once checks pass instead of when someone notices the release PR. Pushes that land before the checks finish still batch into the same release. The repository must allow auto-merge. Leave the variable unset where a person decides when to release.
-- **Parallel native builds.** Go and Python build every target from one Linux runner; keep those in `build`. When targets need native runners (Windows or macOS installers, Rust targets without cross-compilation), keep tag resolution in `build` and add a matrix job that needs it, checks out `needs.build.outputs.sha`, and uploads `release-files-<target>`. `github-release` then needs both and downloads with `pattern: release-files*` and `merge-multiple: true`. Legs run in parallel, so the build takes as long as the slowest target, not the sum.
+- **Parallel native builds.** Go and Python build every target from one Linux runner; keep those in `build`. When targets need native runners (Windows or macOS installers, Rust targets without cross-compilation), keep tag resolution in `build` and add a matrix job that needs it, checks out `needs.build.outputs.sha`, and uploads `release-files-<target>`. `github-release` then needs both, adds `needs.<matrix job>.result == 'success'` to its `if` (so one failed target never publishes a partial release), and downloads with `pattern: release-files*` and `merge-multiple: true`. Legs run in parallel, so the build takes as long as the slowest target, not the sum.
 
 ## Ecosystem Build and Publish Steps
 
