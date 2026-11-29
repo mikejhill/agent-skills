@@ -27,8 +27,9 @@ REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "skills"
 TABLE = SKILLS / "github-actions" / "references" / "actions.md"
 # owner/repo, optional sub-path, then a version ref (vN, vN.N, vN.N.N).
-# The whole ref is captured (v7-beta stays v7-beta), minus trailing punctuation.
-PIN = re.compile(r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/[A-Za-z0-9_./-]+)?@(v\d(?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?)")
+# The whole ref is captured (v7-beta, release/v1, stable), minus trailing punctuation.
+PIN = re.compile(r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/[A-Za-z0-9_./-]+)?@([A-Za-z0-9_](?:[A-Za-z0-9_./-]*[A-Za-z0-9_])?)")
+VERSIONED = re.compile(r"^v\d")
 RELEASE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 MAJOR = re.compile(r"^v(\d+)$")
 # Logs record history, so old refs there are expected.
@@ -46,6 +47,13 @@ def table_pins(path: Path = TABLE) -> dict[str, str]:
             if m:
                 pins.setdefault(m.group(1), m.group(2))
     return pins
+
+
+def drifted(table: dict[str, str], action: str, ref: str) -> bool:
+    """A known action must use the table's exact ref; an unknown one may not use a version."""
+    if action in table:
+        return table[action] != ref
+    return bool(VERSIONED.match(ref))
 
 
 def skill_roots() -> list[Path]:
@@ -114,7 +122,8 @@ def fetch_tags(action: str, token: str | None) -> list[str]:
         request.add_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(request, timeout=30) as response:
         refs = json.load(response)
-    return [ref["ref"].rsplit("/", 1)[-1] for ref in refs]
+    # Keep namespaces (refs/tags/v1/v2.0.0 stays v1/v2.0.0) so the parser rejects them.
+    return [ref["ref"].removeprefix("refs/tags/") for ref in refs]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -125,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
 
     table = table_pins()
     if not args.online:
-        drift = [(p, n, a, r) for p, n, a, r in doc_pins(known=set(table)) if table.get(a) != r]
+        drift = [(p, n, a, r) for p, n, a, r in doc_pins(known=set(table)) if drifted(table, a, r)]
         for path, number, action, ref in drift:
             print(f"{path.relative_to(REPO)}:{number}: {action}@{ref}, table has {table.get(action, 'no entry')}")
         return 1 if drift else 0
@@ -133,6 +142,8 @@ def main(argv: list[str] | None = None) -> int:
     token = os.environ.get("GITHUB_TOKEN")
     rows, errors = [], []
     for action, pin in sorted(table.items()):
+        if not VERSIONED.match(pin):
+            continue  # named refs (stable, release/v1) have no version to compare
         try:
             stale, want = verdict(pin, fetch_tags(action, token))
         except (urllib.error.URLError, ValueError, KeyError) as exc:

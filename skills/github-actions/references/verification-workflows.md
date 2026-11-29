@@ -388,13 +388,15 @@ Audit every platform the lockfile covers from one runner. Exported requirements 
           sed -E -i '/^[A-Za-z0-9]/s/ ;[^\\]*/ /' audit.txt
       - name: Audit
         run: |
-          set +e; uvx pip-audit --disable-pip --require-hashes -r audit.txt -f json -o audit.json; set -e
-          python3 - <<'PY'
-          import json, re, sys
+          # A fresh path per run, so a stale report can never stand in for this scan.
+          report="$RUNNER_TEMP/pip-audit-$GITHUB_RUN_ID.json"; rm -f "$report"
+          set +e; uvx pip-audit --disable-pip --require-hashes -r audit.txt -f json -o "$report"; set -e
+          REPORT="$report" python3 - <<'PY'
+          import json, os, re, sys
           norm = lambda n: re.sub(r"[-_.]+", "-", n).lower()
           want = {(norm(m[1]), m[2]) for m in re.finditer(r"^([A-Za-z0-9][\w.-]*)==([^\s;\\]+)", open("audit.txt").read(), re.M)}
           try:
-              deps = json.load(open("audit.json"))["dependencies"]
+              deps = json.load(open(os.environ["REPORT"]))["dependencies"]
           except (OSError, ValueError, KeyError) as exc:
               sys.exit(f"::error::No valid pip-audit report: {exc}")
           got = {(norm(d["name"]), d.get("version")) for d in deps if not d.get("skip_reason")}

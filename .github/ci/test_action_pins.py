@@ -23,7 +23,7 @@ def test_every_doc_pin_matches_the_table():
     drift = [
         f"{path.relative_to(pins.REPO)}:{line}: {action}@{ref} (table: {table.get(action, 'no entry')})"
         for path, line, action, ref in pins.doc_pins(known=set(table))
-        if table.get(action) != ref
+        if pins.drifted(table, action, ref)
     ]
     assert not drift, "Pins differ from actions.md:\n" + "\n".join(drift)
 
@@ -70,3 +70,11 @@ def test_doc_pins_capture_the_whole_ref(tmp_path):
 def test_harness_skill_trees_are_scanned():
     assert pins.SKILLS in pins.skill_roots()
     assert all(root.name == "skills" for root in pins.skill_roots())
+
+
+def test_named_refs_are_compared():
+    table = pins.table_pins()
+    assert table["pypa/gh-action-pypi-publish"] == "release/v1"
+    assert pins.drifted(table, "pypa/gh-action-pypi-publish", "release/v2")
+    assert not pins.drifted(table, "my-org/.github", "main")
+    assert pins.drifted(table, "someone/unlisted-action", "v3")
