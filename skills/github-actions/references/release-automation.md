@@ -186,8 +186,11 @@ jobs:
           NUMBER: ${{ steps.pr.outputs.number }}
         run: |
           [ -z "$BOT_TOKEN" ] && { echo "::warning::RELEASE_AUTO_MERGE needs the release App or PAT"; exit 0; }
-          # Use the repository's merge method (squash or rebase for linear history).
-          GH_TOKEN=$BOT_TOKEN gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash
+          export GH_TOKEN=$BOT_TOKEN
+          # Use a linear merge method the repository allows.
+          method=$(gh api "repos/$GITHUB_REPOSITORY" --jq 'if .allow_squash_merge then "--squash" elif .allow_rebase_merge then "--rebase" else "" end')
+          [ -z "$method" ] && { echo "::warning::Neither squash nor rebase merging is enabled"; exit 0; }
+          gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --auto "$method"
 
   build:
     name: Build and verify

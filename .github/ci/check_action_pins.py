@@ -29,6 +29,7 @@ TABLE = SKILLS / "github-actions" / "references" / "actions.md"
 # owner/repo, optional sub-path, then a version ref (vN, vN.N, vN.N.N).
 PIN = re.compile(r"\b([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:/[A-Za-z0-9_./-]+)?@(v\d+(?:\.\d+){0,2})\b")
 RELEASE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+MAJOR = re.compile(r"^v(\d+)$")
 # Logs record history, so old refs there are expected.
 SKIP_NAMES = {"INTENT.md"}
 
@@ -58,25 +59,39 @@ def doc_pins(root: Path = SKILLS) -> list[tuple[Path, int, str, str]]:
     return found
 
 
-def newest(tags: list[str]) -> tuple[int, int, int] | None:
-    """Highest stable vX.Y.Z among tags; prereleases and other names are ignored."""
-    versions = [tuple(int(p) for p in m.groups()) for m in map(RELEASE.match, tags) if m]
-    return max(versions) if versions else None
+def parse(tags: list[str]) -> tuple[set[int], dict[int, tuple[int, int, int]]]:
+    """Majors with any stable tag (vN or vN.N.N), and the newest vN.N.N per major."""
+    majors: set[int] = set()
+    exact: dict[int, tuple[int, int, int]] = {}
+    for tag in tags:
+        if m := MAJOR.match(tag):
+            majors.add(int(m.group(1)))
+        elif m := RELEASE.match(tag):
+            version = tuple(int(p) for p in m.groups())
+            majors.add(version[0])
+            exact[version[0]] = max(exact.get(version[0], version), version)
+    return majors, exact
 
 
 def verdict(pin: str, tags: list[str]) -> tuple[bool, str]:
-    """(stale, recommended ref) for one pin, given the action's tag names."""
-    latest = newest(tags)
-    if latest is None:
-        return False, pin
-    major = f"v{latest[0]}"
-    exact = "v{}.{}.{}".format(*latest)
-    if re.fullmatch(r"v\d+", pin):
-        if pin == major:
-            return False, pin
-        # Prefer a floating major tag; publishers that stopped moving it get the exact release.
-        return True, major if major in tags else exact
-    return pin != exact, exact
+    """(stale, recommended ref) for one pin, given the action's tag names.
+
+    Raises ValueError when no tag can be interpreted, so the check reports
+    itself incomplete instead of calling the pin current.
+    """
+    majors, exact = parse(tags)
+    if not majors:
+        raise ValueError("no stable version tags")
+    top = max(majors)
+    want = f"v{top}" if f"v{top}" in tags else "v{}.{}.{}".format(*exact[top])
+    if MAJOR.match(pin):
+        # A floating pin is current only if it is the newest major and that tag exists.
+        return pin != want, want
+    newest = exact.get(top)
+    if newest is None:
+        return True, want
+    best = "v{}.{}.{}".format(*newest)
+    return pin != best, best
 
 
 def fetch_tags(action: str, token: str | None) -> list[str]:

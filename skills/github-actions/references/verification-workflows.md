@@ -6,7 +6,7 @@ Security analysis and slow quality signals that sit beside CI.
 | --- | --- | --- | --- |
 | CodeQL | `codeql.yml` | `pull_request`, `merge_group`, default-branch `push`, weekly `schedule`, `workflow_dispatch` | Code-scanning merge protection |
 | Mutation testing | `mutation.yml`, `mutation-pr.yml` | Weekly `schedule` and `workflow_dispatch`; `pull_request` for the diff run | None. Issues, floor PRs, PR annotations |
-| Mutation floor guard | Job in `ci.yml` | With CI | `ci-pass` |
+| Mutation floor guard | `mutation-floor.yml` | `pull_request` (including label changes), `merge_group` | Required check |
 | Dependency audit | Job in `ci.yml` | With CI | `ci-pass` |
 
 ## CodeQL
@@ -69,7 +69,7 @@ Mutation testing is slow, so it never blocks a merge or a release. Three non-blo
 | --- | --- | --- |
 | Diff run | `mutation-pr.yml` on each PR, not a required check | Survivors in changed lines appear as annotations while the author still has context |
 | Full run | `mutation.yml`, weekly on the default branch | Scores the suite against `.mutation-floor`; below the floor opens an `agent-ready` issue listing survivors; a rising score opens a PR that raises the floor |
-| Floor guard | Job in `ci.yml` | A PR that lowers `.mutation-floor` fails unless it carries the `floor-decrease` label |
+| Floor guard | `mutation-floor.yml`, a required check | A PR that makes `.mutation-floor` invalid fails; one that lowers it fails unless it carries the `floor-decrease` label |
 
 The floor lives in a tracked file (`.mutation-floor`, one number), so raising and lowering it are ordinary reviewed commits.
 
@@ -124,7 +124,11 @@ jobs:
         env:
           RUN_OUTCOME: ${{ steps.run.outcome }}
         run: |
-          floor=$(tr -d '[:space:]' < .mutation-floor)
+          floor=$(tr -d '[:space:]' < .mutation-floor 2>/dev/null || true)
+          if ! [[ "$floor" =~ ^[0-9]+(\.[0-9]+)?$ ]] || awk -v f="$floor" 'BEGIN { exit !(f > 100) }'; then
+            echo "verdict=execution-failure" >> "$GITHUB_OUTPUT"
+            echo "::error::.mutation-floor must hold one number from 0 to 100, found '$floor'"; exit 1
+          fi
           # Placeholder: print the score (0-100) and write one "- path:line: mutant"
           # line per survivor to survivors.md; exit nonzero if results are invalid.
           set +e; score=$(./score-mutants --survivors survivors.md); code=$?; set -e
@@ -133,6 +137,8 @@ jobs:
           else verdict=below-floor; fi
           { echo "verdict=$verdict"; echo "score=$score"; echo "floor=$floor"; } >> "$GITHUB_OUTPUT"
           { echo "Mutation score: ${score:-none} (floor $floor, $verdict)"; echo; cat survivors.md 2>/dev/null; } >> "$GITHUB_STEP_SUMMARY"
+          # An incomplete run is red on every ref, so a branch dispatch never looks like a measurement.
+          [ "$verdict" != execution-failure ] || { echo "::error::Mutation testing produced no valid score"; exit 1; }
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -152,12 +158,21 @@ jobs:
     permissions:
       issues: write
     steps:
+      # Issues created with GITHUB_TOKEN start no workflows. A label-triggered agent
+      # queue needs the App token; a polling queue works with either.
+      - id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-issues: write
       - uses: actions/download-artifact@v8
         if: needs.mutate.outputs.verdict == 'below-floor'
         with:
           name: mutation-results
       - env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           VERDICT: ${{ needs.mutate.outputs.verdict || 'execution-failure' }}
           SCORE: ${{ needs.mutate.outputs.score }}
           FLOOR: ${{ needs.mutate.outputs.floor }}
@@ -234,7 +249,9 @@ jobs:
           body="Weekly score $SCORE; the floor rises from $FLOOR to $new, keeping a $RATCHET_MARGIN-point margin."
           gh pr create --head mutation-floor --title "$title" --body "$body" 2>/dev/null \
             || gh pr edit mutation-floor --title "$title" --body "$body"
-          gh pr merge mutation-floor --auto --squash || echo "::notice::Auto-merge unavailable; merge the floor PR when green"
+          method=$(gh api "repos/$GITHUB_REPOSITORY" --jq 'if .allow_squash_merge then "--squash" elif .allow_rebase_merge then "--rebase" else "" end')
+          { [ -n "$method" ] && gh pr merge mutation-floor --auto "$method"; } \
+            || echo "::notice::Auto-merge unavailable; merge the floor PR when green"
 ```
 
 - Three verdicts, two issue labels. A crashed or incomplete run is never scored, never closes the score issue, and never raises the floor.
@@ -287,29 +304,51 @@ jobs:
 
 ### Floor guard
 
-A CI job, inside `ci-pass`, so the floor cannot drop silently:
+Its own small workflow, so label changes re-evaluate it without rerunning CI. Require its `mutation-floor` check next to `ci-pass`.
 
 ```yaml
+name: Mutation floor
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  merge_group:   # the floor was checked on the PR; report success for the queue
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-floor-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
   mutation-floor:
-    if: github.event_name == 'pull_request'
+    name: mutation-floor
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
         with:
-          fetch-depth: 2
+          fetch-depth: 2               # the merge commit and its base parent
           persist-credentials: false
-      - env:
+      - if: github.event_name == 'pull_request'
+        env:
           ALLOWED: ${{ contains(github.event.pull_request.labels.*.name, 'floor-decrease') }}
         run: |
-          old=$(git show HEAD^1:.mutation-floor 2>/dev/null || echo 0)
-          new=$(cat .mutation-floor)
+          valid() { [[ "$1" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v f="$1" 'BEGIN { exit !(f <= 100) }'; }
+          new=$(tr -d '[:space:]' < .mutation-floor)
+          valid "$new" || { echo "::error::.mutation-floor must hold one number from 0 to 100, found '$new'"; exit 1; }
+          old=$(git show HEAD^1:.mutation-floor 2>/dev/null | tr -d '[:space:]')
+          valid "$old" || { echo "No valid floor on the base; nothing to compare"; exit 0; }
           if awk -v o="$old" -v n="$new" 'BEGIN { exit !(n < o) }'; then
             [ "$ALLOWED" = true ] && { echo "::warning::Mutation floor lowered from $old to $new (floor-decrease)"; exit 0; }
-            echo "::error::.mutation-floor dropped from $old to $new. Explain why in the PR and add the floor-decrease label, then rerun this job."
+            echo "::error::.mutation-floor dropped from $old to $new. Explain why in the PR and add the floor-decrease label."
             exit 1
           fi
 ```
+
+- The `labeled` and `unlabeled` events start a fresh run with the current labels, so adding the label approves the decrease and removing it withdraws approval. Rerunning an old job reuses its original labels.
 
 ## Dependency Audit
 

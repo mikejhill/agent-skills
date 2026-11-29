@@ -38,8 +38,18 @@ def test_every_doc_pin_matches_the_table():
         ("v10.3.3", ["v10.4.0", "v10.3.3"], (True, "v10.4.0")),
         ("v10.4.0", ["v10.4.0", "v11.0.0-rc.1"], (False, "v10.4.0")),
         ("v2", ["v2", "v2.9.3", "latest"], (False, "v2")),
-        ("v1", ["nightly"], (False, "v1")),
+        # Publishers that tag releases with majors only.
+        ("v25", ["v25", "v26"], (True, "v26")),
+        # Pinned to the newest major, but no floating tag exists for it.
+        ("v10", ["v10.4.0", "v10.3.3", "v7"], (True, "v10.4.0")),
+        # Exact pin on a publisher whose newest major has only a floating tag.
+        ("v1.2.3", ["v1.2.3", "v2"], (True, "v2")),
     ],
 )
 def test_verdict(pin, tags, expected):
     assert pins.verdict(pin, tags) == expected
+
+
+def test_uninterpretable_tags_are_an_error():
+    with pytest.raises(ValueError):
+        pins.verdict("v1", ["nightly", "latest"])

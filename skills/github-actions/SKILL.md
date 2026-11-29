@@ -34,7 +34,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 - `concurrency` with `group: ci-${{ github.ref }}` and `cancel-in-progress: true`. Releases use `cancel-in-progress: false`.
 - No `paths` or `paths-ignore` triggers in CI: a workflow that never starts leaves its required check pending. To spare docs-only PRs the heavy jobs, gate those jobs on a `changes` job instead; `ci-pass` still reports and counts skipped as passed. Filter only on `pull_request`; default-branch pushes and merge groups run everything ([advanced-patterns.md](references/advanced-patterns.md#path-aware-jobs)).
 - Add `workflow_dispatch` to every required workflow that can run without a PR payload, so the release workflow can start it on its PR.
-- Keep slow signals off the merge path. Mutation testing never blocks: a diff run annotates PRs, a weekly full run opens issues for agents and ratchets the floor, and a CI job only stops the floor from dropping silently ([verification-workflows.md](references/verification-workflows.md)).
+- Keep slow signals off the merge path. Mutation testing never blocks: a diff run annotates PRs, a weekly full run opens issues for agents and ratchets the floor, and a small required check only stops the floor from dropping silently ([verification-workflows.md](references/verification-workflows.md)).
 - `timeout-minutes` on every job, at 2-3 times the expected duration.
 - Linux runners unless the project needs another OS (Windows costs 2x, macOS 10x).
 - Matrices use `fail-fast: false`, only supported combinations, and descriptive job names. Collect coverage on one leg and enforce the threshold with the ecosystem tool.
