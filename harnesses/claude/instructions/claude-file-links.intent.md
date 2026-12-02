@@ -15,6 +15,8 @@ Make every file Claude references something the user can open with one click.
 - Applies to Claude only. It lives under `harnesses/claude/`, which is routed to the
   Claude destination alone.
 - Line numbers are included when pointing at specific code.
+- Link targets are absolute paths (or `file:///` URIs on Windows). Relative paths are
+  not allowed: they resolve only from the working directory and break elsewhere.
 
 ## Log
 
@@ -31,3 +33,9 @@ Make every file Claude references something the user can open with one click.
   put file references only in inline code.
 - 2026-11-27: [agent] Moved to `harnesses/claude/instructions/` under the
   harness-folder convention, replacing the per-item route excludes.
+- 2026-12-02: [operator] "We have Claude instructions asking the agent to render
+  files as links in responses. However, these are often relative and are thus
+  unresolvable in certain contexts. Please adjust this to use absolute references."
+- 2026-12-02: [agent] Replaced the relative-path guidance with an absolute-path rule:
+  absolute Markdown link targets, `file:///` URIs on Windows, absolute bare
+  `path:line` references, and no unexpanded `~` or `..`.
