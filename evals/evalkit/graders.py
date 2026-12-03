@@ -11,6 +11,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import workspace
 from .cases import Case, Grader
 
 JUDGE_VOTES = 3
@@ -139,7 +140,8 @@ def _command(g: Grader, run: Run, case: Case) -> tuple[bool, str]:
     )
     msg_file = run.workdir.parent / f".last-message-{os.getpid()}.txt"
     msg_file.write_text(run.final_message, encoding="utf-8")
-    env = dict(os.environ, EVAL_CASE_DIR=str(case.path), EVAL_LAST_MESSAGE_FILE=str(msg_file))
+    env = dict(workspace.git_env(gitconfig=run.workdir.parent / "grader.gitconfig"),
+               EVAL_CASE_DIR=str(case.path), EVAL_LAST_MESSAGE_FILE=str(msg_file))
     try:
         proc = subprocess.run(
             cmd, shell=True, cwd=run.workdir, env=env, capture_output=True, text=True,

@@ -28,3 +28,15 @@ def test_api_error(tmp_path):
     lines = [json.dumps({"type": "result", "subtype": "success", "is_error": True,
                          "result": "API Error: 429 rate limit", "usage": {}})]
     assert parse_stream(lines, tmp_path).error.startswith("api error")
+
+
+def test_execution_error_is_a_run_error(tmp_path):
+    lines = [json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True,
+                         "result": "", "usage": {}})]
+    assert parse_stream(lines, tmp_path).error.startswith("claude error_during_execution")
+
+
+def test_turn_cap_is_graded(tmp_path):
+    lines = [json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True,
+                         "result": "", "usage": {}})]
+    assert parse_stream(lines, tmp_path).error is None

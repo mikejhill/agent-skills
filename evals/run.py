@@ -40,7 +40,8 @@ def make_harness(name: str, args):
         return ClaudeHarness(model=args.claude_model, judge_model=args.claude_judge_model)
     from evalkit.harness_codex import CodexHarness
 
-    return CodexHarness(model=args.codex_model, judge_model=args.codex_judge_model)
+    return CodexHarness(model=args.codex_model, judge_model=args.codex_judge_model,
+                        allow_unsandboxed=args.allow_unsandboxed)
 
 
 class UsageError(Exception):
@@ -87,7 +88,8 @@ def select(all_cases: list, args) -> list:
         chosen = [c for c in chosen if any(fnmatch.fnmatch(c.name, g) or fnmatch.fnmatch(c.id, g) for g in args.case)]
     if args.tag:
         chosen = [c for c in chosen if set(c.tags) & set(args.tag)]
-    excluded = set(args.exclude_tag) - set(args.tag or [])
+    default_excluded = ["slow"] if args.tier == "smoke" else []
+    excluded = set(args.exclude_tag if args.exclude_tag is not None else default_excluded) - set(args.tag or [])
     return [c for c in chosen if not set(c.tags) & excluded]
 
 
@@ -103,9 +105,10 @@ def skills_fired(run: graders.Run) -> list:
 
 def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path, keep: bool) -> dict:
     skill_dir = casesmod.find_skill_dir(REPO, case.skill) if arm == "with" else None
-    run_dir = workspace.new_run_dir(f"{harness.name}-{case.skill}-{case.name}-{arm}{index}")
+    # Opaque folder name: the agent sees its working path, which must not reveal the skill or arm.
+    run_dir = workspace.new_run_dir("run")
     workdir = run_dir / "work"
-    record = {"arm": arm, "run": index}
+    record = {"arm": arm, "run": index, "run_dir": run_dir.name}
     try:
         workspace.prepare_workdir(case, workdir)
         run = harness.run(case, workdir, run_dir, skill_dir)
@@ -155,7 +158,8 @@ def main(argv=None) -> int:
     ap.add_argument("--case", action="append", help="case name or skill/case glob (repeatable)")
     ap.add_argument("--changed", action="store_true", help="only skills changed vs origin/main or in the worktree")
     ap.add_argument("--tag", action="append", help="only cases with this tag (repeatable)")
-    ap.add_argument("--exclude-tag", action="append", default=["slow"], help="skip cases with this tag (default slow)")
+    ap.add_argument("--exclude-tag", action="append",
+                    help="skip cases with this tag (default: slow in the smoke tier, none in the full tier)")
     ap.add_argument("--tier", choices=("smoke", "full"), default="smoke",
                     help="smoke: 1 run, with-skill only, no judge. full: case runs, with and without, judge on")
     ap.add_argument("--runs", type=int, help="override runs per arm")
@@ -165,7 +169,12 @@ def main(argv=None) -> int:
     ap.add_argument("--claude-judge-model")
     ap.add_argument("--codex-model")
     ap.add_argument("--codex-judge-model")
-    ap.add_argument("--update-baseline", action="store_true", help="write clean results to evals/baseline/")
+    ap.add_argument("--update-baseline", action="store_true",
+                    help="write passing results that hold or improve on the baseline to evals/baseline/")
+    ap.add_argument("--accept", action="store_true",
+                    help="with --update-baseline, also write results below the threshold or the current baseline")
+    ap.add_argument("--allow-unsandboxed", action="store_true",
+                    help="let Codex run git_write cases with danger-full-access (otherwise they error)")
     ap.add_argument("--keep", action="store_true", help="keep temp run directories")
     ap.add_argument("--list", action="store_true", help="list selected cases and exit")
     ap.add_argument("--allow-missing", action="store_true",
@@ -189,6 +198,9 @@ def main(argv=None) -> int:
     except UsageError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 3
+    if not chosen and (args.skill or args.case or args.tag):
+        print("error: no cases match the selection", file=sys.stderr)
+        return 3
     if args.list or not chosen:
         for c in chosen:
             print(f"{c.id}\t{c.kind}\truns={c.runs}\ttags={','.join(c.tags) or '-'}")
@@ -210,7 +222,7 @@ def main(argv=None) -> int:
     for hname in names:
         try:
             harness = make_harness(hname, args)
-        except FileNotFoundError as exc:
+        except (FileNotFoundError, ValueError) as exc:
             print(f"skipping {hname}: {exc}", file=sys.stderr)
             exit_code = exit_code or 2
             continue
@@ -253,7 +265,8 @@ def main(argv=None) -> int:
         report["harnesses"].append({"harness": hname, "model": model, "cli_version": version,
                                     "cases": case_results})
         if args.update_baseline:
-            n = results.update_baseline(baseline_path, model, version, args.tier, case_results, full)
+            n = results.update_baseline(baseline_path, model, version, args.tier, case_results, full,
+                                       accept=args.accept)
             print(f"baseline: wrote {n} case(s) to {baseline_path.relative_to(REPO)}")
     (out_dir / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     summary = results.summary_markdown(report)

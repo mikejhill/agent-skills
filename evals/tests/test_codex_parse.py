@@ -51,6 +51,27 @@ def test_user_skill_reads_are_not_fires(tmp_path):
 
     home = Path.home().as_posix()
     lines = [json.dumps({"type": "item.completed", "item": {"type": "command_execution",
-                         "command": f"cat {home}/.agents/skills/demo-skill/SKILL.md"}})]
+                         "command": f"cat {home}/.agents/skills/demo-skill/SKILL.md", "exit_code": 0}})]
     run = parse_jsonl(lines, tmp_path, "demo-skill")
     assert [c["tool"] for c in run.tool_calls] == ["Bash"] and run.user_skill_reads == 1
+
+
+def _cmd(command, code=0):
+    return json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": command,
+                                                          "exit_code": code}})
+
+
+def test_only_reads_fire(tmp_path):
+    probe = parse_jsonl([_cmd("Test-Path .agents/skills/demo-skill/SKILL.md")], tmp_path, "demo-skill")
+    assert not [c for c in probe.tool_calls if c["tool"] == "Skill"]
+    cd_read = parse_jsonl([_cmd("bash -lc 'cd .agents/skills/demo-skill && cat SKILL.md'")], tmp_path, "demo-skill")
+    assert [c for c in cd_read.tool_calls if c["tool"] == "Skill"]
+
+
+def test_failed_user_skill_probe_is_not_a_read(tmp_path):
+    from pathlib import Path
+
+    home = Path.home().as_posix()
+    run = parse_jsonl([_cmd(f"cat {home}/.agents/skills/x/SKILL.md", 1), _cmd(f"ls {home}/.agents/skills")],
+                      tmp_path, "demo-skill")
+    assert run.user_skill_reads == 0

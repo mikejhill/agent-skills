@@ -74,10 +74,15 @@ def _toml_str(s: str) -> str:
 class CodexHarness:
     name = NAME
 
-    def __init__(self, model: str | None = None, judge_model: str | None = None, cli: str | None = None):
+    def __init__(self, model: str | None = None, judge_model: str | None = None, cli: str | None = None,
+                 allow_unsandboxed: bool = False):
         self.cli = workspace.resolve_cli("codex", cli)
-        self.model = model or os.environ.get("EVALS_CODEX_MODEL") or self._configured_model() or "default"
+        self.model = model or os.environ.get("EVALS_CODEX_MODEL") or self._configured_model()
+        if not self.model:
+            # Codex does not report its model, so baselines need a pinned id to stay comparable.
+            raise ValueError("no Codex model: pass --codex-model, set EVALS_CODEX_MODEL, or set model in config.toml")
         self.judge_model = judge_model or self.model
+        self.allow_unsandboxed = allow_unsandboxed
 
     def _configured_model(self) -> str | None:
         cfg = real_codex_home() / "config.toml"
@@ -104,14 +109,24 @@ class CodexHarness:
 
     def _cmd(self, model: str, sandbox: str, network: bool, extra: list) -> list:
         cmd = [self.cli, "exec", "--json", "--skip-git-repo-check", "-s", sandbox]
-        if model and model != "default":
+        if model:
             cmd += ["-m", model]
         if network and sandbox == "workspace-write":  # full access already has network
             cmd += ["-c", "sandbox_workspace_write.network_access=true"]
         return cmd + extra + ["-"]
 
     def run(self, case, workdir: Path, run_dir: Path, skill_dir: Path | None) -> Run:
-        home = self._home(run_dir)
+        if case.git_write and not self.allow_unsandboxed:
+            return Run(final_message="", trace=[], tool_calls=[], created_files=[], workdir=workdir, usage={},
+                       error="git_write case needs --allow-unsandboxed for Codex (runs with danger-full-access)")
+        home = run_dir / "codex-home"
+        try:
+            return self._run(case, workdir, run_dir, skill_dir, home)
+        finally:
+            (home / "auth.json").unlink(missing_ok=True)
+
+    def _run(self, case, workdir: Path, run_dir: Path, skill_dir: Path | None, home: Path) -> Run:
+        self._home(run_dir)
         if skill_dir is not None:
             shutil.copytree(skill_dir, workdir / ".agents" / "skills" / skill_dir.name)
             # Keep the skill copy out of the case's git history and status.
@@ -120,16 +135,17 @@ class CodexHarness:
             with open(exclude, "a", encoding="utf-8") as fh:
                 fh.write("\n/.agents/\n")
         # The run folder is disposable, so the agent may always write there. Codex keeps .git
-        # read-only under workspace-write; cases that commit or rewrite history opt into full access.
+        # read-only under workspace-write; cases that commit or rewrite history need full access,
+        # which the operator grants with --allow-unsandboxed.
         sandbox = "danger-full-access" if case.git_write else "workspace-write"
-        env = dict(workspace.git_env(), CODEX_HOME=str(home))
+        env = dict(workspace.git_env(gitconfig=run_dir / "empty.gitconfig"), CODEX_HOME=str(home))
         before = workspace.snapshot(workdir)
         out_path, err_path = run_dir / "trace.jsonl", run_dir / "stderr.txt"
         code, secs, timed_out = workspace.run_process(
             self._cmd(self.model, sandbox, case.network, ["-C", str(workdir)]), cwd=workdir, env=env,
             stdin_text=case.prompt, timeout=case.timeout_seconds, stdout_path=out_path, stderr_path=err_path,
         )
-        (home / "auth.json").unlink(missing_ok=True)
+        (home / "auth.json").unlink(missing_ok=True)  # also removed in run()'s finally
         stderr = err_path.read_text(encoding="utf-8", errors="replace")
         run = parse_jsonl(out_path.read_text(encoding="utf-8", errors="replace").splitlines(), workdir, case.skill)
         run.created_files = sorted(workspace.snapshot(workdir) - before)
@@ -174,8 +190,18 @@ class CodexHarness:
             workspace.remove_tree(jdir)
 
 
+# Commands that read file contents; a path probe such as Test-Path or ls is not a read.
+READ_RX = re.compile(
+    r"(?<![\w-])(cat|type|Get-Content|gc|sed|head|tail|less|more|bat|nl|awk|grep|rg|Select-String|"
+    r"python3?|py|open|ReadAllText)(?![\w-])", re.I)
+
+
 def _skill_rx(skill: str):
-    return re.compile(r"[\\/]" + re.escape(skill) + r"[\\/]SKILL\.md", re.I) if skill else None
+    """The skill's SKILL.md by path, or `SKILL.md` read after changing into the skill folder."""
+    if not skill:
+        return None
+    s = re.escape(skill)
+    return re.compile(r"[\\/]" + s + r"[\\/]+SKILL\.md|[\\/]" + s + r"\b.*(?<![\\/\w])SKILL\.md", re.I | re.S)
 
 
 def _user_skill_rx():
@@ -231,9 +257,10 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
             elif itype == "command_execution":
                 command = item.get("command") or ""
                 calls.append({"tool": "Bash", "input": {"command": command, "exit_code": item.get("exit_code")}})
-                if user_rx.search(str(command)):
+                reads = bool(READ_RX.search(str(command)))
+                if user_rx.search(str(command)) and reads and item.get("exit_code") == 0:
                     user_reads += 1
-                elif rx and rx.search(str(command)) and item.get("exit_code") == 0:
+                elif rx and reads and rx.search(str(command)) and item.get("exit_code") == 0:
                     calls.append({"tool": "Skill", "input": {"skill": skill}})
             elif itype == "file_change":
                 if item.get("status") == "failed":

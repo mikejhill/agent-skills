@@ -6,6 +6,7 @@ import os
 import secrets
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -36,13 +37,22 @@ def temp_root() -> Path:
     else:
         # Per-user and private: traces come from authenticated sessions.
         root = Path(tempfile.gettempdir()) / f"agent-skills-evals-{os.getuid()}"
-    root.mkdir(parents=True, exist_ok=True)
-    if not IS_WIN:
-        st = root.stat()
-        if st.st_uid != os.getuid():
-            raise PermissionError(f"{root} is owned by another user")
-        if st.st_mode & 0o077:
-            os.chmod(root, 0o700)
+    if IS_WIN:
+        root.mkdir(parents=True, exist_ok=True)
+        return root
+    root.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        root.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    # Refuse rather than repair: chmod on a symlink or shared folder would change its target.
+    st = os.lstat(root)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        raise PermissionError(f"{root} is not a plain directory; set EVALS_WORK_ROOT to a private folder")
+    if st.st_uid != os.getuid():
+        raise PermissionError(f"{root} is owned by another user")
+    if st.st_mode & 0o077:
+        raise PermissionError(f"{root} is readable by other users (chmod 700 it, or set EVALS_WORK_ROOT)")
     return root
 
 
@@ -100,11 +110,13 @@ def snapshot(workdir: Path) -> set:
     return out
 
 
-def git_env(base: dict | None = None) -> dict:
-    """Environment that hides the user's global and system git config (identity, aliases, hooks)."""
-    empty = temp_root() / "empty.gitconfig"
-    if not empty.exists():
-        empty.write_text("", encoding="utf-8")
+def git_env(base: dict | None = None, gitconfig: Path | None = None) -> dict:
+    """Environment that hides the user's global and system git config (identity, aliases, hooks).
+
+    Pass a per-run `gitconfig` path so a global setting written by one run cannot reach another.
+    """
+    empty = gitconfig or temp_root() / "empty.gitconfig"
+    empty.write_text("", encoding="utf-8")  # truncate: an earlier writer cannot leave settings behind
     env = {k: v for k, v in (base if base is not None else os.environ).items() if k not in GIT_SELECTORS}
     return dict(
         env,
@@ -154,6 +166,8 @@ def run_process(cmd: list, *, cwd: Path, env: dict, stdin_text: str | None, time
         try:
             # communicate() applies the timeout to writing stdin as well as to the wait.
             proc.communicate(input=stdin_text.encode("utf-8") if stdin_text is not None else None, timeout=timeout)
+            if not IS_WIN:
+                _kill_tree(proc)  # background children left in the run's process group
             return proc.returncode, time.monotonic() - start, False
         except subprocess.TimeoutExpired:
             _kill_tree(proc)

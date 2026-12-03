@@ -121,7 +121,7 @@ python -m pytest
 
 ## Evals
 
-[evals/](evals/README.md) runs each skill's cases through Claude Code and Codex headless, with and without the skill, and records scores, whether the skill loaded, and tokens per run. Evals use your own CLI logins, so run them locally before merging a skill change (`python evals/run.py --changed --tier full`); CI only validates the case files.
+[evals/](evals/README.md) runs each skill's cases through Claude Code and Codex headless, with and without the skill, and records scores, whether the skill loaded, and tokens per run. Evals use your own CLI logins, so run them locally before merging a skill change (`python evals/run.py --changed --tier full --allow-unsandboxed`); CI only validates the case files.
 
 ## License
 

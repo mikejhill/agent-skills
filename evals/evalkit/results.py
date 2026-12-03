@@ -93,21 +93,30 @@ def compare(case_result: dict, baseline: dict, model: str, tier: str) -> list:
     return msgs
 
 
-def eligible(c: dict, two_arm: bool) -> bool:
-    """A case result may become the accepted baseline: complete in every arm and not a regression."""
+def eligible(c: dict, two_arm: bool, prev: dict | None = None, accept: bool = False) -> bool:
+    """A case result may become the accepted baseline: complete in every arm and not a regression.
+
+    Without `accept`, a result below the threshold or below its current baseline score is not
+    written, so failures never become "known" and scores cannot ratchet down in small steps.
+    """
     if c.get("regressions") or c["score_with"] is None or c["errors_with"]:
         return False
     if two_arm and (c["errors_without"] or c["score_without"] is None):
         return False
-    return True
+    if accept:
+        return True
+    if not c.get("passed"):
+        return False
+    return not (prev and prev.get("score") is not None and c["score_with"] < prev["score"])
 
 
-def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: list, two_arm: bool) -> int:
+def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: list, two_arm: bool,
+                    accept: bool = False) -> int:
     """Merge eligible case results into this model's baseline. Returns how many were written."""
-    todo = [c for c in cases if eligible(c, two_arm)]
+    base = load_baseline(path)
+    todo = [c for c in cases if eligible(c, two_arm, _entry(base, model, c["id"], tier), accept)]
     if not todo:
         return 0
-    base = load_baseline(path)
     slot = base["models"].setdefault(model, {"cases": {}})
     slot["cli_version"] = cli_version
     slot["updated"] = _dt.date.today().isoformat()

@@ -57,7 +57,9 @@ def test_full_tier_and_baseline(tmp_path, monkeypatch):
 
 def test_changed_skill_without_cases_fails(monkeypatch, capsys):
     run = load_runner()
-    monkeypatch.setattr(run, "changed_skills", lambda: {"test-design"})
+    # A synthetic skill, so adding cases for a real skill never breaks this test.
+    monkeypatch.setattr(run, "changed_skills", lambda: {"fixture-skill"})
+    monkeypatch.setattr(run.casesmod, "find_skill_dir", lambda repo, n: Path("x") if n == "fixture-skill" else None)
     assert run.main(["--changed", "--list"]) == 3
     assert "without eval cases" in capsys.readouterr().err
     assert run.main(["--changed", "--list", "--allow-missing"]) == 0
@@ -67,3 +69,20 @@ def test_bad_args(monkeypatch):
     run = load_runner()
     assert run.main(["--runs", "0"]) == 3
     assert run.main(["--harness", ",", "--skill", "gitignore-standards"]) == 3
+
+
+def test_unmatched_explicit_selection_fails(capsys):
+    run = load_runner()
+    assert run.main(["--skill", "no-such-skill", "--tier", "full"]) == 3
+    assert "no cases match" in capsys.readouterr().err
+
+
+def test_slow_cases_run_in_full_tier_only():
+    run = load_runner()
+    import argparse
+
+    cases = run.casesmod.discover(EVALS)
+    smoke = argparse.Namespace(skill=["html-report"], changed=False, case=None, tag=None, exclude_tag=None, tier="smoke")
+    full = argparse.Namespace(**{**vars(smoke), "tier": "full"})
+    assert "slow" not in {t for c in run.select(cases, smoke) for t in c.tags}
+    assert "slow" in {t for c in run.select(cases, full) for t in c.tags}

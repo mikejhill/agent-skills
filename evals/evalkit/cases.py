@@ -108,6 +108,12 @@ def load_grader(path: Path) -> Grader:
     opts = {k: v for k, v in meta.items() if k not in COMMON_GRADER_KEYS}
     if gtype == "tool_used" and not opts.get("tool"):
         raise CaseError(f"{path}: tool_used needs tool")
+    if gtype == "tool_used":
+        lo, hi = opts.get("min", 1), opts.get("max")
+        if not isinstance(lo, int) or (hi is not None and not isinstance(hi, int)):
+            raise CaseError(f"{path}: min and max must be integers")
+        if hi is not None and lo > hi:
+            raise CaseError(f"{path}: min ({lo}) is above max ({hi}); a no-trigger check needs min: 0")
     if gtype == "regex" and not opts.get("pattern"):
         raise CaseError(f"{path}: regex needs pattern")
     if gtype == "file_exists" and not opts.get("path"):

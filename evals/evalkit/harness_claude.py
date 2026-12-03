@@ -55,12 +55,18 @@ class ClaudeHarness:
         return cfg
 
     def _env(self, cfg: Path) -> dict:
-        env = dict(workspace.git_env(), CLAUDE_CONFIG_DIR=str(cfg))
+        env = dict(workspace.git_env(gitconfig=cfg.parent / "empty.gitconfig"), CLAUDE_CONFIG_DIR=str(cfg))
         env.pop("CLAUDECODE", None)
         return env
 
     # -- one agent run -----------------------------------------------------------------
     def run(self, case, workdir: Path, run_dir: Path, skill_dir: Path | None) -> Run:
+        try:
+            return self._run(case, workdir, run_dir, skill_dir)
+        finally:
+            (run_dir / "claude-config" / ".credentials.json").unlink(missing_ok=True)
+
+    def _run(self, case, workdir: Path, run_dir: Path, skill_dir: Path | None) -> Run:
         cfg = self._config_dir(run_dir, skill_dir)
         tools = list(case.allowed_tools)
         if case.network:
@@ -170,8 +176,13 @@ def parse_stream(lines: list, workdir: Path) -> Run:
             usage = _usage(ev.get("usage") or {})
             turns = ev.get("num_turns")
             cost = ev.get("total_cost_usd")
-            if ev.get("is_error") and API_ERROR.search(final + " " + str(ev.get("subtype", ""))):
-                error = f"api error: {final[:200]}"
+            subtype = str(ev.get("subtype", ""))
+            if ev.get("is_error") or subtype.startswith("error"):
+                if API_ERROR.search(final + " " + subtype):
+                    error = f"api error: {final[:200]}"
+                elif subtype != "error_max_turns":
+                    # The turn cap is a case setting; trigger cases are graded on what happened by then.
+                    error = f"claude {subtype or 'error'}: {final[:200]}"
     return Run(final_message=final, trace=trace, tool_calls=calls, created_files=[], workdir=workdir,
                usage=usage, turns=turns, cost_usd=cost, error=error, loaded_skills=loaded,
                trace_has_result=has_result, model=model)

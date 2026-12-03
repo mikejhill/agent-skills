@@ -48,7 +48,9 @@ def test_skill_checks_name_their_skill(case):
         assert any(g.is_skill_check for g in case.graders), "trigger cases need a tool_used: Skill grader"
     if case.kind == "no-trigger":
         checks = [g for g in case.graders if g.is_skill_check]
-        assert all(g.options.get("max") == 0 and g.arm == "both" for g in checks), "use max: 0 and arm: both"
+        assert all(g.options.get("min") == 0 and g.options.get("max") == 0 and g.arm == "both" for g in checks), (
+            "use min: 0, max: 0 and arm: both"
+        )
 
 
 def test_each_skill_with_cases_has_trigger_and_no_trigger():

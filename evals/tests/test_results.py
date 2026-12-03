@@ -7,7 +7,7 @@ def case(cid="s/c", score=1.0, regress=None, err_w=0, err_wo=0, wo=0.0):
     return {"id": cid, "kind": "trigger", "score_with": score, "score_without": wo, "errors_with": err_w,
             "errors_without": err_wo, "fired_rate": 1.0, "tokens_with": 100, "tokens_without": 50,
             "uncached_with": 10, "delta": None if wo is None else score - wo, "regressions": regress or [],
-            "arms": {"with": [{}], "without": [{}]}}
+            "arms": {"with": [{}], "without": [{}]}, "passed": score is not None and score >= 0.8}
 
 
 def test_update_skips_regressions_and_errors(tmp_path):
@@ -22,11 +22,20 @@ def test_update_skips_regressions_and_errors(tmp_path):
 def test_models_are_kept_apart(tmp_path):
     p = tmp_path / "b.json"
     results.update_baseline(p, "m1", "1", "full", [case()], True)
-    results.update_baseline(p, "m2", "1", "full", [case(score=0.5)], True)
+    results.update_baseline(p, "m2", "1", "full", [case(score=0.5)], True, accept=True)
     data = results.load_baseline(p)
     assert set(data["models"]) == {"m1", "m2"}
     assert results.compare(case(score=0.2), data, "m1", "full")
     assert not results.compare(case(score=0.2), data, "m3", "full")
+
+
+def test_failing_or_lower_scores_need_accept(tmp_path):
+    p = tmp_path / "b.json"
+    assert results.update_baseline(p, "m", "1", "full", [case(score=0.0)], True) == 0
+    assert results.update_baseline(p, "m", "1", "full", [case(score=1.0)], True) == 1
+    assert results.update_baseline(p, "m", "1", "full", [case(score=0.9)], True) == 0
+    assert results.update_baseline(p, "m", "1", "full", [case(score=0.9)], True, accept=True) == 1
+    assert results.load_baseline(p)["models"]["m"]["cases"]["s/c"]["full"]["score"] == 0.9
 
 
 def test_nothing_to_write_leaves_no_file(tmp_path):

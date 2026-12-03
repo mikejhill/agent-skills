@@ -9,7 +9,7 @@ Evals call models under your own Claude Code and Codex logins, so they run local
 ```bash
 python evals/run.py --list                          # cases and kinds
 python evals/run.py --changed                       # smoke: changed skills, 1 run, with-skill only
-python evals/run.py --changed --tier full           # 3 runs per arm, with and without the skill, judge on
+python evals/run.py --changed --tier full --allow-unsandboxed   # 3 runs per arm, both arms, judge on, slow cases included
 python evals/run.py --skill git-history --harness claude --tier full --update-baseline
 ```
 
@@ -17,13 +17,15 @@ python evals/run.py --skill git-history --harness claude --tier full --update-ba
 | --- | --- |
 | `--harness claude,codex` | Which CLIs to run (default both; a missing CLI is skipped with exit 2) |
 | `--skill`, `--case`, `--changed`, `--tag` | Select cases. `--changed` = skills touched vs `origin/main` or in the worktree; a changed skill with no cases is an error unless `--allow-missing` |
-| `--exclude-tag` | Skip tags (default `slow`; `--tag slow` brings them back) |
+| `--exclude-tag` | Skip tags (default `slow` in the smoke tier, nothing in the full tier). An explicit `--skill`, `--case`, or `--tag` that matches no case is a usage error |
 | `--tier smoke` / `full` | Smoke: 1 run, with-arm, no LLM judge. Full: the case's `runs` (default 3) per arm, both arms, judge on |
 | `--runs N` | Override runs per arm |
 | `--threshold` | Minimum with-skill case score (default 0.8) |
 | `--claude-model`, `--codex-model`, `--*-judge-model` | Pin models (defaults: Claude `sonnet`, Codex the CLI's configured default) |
 | `--jobs N` | Parallel runs (default 1, to stay inside plan limits) |
-| `--update-baseline` | Write results to `evals/baseline/<harness>.json`, only for cases that completed in every arm and did not regress |
+| `--update-baseline` | Write results to `evals/baseline/<harness>.json` for cases that completed in every arm, passed the threshold, and scored at least their current baseline |
+| `--accept` | With `--update-baseline`, also write results below the threshold or the current baseline (the owner accepts a known weakness) |
+| `--allow-unsandboxed` | Let Codex run `git_write` cases with `danger-full-access`; without it those runs error |
 | `--keep` | Keep temp run directories for debugging |
 
 Exit codes: `0` passed, `1` a case regressed or a case without a baseline entry scored below the threshold (a known weakness already in the baseline is reported as `below threshold (known)`), `2` some runs errored (rate limit, auth, isolation) and nothing failed, `3` bad case files or options.
@@ -37,7 +39,7 @@ Output goes to `evals/results/<timestamp>/` (ignored by git): `summary.md`, `res
 | Claude Code | Fresh `CLAUDE_CONFIG_DIR` per run: none of your skills, plugins, rules, hooks, settings, or MCP servers load. With-arm copies the skill into it | `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) or `ANTHROPIC_API_KEY` if set; otherwise your `.credentials.json` is copied in for the run and removed after. On macOS set the token |
 | Codex | Fresh `CODEX_HOME` per run with your `auth.json` and only the `model`, `model_reasoning_effort`, and `[windows]` settings from your `config.toml` (no MCP servers, plugins, hooks, or notify). The skill goes in the run repo's `.agents/skills/`; your user skills are disabled with `[[skills.config]] enabled = false` entries, because Codex finds your home folder through the OS, not `HOME` | Your ChatGPT login (`auth.json`) |
 
-Every run hides your global and system git config (`GIT_CONFIG_GLOBAL` points at an empty file), so your identity and aliases stay out of traces. Runs execute in a temp git repo under a private `<OS temp>/agent-skills-evals-<uid>/`, or `~/.cache/agent-skills-evals/` on Windows, where Codex's sandbox rejects writable folders under `%TEMP%` (set `EVALS_WORK_ROOT` to change it). Claude outcome cases that allow `Bash` run shell commands with your user rights there; Codex runs inside its own sandbox.
+Every run hides your global and system git config (`GIT_CONFIG_GLOBAL` points at an empty file), so your identity and aliases stay out of traces. Each run also gets its own empty git config file, shared by nothing else. Runs execute in a temp git repo in an opaquely named folder (no skill, case, or arm in the path) under a private `<OS temp>/agent-skills-evals-<uid>/`, or `~/.cache/agent-skills-evals/` on Windows, where Codex's sandbox rejects writable folders under `%TEMP%` (set `EVALS_WORK_ROOT` to change it; on POSIX the runner refuses a root that is a symlink, someone else's, or readable by others). Copied credentials are deleted when the run ends, even if it fails. Claude outcome cases that allow `Bash` run shell commands with your user rights there; Codex runs inside its own sandbox.
 
 ## Write a case
 
@@ -61,7 +63,7 @@ The layout and grader types follow Claude Code's `claude plugin eval` format. Th
 | `timeout_seconds` | 300 | Wall-clock cap per run. An outcome run that hits it is an error; a trigger or no-trigger run is still graded (the skill either loaded or not), with no token count. Codex has no turn cap, so this is its only limit. Processes left running from the run folder are killed |
 | `allowed_tools` | `[]` | Claude tool names to pre-approve; others are denied. Codex always runs `workspace-write` in the disposable run folder |
 | `network` | `false` | Allow web access (Claude `WebFetch`/`WebSearch`; Codex sandbox network) |
-| `git_write` | `false` | The case commits or rewrites history. Codex keeps `.git` read-only under `workspace-write`, so these cases run Codex with `danger-full-access` (in the run folder, with your user rights) |
+| `git_write` | `false` | The case commits or rewrites history. Codex keeps `.git` read-only under `workspace-write`, so these cases need `--allow-unsandboxed` and run Codex with `danger-full-access` (in the run folder, with your user rights) |
 | `scaffold_script` | none | A `.py` in the case folder, run in the workdir before the agent |
 | `tags` | `[]` | Selection tags; `slow` is skipped by default |
 
@@ -94,7 +96,7 @@ Prefer deterministic graders. Add an `llm` grader only for quality that code can
 ## Workflow
 
 1. Change a skill and add or update its cases in the same pull request.
-2. Before merging, run `python evals/run.py --changed --tier full` locally for both harnesses.
+2. Before merging, run `python evals/run.py --changed --tier full --allow-unsandboxed` locally for both harnesses (the flag is for Codex `git_write` cases).
 3. Put the summary table in the pull request, and commit the baseline with `--update-baseline` when results hold or improve.
-4. A regression blocks the merge until it is fixed or the owner accepts it.
+4. A regression blocks the merge until it is fixed or the owner accepts it (`--update-baseline --accept`).
 5. After a model or CLI upgrade, run the whole suite at the smoke tier, then the full tier on anything that moved.
