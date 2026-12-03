@@ -51,6 +51,23 @@ def new_run_dir(label: str) -> Path:
             continue
 
 
+def kill_strays(path: Path) -> None:
+    """End processes still running from inside a run folder (detached browsers, servers)."""
+    needle = str(path)
+    if IS_WIN:
+        script = (
+            "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and "
+            "$_.CommandLine.IndexOf($env:EVALS_STRAY_DIR, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | "
+            "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+        )
+        exe = shutil.which("pwsh") or shutil.which("powershell")
+        if exe:
+            subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", script],
+                           env=dict(os.environ, EVALS_STRAY_DIR=needle), capture_output=True, timeout=60)
+    elif shutil.which("pkill"):
+        subprocess.run(["pkill", "-9", "-f", "--", needle], capture_output=True, timeout=30)
+
+
 def remove_tree(path: Path) -> None:
     def onerror(func, p, _exc):
         try:

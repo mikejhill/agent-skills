@@ -26,7 +26,7 @@ python evals/run.py --skill git-history --harness claude --tier full --update-ba
 | `--update-baseline` | Write clean results to `evals/baseline/<harness>.json` |
 | `--keep` | Keep temp run directories for debugging |
 
-Exit codes: `0` passed, `1` a case failed or regressed, `2` some runs errored (rate limit, auth, isolation) and nothing failed, `3` bad case files or options.
+Exit codes: `0` passed, `1` a case regressed or a case without a baseline entry scored below the threshold (a known weakness already in the baseline is reported as `below threshold (known)`), `2` some runs errored (rate limit, auth, isolation) and nothing failed, `3` bad case files or options.
 
 Output goes to `evals/results/<timestamp>/` (ignored by git): `summary.md`, `results.json`, and each run's trace and final message.
 
@@ -58,7 +58,7 @@ The layout and grader types follow Claude Code's `claude plugin eval` format. Th
 | `kind` | required | `trigger` (the skill should load), `no-trigger` (a near miss it should stay out of), or `outcome` (graded on the result) |
 | `runs` | 3 | Runs per arm in the full tier |
 | `max_turns` | 10 | Agent turn cap |
-| `timeout_seconds` | 300 | Wall-clock cap per run; a run that hits it is an error, not a score. Codex has no turn cap, so this is its only limit |
+| `timeout_seconds` | 300 | Wall-clock cap per run. An outcome run that hits it is an error; a trigger or no-trigger run is still graded (the skill either loaded or not), with no token count. Codex has no turn cap, so this is its only limit. Processes left running from the run folder are killed |
 | `allowed_tools` | `[]` | Claude tool names to pre-approve; others are denied. Codex always runs `workspace-write` in the disposable run folder |
 | `network` | `false` | Allow web access (Claude `WebFetch`/`WebSearch`; Codex sandbox network) |
 | `git_write` | `false` | The case commits or rewrites history. Codex keeps `.git` read-only under `workspace-write`, so these cases run Codex with `danger-full-access` (in the run folder, with your user rights) |

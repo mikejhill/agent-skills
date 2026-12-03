@@ -112,6 +112,7 @@ def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool,
     except Exception as exc:  # noqa: BLE001 - a broken run must not stop the suite
         record.update(score=None, error=f"runner: {type(exc).__name__}: {exc}", graders=[])
     finally:
+        workspace.kill_strays(run_dir)
         if not keep:
             workspace.remove_tree(run_dir)
     return record
@@ -212,7 +213,10 @@ def main(argv=None) -> int:
             cr = results.aggregate_case(case, arms_runs, args.threshold)
             cr["regressions"] = results.compare(cr, baseline, model, args.tier)
             case_results.append(cr)
-            if cr["regressions"] or (cr["score_with"] is not None and not cr["passed"]):
+            # A case below threshold blocks only when it is new or worse than its baseline;
+            # a known weakness already recorded in the baseline is reported, not failed.
+            cr["known"] = results.in_baseline(cr, baseline, model, args.tier)
+            if cr["regressions"] or (cr["score_with"] is not None and not cr["passed"] and not cr["known"]):
                 exit_code = 1
             elif (cr["errors_with"] or cr["errors_without"]) and exit_code == 0:
                 exit_code = 2

@@ -134,7 +134,12 @@ class CodexHarness:
         run.created_files = sorted(workspace.snapshot(workdir) - before)
         run.duration_s = round(secs, 1)
         if timed_out:
-            run.error = f"timed out after {case.timeout_seconds}s"
+            # Outcome runs that time out are errors; trigger runs are still graded on what happened.
+            run.note = f"timed out after {case.timeout_seconds}s"
+            if case.kind == "outcome":
+                run.error = run.note
+            if not run.usage or not run.usage.get("total"):
+                run.usage = {}
         elif code not in (0, None) and not run.trace_has_result:
             run.error = f"codex exited {code}: {stderr.strip()[-300:]}"
         if not run.error and not run.trace_has_result and API_ERROR.search(stderr):

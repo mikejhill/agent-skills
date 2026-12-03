@@ -53,6 +53,12 @@ def load_baseline(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def in_baseline(case_result: dict, baseline: dict, model: str, tier: str) -> bool:
+    if not baseline or baseline.get("model") != model:
+        return False
+    return bool((baseline.get("cases") or {}).get(case_result["id"], {}).get(tier))
+
+
 def compare(case_result: dict, baseline: dict, model: str, tier: str) -> list:
     """Regression messages for one case (empty when none, or when the model changed)."""
     if not baseline or baseline.get("model") != model:
@@ -129,7 +135,7 @@ def summary_markdown(report: dict) -> str:
             elif c["regressions"]:
                 result = "REGRESSION: " + "; ".join(c["regressions"])
             elif not c["passed"]:
-                result = "FAIL"
+                result = "below threshold (known)" if c.get("known") else "FAIL"
             else:
                 result = "pass"
             if c["errors_with"] or c["errors_without"]:
