@@ -1,0 +1,4 @@
+option,monthly_base_usd,usd_per_million_requests,p50_latency_ms,p99_latency_ms
+vm-fleet,1200,0.0,38,210
+serverless,0,4.2,55,480
+containers,600,1.1,41,260

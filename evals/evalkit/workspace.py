@@ -1,0 +1,222 @@
+"""Per-run temp directories, process execution, and file snapshots."""
+
+from __future__ import annotations
+
+import os
+import secrets
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+IS_WIN = os.name == "nt"
+SKIP_DIRS = {".git", ".agents", ".claude", ".codex"}
+# Variables that point git at another repository or index (set inside git hooks, for example).
+GIT_SELECTORS = {
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES",
+}
+
+
+def temp_root() -> Path:
+    """The runner's scratch area: EVALS_WORK_ROOT, else <OS temp>/agent-skills-evals.
+
+    On Windows the default is ~/.cache/agent-skills-evals instead: Codex's Windows sandbox
+    refuses writable roots under %TEMP%, and under %LOCALAPPDATA% when the caller runs in a
+    packaged (MSIX) app whose writes there are redirected.
+    """
+    override = os.environ.get("EVALS_WORK_ROOT")
+    if override:
+        root = Path(override).expanduser().absolute()
+    elif IS_WIN:
+        root = Path.home() / ".cache" / "agent-skills-evals"
+    else:
+        # Per-user and private: traces come from authenticated sessions.
+        root = Path(tempfile.gettempdir()) / f"agent-skills-evals-{os.getuid()}"
+    if IS_WIN:
+        root.mkdir(parents=True, exist_ok=True)
+        return root
+    root.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        root.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    # Refuse rather than repair: chmod on a symlink or shared folder would change its target.
+    st = os.lstat(root)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        raise PermissionError(f"{root} is not a plain directory; set EVALS_WORK_ROOT to a private folder")
+    if st.st_uid != os.getuid():
+        raise PermissionError(f"{root} is owned by another user")
+    if st.st_mode & 0o077:
+        raise PermissionError(f"{root} is readable by other users (chmod 700 it, or set EVALS_WORK_ROOT)")
+    return root
+
+
+def new_run_dir(label: str) -> Path:
+    """A fresh run directory with inherited permissions.
+
+    tempfile.mkdtemp creates 0o700 directories, which Python 3.13+ on Windows enforces with an
+    owner-only ACL that Codex's sandbox token cannot open, so plain mkdir is used instead.
+    """
+    safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in label)[:60]
+    root = temp_root()
+    while True:
+        path = root / f"{safe}-{secrets.token_hex(4)}"
+        try:
+            path.mkdir()
+            return path
+        except FileExistsError:
+            continue
+
+
+_CRED_LOCK = threading.Lock()
+
+
+def lend_credential(real: Path, copy: Path) -> None:
+    """Copy a login file into a run, keeping the original bytes to detect a token refresh."""
+    with _CRED_LOCK:
+        data = real.read_bytes()
+    copy.write_bytes(data)
+    copy.with_name(copy.name + ".orig").write_bytes(data)
+
+
+def release_credential(copy: Path, real: Path) -> None:
+    """Delete a lent login file, first saving a token refresh back to the real one.
+
+    The CLI may rotate the refresh token inside the copy; dropping it would leave the user's
+    real login with a spent token. The write-back happens only when the real file still holds
+    what was lent, so a newer login is never overwritten.
+    """
+    original = copy.with_name(copy.name + ".orig")
+    with _CRED_LOCK:
+        try:
+            if copy.is_file() and original.is_file():
+                now, then = copy.read_bytes(), original.read_bytes()
+                if now != then and now.strip() and real.is_file() and real.read_bytes() == then:
+                    tmp = real.with_name(f"{real.name}.evals-{secrets.token_hex(4)}")
+                    # Owner-only from creation, then the real file's own mode, so a refresh never widens access.
+                    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(fd, "wb") as fh:
+                        fh.write(now)
+                    if not IS_WIN:
+                        os.chmod(tmp, stat.S_IMODE(real.stat().st_mode))
+                    os.replace(tmp, real)
+        finally:
+            copy.unlink(missing_ok=True)
+            original.unlink(missing_ok=True)
+
+
+def kill_strays(path: Path) -> None:
+    """End processes still running from inside a run folder (detached browsers, servers)."""
+    needle = str(path)
+    if IS_WIN:
+        script = (
+            "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and "
+            "$_.CommandLine.IndexOf($env:EVALS_STRAY_DIR, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | "
+            "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+        )
+        exe = shutil.which("pwsh") or shutil.which("powershell")
+        if exe:
+            subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", script],
+                           env=dict(os.environ, EVALS_STRAY_DIR=needle), capture_output=True, timeout=60)
+    elif shutil.which("pkill"):
+        subprocess.run(["pkill", "-9", "-f", "--", needle], capture_output=True, timeout=30)
+
+
+def remove_tree(path: Path) -> None:
+    def onerror(func, p, _exc):
+        try:
+            os.chmod(p, 0o700)
+            func(p)
+        except OSError:
+            pass
+
+    shutil.rmtree(path, onerror=onerror)
+
+
+def snapshot(workdir: Path) -> set:
+    out = set()
+    for root, dirs, files in os.walk(workdir):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for f in files:
+            out.add(Path(root, f).relative_to(workdir).as_posix())
+    return out
+
+
+def git_env(base: dict | None = None, gitconfig: Path | None = None) -> dict:
+    """Environment that hides the user's global and system git config (identity, aliases, hooks).
+
+    Pass a per-run `gitconfig` path so a global setting written by one run cannot reach another.
+    """
+    empty = gitconfig or temp_root() / "empty.gitconfig"
+    empty.write_text("", encoding="utf-8")  # truncate: an earlier writer cannot leave settings behind
+    env = {k: v for k, v in (base if base is not None else os.environ).items() if k not in GIT_SELECTORS}
+    return dict(
+        env,
+        GIT_CONFIG_GLOBAL=str(empty), GIT_CONFIG_NOSYSTEM="1",
+        GIT_AUTHOR_NAME="Eval Runner", GIT_AUTHOR_EMAIL="eval@example.invalid",
+        GIT_COMMITTER_NAME="Eval Runner", GIT_COMMITTER_EMAIL="eval@example.invalid",
+    )
+
+
+def run_git(workdir: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=workdir, env=git_env(), check=True, capture_output=True)
+
+
+def prepare_workdir(case, workdir: Path) -> None:
+    """Copy the case workspace, init git, run the scaffold script, commit nothing."""
+    workdir.mkdir(parents=True, exist_ok=True)
+    if case.workspace:
+        shutil.copytree(case.workspace, workdir, dirs_exist_ok=True)
+    if not (workdir / ".git").exists():
+        run_git(workdir, "init", "-q", "-b", "main")
+    if case.scaffold_script:
+        env = dict(git_env(), EVAL_CASE_DIR=str(case.path))
+        subprocess.run([sys.executable, str(case.scaffold_script)], cwd=workdir, env=env, check=True,
+                       capture_output=True, timeout=120)
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    if IS_WIN:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def run_process(cmd: list, *, cwd: Path, env: dict, stdin_text: str | None, timeout: int,
+                stdout_path: Path, stderr_path: Path) -> tuple[int | None, float, bool]:
+    """Run cmd, streaming output to files. Returns (exit code, seconds, timed_out)."""
+    start = time.monotonic()
+    kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if IS_WIN else {"start_new_session": True}
+    with open(stdout_path, "wb") as out, open(stderr_path, "wb") as err:
+        proc = subprocess.Popen(
+            cmd, cwd=cwd, env=env, stdout=out, stderr=err,
+            stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL, **kwargs,
+        )
+        try:
+            # communicate() applies the timeout to writing stdin as well as to the wait.
+            proc.communicate(input=stdin_text.encode("utf-8") if stdin_text is not None else None, timeout=timeout)
+            if not IS_WIN:
+                _kill_tree(proc)  # background children left in the run's process group
+            return proc.returncode, time.monotonic() - start, False
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            proc.wait()
+            return None, time.monotonic() - start, True
+
+
+def resolve_cli(name: str, override: str | None = None) -> str:
+    """Absolute path of a CLI on PATH (handles .cmd shims on Windows)."""
+    exe = override or os.environ.get(f"EVALS_{name.upper()}_BIN") or name
+    found = shutil.which(exe)
+    if not found:
+        raise FileNotFoundError(f"{exe} not found on PATH")
+    return found

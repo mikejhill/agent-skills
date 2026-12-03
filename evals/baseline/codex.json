@@ -1,0 +1,132 @@
+{
+  "schema": 2,
+  "models": {
+    "gpt-6.2-astra": {
+      "cli_version": "0.170.0",
+      "updated": "2026-12-02",
+      "cases": {
+        "git-history/commit-staged": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 36263,
+            "uncached": 4706,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 36088
+          }
+        },
+        "git-history/fix-typo-in-place": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 100473,
+            "uncached": 13772,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 74230
+          }
+        },
+        "git-history/squash-last-three": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 58329,
+            "uncached": 6371,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 36842
+          }
+        },
+        "git-history/typo-in-old-commit": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 58043,
+            "uncached": 11521,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 17988
+          }
+        },
+        "gitignore-standards/dockerignore": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 92951,
+            "uncached": 5197,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 92717
+          }
+        },
+        "gitignore-standards/new-python-project": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 167796,
+            "uncached": 9571,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 91950
+          }
+        },
+        "gitignore-standards/python-layout": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 122150,
+            "uncached": 13574,
+            "runs": 3,
+            "delta": 0.75,
+            "tokens_without": 92579
+          }
+        },
+        "gitignore-standards/tidy-existing": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 129502,
+            "uncached": 10025,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 93628
+          }
+        },
+        "html-report/compare-hosting": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": null,
+            "uncached": null,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 206344
+          }
+        },
+        "html-report/incident-walkthrough": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": null,
+            "uncached": null,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": null
+          }
+        },
+        "html-report/mermaid-in-docs": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 73992,
+            "uncached": 5006,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 73122
+          }
+        }
+      }
+    }
+  }
+}

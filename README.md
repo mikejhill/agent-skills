@@ -16,6 +16,7 @@ The library is a [SkillSinc](https://github.com/mikejhill/skillsinc) source: Ski
 | `agents/`       | Custom agent definitions (`<name>.agent.md`)                 |
 | `prompts/`      | Explicit, repeatable prompt files (`<name>.prompt.md`)       |
 | `harnesses/<harness>/` | Items for one harness only, in the same kind folders (`skills/`, `instructions/`, `agents/`, `prompts/`); see [Harness-specific items](#harness-specific-items) |
+| `evals/`        | Behavioral evals for skills (trigger, no-trigger, outcome) and their runner; not distributed. See [Evals](#evals) |
 
 ## Usage
 
@@ -101,7 +102,7 @@ Without SkillSinc, copy a skill folder into your harness's skills directory (for
 | Skill format | Every skill (`skills/` and `harnesses/*/skills/`) against the [skills-ref](https://github.com/agentskills/agentskills/tree/main/skills-ref) reference validator and the `agent-context` checker |
 | Code lint | Python (ruff), shell (shellcheck), PowerShell (PSScriptAnalyzer), YAML (yamllint), and workflows (actionlint) |
 | Markdown lint | markdownlint-cli2 with [.markdownlint-cli2.jsonc](.markdownlint-cli2.jsonc) |
-| Tests | Layout checks for `harnesses/` and always-on instruction scope, skill unit tests and script smoke tests on Linux (Python 3.9 and latest), Windows, and macOS |
+| Tests | Layout checks for `harnesses/` and always-on instruction scope, eval case-file checks and runner unit tests, skill unit tests and script smoke tests on Linux (Python 3.9 and latest), Windows, and macOS |
 | Action pins | Every `owner/repo@vN` in a skill doc matches the trusted-actions table (`skills/github-actions/references/actions.md`) |
 | Language coverage | Fails when a skill adds a script in a language no job lints or tests (for example Go or TypeScript); add a job for it first |
 | PR title | Conventional Commits |
@@ -117,6 +118,10 @@ python .github/ci/check_skills.py   # skills-ref + agent-context checker on skil
 npx markdownlint-cli2
 python -m pytest
 ```
+
+## Evals
+
+[evals/](evals/README.md) runs each skill's cases through Claude Code and Codex headless, with and without the skill, and records scores, whether the skill loaded, and tokens per run. Evals use your own CLI logins, so run them locally before merging a skill change (`python evals/run.py --changed --tier full --allow-unsandboxed`); CI only validates the case files.
 
 ## License
 
