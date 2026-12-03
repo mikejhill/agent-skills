@@ -86,3 +86,14 @@ def test_case_validation(tmp_path):
     with pytest.raises(cases.CaseError):
         cases.load_case(d, "s")
     assert Path(d).exists()
+
+
+def test_bool_fields_are_validated(tmp_path):
+    import pytest
+
+    d = tmp_path / "skills" / "s" / "c"
+    (d / "graders").mkdir(parents=True)
+    (d / "graders" / "g.md").write_text("---\ntype: regex\npattern: x\n---\n")
+    (d / "prompt.md").write_text("---\nkind: outcome\ngit_write: 'false'\n---\nx\n")
+    with pytest.raises(cases.CaseError):
+        cases.load_case(d, "s")

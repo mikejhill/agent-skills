@@ -63,7 +63,8 @@ def test_baseline_keys_match_cases():
     ids = {c.id for c in ALL}
     for path in sorted((EVALS / "baseline").glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
-        stale = set(data.get("cases", {})) - ids
+        assert data.get("schema") == 2 and "models" in data, f"{path.name}: expected schema 2"
+        stale = {cid for m in data["models"].values() for cid in m.get("cases", {})} - ids
         assert not stale, f"{path.name} has results for missing cases: {sorted(stale)}"
 
 

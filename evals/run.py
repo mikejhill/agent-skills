@@ -43,10 +43,16 @@ def make_harness(name: str, args):
     return CodexHarness(model=args.codex_model, judge_model=args.codex_judge_model)
 
 
+class UsageError(Exception):
+    pass
+
+
 def changed_skills() -> set:
     def git(*a):
         p = subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True)
-        return p.stdout.splitlines() if p.returncode == 0 else []
+        if p.returncode != 0:
+            raise UsageError(f"git {' '.join(a)} failed: {p.stderr.strip()} (fetch origin/main first)")
+        return p.stdout.splitlines()
 
     paths = set(git("diff", "--name-only", "origin/main...HEAD"))
     paths |= set(git("diff", "--name-only", "HEAD"))
@@ -69,6 +75,13 @@ def select(all_cases: list, args) -> list:
         chosen = [c for c in chosen if c.skill in set(args.skill)]
     if args.changed:
         names = changed_skills()
+        covered = {c.skill for c in all_cases}
+        missing = sorted(n for n in names if n not in covered and casesmod.find_skill_dir(REPO, n))
+        if missing and not args.allow_missing:
+            raise UsageError(
+                f"changed skill(s) without eval cases: {', '.join(missing)}. Add cases under evals/skills/ "
+                "(see evals/README.md), or pass --allow-missing"
+            )
         chosen = [c for c in chosen if c.skill in names]
     if args.case:
         chosen = [c for c in chosen if any(fnmatch.fnmatch(c.name, g) or fnmatch.fnmatch(c.id, g) for g in args.case)]
@@ -103,8 +116,13 @@ def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool,
             record["graders"] = []
         else:
             score, gres = graders.grade(case, run, arm, two_arm, lambda p: harness.judge(p, run_dir), use_judge)
-            record["score"] = round(score, 3)
             record["graders"] = [g.to_json() for g in gres]
+            unjudged = [g.name for g in gres if g.type == "llm" and g.passed is None and use_judge]
+            if unjudged:
+                record["score"] = None
+                record["error"] = f"judge gave no verdict for: {', '.join(unjudged)}"
+            else:
+                record["score"] = round(score, 3)
         dest = out_dir / harness.name / case.skill / case.name
         dest.mkdir(parents=True, exist_ok=True)
         (dest / f"{arm}-{index}.jsonl").write_text("\n".join(run.trace) + "\n", encoding="utf-8")
@@ -150,6 +168,8 @@ def main(argv=None) -> int:
     ap.add_argument("--update-baseline", action="store_true", help="write clean results to evals/baseline/")
     ap.add_argument("--keep", action="store_true", help="keep temp run directories")
     ap.add_argument("--list", action="store_true", help="list selected cases and exit")
+    ap.add_argument("--allow-missing", action="store_true",
+                    help="with --changed, skip changed skills that have no cases instead of failing")
     ap.add_argument("--out", type=Path, help="results directory (default evals/results/<timestamp>)")
     args = ap.parse_args(argv)
 
@@ -158,7 +178,17 @@ def main(argv=None) -> int:
     except casesmod.CaseError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 3
-    chosen = select(all_cases, args)
+    if args.runs is not None and args.runs < 1:
+        print("error: --runs must be at least 1", file=sys.stderr)
+        return 3
+    if args.jobs < 1:
+        print("error: --jobs must be at least 1", file=sys.stderr)
+        return 3
+    try:
+        chosen = select(all_cases, args)
+    except UsageError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 3
     if args.list or not chosen:
         for c in chosen:
             print(f"{c.id}\t{c.kind}\truns={c.runs}\ttags={','.join(c.tags) or '-'}")
@@ -166,7 +196,7 @@ def main(argv=None) -> int:
             print("no cases selected", file=sys.stderr)
         return 0
     names = [h.strip() for h in args.harness.split(",") if h.strip()]
-    if any(h not in HARNESSES for h in names):
+    if not names or any(h not in HARNESSES for h in names):
         print(f"error: --harness takes {', '.join(HARNESSES)}", file=sys.stderr)
         return 3
     full = args.tier == "full"
@@ -223,7 +253,7 @@ def main(argv=None) -> int:
         report["harnesses"].append({"harness": hname, "model": model, "cli_version": version,
                                     "cases": case_results})
         if args.update_baseline:
-            n = results.update_baseline(baseline_path, model, version, args.tier, case_results)
+            n = results.update_baseline(baseline_path, model, version, args.tier, case_results, full)
             print(f"baseline: wrote {n} case(s) to {baseline_path.relative_to(REPO)}")
     (out_dir / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     summary = results.summary_markdown(report)

@@ -37,7 +37,8 @@ def user_skill_files() -> list:
     out = []
     for root in roots:
         if root.is_dir():
-            out.extend(sorted(p for p in root.glob("*/SKILL.md")))
+            # Codex discovers nested skills too (for example a pack/<group>/<skill>/SKILL.md).
+            out.extend(sorted(p for p in root.rglob("SKILL.md") if len(p.relative_to(root).parts) <= 7))
     return out
 
 
@@ -232,7 +233,7 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
                 calls.append({"tool": "Bash", "input": {"command": command, "exit_code": item.get("exit_code")}})
                 if user_rx.search(str(command)):
                     user_reads += 1
-                elif rx and rx.search(str(command)):
+                elif rx and rx.search(str(command)) and item.get("exit_code") == 0:
                     calls.append({"tool": "Skill", "input": {"skill": skill}})
             elif itype == "file_change":
                 if item.get("status") == "failed":

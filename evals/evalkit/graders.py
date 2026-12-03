@@ -162,6 +162,10 @@ def _judge_evidence(run: Run, focus) -> str:
         text = "\n".join(lines)
     else:
         text = _target_text(run, focus)
+        if isinstance(focus, dict) and str(focus.get("path", "")).lower().endswith((".html", ".htm")):
+            # Judge the report's content, not inlined libraries and styles.
+            text = re.sub(r"(?is)<(script|style)\b.*?</\1>", "", text)
+            text = re.sub(r"[ \t]+", " ", text)
     return text[:MAX_JUDGE_CHARS]
 
 

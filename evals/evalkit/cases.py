@@ -134,6 +134,12 @@ def load_case(path: Path, skill: str) -> Case:
         val = meta.get(key, DEFAULTS[key])
         if not isinstance(val, int) or isinstance(val, bool) or val < 1:
             raise CaseError(f"{prompt_file}: {key} must be a positive integer")
+    for key in ("network", "git_write"):
+        if key in meta and not isinstance(meta[key], bool):
+            raise CaseError(f"{prompt_file}: {key} must be true or false")
+    for key in ("allowed_tools", "tags"):
+        if key in meta and not (isinstance(meta[key], list) and all(isinstance(x, str) for x in meta[key])):
+            raise CaseError(f"{prompt_file}: {key} must be a list of names")
     scaffold = meta.get("scaffold_script")
     scaffold_path = None
     if scaffold:
@@ -155,9 +161,9 @@ def load_case(path: Path, skill: str) -> Case:
         timeout_seconds=meta.get("timeout_seconds", DEFAULTS["timeout_seconds"]),
         allowed_tools=list(meta.get("allowed_tools") or []),
         tags=list(meta.get("tags") or []),
-        network=bool(meta.get("network", False)),
+        network=meta.get("network", False),
         scaffold_script=scaffold_path,
-        git_write=bool(meta.get("git_write", False)),
+        git_write=meta.get("git_write", False),
         graders=graders,
     )
 

@@ -16,14 +16,14 @@ python evals/run.py --skill git-history --harness claude --tier full --update-ba
 | Option | Effect |
 | --- | --- |
 | `--harness claude,codex` | Which CLIs to run (default both; a missing CLI is skipped with exit 2) |
-| `--skill`, `--case`, `--changed`, `--tag` | Select cases. `--changed` = skills touched vs `origin/main` or in the worktree |
+| `--skill`, `--case`, `--changed`, `--tag` | Select cases. `--changed` = skills touched vs `origin/main` or in the worktree; a changed skill with no cases is an error unless `--allow-missing` |
 | `--exclude-tag` | Skip tags (default `slow`; `--tag slow` brings them back) |
 | `--tier smoke` / `full` | Smoke: 1 run, with-arm, no LLM judge. Full: the case's `runs` (default 3) per arm, both arms, judge on |
 | `--runs N` | Override runs per arm |
 | `--threshold` | Minimum with-skill case score (default 0.8) |
 | `--claude-model`, `--codex-model`, `--*-judge-model` | Pin models (defaults: Claude `sonnet`, Codex the CLI's configured default) |
 | `--jobs N` | Parallel runs (default 1, to stay inside plan limits) |
-| `--update-baseline` | Write clean results to `evals/baseline/<harness>.json` |
+| `--update-baseline` | Write results to `evals/baseline/<harness>.json`, only for cases that completed in every arm and did not regress |
 | `--keep` | Keep temp run directories for debugging |
 
 Exit codes: `0` passed, `1` a case regressed or a case without a baseline entry scored below the threshold (a known weakness already in the baseline is reported as `below threshold (known)`), `2` some runs errored (rate limit, auth, isolation) and nothing failed, `3` bad case files or options.
@@ -37,7 +37,7 @@ Output goes to `evals/results/<timestamp>/` (ignored by git): `summary.md`, `res
 | Claude Code | Fresh `CLAUDE_CONFIG_DIR` per run: none of your skills, plugins, rules, hooks, settings, or MCP servers load. With-arm copies the skill into it | `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) or `ANTHROPIC_API_KEY` if set; otherwise your `.credentials.json` is copied in for the run and removed after. On macOS set the token |
 | Codex | Fresh `CODEX_HOME` per run with your `auth.json` and only the `model`, `model_reasoning_effort`, and `[windows]` settings from your `config.toml` (no MCP servers, plugins, hooks, or notify). The skill goes in the run repo's `.agents/skills/`; your user skills are disabled with `[[skills.config]] enabled = false` entries, because Codex finds your home folder through the OS, not `HOME` | Your ChatGPT login (`auth.json`) |
 
-Every run hides your global and system git config (`GIT_CONFIG_GLOBAL` points at an empty file), so your identity and aliases stay out of traces. Runs execute in a temp git repo under `<OS temp>/agent-skills-evals/`, or `~/.cache/agent-skills-evals/` on Windows, where Codex's sandbox rejects writable folders under `%TEMP%` (set `EVALS_WORK_ROOT` to change it). Claude outcome cases that allow `Bash` run shell commands with your user rights there; Codex runs inside its own sandbox.
+Every run hides your global and system git config (`GIT_CONFIG_GLOBAL` points at an empty file), so your identity and aliases stay out of traces. Runs execute in a temp git repo under a private `<OS temp>/agent-skills-evals-<uid>/`, or `~/.cache/agent-skills-evals/` on Windows, where Codex's sandbox rejects writable folders under `%TEMP%` (set `EVALS_WORK_ROOT` to change it). Claude outcome cases that allow `Bash` run shell commands with your user rights there; Codex runs inside its own sandbox.
 
 ## Write a case
 
@@ -73,7 +73,7 @@ Grader types (frontmatter `type`; optional `weight`, and `arm: both` or `with-on
 | `regex` | `pattern`, `flags`, `match`, `target` | Pattern found in `last_message` (default), `trace`, `files`, or `{source: file, path: x}`. `match: not_contains` or `count:N` |
 | `file_exists` | `path`, `exists` | A file created during the run matches the glob |
 | `command` | `run`, `timeout_seconds` | The shell command exits 0 in the workdir. Placeholders: `{python}`, `{case_dir}`, `{repo}` |
-| `llm` | `focus` | A judge votes PASS on the rubric (the file body) in 2 of 3 votes. Full tier only |
+| `llm` | `focus` | A judge votes PASS on the rubric (the file body) in 2 of 3 votes. Full tier only; no majority makes the run an error. For an `.html` file focus, scripts and styles are stripped first |
 
 Rules the CI checks enforce:
 
@@ -89,7 +89,7 @@ Prefer deterministic graders. Add an `llm` grader only for quality that code can
 - A run's score is the weighted fraction of its scored graders that passed; a case's score is the mean over runs.
 - In the full tier, `tool_used: Skill` graders are reported but not scored, so the with and without arms stay comparable; Δ is the with-arm score minus the without-arm score.
 - Tokens are the median of input (including cached) plus output per run. Δ tokens shows what the skill costs or saves.
-- `evals/baseline/<harness>.json` keeps the last accepted results per case and tier, keyed by model. A run regresses when a case's score drops by more than 0.34, its fired rate moves the wrong way by more than 0.34, or its median tokens grow by more than 50%. A different model than the baseline's never counts as a regression.
+- `evals/baseline/<harness>.json` keeps the last accepted results per model, case, and tier. A run regresses when a case's score drops by more than 0.34, its fired rate moves the wrong way by more than 0.34, or its median tokens grow by more than 50%. A different model than the baseline's never counts as a regression.
 
 ## Workflow
 

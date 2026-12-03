@@ -10,7 +10,7 @@ from pathlib import Path
 SCORE_DROP = 0.34  # one of three runs flipping
 FIRED_DROP = 0.34
 TOKEN_GROWTH = 0.50  # median total tokens up by more than half
-SCHEMA = 1
+SCHEMA = 2
 
 
 def _median(values: list):
@@ -48,22 +48,33 @@ def aggregate_case(case, runs: dict, threshold: float) -> dict:
 
 
 def load_baseline(path: Path) -> dict:
+    """Baseline file as {"schema": 2, "models": {model: {"cli_version", "updated", "cases"}}}."""
     if not path.is_file():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8"))
+        return {"schema": SCHEMA, "models": {}}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if "models" not in data:  # schema 1: one model at the top level
+        model = data.get("model")
+        data = {"schema": SCHEMA, "models": {model: {
+            "cli_version": data.get("cli_version"), "updated": data.get("updated"), "cases": data.get("cases", {}),
+        }}} if model else {"schema": SCHEMA, "models": {}}
+    return data
+
+
+def _entry(baseline: dict, model: str, case_id: str, tier: str):
+    return (((baseline.get("models") or {}).get(model) or {}).get("cases") or {}).get(case_id, {}).get(tier)
+
+
+def baseline_case_ids(baseline: dict) -> set:
+    return {cid for m in (baseline.get("models") or {}).values() for cid in (m.get("cases") or {})}
 
 
 def in_baseline(case_result: dict, baseline: dict, model: str, tier: str) -> bool:
-    if not baseline or baseline.get("model") != model:
-        return False
-    return bool((baseline.get("cases") or {}).get(case_result["id"], {}).get(tier))
+    return bool(_entry(baseline, model, case_result["id"], tier))
 
 
 def compare(case_result: dict, baseline: dict, model: str, tier: str) -> list:
-    """Regression messages for one case (empty when none, or when the model changed)."""
-    if not baseline or baseline.get("model") != model:
-        return []
-    prev = (baseline.get("cases") or {}).get(case_result["id"], {}).get(tier)
+    """Regression messages for one case (empty when none, or when this model has no baseline)."""
+    prev = _entry(baseline, model, case_result["id"], tier)
     if not prev:
         return []
     msgs = []
@@ -82,18 +93,25 @@ def compare(case_result: dict, baseline: dict, model: str, tier: str) -> list:
     return msgs
 
 
-def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: list) -> int:
-    """Merge clean case results into the baseline file. Returns how many cases were written."""
+def eligible(c: dict, two_arm: bool) -> bool:
+    """A case result may become the accepted baseline: complete in every arm and not a regression."""
+    if c.get("regressions") or c["score_with"] is None or c["errors_with"]:
+        return False
+    if two_arm and (c["errors_without"] or c["score_without"] is None):
+        return False
+    return True
+
+
+def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: list, two_arm: bool) -> int:
+    """Merge eligible case results into this model's baseline. Returns how many were written."""
+    todo = [c for c in cases if eligible(c, two_arm)]
+    if not todo:
+        return 0
     base = load_baseline(path)
-    if base.get("model") != model:
-        base = {"model": model, "cases": {}}
-    base["schema"] = SCHEMA
-    base["cli_version"] = cli_version
-    base["updated"] = _dt.date.today().isoformat()
-    written = 0
-    for c in cases:
-        if c["errors_with"] or c["score_with"] is None:
-            continue
+    slot = base["models"].setdefault(model, {"cases": {}})
+    slot["cli_version"] = cli_version
+    slot["updated"] = _dt.date.today().isoformat()
+    for c in todo:
         entry = {
             "score": c["score_with"],
             "fired_rate": c["fired_rate"],
@@ -104,12 +122,13 @@ def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: 
         if c.get("delta") is not None:
             entry["delta"] = c["delta"]
             entry["tokens_without"] = c["tokens_without"]
-        base["cases"].setdefault(c["id"], {})[tier] = entry
-        written += 1
-    base["cases"] = dict(sorted(base["cases"].items()))
+        slot["cases"].setdefault(c["id"], {})[tier] = entry
+    slot["cases"] = dict(sorted(slot["cases"].items()))
+    base["schema"] = SCHEMA
+    base["models"] = dict(sorted(base["models"].items()))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(base, indent=2) + "\n", encoding="utf-8")
-    return written
+    return len(todo)
 
 
 def _fmt(v, pct=False):

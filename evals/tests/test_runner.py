@@ -53,3 +53,17 @@ def test_full_tier_and_baseline(tmp_path, monkeypatch):
     assert code == 0
     assert "| gitignore-standards/dockerignore |" in (out / "summary.md").read_text()
     assert not base_dir.exists()
+
+
+def test_changed_skill_without_cases_fails(monkeypatch, capsys):
+    run = load_runner()
+    monkeypatch.setattr(run, "changed_skills", lambda: {"test-design"})
+    assert run.main(["--changed", "--list"]) == 3
+    assert "without eval cases" in capsys.readouterr().err
+    assert run.main(["--changed", "--list", "--allow-missing"]) == 0
+
+
+def test_bad_args(monkeypatch):
+    run = load_runner()
+    assert run.main(["--runs", "0"]) == 3
+    assert run.main(["--harness", ",", "--skill", "gitignore-standards"]) == 3

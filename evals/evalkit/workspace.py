@@ -14,6 +14,11 @@ from pathlib import Path
 
 IS_WIN = os.name == "nt"
 SKIP_DIRS = {".git", ".agents", ".claude", ".codex"}
+# Variables that point git at another repository or index (set inside git hooks, for example).
+GIT_SELECTORS = {
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CEILING_DIRECTORIES",
+}
 
 
 def temp_root() -> Path:
@@ -29,8 +34,15 @@ def temp_root() -> Path:
     elif IS_WIN:
         root = Path.home() / ".cache" / "agent-skills-evals"
     else:
-        root = Path(tempfile.gettempdir()) / "agent-skills-evals"
+        # Per-user and private: traces come from authenticated sessions.
+        root = Path(tempfile.gettempdir()) / f"agent-skills-evals-{os.getuid()}"
     root.mkdir(parents=True, exist_ok=True)
+    if not IS_WIN:
+        st = root.stat()
+        if st.st_uid != os.getuid():
+            raise PermissionError(f"{root} is owned by another user")
+        if st.st_mode & 0o077:
+            os.chmod(root, 0o700)
     return root
 
 
@@ -93,8 +105,9 @@ def git_env(base: dict | None = None) -> dict:
     empty = temp_root() / "empty.gitconfig"
     if not empty.exists():
         empty.write_text("", encoding="utf-8")
+    env = {k: v for k, v in (base if base is not None else os.environ).items() if k not in GIT_SELECTORS}
     return dict(
-        base if base is not None else os.environ,
+        env,
         GIT_CONFIG_GLOBAL=str(empty), GIT_CONFIG_NOSYSTEM="1",
         GIT_AUTHOR_NAME="Eval Runner", GIT_AUTHOR_EMAIL="eval@example.invalid",
         GIT_COMMITTER_NAME="Eval Runner", GIT_COMMITTER_EMAIL="eval@example.invalid",
@@ -139,11 +152,9 @@ def run_process(cmd: list, *, cwd: Path, env: dict, stdin_text: str | None, time
             stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL, **kwargs,
         )
         try:
-            if stdin_text is not None:
-                proc.stdin.write(stdin_text.encode("utf-8"))
-                proc.stdin.close()
-            code = proc.wait(timeout=timeout)
-            return code, time.monotonic() - start, False
+            # communicate() applies the timeout to writing stdin as well as to the wait.
+            proc.communicate(input=stdin_text.encode("utf-8") if stdin_text is not None else None, timeout=timeout)
+            return proc.returncode, time.monotonic() - start, False
         except subprocess.TimeoutExpired:
             _kill_tree(proc)
             proc.wait()

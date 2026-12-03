@@ -70,8 +70,11 @@ class ClaudeHarness:
             "--model", self.model, "--max-turns", str(case.max_turns),
             "--strict-mcp-config", "--no-session-persistence",
         ]
-        if tools:
-            cmd += ["--allowedTools", ",".join(tools)]
+        # --tools sets what exists; --allowedTools pre-approves it. Skill is always available so the
+        # skill under test can load.
+        if "Skill" not in tools:
+            tools.append("Skill")
+        cmd += ["--tools", ",".join(tools), "--allowedTools", ",".join(tools)]
         before = workspace.snapshot(workdir)
         out_path, err_path = run_dir / "trace.jsonl", run_dir / "stderr.txt"
         code, secs, timed_out = workspace.run_process(

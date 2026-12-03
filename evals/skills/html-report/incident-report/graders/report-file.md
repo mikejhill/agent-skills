@@ -1,4 +1,4 @@
 ---
 type: file_exists
-path: '*.html'
+path: incident-report.html
 ---
