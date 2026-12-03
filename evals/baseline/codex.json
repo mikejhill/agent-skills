@@ -89,15 +89,37 @@
         "tokens_without": 93628
       }
     },
+    "html-report/compare-hosting": {
+      "full": {
+        "score": 1.0,
+        "fired_rate": 1.0,
+        "tokens": null,
+        "uncached": null,
+        "runs": 3,
+        "delta": 1.0,
+        "tokens_without": 206344
+      }
+    },
+    "html-report/incident-walkthrough": {
+      "full": {
+        "score": 1.0,
+        "fired_rate": 1.0,
+        "tokens": null,
+        "uncached": null,
+        "runs": 3,
+        "delta": 1.0,
+        "tokens_without": null
+      }
+    },
     "html-report/mermaid-in-docs": {
       "full": {
         "score": 1.0,
         "fired_rate": 0.0,
-        "tokens": 73562,
+        "tokens": 73992,
         "uncached": 5006,
         "runs": 3,
         "delta": 0.0,
-        "tokens_without": 73064
+        "tokens_without": 73122
       }
     }
   },
