@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Run agent-skill evals against Claude Code and Codex. Standard library only, Python 3.9+.
+
+Examples:
+  python evals/run.py --list
+  python evals/run.py --changed                      # smoke tier, changed skills, both harnesses
+  python evals/run.py --skill gitignore-standards --tier full --harness claude
+  python evals/run.py --changed --tier full --update-baseline
+
+Exit codes: 0 all cases passed and no regression; 1 a case failed or regressed;
+2 some runs errored (rate limit, auth, isolation) and nothing failed; 3 usage error.
+See evals/README.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import fnmatch
+import json
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+EVALS = Path(__file__).resolve().parent
+REPO = EVALS.parent
+sys.path.insert(0, str(EVALS))
+
+from evalkit import cases as casesmod  # noqa: E402
+from evalkit import graders, results, workspace  # noqa: E402
+
+HARNESSES = ("claude", "codex")
+
+
+def make_harness(name: str, args):
+    if name == "claude":
+        from evalkit.harness_claude import ClaudeHarness
+
+        return ClaudeHarness(model=args.claude_model, judge_model=args.claude_judge_model)
+    from evalkit.harness_codex import CodexHarness
+
+    return CodexHarness(model=args.codex_model, judge_model=args.codex_judge_model)
+
+
+def changed_skills() -> set:
+    def git(*a):
+        p = subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True)
+        return p.stdout.splitlines() if p.returncode == 0 else []
+
+    paths = set(git("diff", "--name-only", "origin/main...HEAD"))
+    paths |= set(git("diff", "--name-only", "HEAD"))
+    paths |= set(git("ls-files", "--others", "--exclude-standard"))
+    out = set()
+    for p in paths:
+        parts = p.split("/")
+        if len(parts) > 2 and parts[0] == "skills":
+            out.add(parts[1])
+        elif len(parts) > 4 and parts[0] == "harnesses" and parts[2] == "skills":
+            out.add(parts[3])
+        elif len(parts) > 3 and parts[:2] == ["evals", "skills"]:
+            out.add(parts[2])
+    return out
+
+
+def select(all_cases: list, args) -> list:
+    chosen = all_cases
+    if args.skill:
+        chosen = [c for c in chosen if c.skill in set(args.skill)]
+    if args.changed:
+        names = changed_skills()
+        chosen = [c for c in chosen if c.skill in names]
+    if args.case:
+        chosen = [c for c in chosen if any(fnmatch.fnmatch(c.name, g) or fnmatch.fnmatch(c.id, g) for g in args.case)]
+    if args.tag:
+        chosen = [c for c in chosen if set(c.tags) & set(args.tag)]
+    excluded = set(args.exclude_tag) - set(args.tag or [])
+    return [c for c in chosen if not set(c.tags) & excluded]
+
+
+def skills_fired(run: graders.Run) -> list:
+    out = []
+    for call in run.tool_calls:
+        if call.get("tool") == "Skill":
+            name = str((call.get("input") or {}).get("skill", "")).split(":")[-1]
+            if name and name not in out:
+                out.append(name)
+    return out
+
+
+def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path, keep: bool) -> dict:
+    skill_dir = casesmod.find_skill_dir(REPO, case.skill) if arm == "with" else None
+    run_dir = workspace.new_run_dir(f"{harness.name}-{case.skill}-{case.name}-{arm}{index}")
+    workdir = run_dir / "work"
+    record = {"arm": arm, "run": index}
+    try:
+        workspace.prepare_workdir(case, workdir)
+        run = harness.run(case, workdir, run_dir, skill_dir)
+        record.update(usage=run.usage, turns=run.turns, duration_s=run.duration_s, cost_usd=run.cost_usd,
+                      skills_fired=skills_fired(run), note=run.note, error=run.error)
+        if run.error:
+            record["score"] = None
+            record["graders"] = []
+        else:
+            score, gres = graders.grade(case, run, arm, two_arm, lambda p: harness.judge(p, run_dir), use_judge)
+            record["score"] = round(score, 3)
+            record["graders"] = [g.to_json() for g in gres]
+        dest = out_dir / harness.name / case.skill / case.name
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / f"{arm}-{index}.jsonl").write_text("\n".join(run.trace) + "\n", encoding="utf-8")
+        (dest / f"{arm}-{index}.final.md").write_text(run.final_message, encoding="utf-8")
+    except Exception as exc:  # noqa: BLE001 - a broken run must not stop the suite
+        record.update(score=None, error=f"runner: {type(exc).__name__}: {exc}", graders=[])
+    finally:
+        if not keep:
+            workspace.remove_tree(run_dir)
+    return record
+
+
+def progress(harness_name: str, case, rec: dict) -> None:
+    if rec.get("error"):
+        status = f"ERROR {rec['error'][:120]}"
+    else:
+        tokens = (rec.get("usage") or {}).get("total")
+        status = f"score {rec['score']:.2f} tokens {tokens}"
+        failed = [g["name"] for g in rec.get("graders", []) if g["passed"] is False]
+        if failed:
+            status += f" failed: {', '.join(failed)}"
+    print(f"  {harness_name} {case.id} [{rec['arm']} #{rec['run']}] {status}", flush=True)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--harness", default="claude,codex", help="comma list of: claude, codex")
+    ap.add_argument("--skill", action="append", help="only this skill (repeatable)")
+    ap.add_argument("--case", action="append", help="case name or skill/case glob (repeatable)")
+    ap.add_argument("--changed", action="store_true", help="only skills changed vs origin/main or in the worktree")
+    ap.add_argument("--tag", action="append", help="only cases with this tag (repeatable)")
+    ap.add_argument("--exclude-tag", action="append", default=["slow"], help="skip cases with this tag (default slow)")
+    ap.add_argument("--tier", choices=("smoke", "full"), default="smoke",
+                    help="smoke: 1 run, with-skill only, no judge. full: case runs, with and without, judge on")
+    ap.add_argument("--runs", type=int, help="override runs per arm")
+    ap.add_argument("--threshold", type=float, default=0.8, help="minimum with-skill case score (default 0.8)")
+    ap.add_argument("--jobs", type=int, default=1, help="parallel runs (default 1; mind plan limits)")
+    ap.add_argument("--claude-model")
+    ap.add_argument("--claude-judge-model")
+    ap.add_argument("--codex-model")
+    ap.add_argument("--codex-judge-model")
+    ap.add_argument("--update-baseline", action="store_true", help="write clean results to evals/baseline/")
+    ap.add_argument("--keep", action="store_true", help="keep temp run directories")
+    ap.add_argument("--list", action="store_true", help="list selected cases and exit")
+    ap.add_argument("--out", type=Path, help="results directory (default evals/results/<timestamp>)")
+    args = ap.parse_args(argv)
+
+    try:
+        all_cases = casesmod.discover(EVALS)
+    except casesmod.CaseError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 3
+    chosen = select(all_cases, args)
+    if args.list or not chosen:
+        for c in chosen:
+            print(f"{c.id}\t{c.kind}\truns={c.runs}\ttags={','.join(c.tags) or '-'}")
+        if not chosen:
+            print("no cases selected", file=sys.stderr)
+        return 0
+    names = [h.strip() for h in args.harness.split(",") if h.strip()]
+    if any(h not in HARNESSES for h in names):
+        print(f"error: --harness takes {', '.join(HARNESSES)}", file=sys.stderr)
+        return 3
+    full = args.tier == "full"
+    arms = ("with", "without") if full else ("with",)
+    stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_dir = args.out or EVALS / "results" / stamp
+    out_dir.mkdir(parents=True, exist_ok=True)
+    report = {"schema": results.SCHEMA, "started": stamp, "tier": args.tier, "threshold": args.threshold,
+              "harnesses": []}
+    exit_code = 0
+    for hname in names:
+        try:
+            harness = make_harness(hname, args)
+        except FileNotFoundError as exc:
+            print(f"skipping {hname}: {exc}", file=sys.stderr)
+            exit_code = exit_code or 2
+            continue
+        print(f"== {hname} ({harness.model}), {len(chosen)} case(s), tier {args.tier}", flush=True)
+        tasks = []
+        for case in chosen:
+            n = args.runs or (case.runs if full else 1)
+            for arm in arms:
+                tasks.extend((case, arm, i + 1) for i in range(n))
+        per_case = {c.id: {"with": [], "without": []} for c in chosen}
+
+        def job(t, harness=harness):
+            case, arm, i = t
+            rec = execute(harness, case, arm, i, full, full, out_dir, args.keep)
+            progress(harness.name, case, rec)
+            return case.id, arm, rec
+
+        with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+            for cid, arm, rec in pool.map(job, tasks):
+                per_case[cid][arm].append(rec)
+        version = harness.version()
+        baseline_path = EVALS / "baseline" / f"{hname}.json"
+        baseline = results.load_baseline(baseline_path)
+        case_results = []
+        for case in chosen:
+            arms_runs = {a: per_case[case.id][a] for a in arms}
+            cr = results.aggregate_case(case, arms_runs, args.threshold)
+            cr["regressions"] = results.compare(cr, baseline, harness.model, args.tier)
+            case_results.append(cr)
+            if cr["regressions"] or (cr["score_with"] is not None and not cr["passed"]):
+                exit_code = 1
+            elif (cr["errors_with"] or cr["errors_without"]) and exit_code == 0:
+                exit_code = 2
+        report["harnesses"].append({"harness": hname, "model": harness.model, "cli_version": version,
+                                    "cases": case_results})
+        if args.update_baseline:
+            n = results.update_baseline(baseline_path, harness.model, version, args.tier, case_results)
+            print(f"baseline: wrote {n} case(s) to {baseline_path.relative_to(REPO)}")
+    (out_dir / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    summary = results.summary_markdown(report)
+    (out_dir / "summary.md").write_text(summary, encoding="utf-8")
+    print()
+    print(summary)
+    print(f"results: {out_dir}")
+    return exit_code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

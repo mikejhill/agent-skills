@@ -1,0 +1,99 @@
+# Evals
+
+Behavioral evals for the library's skills. Each case runs a real agent CLI headless on a realistic prompt, grades the run, and compares it against the same run without the skill. The runner records tokens, turns, and time for every run.
+
+Evals call models under your own Claude Code and Codex logins, so they run locally, not in GitHub CI. CI checks the case files only.
+
+## Run
+
+```bash
+python evals/run.py --list                          # cases and kinds
+python evals/run.py --changed                       # smoke: changed skills, 1 run, with-skill only
+python evals/run.py --changed --tier full           # 3 runs per arm, with and without the skill, judge on
+python evals/run.py --skill git-history --harness claude --tier full --update-baseline
+```
+
+| Option | Effect |
+| --- | --- |
+| `--harness claude,codex` | Which CLIs to run (default both; a missing CLI is skipped with exit 2) |
+| `--skill`, `--case`, `--changed`, `--tag` | Select cases. `--changed` = skills touched vs `origin/main` or in the worktree |
+| `--exclude-tag` | Skip tags (default `slow`; `--tag slow` brings them back) |
+| `--tier smoke` / `full` | Smoke: 1 run, with-arm, no LLM judge. Full: the case's `runs` (default 3) per arm, both arms, judge on |
+| `--runs N` | Override runs per arm |
+| `--threshold` | Minimum with-skill case score (default 0.8) |
+| `--claude-model`, `--codex-model`, `--*-judge-model` | Pin models (defaults: Claude `sonnet`, Codex the CLI's configured default) |
+| `--jobs N` | Parallel runs (default 1, to stay inside plan limits) |
+| `--update-baseline` | Write clean results to `evals/baseline/<harness>.json` |
+| `--keep` | Keep temp run directories for debugging |
+
+Exit codes: `0` passed, `1` a case failed or regressed, `2` some runs errored (rate limit, auth, isolation) and nothing failed, `3` bad case files or options.
+
+Output goes to `evals/results/<timestamp>/` (ignored by git): `summary.md`, `results.json`, and each run's trace and final message.
+
+### Auth and isolation
+
+| Harness | Isolation | Auth |
+| --- | --- | --- |
+| Claude Code | Fresh `CLAUDE_CONFIG_DIR` per run: none of your skills, plugins, rules, hooks, settings, or MCP servers load. With-arm copies the skill into it | `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) or `ANTHROPIC_API_KEY` if set; otherwise your `.credentials.json` is copied in for the run and removed after. On macOS set the token |
+| Codex | Fresh `CODEX_HOME` per run with your `auth.json` and `config.toml`; the skill is placed in the run's repo `.agents/skills/`; your user skills are disabled for the run | Your ChatGPT login (`auth.json`) |
+
+Runs execute in a temp git repo under `<OS temp>/agent-skills-evals/`. Outcome cases that allow shell tools run with your user rights there.
+
+## Write a case
+
+```text
+evals/skills/<skill>/<case>/
+  prompt.md            frontmatter + the user's message
+  graders/<name>.md    one grader per file
+  workspace/           optional files copied into the run's working directory
+  scaffold.py          optional setup script (named by scaffold_script)
+```
+
+The layout and grader types follow Claude Code's `claude plugin eval` format. This repository adds `kind`, `network`, `scaffold_script`, `workspace/`, and the `command` grader.
+
+`prompt.md` frontmatter:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `kind` | required | `trigger` (the skill should load), `no-trigger` (a near miss it should stay out of), or `outcome` (graded on the result) |
+| `runs` | 3 | Runs per arm in the full tier |
+| `max_turns` | 10 | Agent turn cap |
+| `timeout_seconds` | 300 | Wall-clock cap per run (the run is still graded) |
+| `allowed_tools` | `[]` | Claude tool names to pre-approve. Codex gets a writable sandbox when this includes `Write`, `Edit`, or `Bash` |
+| `network` | `false` | Allow web access (Claude `WebFetch`/`WebSearch`; Codex sandbox network) |
+| `scaffold_script` | none | A `.py` in the case folder, run in the workdir before the agent |
+| `tags` | `[]` | Selection tags; `slow` is skipped by default |
+
+Grader types (frontmatter `type`; optional `weight`, and `arm: both` or `with-only`):
+
+| Type | Options | Passes when |
+| --- | --- | --- |
+| `tool_used` | `tool`, `input_match`, `min`, `max` | The tool was called between `min` (default 1) and `max` times with input matching the regex. `tool: Skill` checks that a skill loaded (Codex: its `SKILL.md` was read) |
+| `regex` | `pattern`, `flags`, `match`, `target` | Pattern found in `last_message` (default), `trace`, `files`, or `{source: file, path: x}`. `match: not_contains` or `count:N` |
+| `file_exists` | `path`, `exists` | A file created during the run matches the glob |
+| `command` | `run`, `timeout_seconds` | The shell command exits 0 in the workdir. Placeholders: `{python}`, `{case_dir}`, `{repo}` |
+| `llm` | `focus` | A judge votes PASS on the rubric (the file body) in 2 of 3 votes. Full tier only |
+
+Rules the CI checks enforce:
+
+- Every skill with cases has at least one `trigger` and one `no-trigger` case.
+- Prompts never contain the skill's name; write them the way a user would ask.
+- Trigger cases carry a `tool_used: Skill` grader for their skill; no-trigger cases use `min: 0`, `max: 0`, `arm: both`.
+- Frontmatter uses the YAML subset the runner parses (single-quote regexes).
+
+Prefer deterministic graders. Add an `llm` grader only for quality that code cannot check.
+
+## Scores, tokens, and baselines
+
+- A run's score is the weighted fraction of its scored graders that passed; a case's score is the mean over runs.
+- In the full tier, `tool_used: Skill` graders are reported but not scored, so the with and without arms stay comparable; Δ is the with-arm score minus the without-arm score.
+- Tokens are the median of input (including cached) plus output per run. Δ tokens shows what the skill costs or saves.
+- `evals/baseline/<harness>.json` keeps the last accepted results per case and tier, keyed by model. A run regresses when a case's score drops by more than 0.34, its fired rate moves the wrong way by more than 0.34, or its median tokens grow by more than 50%. A different model than the baseline's never counts as a regression.
+
+## Workflow
+
+1. Change a skill and add or update its cases in the same pull request.
+2. Before merging, run `python evals/run.py --changed --tier full` locally for both harnesses.
+3. Put the summary table in the pull request, and commit the baseline with `--update-baseline` when results hold or improve.
+4. A regression blocks the merge until it is fixed or the owner accepts it.
+5. After a model or CLI upgrade, run the whole suite at the smoke tier, then the full tier on anything that moved.

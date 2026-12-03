@@ -1,0 +1,55 @@
+"""End-to-end runner test with a fake harness (no model calls)."""
+
+import importlib.util
+import json
+from pathlib import Path
+
+from evalkit.graders import Run
+
+EVALS = Path(__file__).resolve().parents[1]
+
+
+def load_runner():
+    spec = importlib.util.spec_from_file_location("eval_run", EVALS / "run.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class FakeHarness:
+    name = "claude"
+    model = "fake-model"
+
+    def version(self):
+        return "0.0.0"
+
+    def run(self, case, workdir, run_dir, skill_dir):
+        calls = [{"tool": "Skill", "input": {"skill": case.skill}}] if skill_dir and case.kind != "no-trigger" else []
+        tokens = 1500 if skill_dir else 1000
+        return Run(final_message="ok", trace=["{}"], tool_calls=calls, created_files=[], workdir=workdir,
+                   usage={"input": tokens - 100, "cached_input": 0, "uncached_input": tokens - 100, "output": 100,
+                          "total": tokens}, turns=1)
+
+    def judge(self, prompt, run_dir):
+        return '{"pass": true, "reason": "fake"}'
+
+
+def test_full_tier_and_baseline(tmp_path, monkeypatch):
+    run = load_runner()
+    monkeypatch.setattr(run, "make_harness", lambda name, args: FakeHarness())
+    base_dir = tmp_path / "baseline"
+    monkeypatch.setattr(run, "EVALS", EVALS)
+    out = tmp_path / "out"
+    argv = ["--harness", "claude", "--skill", "gitignore-standards", "--case", "*dockerignore",
+            "--case", "*new-python-project", "--tier", "full", "--runs", "2", "--out", str(out)]
+    code = run.main(argv)
+    report = json.loads((out / "results.json").read_text())
+    cases = {c["case"]: c for c in report["harnesses"][0]["cases"]}
+    assert cases["new-python-project"]["fired_rate"] == 1.0
+    assert cases["new-python-project"]["score_with"] == 1.0
+    assert cases["new-python-project"]["score_without"] == 0.0
+    assert cases["new-python-project"]["token_delta_pct"] == 50.0
+    assert cases["dockerignore"]["score_with"] == 1.0
+    assert code == 0
+    assert "| gitignore-standards/dockerignore |" in (out / "summary.md").read_text()
+    assert not base_dir.exists()

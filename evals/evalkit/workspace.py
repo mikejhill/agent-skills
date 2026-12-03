@@ -1,0 +1,115 @@
+"""Per-run temp directories, process execution, and file snapshots."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+IS_WIN = os.name == "nt"
+SKIP_DIRS = {".git", ".agents", ".claude", ".codex"}
+
+
+def temp_root() -> Path:
+    """<OS temp>/agent-skills-evals, the runner's scratch area."""
+    root = Path(tempfile.gettempdir()) / "agent-skills-evals"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def new_run_dir(label: str) -> Path:
+    safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in label)[:60]
+    return Path(tempfile.mkdtemp(prefix=f"{safe}-", dir=temp_root()))
+
+
+def remove_tree(path: Path) -> None:
+    def onerror(func, p, _exc):
+        try:
+            os.chmod(p, 0o700)
+            func(p)
+        except OSError:
+            pass
+
+    shutil.rmtree(path, onerror=onerror)
+
+
+def snapshot(workdir: Path) -> set:
+    out = set()
+    for root, dirs, files in os.walk(workdir):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for f in files:
+            out.add(Path(root, f).relative_to(workdir).as_posix())
+    return out
+
+
+def run_git(workdir: Path, *args: str) -> None:
+    env = dict(
+        os.environ,
+        GIT_AUTHOR_NAME="Eval Runner", GIT_AUTHOR_EMAIL="eval@example.invalid",
+        GIT_COMMITTER_NAME="Eval Runner", GIT_COMMITTER_EMAIL="eval@example.invalid",
+    )
+    subprocess.run(["git", *args], cwd=workdir, env=env, check=True, capture_output=True)
+
+
+def prepare_workdir(case, workdir: Path) -> None:
+    """Copy the case workspace, init git, run the scaffold script, commit nothing."""
+    workdir.mkdir(parents=True, exist_ok=True)
+    if case.workspace:
+        shutil.copytree(case.workspace, workdir, dirs_exist_ok=True)
+    if not (workdir / ".git").exists():
+        run_git(workdir, "init", "-q", "-b", "main")
+    if case.scaffold_script:
+        env = dict(
+            os.environ,
+            EVAL_CASE_DIR=str(case.path),
+            GIT_AUTHOR_NAME="Eval Runner", GIT_AUTHOR_EMAIL="eval@example.invalid",
+            GIT_COMMITTER_NAME="Eval Runner", GIT_COMMITTER_EMAIL="eval@example.invalid",
+        )
+        subprocess.run([sys.executable, str(case.scaffold_script)], cwd=workdir, env=env, check=True,
+                       capture_output=True, timeout=120)
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    if IS_WIN:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def run_process(cmd: list, *, cwd: Path, env: dict, stdin_text: str | None, timeout: int,
+                stdout_path: Path, stderr_path: Path) -> tuple[int | None, float, bool]:
+    """Run cmd, streaming output to files. Returns (exit code, seconds, timed_out)."""
+    start = time.monotonic()
+    kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if IS_WIN else {"start_new_session": True}
+    with open(stdout_path, "wb") as out, open(stderr_path, "wb") as err:
+        proc = subprocess.Popen(
+            cmd, cwd=cwd, env=env, stdout=out, stderr=err,
+            stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL, **kwargs,
+        )
+        try:
+            if stdin_text is not None:
+                proc.stdin.write(stdin_text.encode("utf-8"))
+                proc.stdin.close()
+            code = proc.wait(timeout=timeout)
+            return code, time.monotonic() - start, False
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            proc.wait()
+            return None, time.monotonic() - start, True
+
+
+def resolve_cli(name: str, override: str | None = None) -> str:
+    """Absolute path of a CLI on PATH (handles .cmd shims on Windows)."""
+    exe = override or os.environ.get(f"EVALS_{name.upper()}_BIN") or name
+    found = shutil.which(exe)
+    if not found:
+        raise FileNotFoundError(f"{exe} not found on PATH")
+    return found

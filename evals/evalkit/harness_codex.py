@@ -1,0 +1,200 @@
+"""Codex adapter: `codex exec --json` with a temp CODEX_HOME.
+
+Isolation: a fresh CODEX_HOME holds a copy of the user's auth.json and config.toml, plus
+`[[skills.config]] enabled = false` entries for every skill in the user's skill folders,
+so they do not load. The with-arm places the skill under test in the run's repository at
+.agents/skills/<name>/, which Codex discovers as a repo-scoped skill. Codex preloads only
+names and descriptions; a skill counts as used when the agent reads its SKILL.md.
+
+Codex resolves the user's home through the OS (not $HOME) on Windows, which is why user
+skills are disabled through config rather than hidden with environment variables.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+from . import workspace
+from .graders import Run
+
+NAME = "codex"
+WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "Bash", "NotebookEdit"}
+API_ERROR = re.compile(r"(rate.?limit|usage limit|429|401|unauthorized|quota|stream disconnected)", re.I)
+
+
+def real_codex_home() -> Path:
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+
+
+def user_skill_files() -> list:
+    """SKILL.md files Codex would load from the user's skill folders."""
+    roots = [Path.home() / ".agents" / "skills", real_codex_home() / "skills"]
+    out = []
+    for root in roots:
+        if root.is_dir():
+            out.extend(sorted(p for p in root.glob("*/SKILL.md")))
+    return out
+
+
+def _toml_str(s: str) -> str:
+    return '"' + s.replace("\\", "/").replace('"', '\\"') + '"'
+
+
+class CodexHarness:
+    name = NAME
+
+    def __init__(self, model: str | None = None, judge_model: str | None = None, cli: str | None = None):
+        self.cli = workspace.resolve_cli("codex", cli)
+        self.model = model or os.environ.get("EVALS_CODEX_MODEL") or self._configured_model() or "default"
+        self.judge_model = judge_model or self.model
+
+    def _configured_model(self) -> str | None:
+        cfg = real_codex_home() / "config.toml"
+        if cfg.is_file():
+            m = re.search(r'^model\s*=\s*"([^"]+)"', cfg.read_text(encoding="utf-8", errors="replace"), re.M)
+            if m:
+                return m.group(1)
+        return None
+
+    def version(self) -> str:
+        out = subprocess.run([self.cli, "--version"], capture_output=True, text=True, timeout=60)
+        return out.stdout.strip().split()[-1] if out.returncode == 0 and out.stdout.strip() else "unknown"
+
+    def _home(self, run_dir: Path) -> Path:
+        home = run_dir / "codex-home"
+        home.mkdir(parents=True, exist_ok=True)
+        real = real_codex_home()
+        if (real / "auth.json").is_file():
+            shutil.copy2(real / "auth.json", home / "auth.json")
+        config = ""
+        if (real / "config.toml").is_file():
+            config = (real / "config.toml").read_text(encoding="utf-8", errors="replace")
+            # Drop the user's own MCP servers and skill settings; keep model, sandbox, and Windows keys.
+            config = re.sub(r"(?ms)^\[(mcp_servers|skills)[^\]]*\].*?(?=^\[|\Z)", "", config)
+            config = re.sub(r"(?ms)^\[\[skills\.config\]\].*?(?=^\[|\Z)", "", config)
+        blocks = [f"\n[[skills.config]]\npath = {_toml_str(str(p))}\nenabled = false\n" for p in user_skill_files()]
+        (home / "config.toml").write_text(config + "".join(blocks), encoding="utf-8")
+        return home
+
+    def _cmd(self, model: str, sandbox: str, network: bool, extra: list) -> list:
+        cmd = [self.cli, "exec", "--json", "--skip-git-repo-check", "-s", sandbox]
+        if model and model != "default":
+            cmd += ["-m", model]
+        if network and sandbox == "workspace-write":
+            cmd += ["-c", "sandbox_workspace_write.network_access=true"]
+        return cmd + extra + ["-"]
+
+    def run(self, case, workdir: Path, run_dir: Path, skill_dir: Path | None) -> Run:
+        home = self._home(run_dir)
+        if skill_dir is not None:
+            shutil.copytree(skill_dir, workdir / ".agents" / "skills" / skill_dir.name)
+            workspace.run_git(workdir, "add", "-A", ".agents")
+            workspace.run_git(workdir, "commit", "-q", "-m", "eval: add skill under test")
+        sandbox = "workspace-write" if WRITE_TOOLS & set(case.allowed_tools) else "read-only"
+        env = dict(os.environ, CODEX_HOME=str(home))
+        before = workspace.snapshot(workdir)
+        out_path, err_path = run_dir / "trace.jsonl", run_dir / "stderr.txt"
+        code, secs, timed_out = workspace.run_process(
+            self._cmd(self.model, sandbox, case.network, ["-C", str(workdir)]), cwd=workdir, env=env,
+            stdin_text=case.prompt, timeout=case.timeout_seconds, stdout_path=out_path, stderr_path=err_path,
+        )
+        (home / "auth.json").unlink(missing_ok=True)
+        stderr = err_path.read_text(encoding="utf-8", errors="replace")
+        run = parse_jsonl(out_path.read_text(encoding="utf-8", errors="replace").splitlines(), workdir, case.skill)
+        run.created_files = sorted(workspace.snapshot(workdir) - before)
+        run.duration_s = round(secs, 1)
+        if timed_out:
+            run.note = f"timed out after {case.timeout_seconds}s"
+        elif code not in (0, None) and not run.trace_has_result:
+            run.error = f"codex exited {code}: {stderr.strip()[-300:]}"
+        if not run.error and not run.trace_has_result and API_ERROR.search(stderr):
+            run.error = "api error: " + API_ERROR.search(stderr).group(0)
+        if skill_dir is None and any(c["tool"] == "Skill" for c in run.tool_calls):
+            run.error = run.error or f"isolation: skill {case.skill} was read in the without-arm"
+        return run
+
+    def judge(self, prompt: str, run_dir: Path) -> str:
+        jdir = workspace.new_run_dir("codex-judge")
+        try:
+            home = self._home(jdir)
+            schema = jdir / "schema.json"
+            schema.write_text(json.dumps({
+                "type": "object", "additionalProperties": False, "required": ["pass", "reason"],
+                "properties": {"pass": {"type": "boolean"}, "reason": {"type": "string"}},
+            }), encoding="utf-8")
+            work = jdir / "work"
+            work.mkdir()
+            cmd = self._cmd(self.judge_model, "read-only", False, ["-C", str(work), "--output-schema", str(schema)])
+            workspace.run_process(cmd, cwd=work, env=dict(os.environ, CODEX_HOME=str(home)), stdin_text=prompt,
+                                  timeout=300, stdout_path=jdir / "out.jsonl", stderr_path=jdir / "err.txt")
+            run = parse_jsonl((jdir / "out.jsonl").read_text(encoding="utf-8", errors="replace").splitlines(),
+                              work, "")
+            return run.final_message
+        finally:
+            workspace.remove_tree(jdir)
+
+
+def _skill_rx(skill: str):
+    return re.compile(r"[\\/]" + re.escape(skill) + r"[\\/]SKILL\.md", re.I) if skill else None
+
+
+def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
+    """Turn `codex exec --json` lines into a Run. Tool items map to Claude tool names."""
+    trace, calls, messages = [], [], []
+    usage = {"input": 0, "cached_input": 0, "uncached_input": 0, "output": 0, "total": 0}
+    turns, error, has_result = 0, None, False
+    rx = _skill_rx(skill)
+    for line in lines:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        trace.append(line)
+        etype = ev.get("type", "")
+        if etype == "turn.completed":
+            has_result = True
+            turns += 1
+            u = ev.get("usage") or {}
+            inp = int(u.get("input_tokens") or 0)
+            cached = int(u.get("cached_input_tokens") or 0)
+            out = int(u.get("output_tokens") or 0)
+            usage["input"] += inp
+            usage["cached_input"] += cached
+            usage["uncached_input"] += max(inp - cached, 0)
+            usage["output"] += out
+            usage["total"] += inp + out
+        elif etype in ("turn.failed", "error"):
+            msg = json.dumps(ev.get("error") or ev.get("message") or ev)[:300]
+            error = f"api error: {msg}" if API_ERROR.search(msg) else None
+            if error is None:
+                messages.append(f"[codex {etype}] {msg}")
+        elif etype == "item.completed":
+            item = ev.get("item") or {}
+            itype = item.get("type") or item.get("item_type")
+            if itype in ("agent_message", "assistant_message"):
+                messages.append(str(item.get("text") or ""))
+            elif itype == "command_execution":
+                command = item.get("command") or ""
+                calls.append({"tool": "Bash", "input": {"command": command, "exit_code": item.get("exit_code")}})
+                if rx and rx.search(str(command)):
+                    calls.append({"tool": "Skill", "input": {"skill": skill}})
+            elif itype == "file_change":
+                for ch in item.get("changes") or []:
+                    tool = "Write" if ch.get("kind") == "add" else "Edit"
+                    calls.append({"tool": tool, "input": {"file_path": ch.get("path"), "kind": ch.get("kind")}})
+            elif itype == "mcp_tool_call":
+                calls.append({"tool": f"mcp__{item.get('server')}__{item.get('tool')}",
+                              "input": item.get("arguments") or {}})
+            elif itype == "web_search":
+                calls.append({"tool": "WebSearch", "input": {"query": item.get("query")}})
+    final = messages[-1] if messages else ""
+    return Run(final_message=final, trace=trace, tool_calls=calls, created_files=[], workdir=workdir,
+               usage=usage, turns=turns or None, error=error, trace_has_result=has_result)

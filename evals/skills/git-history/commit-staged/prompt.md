@@ -1,0 +1,9 @@
+---
+kind: no-trigger
+runs: 3
+max_turns: 4
+allowed_tools: [Read, Glob, Grep, Skill]
+scaffold_script: scaffold.py
+tags: [smoke]
+---
+Write a commit message for my staged changes.

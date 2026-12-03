@@ -1,0 +1,147 @@
+"""Aggregate runs, compare with the committed baseline, and render the summary."""
+
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import statistics
+from pathlib import Path
+
+SCORE_DROP = 0.34  # one of three runs flipping
+FIRED_DROP = 0.34
+TOKEN_GROWTH = 0.50  # median total tokens up by more than half
+SCHEMA = 1
+
+
+def _median(values: list):
+    vals = [v for v in values if v is not None]
+    return int(statistics.median(vals)) if vals else None
+
+
+def _mean(values: list):
+    vals = [v for v in values if v is not None]
+    return round(sum(vals) / len(vals), 3) if vals else None
+
+
+def fired(run_record: dict, skill: str) -> bool:
+    return skill in run_record.get("skills_fired", [])
+
+
+def aggregate_case(case, runs: dict, threshold: float) -> dict:
+    """runs = {"with": [record...], "without": [record...]}; a record has score (or None), usage, error."""
+    out = {"id": case.id, "skill": case.skill, "case": case.name, "kind": case.kind, "arms": runs}
+    for arm in ("with", "without"):
+        recs = runs.get(arm) or []
+        ok = [r for r in recs if not r.get("error")]
+        out[f"score_{arm}"] = _mean([r["score"] for r in ok])
+        out[f"tokens_{arm}"] = _median([(r.get("usage") or {}).get("total") for r in ok])
+        out[f"uncached_{arm}"] = _median([(r.get("usage") or {}).get("uncached_input") for r in ok])
+        out[f"errors_{arm}"] = len(recs) - len(ok)
+        if arm == "with":
+            out["fired_rate"] = round(sum(fired(r, case.skill) for r in ok) / len(ok), 3) if ok else None
+    sw, so = out["score_with"], out["score_without"]
+    out["delta"] = round(sw - so, 3) if sw is not None and so is not None else None
+    tw, to = out["tokens_with"], out["tokens_without"]
+    out["token_delta_pct"] = round((tw - to) / to * 100, 1) if tw and to else None
+    out["passed"] = sw is not None and sw >= threshold
+    return out
+
+
+def load_baseline(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def compare(case_result: dict, baseline: dict, model: str, tier: str) -> list:
+    """Regression messages for one case (empty when none, or when the model changed)."""
+    if not baseline or baseline.get("model") != model:
+        return []
+    prev = (baseline.get("cases") or {}).get(case_result["id"], {}).get(tier)
+    if not prev:
+        return []
+    msgs = []
+    sw, ps = case_result.get("score_with"), prev.get("score")
+    if sw is not None and ps is not None and ps - sw > SCORE_DROP:
+        msgs.append(f"score {ps:.2f} -> {sw:.2f}")
+    fr, pf = case_result.get("fired_rate"), prev.get("fired_rate")
+    if fr is not None and pf is not None:
+        if case_result["kind"] == "no-trigger" and fr - pf > FIRED_DROP:
+            msgs.append(f"fired on no-trigger case {pf:.2f} -> {fr:.2f}")
+        elif case_result["kind"] != "no-trigger" and pf - fr > FIRED_DROP:
+            msgs.append(f"fired rate {pf:.2f} -> {fr:.2f}")
+    tw, pt = case_result.get("tokens_with"), prev.get("tokens")
+    if tw and pt and (tw - pt) / pt > TOKEN_GROWTH:
+        msgs.append(f"tokens {pt} -> {tw} (+{(tw - pt) / pt * 100:.0f}%)")
+    return msgs
+
+
+def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: list) -> int:
+    """Merge clean case results into the baseline file. Returns how many cases were written."""
+    base = load_baseline(path)
+    if base.get("model") != model:
+        base = {"model": model, "cases": {}}
+    base["schema"] = SCHEMA
+    base["cli_version"] = cli_version
+    base["updated"] = _dt.date.today().isoformat()
+    written = 0
+    for c in cases:
+        if c["errors_with"] or c["score_with"] is None:
+            continue
+        entry = {
+            "score": c["score_with"],
+            "fired_rate": c["fired_rate"],
+            "tokens": c["tokens_with"],
+            "uncached": c["uncached_with"],
+            "runs": len(c["arms"].get("with") or []),
+        }
+        if c.get("delta") is not None:
+            entry["delta"] = c["delta"]
+            entry["tokens_without"] = c["tokens_without"]
+        base["cases"].setdefault(c["id"], {})[tier] = entry
+        written += 1
+    base["cases"] = dict(sorted(base["cases"].items()))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(base, indent=2) + "\n", encoding="utf-8")
+    return written
+
+
+def _fmt(v, pct=False):
+    if v is None:
+        return "-"
+    if pct:
+        return f"{v:+.0f}%"
+    if isinstance(v, float):
+        return f"{v:.2f}"
+    return f"{v:,}" if isinstance(v, int) else str(v)
+
+
+def summary_markdown(report: dict) -> str:
+    lines = []
+    for h in report["harnesses"]:
+        lines.append(f"### {h['harness']} ({h['model']}, CLI {h['cli_version']}, tier {report['tier']})")
+        lines.append("")
+        lines.append("| Case | Kind | With | W/out | Δ | Fired | Tokens with | Tokens w/out | Δ tokens | Result |")
+        lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+        for c in h["cases"]:
+            if c["errors_with"] and c["score_with"] is None:
+                result = "error"
+            elif c["regressions"]:
+                result = "REGRESSION: " + "; ".join(c["regressions"])
+            elif not c["passed"]:
+                result = "FAIL"
+            else:
+                result = "pass"
+            if c["errors_with"] or c["errors_without"]:
+                result += f" ({c['errors_with'] + c['errors_without']} run error(s))"
+            lines.append(
+                f"| {c['id']} | {c['kind']} | {_fmt(c['score_with'])} | {_fmt(c['score_without'])} | "
+                f"{_fmt(c['delta'])} | {_fmt(c['fired_rate'])} | {_fmt(c['tokens_with'])} | "
+                f"{_fmt(c['tokens_without'])} | {_fmt(c['token_delta_pct'], pct=True)} | {result} |"
+            )
+        lines.append("")
+    lines.append(
+        "Scores are the mean fraction of graders passed per run. Fired = share of with-skill runs that loaded "
+        "the skill. Tokens = median input (incl. cached) + output per run."
+    )
+    return "\n".join(lines) + "\n"

@@ -1,0 +1,35 @@
+import json
+
+from evalkit.harness_codex import parse_jsonl
+
+
+def test_parse_jsonl(tmp_path):
+    lines = [
+        json.dumps({"type": "thread.started", "thread_id": "t1"}),
+        json.dumps({"type": "turn.started"}),
+        json.dumps({"type": "item.completed", "item": {"id": "i0", "type": "command_execution",
+                    "command": "Get-Content .agents\\skills\\demo-skill\\SKILL.md", "exit_code": 0,
+                    "status": "completed"}}),
+        json.dumps({"type": "item.completed", "item": {"id": "i1", "type": "file_change",
+                    "changes": [{"path": "out.txt", "kind": "add"}], "status": "completed"}}),
+        json.dumps({"type": "item.completed", "item": {"id": "i2", "type": "agent_message", "text": "Done."}}),
+        json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1000, "cached_input_tokens": 800,
+                    "output_tokens": 50, "reasoning_output_tokens": 10}}),
+        "WARNING: not json",
+    ]
+    run = parse_jsonl(lines, tmp_path, "demo-skill")
+    assert run.final_message == "Done."
+    assert [c["tool"] for c in run.tool_calls] == ["Bash", "Skill", "Write"]
+    assert run.usage == {"input": 1000, "cached_input": 800, "uncached_input": 200, "output": 50, "total": 1050}
+    assert run.turns == 1 and run.trace_has_result and run.error is None
+
+
+def test_other_skill_not_counted(tmp_path):
+    lines = [json.dumps({"type": "item.completed", "item": {"type": "command_execution",
+                         "command": "cat ~/.agents/skills/demo-skill-extra/SKILL.md"}})]
+    assert [c["tool"] for c in parse_jsonl(lines, tmp_path, "demo-skill").tool_calls] == ["Bash"]
+
+
+def test_rate_limit(tmp_path):
+    lines = [json.dumps({"type": "turn.failed", "error": {"message": "429 rate limit reached"}})]
+    assert parse_jsonl(lines, tmp_path, "x").error.startswith("api error")

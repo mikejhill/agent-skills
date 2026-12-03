@@ -34,3 +34,6 @@ build/
 out/
 __pycache__/
 *.pyc
+
+# Eval Runner Output
+evals/results/
