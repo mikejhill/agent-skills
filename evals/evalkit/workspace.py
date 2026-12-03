@@ -16,8 +16,19 @@ SKIP_DIRS = {".git", ".agents", ".claude", ".codex"}
 
 
 def temp_root() -> Path:
-    """<OS temp>/agent-skills-evals, the runner's scratch area."""
-    root = Path(tempfile.gettempdir()) / "agent-skills-evals"
+    """The runner's scratch area: EVALS_WORK_ROOT, else <OS temp>/agent-skills-evals.
+
+    On Windows the default is ~/.cache/agent-skills-evals instead: Codex's Windows sandbox
+    refuses writable roots under %TEMP%, and under %LOCALAPPDATA% when the caller runs in a
+    packaged (MSIX) app whose writes there are redirected.
+    """
+    override = os.environ.get("EVALS_WORK_ROOT")
+    if override:
+        root = Path(override)
+    elif IS_WIN:
+        root = Path.home() / ".cache" / "agent-skills-evals"
+    else:
+        root = Path(tempfile.gettempdir()) / "agent-skills-evals"
     root.mkdir(parents=True, exist_ok=True)
     return root
 

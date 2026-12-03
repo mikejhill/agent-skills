@@ -5,7 +5,7 @@ from evalkit.harness_claude import parse_stream
 
 def test_parse_stream(tmp_path):
     lines = [
-        json.dumps({"type": "system", "subtype": "init", "skills": ["demo-skill", "plug:other"]}),
+        json.dumps({"type": "system", "subtype": "init", "skills": ["demo-skill", "plug:other"], "model": "m-1"}),
         json.dumps({"type": "stream_event", "event": {}}),
         json.dumps({"type": "assistant", "message": {"content": [
             {"type": "text", "text": "hi"},
@@ -21,7 +21,7 @@ def test_parse_stream(tmp_path):
     assert run.tool_calls == [{"tool": "Skill", "input": {"skill": "demo-skill"}}]
     assert run.loaded_skills == ["demo-skill", "other"]
     assert run.usage == {"input": 1005, "cached_input": 900, "uncached_input": 105, "output": 40, "total": 1045}
-    assert run.turns == 2 and run.error is None and len(run.trace) == 3
+    assert run.model == "m-1" and run.turns == 2 and run.error is None and len(run.trace) == 3
 
 
 def test_api_error(tmp_path):

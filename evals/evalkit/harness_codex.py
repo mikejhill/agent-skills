@@ -1,6 +1,7 @@
 """Codex adapter: `codex exec --json` with a temp CODEX_HOME.
 
-Isolation: a fresh CODEX_HOME holds a copy of the user's auth.json and config.toml, plus
+Isolation: a fresh CODEX_HOME holds a copy of the user's auth.json, their model, reasoning
+effort, and [windows] settings (nothing else from config.toml), plus
 `[[skills.config]] enabled = false` entries for every skill in the user's skill folders,
 so they do not load. The with-arm places the skill under test in the run's repository at
 .agents/skills/<name>/, which Codex discovers as a repo-scoped skill. Codex preloads only
@@ -41,6 +42,31 @@ def user_skill_files() -> list:
     return out
 
 
+def minimal_config(path: Path) -> str:
+    """Keep only the user's model, reasoning effort, and [windows] table.
+
+    Everything else (MCP servers, plugins, hooks, notify, features) would change the agent
+    under test or start side processes, so it is left out.
+    """
+    if not path.is_file():
+        return ""
+    keep, section = [], ""
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("["):
+            section = stripped
+            if section == "[windows]":
+                keep.append("\n[windows]")
+            continue
+        if not stripped or stripped.startswith("#"):
+            continue
+        if section == "" and re.match(r"(model|model_reasoning_effort)\s*=", stripped):
+            keep.insert(0, stripped)
+        elif section == "[windows]":
+            keep.append(stripped)
+    return "\n".join(keep) + "\n" if keep else ""
+
+
 def _toml_str(s: str) -> str:
     return '"' + s.replace("\\", "/").replace('"', '\\"') + '"'
 
@@ -71,12 +97,7 @@ class CodexHarness:
         real = real_codex_home()
         if (real / "auth.json").is_file():
             shutil.copy2(real / "auth.json", home / "auth.json")
-        config = ""
-        if (real / "config.toml").is_file():
-            config = (real / "config.toml").read_text(encoding="utf-8", errors="replace")
-            # Drop the user's own MCP servers and skill settings; keep model, sandbox, and Windows keys.
-            config = re.sub(r"(?ms)^\[(mcp_servers|skills)[^\]]*\].*?(?=^\[|\Z)", "", config)
-            config = re.sub(r"(?ms)^\[\[skills\.config\]\].*?(?=^\[|\Z)", "", config)
+        config = minimal_config(real / "config.toml")
         blocks = [f"\n[[skills.config]]\npath = {_toml_str(str(p))}\nenabled = false\n" for p in user_skill_files()]
         (home / "config.toml").write_text(config + "".join(blocks), encoding="utf-8")
         return home
@@ -187,6 +208,8 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
                 if rx and rx.search(str(command)):
                     calls.append({"tool": "Skill", "input": {"skill": skill}})
             elif itype == "file_change":
+                if item.get("status") == "failed":
+                    continue
                 for ch in item.get("changes") or []:
                     tool = "Write" if ch.get("kind") == "add" else "Edit"
                     calls.append({"tool": tool, "input": {"file_path": ch.get("path"), "kind": ch.get("kind")}})

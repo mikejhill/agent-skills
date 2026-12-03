@@ -35,9 +35,9 @@ Output goes to `evals/results/<timestamp>/` (ignored by git): `summary.md`, `res
 | Harness | Isolation | Auth |
 | --- | --- | --- |
 | Claude Code | Fresh `CLAUDE_CONFIG_DIR` per run: none of your skills, plugins, rules, hooks, settings, or MCP servers load. With-arm copies the skill into it | `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) or `ANTHROPIC_API_KEY` if set; otherwise your `.credentials.json` is copied in for the run and removed after. On macOS set the token |
-| Codex | Fresh `CODEX_HOME` per run with your `auth.json` and `config.toml`; the skill is placed in the run's repo `.agents/skills/`; your user skills are disabled for the run | Your ChatGPT login (`auth.json`) |
+| Codex | Fresh `CODEX_HOME` per run with your `auth.json` and only the `model`, `model_reasoning_effort`, and `[windows]` settings from your `config.toml` (no MCP servers, plugins, hooks, or notify). The skill goes in the run repo's `.agents/skills/`; your user skills are disabled with `[[skills.config]] enabled = false` entries, because Codex finds your home folder through the OS, not `HOME` | Your ChatGPT login (`auth.json`) |
 
-Runs execute in a temp git repo under `<OS temp>/agent-skills-evals/`. Outcome cases that allow shell tools run with your user rights there.
+Runs execute in a temp git repo under `<OS temp>/agent-skills-evals/`, or `~/.cache/agent-skills-evals/` on Windows, where Codex's sandbox rejects writable folders under `%TEMP%` (set `EVALS_WORK_ROOT` to change it). Claude outcome cases that allow `Bash` run shell commands with your user rights there; Codex runs inside its own sandbox.
 
 ## Write a case
 

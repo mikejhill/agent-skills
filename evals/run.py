@@ -97,7 +97,7 @@ def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool,
         workspace.prepare_workdir(case, workdir)
         run = harness.run(case, workdir, run_dir, skill_dir)
         record.update(usage=run.usage, turns=run.turns, duration_s=run.duration_s, cost_usd=run.cost_usd,
-                      skills_fired=skills_fired(run), note=run.note, error=run.error)
+                      skills_fired=skills_fired(run), note=run.note, error=run.error, model=run.model)
         if run.error:
             record["score"] = None
             record["graders"] = []
@@ -201,22 +201,25 @@ def main(argv=None) -> int:
             for cid, arm, rec in pool.map(job, tasks):
                 per_case[cid][arm].append(rec)
         version = harness.version()
+        reported = [r.get("model") for runs in per_case.values() for recs in runs.values() for r in recs]
+        reported = [m for m in reported if m]
+        model = max(set(reported), key=reported.count) if reported else harness.model
         baseline_path = EVALS / "baseline" / f"{hname}.json"
         baseline = results.load_baseline(baseline_path)
         case_results = []
         for case in chosen:
             arms_runs = {a: per_case[case.id][a] for a in arms}
             cr = results.aggregate_case(case, arms_runs, args.threshold)
-            cr["regressions"] = results.compare(cr, baseline, harness.model, args.tier)
+            cr["regressions"] = results.compare(cr, baseline, model, args.tier)
             case_results.append(cr)
             if cr["regressions"] or (cr["score_with"] is not None and not cr["passed"]):
                 exit_code = 1
             elif (cr["errors_with"] or cr["errors_without"]) and exit_code == 0:
                 exit_code = 2
-        report["harnesses"].append({"harness": hname, "model": harness.model, "cli_version": version,
+        report["harnesses"].append({"harness": hname, "model": model, "cli_version": version,
                                     "cases": case_results})
         if args.update_baseline:
-            n = results.update_baseline(baseline_path, harness.model, version, args.tier, case_results)
+            n = results.update_baseline(baseline_path, model, version, args.tier, case_results)
             print(f"baseline: wrote {n} case(s) to {baseline_path.relative_to(REPO)}")
     (out_dir / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     summary = results.summary_markdown(report)

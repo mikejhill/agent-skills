@@ -135,6 +135,7 @@ def parse_stream(lines: list, workdir: Path) -> Run:
     trace, calls = [], []
     final, usage, turns, cost, error = "", {}, None, None, None
     loaded = None
+    model = None
     has_result = False
     for line in lines:
         line = line.strip()
@@ -150,6 +151,7 @@ def parse_stream(lines: list, workdir: Path) -> Run:
         trace.append(line)
         if etype == "system" and ev.get("subtype") == "init":
             loaded = [str(s).split(":")[-1] for s in ev.get("skills") or []]
+            model = ev.get("model")
         elif etype == "assistant":
             for block in (ev.get("message") or {}).get("content") or []:
                 if block.get("type") == "tool_use":
@@ -164,4 +166,4 @@ def parse_stream(lines: list, workdir: Path) -> Run:
                 error = f"api error: {final[:200]}"
     return Run(final_message=final, trace=trace, tool_calls=calls, created_files=[], workdir=workdir,
                usage=usage, turns=turns, cost_usd=cost, error=error, loaded_skills=loaded,
-               trace_has_result=has_result)
+               trace_has_result=has_result, model=model)

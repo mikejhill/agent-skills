@@ -33,3 +33,14 @@ def test_other_skill_not_counted(tmp_path):
 def test_rate_limit(tmp_path):
     lines = [json.dumps({"type": "turn.failed", "error": {"message": "429 rate limit reached"}})]
     assert parse_jsonl(lines, tmp_path, "x").error.startswith("api error")
+
+
+def test_minimal_config(tmp_path):
+    from evalkit.harness_codex import minimal_config
+
+    cfg = tmp_path / "config.toml"
+    cfg.write_text('model = "gpt-x"\nmodel_reasoning_effort = "high"\nnotify = ["x.exe"]\n\n[windows]\nsandbox = "unelevated"\n'
+                   '\n[mcp_servers.foo]\ncommand = "foo"\n')
+    out = minimal_config(cfg)
+    assert 'model = "gpt-x"' in out and 'sandbox = "unelevated"' in out and "[windows]" in out
+    assert "notify" not in out and "mcp_servers" not in out and "foo" not in out

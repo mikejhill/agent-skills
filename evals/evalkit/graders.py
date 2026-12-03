@@ -53,6 +53,7 @@ class Run:
     note: str | None = None  # e.g. timed out; the run is still graded
     loaded_skills: list | None = None  # skills the harness reported as available, if it reports them
     trace_has_result: bool = False
+    model: str | None = None  # model id the harness reported, if any
 
 
 @dataclass
