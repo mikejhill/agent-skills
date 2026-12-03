@@ -9,7 +9,7 @@ A case directory holds:
 - workspace/ (optional): files copied into the run's working directory.
 
 The layout and grader names follow Claude Code's `claude plugin eval` case format so the
-same cases can run there too; `kind`, `network`, `scaffold_script`, `workspace/`, and the
+same cases can run there too; `kind`, `network`, `git_write`, `scaffold_script`, `workspace/`, and the
 `command` grader are this repository's additions.
 """
 
@@ -25,7 +25,7 @@ GRADER_TYPES = ("tool_used", "regex", "file_exists", "llm", "command")
 ARMS = ("default", "both", "with-only")
 PROMPT_KEYS = {
     "kind", "runs", "max_turns", "timeout_seconds", "allowed_tools", "tags", "network",
-    "scaffold_script", "description",
+    "scaffold_script", "description", "git_write",
 }
 GRADER_KEYS = {
     "tool_used": {"tool", "input_match", "min", "max"},
@@ -70,6 +70,7 @@ class Case:
     tags: list
     network: bool
     scaffold_script: Path | None
+    git_write: bool = False
     graders: list = field(default_factory=list)
 
     @property
@@ -156,6 +157,7 @@ def load_case(path: Path, skill: str) -> Case:
         tags=list(meta.get("tags") or []),
         network=bool(meta.get("network", False)),
         scaffold_script=scaffold_path,
+        git_write=bool(meta.get("git_write", False)),
         graders=graders,
     )
 

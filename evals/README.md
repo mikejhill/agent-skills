@@ -37,7 +37,7 @@ Output goes to `evals/results/<timestamp>/` (ignored by git): `summary.md`, `res
 | Claude Code | Fresh `CLAUDE_CONFIG_DIR` per run: none of your skills, plugins, rules, hooks, settings, or MCP servers load. With-arm copies the skill into it | `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) or `ANTHROPIC_API_KEY` if set; otherwise your `.credentials.json` is copied in for the run and removed after. On macOS set the token |
 | Codex | Fresh `CODEX_HOME` per run with your `auth.json` and only the `model`, `model_reasoning_effort`, and `[windows]` settings from your `config.toml` (no MCP servers, plugins, hooks, or notify). The skill goes in the run repo's `.agents/skills/`; your user skills are disabled with `[[skills.config]] enabled = false` entries, because Codex finds your home folder through the OS, not `HOME` | Your ChatGPT login (`auth.json`) |
 
-Runs execute in a temp git repo under `<OS temp>/agent-skills-evals/`, or `~/.cache/agent-skills-evals/` on Windows, where Codex's sandbox rejects writable folders under `%TEMP%` (set `EVALS_WORK_ROOT` to change it). Claude outcome cases that allow `Bash` run shell commands with your user rights there; Codex runs inside its own sandbox.
+Every run hides your global and system git config (`GIT_CONFIG_GLOBAL` points at an empty file), so your identity and aliases stay out of traces. Runs execute in a temp git repo under `<OS temp>/agent-skills-evals/`, or `~/.cache/agent-skills-evals/` on Windows, where Codex's sandbox rejects writable folders under `%TEMP%` (set `EVALS_WORK_ROOT` to change it). Claude outcome cases that allow `Bash` run shell commands with your user rights there; Codex runs inside its own sandbox.
 
 ## Write a case
 
@@ -49,7 +49,7 @@ evals/skills/<skill>/<case>/
   scaffold.py          optional setup script (named by scaffold_script)
 ```
 
-The layout and grader types follow Claude Code's `claude plugin eval` format. This repository adds `kind`, `network`, `scaffold_script`, `workspace/`, and the `command` grader.
+The layout and grader types follow Claude Code's `claude plugin eval` format. This repository adds `kind`, `network`, `git_write`, `scaffold_script`, `workspace/`, and the `command` grader.
 
 `prompt.md` frontmatter:
 
@@ -58,9 +58,10 @@ The layout and grader types follow Claude Code's `claude plugin eval` format. Th
 | `kind` | required | `trigger` (the skill should load), `no-trigger` (a near miss it should stay out of), or `outcome` (graded on the result) |
 | `runs` | 3 | Runs per arm in the full tier |
 | `max_turns` | 10 | Agent turn cap |
-| `timeout_seconds` | 300 | Wall-clock cap per run (the run is still graded) |
-| `allowed_tools` | `[]` | Claude tool names to pre-approve. Codex gets a writable sandbox when this includes `Write`, `Edit`, or `Bash` |
+| `timeout_seconds` | 300 | Wall-clock cap per run; a run that hits it is an error, not a score. Codex has no turn cap, so this is its only limit |
+| `allowed_tools` | `[]` | Claude tool names to pre-approve; others are denied. Codex always runs `workspace-write` in the disposable run folder |
 | `network` | `false` | Allow web access (Claude `WebFetch`/`WebSearch`; Codex sandbox network) |
+| `git_write` | `false` | The case commits or rewrites history. Codex keeps `.git` read-only under `workspace-write`, so these cases run Codex with `danger-full-access` (in the run folder, with your user rights) |
 | `scaffold_script` | none | A `.py` in the case folder, run in the workdir before the agent |
 | `tags` | `[]` | Selection tags; `slow` is skipped by default |
 

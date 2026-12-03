@@ -55,7 +55,7 @@ class ClaudeHarness:
         return cfg
 
     def _env(self, cfg: Path) -> dict:
-        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(cfg))
+        env = dict(workspace.git_env(), CLAUDE_CONFIG_DIR=str(cfg))
         env.pop("CLAUDECODE", None)
         return env
 
@@ -83,7 +83,7 @@ class ClaudeHarness:
         run.created_files = sorted(workspace.snapshot(workdir) - before)
         run.duration_s = round(secs, 1)
         if timed_out:
-            run.note = f"timed out after {case.timeout_seconds}s"
+            run.error = f"timed out after {case.timeout_seconds}s"
         elif code not in (0, None) and not run.trace_has_result:
             stderr = err_path.read_text(encoding="utf-8", errors="replace").strip()
             run.error = f"claude exited {code}: {stderr[-300:]}"

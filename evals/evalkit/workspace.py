@@ -71,13 +71,21 @@ def snapshot(workdir: Path) -> set:
     return out
 
 
-def run_git(workdir: Path, *args: str) -> None:
-    env = dict(
-        os.environ,
+def git_env(base: dict | None = None) -> dict:
+    """Environment that hides the user's global and system git config (identity, aliases, hooks)."""
+    empty = temp_root() / "empty.gitconfig"
+    if not empty.exists():
+        empty.write_text("", encoding="utf-8")
+    return dict(
+        base if base is not None else os.environ,
+        GIT_CONFIG_GLOBAL=str(empty), GIT_CONFIG_NOSYSTEM="1",
         GIT_AUTHOR_NAME="Eval Runner", GIT_AUTHOR_EMAIL="eval@example.invalid",
         GIT_COMMITTER_NAME="Eval Runner", GIT_COMMITTER_EMAIL="eval@example.invalid",
     )
-    subprocess.run(["git", *args], cwd=workdir, env=env, check=True, capture_output=True)
+
+
+def run_git(workdir: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=workdir, env=git_env(), check=True, capture_output=True)
 
 
 def prepare_workdir(case, workdir: Path) -> None:
@@ -88,12 +96,7 @@ def prepare_workdir(case, workdir: Path) -> None:
     if not (workdir / ".git").exists():
         run_git(workdir, "init", "-q", "-b", "main")
     if case.scaffold_script:
-        env = dict(
-            os.environ,
-            EVAL_CASE_DIR=str(case.path),
-            GIT_AUTHOR_NAME="Eval Runner", GIT_AUTHOR_EMAIL="eval@example.invalid",
-            GIT_COMMITTER_NAME="Eval Runner", GIT_COMMITTER_EMAIL="eval@example.invalid",
-        )
+        env = dict(git_env(), EVAL_CASE_DIR=str(case.path))
         subprocess.run([sys.executable, str(case.scaffold_script)], cwd=workdir, env=env, check=True,
                        capture_output=True, timeout=120)
 

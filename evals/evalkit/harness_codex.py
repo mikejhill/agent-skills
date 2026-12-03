@@ -24,7 +24,6 @@ from . import workspace
 from .graders import Run
 
 NAME = "codex"
-WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "Bash", "NotebookEdit"}
 API_ERROR = re.compile(r"(rate.?limit|usage limit|429|401|unauthorized|quota|stream disconnected)", re.I)
 
 
@@ -106,7 +105,7 @@ class CodexHarness:
         cmd = [self.cli, "exec", "--json", "--skip-git-repo-check", "-s", sandbox]
         if model and model != "default":
             cmd += ["-m", model]
-        if network and sandbox == "workspace-write":
+        if network and sandbox == "workspace-write":  # full access already has network
             cmd += ["-c", "sandbox_workspace_write.network_access=true"]
         return cmd + extra + ["-"]
 
@@ -119,8 +118,10 @@ class CodexHarness:
             exclude.parent.mkdir(parents=True, exist_ok=True)
             with open(exclude, "a", encoding="utf-8") as fh:
                 fh.write("\n/.agents/\n")
-        sandbox = "workspace-write" if WRITE_TOOLS & set(case.allowed_tools) else "read-only"
-        env = dict(os.environ, CODEX_HOME=str(home))
+        # The run folder is disposable, so the agent may always write there. Codex keeps .git
+        # read-only under workspace-write; cases that commit or rewrite history opt into full access.
+        sandbox = "danger-full-access" if case.git_write else "workspace-write"
+        env = dict(workspace.git_env(), CODEX_HOME=str(home))
         before = workspace.snapshot(workdir)
         out_path, err_path = run_dir / "trace.jsonl", run_dir / "stderr.txt"
         code, secs, timed_out = workspace.run_process(
@@ -133,7 +134,7 @@ class CodexHarness:
         run.created_files = sorted(workspace.snapshot(workdir) - before)
         run.duration_s = round(secs, 1)
         if timed_out:
-            run.note = f"timed out after {case.timeout_seconds}s"
+            run.error = f"timed out after {case.timeout_seconds}s"
         elif code not in (0, None) and not run.trace_has_result:
             run.error = f"codex exited {code}: {stderr.strip()[-300:]}"
         if not run.error and not run.trace_has_result and API_ERROR.search(stderr):
