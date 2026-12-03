@@ -15,10 +15,8 @@ Make every file Claude references something the user can open with one click.
 - Applies to Claude only. It lives under `harnesses/claude/`, which is routed to the
   Claude destination alone.
 - Line numbers are included when pointing at specific code.
-- Markdown link targets are percent-encoded `file://` URIs; bare references are full
-  absolute paths. Relative paths are not allowed: they resolve only from the working
-  directory and break elsewhere.
-- Replies meant for others link committed files by absolute repository URL.
+- File references are absolute. Relative paths are not allowed: they resolve only
+  from the working directory and break elsewhere.
 
 ## Log
 
@@ -45,3 +43,9 @@ Make every file Claude references something the user can open with one click.
   against a hosted viewer's web host, and unencoded spaces or `#` break targets.
   Switched Markdown targets to percent-encoded `file://` URIs on every OS and added
   repository URLs for replies meant for others.
+- 2026-12-03: [agent] Codex round 2: the repository-URL rule drew new edge cases
+  (unpushed or untracked files, leaking local paths), so it was dropped as out of
+  scope; this rule covers local file links in Claude's own replies. Moved format
+  choices (URI scheme, encoding) out of Requirements into this log. `file://` links
+  still cannot open from an HTTPS-hosted viewer; accepted, since Claude's replies
+  render in local clients.
