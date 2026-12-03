@@ -8,8 +8,6 @@ Make every file Claude references something the user can open with one click.
 2. Claude's output uses links Claude Code renders as clickable (see
    [anthropics/claude-code#13008](https://github.com/anthropics/claude-code/issues/13008)):
    OSC 8 hyperlinks in supporting terminals, so a Cmd/Ctrl-click opens the file.
-3. The rule holds through long sessions and against competing defaults, not only in
-   short exchanges.
 
 ## Requirements
 
@@ -71,3 +69,8 @@ Make every file Claude references something the user can open with one click.
   read. Branch URLs are not pins; links use the commit SHA, or say they move. The new
   link-form, override, and scope choices are agent decisions, so they stay in this log
   rather than Requirements.
+- 2026-12-03: [agent] Codex round 2: reviews posted to a pull request are not
+  repository documents, so `file://` links there leak local paths and open nothing; text
+  posted to shared places now uses commit-pinned host links. Files read from local Git
+  history follow the revision rule. Dropped an agent-inferred goal (long sessions,
+  competing defaults); that diagnosis stays in the entry above.

@@ -21,12 +21,17 @@ final `result:` lines, and Markdown reports or notes Claude saves for the user t
   - Expand `~`, environment variables, and `.`/`..` segments first.
   - Put the line in the link text when pointing at specific code:
     `[file.ext:44](file:///home/me/project/file.ext)`.
-- Link the copy that was actually read. For a file read from a repository host (a pull
-  request, a remote branch, a file not checked out), link its page on that host at the
-  commit SHA that was read, with the host's line anchor (on GitHub, `#L44` or
-  `#L86-L99`). If only a branch URL is available, say the link follows the branch and may
-  move. If no URL is known, name the repository, path, and revision in plain text.
-- Links written inside a document meant for a repository (a README, docs, a committed
-  report) follow that repository's link conventions, never `file://`. Citations in
-  replies stay clickable even when the target is a tracked file.
+- Link the copy that was actually read. For a file read at a specific revision, whether
+  from a repository host (a pull request, a remote branch) or from local Git history
+  (`git show <sha>:<path>`), link its page on the host at that commit SHA, with the
+  host's line anchor (on GitHub, `#L44` or `#L86-L99`). If only a branch URL is
+  available, say the link follows the branch and may move. If no URL is known, give the
+  repository, revision, path, and line in plain text.
+- Never use `file://` in text meant for other readers:
+  - In a document meant for a repository (a README, docs, a committed report), follow
+    that repository's link conventions.
+  - In text posted to a shared place (a pull request review or comment, an issue), use
+    commit-pinned host links, wherever the file was read.
+  - Citations in Claude's own replies stay `file://` links even when the target is a
+    tracked file.
 - Before sending, check every file name and path in the output against this rule.
