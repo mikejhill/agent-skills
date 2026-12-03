@@ -117,6 +117,13 @@ def load_grader(path: Path) -> Grader:
             raise CaseError(f"{path}: min ({lo}) is above max ({hi}); a no-trigger check needs min: 0")
     if gtype == "regex" and not opts.get("pattern"):
         raise CaseError(f"{path}: regex needs pattern")
+    mode = str(opts.get("match", "contains"))
+    if gtype == "regex" and not (mode in ("contains", "not_contains") or re.fullmatch(r"count:\d+", mode)):
+        raise CaseError(f"{path}: match must be contains, not_contains, or count:N")
+    target = opts.get("target")
+    if gtype == "regex" and not (target in (None, "last_message", "trace", "files")
+                                 or (isinstance(target, dict) and target.get("source") == "file")):
+        raise CaseError(f"{path}: target must be last_message, trace, files, or {{source: file, path: ...}}")
     for key in ("pattern", "input_match"):
         if opts.get(key):
             try:

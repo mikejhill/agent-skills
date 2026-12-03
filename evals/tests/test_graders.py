@@ -114,3 +114,41 @@ def test_credential_refresh_is_saved_back(tmp_path):
     real.write_text("newer-login")
     workspace.release_credential(copy, real)
     assert real.read_text() == "newer-login"
+
+
+def test_credential_write_back_keeps_mode(tmp_path):
+    import os
+    import stat
+
+    import pytest
+
+    from evalkit import workspace
+
+    if workspace.IS_WIN:
+        pytest.skip("POSIX modes")
+    real, copy = tmp_path / "real.json", tmp_path / "run" / "c.json"
+    copy.parent.mkdir()
+    real.write_text("old")
+    os.chmod(real, 0o600)
+    workspace.lend_credential(real, copy)
+    copy.write_text("new")
+    workspace.release_credential(copy, real)
+    assert real.read_text() == "new" and stat.S_IMODE(real.stat().st_mode) == 0o600
+
+
+def test_bad_grader_options_fail_at_load(tmp_path):
+    import pytest
+
+    with pytest.raises(cases.CaseError):
+        make_case(tmp_path, {"g": "---\ntype: regex\npattern: '('\n---\n"})
+    with pytest.raises(cases.CaseError):
+        make_case(tmp_path / "b", {"g": "---\ntype: regex\npattern: x\nmatch: sometimes\n---\n"})
+
+
+def test_grader_runtime_error_is_unscored(tmp_path):
+    case = make_case(tmp_path, {"g": "---\ntype: regex\npattern: x\ntarget: {source: file, path: ../../etc}\n---\n",
+                                "c": "---\ntype: command\nrun: 'exit 0'\n---\n"})
+    next(g for g in case.graders if g.name == "g").options["target"] = "nonsense"
+    score, res = graders.grade(case, make_run(tmp_path), "with", False, None, False)
+    broken = [r for r in res if r.detail.startswith("grader error:")]
+    assert broken and broken[0].passed is None and score == 1.0

@@ -32,7 +32,7 @@ def temp_root() -> Path:
     """
     override = os.environ.get("EVALS_WORK_ROOT")
     if override:
-        root = Path(override)
+        root = Path(override).expanduser().absolute()
     elif IS_WIN:
         root = Path.home() / ".cache" / "agent-skills-evals"
     else:
@@ -98,8 +98,13 @@ def release_credential(copy: Path, real: Path) -> None:
             if copy.is_file() and original.is_file():
                 now, then = copy.read_bytes(), original.read_bytes()
                 if now != then and now.strip() and real.is_file() and real.read_bytes() == then:
-                    tmp = real.with_name(real.name + ".evals-tmp")
-                    tmp.write_bytes(now)
+                    tmp = real.with_name(f"{real.name}.evals-{secrets.token_hex(4)}")
+                    # Owner-only from creation, then the real file's own mode, so a refresh never widens access.
+                    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    with os.fdopen(fd, "wb") as fh:
+                        fh.write(now)
+                    if not IS_WIN:
+                        os.chmod(tmp, stat.S_IMODE(real.stat().st_mode))
                     os.replace(tmp, real)
         finally:
             copy.unlink(missing_ok=True)

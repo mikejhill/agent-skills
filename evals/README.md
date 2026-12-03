@@ -2,7 +2,7 @@
 
 Behavioral evals for the library's skills. Each case runs a real agent CLI headless on a realistic prompt, grades the run, and compares it against the same run without the skill. The runner records tokens, turns, and time for every run.
 
-Evals call models under your own Claude Code and Codex logins, so they run locally, not in GitHub CI. CI checks the case files only.
+Evals call models under your own Claude Code and Codex logins, so they run locally, not in GitHub CI. CI checks the case files only. Scaffold scripts, `command` graders, and the runner itself execute on your machine with your user rights, outside any agent sandbox: review a branch's `evals/` and skill changes before running it.
 
 ## Run
 
@@ -23,12 +23,12 @@ python evals/run.py --skill git-history --harness claude --tier full --update-ba
 | `--threshold` | Minimum with-skill case score (default 0.8) |
 | `--claude-model`, `--codex-model`, `--*-judge-model` | Pin models (defaults: Claude `sonnet`, Codex the CLI's configured default) |
 | `--jobs N` | Parallel runs (default 1, to stay inside plan limits) |
-| `--update-baseline` | Write results to `evals/baseline/<harness>.json` for cases that completed in every arm, passed the threshold, and scored at least their current baseline |
+| `--update-baseline` | Write results to `evals/baseline/<harness>.json` for cases that completed in every arm, passed the threshold, and held or improved on their current baseline (score, fired rate, and tokens within +20%). A run whose results report more than one model writes nothing |
 | `--accept` | With `--update-baseline`, also write results below the threshold or the current baseline (the owner accepts a known weakness) |
 | `--allow-unsandboxed` | Let Codex run `git_write` cases with `danger-full-access`; without it those runs error |
 | `--keep` | Keep temp run directories for debugging |
 
-Exit codes: `0` passed, `1` a case regressed or a case without a baseline entry scored below the threshold (a known weakness already in the baseline is reported as `below threshold (known)`), `2` some runs errored (rate limit, auth, isolation) and nothing failed, `3` bad case files or options.
+Exit codes: `0` passed, `1` a case regressed or scored below the threshold (unless its accepted baseline was itself below the threshold: then it is reported as `below threshold (known)`), `2` some runs errored (rate limit, auth, isolation) and nothing failed, `3` bad case files or options.
 
 Output goes to `evals/results/<timestamp>/` (ignored by git): `summary.md`, `results.json`, and each run's trace and final message.
 

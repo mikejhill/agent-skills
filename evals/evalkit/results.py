@@ -10,6 +10,7 @@ from pathlib import Path
 SCORE_DROP = 0.34  # one of three runs flipping
 FIRED_DROP = 0.34
 TOKEN_GROWTH = 0.50  # median total tokens up by more than half
+TOKEN_SLACK = 0.20  # token growth a baseline update absorbs without --accept
 SCHEMA = 2
 
 
@@ -72,6 +73,12 @@ def in_baseline(case_result: dict, baseline: dict, model: str, tier: str) -> boo
     return bool(_entry(baseline, model, case_result["id"], tier))
 
 
+def known_weakness(case_result: dict, baseline: dict, model: str, tier: str, threshold: float) -> bool:
+    """The accepted baseline itself was below the threshold, so failing it again is not news."""
+    prev = _entry(baseline, model, case_result["id"], tier)
+    return bool(prev) and prev.get("score") is not None and prev["score"] < threshold
+
+
 def compare(case_result: dict, baseline: dict, model: str, tier: str) -> list:
     """Regression messages for one case (empty when none, or when this model has no baseline)."""
     prev = _entry(baseline, model, case_result["id"], tier)
@@ -109,7 +116,16 @@ def eligible(c: dict, two_arm: bool, prev: dict | None = None, accept: bool = Fa
         return False
     if not c.get("passed"):
         return False
-    return not (prev and prev.get("score") is not None and c["score_with"] < prev["score"])
+    if not prev:
+        return True
+    # Hold or improve on every metric, so small steps cannot ratchet the reference down.
+    if prev.get("score") is not None and c["score_with"] < prev["score"]:
+        return False
+    fr, pf = c.get("fired_rate"), prev.get("fired_rate")
+    if fr is not None and pf is not None and (fr > pf if c.get("kind") == "no-trigger" else fr < pf):
+        return False
+    tw, pt = c.get("tokens_with"), prev.get("tokens")
+    return not (tw and pt and tw > pt * (1 + TOKEN_SLACK))
 
 
 def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: list, two_arm: bool,

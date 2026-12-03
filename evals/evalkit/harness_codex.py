@@ -246,6 +246,10 @@ def _user_skill_rx():
     for r in roots:
         parts = [re.escape(p) for p in r.as_posix().strip("/").split("/") if p]
         alts.append(r"[\\/]+".join(parts))
+    # Commands are logged before the shell expands them.
+    home_forms = r"(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE|%USERPROFILE%)"
+    alts.append(home_forms + r"[\\/]+\.agents[\\/]+skills")
+    alts.append(home_forms + r"[\\/]+\.codex[\\/]+skills")
     return re.compile("(" + "|".join(alts) + ")", re.I)
 
 
@@ -259,6 +263,8 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
     user_rx = _user_skill_rx()
     user_reads = 0
     acted = False
+    pending_error = None
+    last_terminal = None
     for line in lines:
         line = line.strip()
         if not line.startswith("{"):
@@ -269,8 +275,11 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
             continue
         trace.append(line)
         etype = ev.get("type", "")
+        if etype in ("turn.completed", "turn.failed"):
+            last_terminal = etype
         if etype == "turn.completed":
             has_result = True
+            error = None
             turns += 1
             u = ev.get("usage") or {}
             inp = int(u.get("input_tokens") or 0)
@@ -281,11 +290,13 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
             usage["uncached_input"] += max(inp - cached, 0)
             usage["output"] += out
             usage["total"] += inp + out
-        elif etype in ("turn.failed", "error"):
-            msg = json.dumps(ev.get("error") or ev.get("message") or ev)[:300]
-            error = f"api error: {msg}" if API_ERROR.search(msg) else None
-            if error is None:
-                messages.append(f"[codex {etype}] {msg}")
+        elif etype == "error":
+            # Intermediate diagnostics (a dropped stream that reconnects); the terminal event decides.
+            msg = json.dumps(ev.get("message") or ev.get("error") or ev)[:300]
+            pending_error = f"api error: {msg}" if API_ERROR.search(msg) else f"codex error: {msg}"
+        elif etype == "turn.failed":
+            msg = json.dumps(ev.get("error") or ev)[:300]
+            error = f"api error: {msg}" if API_ERROR.search(msg) else f"codex turn failed: {msg}"
         elif etype == "item.completed":
             acted = True
             item = ev.get("item") or {}
@@ -311,6 +322,8 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
                               "input": item.get("arguments") or {}})
             elif itype == "web_search":
                 calls.append({"tool": "WebSearch", "input": {"query": item.get("query")}})
+    if last_terminal is None and error is None and pending_error and not has_result:
+        error = pending_error
     final = messages[-1] if messages else ""
     return Run(final_message=final, trace=trace, tool_calls=calls, created_files=[], workdir=workdir,
                usage=usage, turns=turns or None, error=error, trace_has_result=has_result,

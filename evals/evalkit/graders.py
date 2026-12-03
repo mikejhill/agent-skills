@@ -242,7 +242,8 @@ def grade(case: Case, run: Run, arm: str, two_arm: bool, judge, use_judge: bool)
             else:
                 ok, detail = _llm(g, run, case, judge)
         except (OSError, ValueError, re.error) as exc:
-            ok, detail = False, f"grader error: {exc}"
+            # A broken grader says nothing about the skill: unscored, and the runner records a run error.
+            ok, detail = None, f"grader error: {exc}"
         if ok is None:
             results.append(GraderResult(g.name, g.type, None, False, g.weight, detail))
         else:

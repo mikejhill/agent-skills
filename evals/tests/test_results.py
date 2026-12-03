@@ -59,3 +59,20 @@ def test_accept_overrides_regression_and_tokens_are_kept(tmp_path):
     assert results.update_baseline(p, "m", "1", "full", [c], True, accept=True) == 1
     entry = results.load_baseline(p)["models"]["m"]["cases"]["s/c"]["full"]
     assert entry["score"] == 0.5 and entry["tokens"] == 100
+
+
+def test_known_weakness_needs_a_weak_baseline(tmp_path):
+    p = tmp_path / "b.json"
+    results.update_baseline(p, "m", "1", "full", [case()], True)
+    base = results.load_baseline(p)
+    assert not results.known_weakness(case(score=0.67), base, "m", "full", 0.8)
+    results.update_baseline(p, "m", "1", "full", [case(score=0.67)], True, accept=True)
+    assert results.known_weakness(case(score=0.67), results.load_baseline(p), "m", "full", 0.8)
+
+
+def test_fired_rate_cannot_ratchet_down(tmp_path):
+    p = tmp_path / "b.json"
+    results.update_baseline(p, "m", "1", "full", [case()], True)
+    c = case()
+    c["fired_rate"] = 0.67
+    assert results.update_baseline(p, "m", "1", "full", [c], True) == 0

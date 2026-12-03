@@ -55,8 +55,9 @@ def changed_skills() -> set:
             raise UsageError(f"git {' '.join(a)} failed: {p.stderr.strip()} (fetch origin/main first)")
         return p.stdout.splitlines()
 
-    paths = set(git("diff", "--name-only", "origin/main...HEAD"))
-    paths |= set(git("diff", "--name-only", "HEAD"))
+    # --no-renames lists both sides of a move, so the skill that lost a file runs too.
+    paths = set(git("diff", "--name-only", "--no-renames", "origin/main...HEAD"))
+    paths |= set(git("diff", "--name-only", "--no-renames", "HEAD"))
     paths |= set(git("ls-files", "--others", "--exclude-standard"))
     out = set()
     for p in paths:
@@ -124,7 +125,11 @@ def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool,
             score, gres = graders.grade(case, run, arm, two_arm, lambda p: harness.judge(p, run_dir), use_judge)
             record["graders"] = [g.to_json() for g in gres]
             unjudged = [g.name for g in gres if g.type == "llm" and g.passed is None and use_judge]
-            if unjudged:
+            broken = [g.name for g in gres if g.detail.startswith("grader error:")]
+            if broken:
+                record["score"] = None
+                record["error"] = f"grader error in: {', '.join(broken)}"
+            elif unjudged:
                 record["score"] = None
                 record["error"] = f"judge gave no verdict for: {', '.join(unjudged)}"
             else:
@@ -218,10 +223,11 @@ def main(argv=None) -> int:
     arms = ("with", "without") if full else ("with",)
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = args.out or EVALS / "results" / stamp
-    # Traces come from authenticated sessions: keep them private to this user.
-    out_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if not workspace.IS_WIN:
-        out_dir.chmod(0o700)
+    # Traces come from authenticated sessions: keep them private to this user. An existing
+    # --out folder keeps its own permissions; the traces go in private subfolders below it.
+    if not out_dir.exists():
+        out_dir.parent.mkdir(parents=True, exist_ok=True)
+        out_dir.mkdir(mode=0o700)
     report = {"schema": results.SCHEMA, "started": stamp, "tier": args.tier, "threshold": args.threshold,
               "harnesses": []}
     exit_code = 0
@@ -234,11 +240,15 @@ def main(argv=None) -> int:
             continue
         print(f"== {hname} ({harness.model}), {len(chosen)} case(s), tier {args.tier}", flush=True)
         tasks = []
+        applicable = [c for c in chosen if casesmod.find_skill_dir(REPO, c.skill, hname)]
         for case in chosen:
+            if case not in applicable:
+                print(f"  {hname} {case.id}: not applicable (skill is for another harness)", flush=True)
+        for case in applicable:
             n = args.runs or (case.runs if full else 1)
             for arm in arms:
                 tasks.extend((case, arm, i + 1) for i in range(n))
-        per_case = {c.id: {"with": [], "without": []} for c in chosen}
+        per_case = {c.id: {"with": [], "without": []} for c in applicable}
 
         def job(t, harness=harness):
             case, arm, i = t
@@ -252,25 +262,31 @@ def main(argv=None) -> int:
         version = harness.version()
         reported = [r.get("model") for runs in per_case.values() for recs in runs.values() for r in recs]
         reported = [m for m in reported if m]
-        model = max(set(reported), key=reported.count) if reported else harness.model
+        models = sorted(set(reported))
+        model = models[0] if len(models) == 1 else harness.model
+        mixed = len(models) > 1
+        if mixed:
+            print(f"warning: runs reported several models ({', '.join(models)}); no regression check or "
+                  "baseline update", file=sys.stderr)
+            exit_code = exit_code or 2
         baseline_path = EVALS / "baseline" / f"{hname}.json"
         baseline = results.load_baseline(baseline_path)
         case_results = []
-        for case in chosen:
+        for case in applicable:
             arms_runs = {a: per_case[case.id][a] for a in arms}
             cr = results.aggregate_case(case, arms_runs, args.threshold)
-            cr["regressions"] = results.compare(cr, baseline, model, args.tier)
+            cr["regressions"] = [] if mixed else results.compare(cr, baseline, model, args.tier)
             case_results.append(cr)
             # A case below threshold blocks only when it is new or worse than its baseline;
             # a known weakness already recorded in the baseline is reported, not failed.
-            cr["known"] = results.in_baseline(cr, baseline, model, args.tier)
+            cr["known"] = not mixed and results.known_weakness(cr, baseline, model, args.tier, args.threshold)
             if cr["regressions"] or (cr["score_with"] is not None and not cr["passed"] and not cr["known"]):
                 exit_code = 1
             elif (cr["errors_with"] or cr["errors_without"]) and exit_code == 0:
                 exit_code = 2
         report["harnesses"].append({"harness": hname, "model": model, "cli_version": version,
                                     "cases": case_results})
-        if args.update_baseline:
+        if args.update_baseline and not mixed:
             n = results.update_baseline(baseline_path, model, version, args.tier, case_results, full,
                                        accept=args.accept)
             print(f"baseline: wrote {n} case(s) to {baseline_path.relative_to(REPO)}")

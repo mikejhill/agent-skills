@@ -86,3 +86,16 @@ def test_probe_then_other_read_is_not_a_fire(tmp_path):
 def test_no_activity_flag(tmp_path):
     assert not parse_jsonl([json.dumps({"type": "thread.started"})], tmp_path, "demo-skill").acted
     assert parse_jsonl([_cmd("ls")], tmp_path, "demo-skill").acted
+
+
+def test_reconnect_then_success_is_not_an_error(tmp_path):
+    lines = [json.dumps({"type": "error", "message": "stream disconnected, retrying"}),
+             json.dumps({"type": "turn.completed", "usage": {"input_tokens": 5, "output_tokens": 1}})]
+    assert parse_jsonl(lines, tmp_path, "demo-skill").error is None
+    failed = [json.dumps({"type": "turn.failed", "error": {"message": "boom"}})]
+    assert parse_jsonl(failed, tmp_path, "demo-skill").error.startswith("codex turn failed")
+
+
+def test_home_relative_user_skill_read(tmp_path):
+    run = parse_jsonl([_cmd("cat ~/.agents/skills/demo-skill/SKILL.md")], tmp_path, "demo-skill")
+    assert run.user_skill_reads == 1 and not [c for c in run.tool_calls if c["tool"] == "Skill"]
