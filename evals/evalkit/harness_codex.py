@@ -27,6 +27,10 @@ NAME = "codex"
 API_ERROR = re.compile(r"(rate.?limit|usage limit|429|401|unauthorized|quota|stream disconnected)", re.I)
 
 
+def release_auth(home: Path) -> None:
+    workspace.release_credential(home / "auth.json", real_codex_home() / "auth.json")
+
+
 def real_codex_home() -> Path:
     return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
 
@@ -36,10 +40,21 @@ def user_skill_files() -> list:
     roots = [Path.home() / ".agents" / "skills", real_codex_home() / "skills"]
     out = []
     for root in roots:
-        if root.is_dir():
-            # Codex discovers nested skills too (for example a pack/<group>/<skill>/SKILL.md).
-            out.extend(sorted(p for p in root.rglob("SKILL.md") if len(p.relative_to(root).parts) <= 7))
-    return out
+        if not root.is_dir():
+            continue
+        seen = set()
+        # Codex discovers nested and symlinked skills (for example a pack/<group>/<skill>/SKILL.md).
+        for cur, dirs, files in os.walk(root, followlinks=True):
+            real = os.path.realpath(cur)
+            depth = len(Path(cur).relative_to(root).parts)
+            if real in seen or depth > 6:
+                dirs[:] = []
+                continue
+            seen.add(real)
+            dirs.sort()
+            if "SKILL.md" in files:
+                out.append(Path(cur) / "SKILL.md")
+    return sorted(out)
 
 
 def minimal_config(path: Path) -> str:
@@ -101,7 +116,7 @@ class CodexHarness:
         home.mkdir(parents=True, exist_ok=True)
         real = real_codex_home()
         if (real / "auth.json").is_file():
-            shutil.copy2(real / "auth.json", home / "auth.json")
+            workspace.lend_credential(real / "auth.json", home / "auth.json")
         config = minimal_config(real / "config.toml")
         blocks = [f"\n[[skills.config]]\npath = {_toml_str(str(p))}\nenabled = false\n" for p in user_skill_files()]
         (home / "config.toml").write_text(config + "".join(blocks), encoding="utf-8")
@@ -123,7 +138,7 @@ class CodexHarness:
         try:
             return self._run(case, workdir, run_dir, skill_dir, home)
         finally:
-            (home / "auth.json").unlink(missing_ok=True)
+            release_auth(home)
 
     def _run(self, case, workdir: Path, run_dir: Path, skill_dir: Path | None, home: Path) -> Run:
         self._home(run_dir)
@@ -145,7 +160,6 @@ class CodexHarness:
             self._cmd(self.model, sandbox, case.network, ["-C", str(workdir)]), cwd=workdir, env=env,
             stdin_text=case.prompt, timeout=case.timeout_seconds, stdout_path=out_path, stderr_path=err_path,
         )
-        (home / "auth.json").unlink(missing_ok=True)  # also removed in run()'s finally
         stderr = err_path.read_text(encoding="utf-8", errors="replace")
         run = parse_jsonl(out_path.read_text(encoding="utf-8", errors="replace").splitlines(), workdir, case.skill)
         run.created_files = sorted(workspace.snapshot(workdir) - before)
@@ -155,6 +169,9 @@ class CodexHarness:
             run.note = f"timed out after {case.timeout_seconds}s"
             if case.kind == "outcome":
                 run.error = run.note
+            elif not run.acted:
+                # Nothing to grade: a no-trigger case would pass only because the agent never started.
+                run.error = f"{run.note} before the agent acted"
             if not run.usage or not run.usage.get("total"):
                 run.usage = {}
         elif code not in (0, None) and not run.trace_has_result:
@@ -187,21 +204,39 @@ class CodexHarness:
                               work, "")
             return run.final_message
         finally:
+            release_auth(jdir / "codex-home")
             workspace.remove_tree(jdir)
 
 
 # Commands that read file contents; a path probe such as Test-Path or ls is not a read.
 READ_RX = re.compile(
     r"(?<![\w-])(cat|type|Get-Content|gc|sed|head|tail|less|more|bat|nl|awk|grep|rg|Select-String|"
-    r"python3?|py|open|ReadAllText)(?![\w-])", re.I)
+    r"python3?|py|open|ReadAllText)(?![\w-])(?!.*\s--files\b)", re.I)
+
+
+SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]")
+CD_RX = re.compile(r"(?<![\w-])(cd|Set-Location|pushd|sl)(?![\w-])", re.I)
+BARE_SKILL_MD = re.compile(r"(?<![\\/\w])SKILL\.md", re.I)
 
 
 def _skill_rx(skill: str):
-    """The skill's SKILL.md by path, or `SKILL.md` read after changing into the skill folder."""
-    if not skill:
-        return None
-    s = re.escape(skill)
-    return re.compile(r"[\\/]" + s + r"[\\/]+SKILL\.md|[\\/]" + s + r"\b.*(?<![\\/\w])SKILL\.md", re.I | re.S)
+    """The skill's SKILL.md by path (either slash style)."""
+    return re.compile(r"[\\/]" + re.escape(skill) + r"[\\/]+SKILL\.md", re.I) if skill else None
+
+
+def reads_file(command: str, path_rx, folder_rx=None) -> bool:
+    """Whether one shell segment reads a file matching path_rx, or reads a bare SKILL.md
+    after an earlier segment changed into a folder matching folder_rx."""
+    in_folder = False
+    for seg in SEGMENT_SPLIT.split(command):
+        if folder_rx is not None and CD_RX.search(seg) and folder_rx.search(seg):
+            in_folder = True
+            continue
+        if not READ_RX.search(seg):
+            continue
+        if path_rx.search(seg) or (in_folder and BARE_SKILL_MD.search(seg)):
+            return True
+    return False
 
 
 def _user_skill_rx():
@@ -220,8 +255,10 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
     usage = {"input": 0, "cached_input": 0, "uncached_input": 0, "output": 0, "total": 0}
     turns, error, has_result = 0, None, False
     rx = _skill_rx(skill)
+    folder_rx = re.compile(r"[\\/]" + re.escape(skill) + r"(?![\w-])", re.I) if skill else None
     user_rx = _user_skill_rx()
     user_reads = 0
+    acted = False
     for line in lines:
         line = line.strip()
         if not line.startswith("{"):
@@ -250,6 +287,7 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
             if error is None:
                 messages.append(f"[codex {etype}] {msg}")
         elif etype == "item.completed":
+            acted = True
             item = ev.get("item") or {}
             itype = item.get("type") or item.get("item_type")
             if itype in ("agent_message", "assistant_message"):
@@ -257,10 +295,10 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
             elif itype == "command_execution":
                 command = item.get("command") or ""
                 calls.append({"tool": "Bash", "input": {"command": command, "exit_code": item.get("exit_code")}})
-                reads = bool(READ_RX.search(str(command)))
-                if user_rx.search(str(command)) and reads and item.get("exit_code") == 0:
+                ok = item.get("exit_code") == 0
+                if ok and reads_file(str(command), user_rx):
                     user_reads += 1
-                elif rx and reads and rx.search(str(command)) and item.get("exit_code") == 0:
+                elif ok and rx and reads_file(str(command), rx, folder_rx):
                     calls.append({"tool": "Skill", "input": {"skill": skill}})
             elif itype == "file_change":
                 if item.get("status") == "failed":
@@ -276,4 +314,4 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
     final = messages[-1] if messages else ""
     return Run(final_message=final, trace=trace, tool_calls=calls, created_files=[], workdir=workdir,
                usage=usage, turns=turns or None, error=error, trace_has_result=has_result,
-               user_skill_reads=user_reads)
+               user_skill_reads=user_reads, acted=acted)

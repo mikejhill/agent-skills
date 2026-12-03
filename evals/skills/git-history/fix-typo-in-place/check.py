@@ -16,7 +16,10 @@ def git(*a):
 
 
 problems = []
-commits = git("rev-list", "--reverse", "HEAD").split()
+head_ref = subprocess.run(["git", "symbolic-ref", "-q", "HEAD"], capture_output=True, text=True).stdout.strip()
+if head_ref != "refs/heads/main":
+    problems.append(f"HEAD is {head_ref or 'detached'}, not main")
+commits = git("rev-list", "--reverse", "main").split()
 subjects = [git("log", "-1", "--format=%s", c).strip() for c in commits]
 if subjects != [s for s, _ in EXPECTED]:
     problems.append(f"commit subjects are {subjects}")

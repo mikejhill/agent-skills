@@ -97,3 +97,20 @@ def test_bool_fields_are_validated(tmp_path):
     (d / "prompt.md").write_text("---\nkind: outcome\ngit_write: 'false'\n---\nx\n")
     with pytest.raises(cases.CaseError):
         cases.load_case(d, "s")
+
+
+def test_credential_refresh_is_saved_back(tmp_path):
+    from evalkit import workspace
+
+    real, copy = tmp_path / "real.json", tmp_path / "run" / "auth.json"
+    copy.parent.mkdir()
+    real.write_text("old")
+    workspace.lend_credential(real, copy)
+    copy.write_text("refreshed")
+    workspace.release_credential(copy, real)
+    assert real.read_text() == "refreshed" and not copy.exists()
+    workspace.lend_credential(real, copy)
+    copy.write_text("stale-run")
+    real.write_text("newer-login")
+    workspace.release_credential(copy, real)
+    assert real.read_text() == "newer-login"

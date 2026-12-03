@@ -58,7 +58,19 @@ def test_each_skill_with_cases_has_trigger_and_no_trigger():
     for c in ALL:
         kinds.setdefault(c.skill, set()).add(c.kind)
     for skill, ks in kinds.items():
-        assert {"trigger", "no-trigger"} <= ks, f"{skill}: add at least one trigger and one no-trigger case"
+        if user_invoked_only(skill):
+            # The skill must never load on its own: only no-trigger cases make sense.
+            assert ks == {"no-trigger"}, f"{skill} sets disable-model-invocation: use only no-trigger cases"
+        else:
+            assert {"trigger", "no-trigger"} <= ks, f"{skill}: add at least one trigger and one no-trigger case"
+
+
+def user_invoked_only(skill):
+    import re
+
+    path = cases.find_skill_dir(REPO, skill) / "SKILL.md"
+    head = path.read_text(encoding="utf-8").split("---")[1]
+    return bool(re.search(r"^disable-model-invocation:\s*true\s*$", head, re.M))
 
 
 def test_baseline_keys_match_cases():

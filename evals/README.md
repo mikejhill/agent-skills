@@ -39,7 +39,7 @@ Output goes to `evals/results/<timestamp>/` (ignored by git): `summary.md`, `res
 | Claude Code | Fresh `CLAUDE_CONFIG_DIR` per run: none of your skills, plugins, rules, hooks, settings, or MCP servers load. With-arm copies the skill into it | `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) or `ANTHROPIC_API_KEY` if set; otherwise your `.credentials.json` is copied in for the run and removed after. On macOS set the token |
 | Codex | Fresh `CODEX_HOME` per run with your `auth.json` and only the `model`, `model_reasoning_effort`, and `[windows]` settings from your `config.toml` (no MCP servers, plugins, hooks, or notify). The skill goes in the run repo's `.agents/skills/`; your user skills are disabled with `[[skills.config]] enabled = false` entries, because Codex finds your home folder through the OS, not `HOME` | Your ChatGPT login (`auth.json`) |
 
-Every run hides your global and system git config (`GIT_CONFIG_GLOBAL` points at an empty file), so your identity and aliases stay out of traces. Each run also gets its own empty git config file, shared by nothing else. Runs execute in a temp git repo in an opaquely named folder (no skill, case, or arm in the path) under a private `<OS temp>/agent-skills-evals-<uid>/`, or `~/.cache/agent-skills-evals/` on Windows, where Codex's sandbox rejects writable folders under `%TEMP%` (set `EVALS_WORK_ROOT` to change it; on POSIX the runner refuses a root that is a symlink, someone else's, or readable by others). Copied credentials are deleted when the run ends, even if it fails. Claude outcome cases that allow `Bash` run shell commands with your user rights there; Codex runs inside its own sandbox.
+Every run hides your global and system git config (`GIT_CONFIG_GLOBAL` points at an empty file), so your identity and aliases stay out of traces. Each run also gets its own empty git config file, shared by nothing else. Runs execute in a temp git repo in an opaquely named folder (no skill, case, or arm in the path) under a private `<OS temp>/agent-skills-evals-<uid>/`, or `~/.cache/agent-skills-evals/` on Windows, where Codex's sandbox rejects writable folders under `%TEMP%` (set `EVALS_WORK_ROOT` to change it; on POSIX the runner refuses a root that is a symlink, someone else's, or readable by others). Copied credentials are deleted when the run ends, even if it fails; if the CLI refreshed its token in the copy, the new login is saved back to your real file first (only when that file has not changed meanwhile). Parallel runs (`--jobs`) can still race on a refresh, so prefer `--jobs 1` for long runs. Traces and final messages under `evals/results/` are written to a folder only you can read (POSIX). A trigger run that times out before the agent produced anything is an error, not a pass. Claude outcome cases that allow `Bash` run shell commands with your user rights there; Codex runs inside its own sandbox.
 
 ## Write a case
 
@@ -79,7 +79,8 @@ Grader types (frontmatter `type`; optional `weight`, and `arm: both` or `with-on
 
 Rules the CI checks enforce:
 
-- Every skill with cases has at least one `trigger` and one `no-trigger` case.
+- Every skill with cases has at least one `trigger` and one `no-trigger` case. A skill with `disable-model-invocation: true` has only `no-trigger` cases.
+- Regexes (`pattern`, `input_match`) must compile; a bad one fails case loading, before any model call.
 - Prompts never contain the skill's name; write them the way a user would ask.
 - Trigger cases carry a `tool_used: Skill` grader for their skill; no-trigger cases use `min: 0`, `max: 0`, `arm: both`.
 - Frontmatter uses the YAML subset the runner parses (single-quote regexes).

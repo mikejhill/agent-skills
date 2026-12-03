@@ -29,6 +29,10 @@ NETWORK_TOOLS = ("WebFetch", "WebSearch")
 API_ERROR = re.compile(r"(API Error|rate.?limit|usage limit|overloaded|authentication|401|429|5\d\d )", re.I)
 
 
+def _real_credentials() -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / ".credentials.json"
+
+
 class ClaudeHarness:
     name = NAME
 
@@ -48,10 +52,9 @@ class ClaudeHarness:
         if skill_dir is not None:
             shutil.copytree(skill_dir, cfg / "skills" / skill_dir.name)
         if not (os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY")):
-            real = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-            cred = real / ".credentials.json"
+            cred = _real_credentials()
             if cred.is_file():
-                shutil.copy2(cred, cfg / ".credentials.json")
+                workspace.lend_credential(cred, cfg / ".credentials.json")
         return cfg
 
     def _env(self, cfg: Path) -> dict:
@@ -64,7 +67,7 @@ class ClaudeHarness:
         try:
             return self._run(case, workdir, run_dir, skill_dir)
         finally:
-            (run_dir / "claude-config" / ".credentials.json").unlink(missing_ok=True)
+            workspace.release_credential(run_dir / "claude-config" / ".credentials.json", _real_credentials())
 
     def _run(self, case, workdir: Path, run_dir: Path, skill_dir: Path | None) -> Run:
         cfg = self._config_dir(run_dir, skill_dir)
@@ -87,7 +90,6 @@ class ClaudeHarness:
             cmd, cwd=workdir, env=self._env(cfg), stdin_text=case.prompt,
             timeout=case.timeout_seconds, stdout_path=out_path, stderr_path=err_path,
         )
-        (cfg / ".credentials.json").unlink(missing_ok=True)
         run = parse_stream(out_path.read_text(encoding="utf-8", errors="replace").splitlines(), workdir)
         run.created_files = sorted(workspace.snapshot(workdir) - before)
         run.duration_s = round(secs, 1)
@@ -96,6 +98,9 @@ class ClaudeHarness:
             run.note = f"timed out after {case.timeout_seconds}s"
             if case.kind == "outcome":
                 run.error = run.note
+            elif not run.acted:
+                # Nothing to grade: a no-trigger case would pass only because the agent never started.
+                run.error = f"{run.note} before the agent acted"
             if not run.usage or not run.usage.get("total"):
                 run.usage = {}
         elif code not in (0, None) and not run.trace_has_result:
@@ -127,6 +132,7 @@ class ClaudeHarness:
             except ValueError:
                 return ""
         finally:
+            workspace.release_credential(jdir / "claude-config" / ".credentials.json", _real_credentials())
             workspace.remove_tree(jdir)
 
 
@@ -151,6 +157,7 @@ def parse_stream(lines: list, workdir: Path) -> Run:
     loaded = None
     model = None
     has_result = False
+    acted = False
     for line in lines:
         line = line.strip()
         if not line:
@@ -167,6 +174,7 @@ def parse_stream(lines: list, workdir: Path) -> Run:
             loaded = [str(s).split(":")[-1] for s in ev.get("skills") or []]
             model = ev.get("model")
         elif etype == "assistant":
+            acted = True
             for block in (ev.get("message") or {}).get("content") or []:
                 if block.get("type") == "tool_use":
                     calls.append({"tool": block.get("name"), "input": block.get("input") or {}})
@@ -185,4 +193,4 @@ def parse_stream(lines: list, workdir: Path) -> Run:
                     error = f"claude {subtype or 'error'}: {final[:200]}"
     return Run(final_message=final, trace=trace, tool_calls=calls, created_files=[], workdir=workdir,
                usage=usage, turns=turns, cost_usd=cost, error=error, loaded_skills=loaded,
-               trace_has_result=has_result, model=model)
+               trace_has_result=has_result, model=model, acted=acted)

@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -71,6 +72,38 @@ def new_run_dir(label: str) -> Path:
             return path
         except FileExistsError:
             continue
+
+
+_CRED_LOCK = threading.Lock()
+
+
+def lend_credential(real: Path, copy: Path) -> None:
+    """Copy a login file into a run, keeping the original bytes to detect a token refresh."""
+    with _CRED_LOCK:
+        data = real.read_bytes()
+    copy.write_bytes(data)
+    copy.with_name(copy.name + ".orig").write_bytes(data)
+
+
+def release_credential(copy: Path, real: Path) -> None:
+    """Delete a lent login file, first saving a token refresh back to the real one.
+
+    The CLI may rotate the refresh token inside the copy; dropping it would leave the user's
+    real login with a spent token. The write-back happens only when the real file still holds
+    what was lent, so a newer login is never overwritten.
+    """
+    original = copy.with_name(copy.name + ".orig")
+    with _CRED_LOCK:
+        try:
+            if copy.is_file() and original.is_file():
+                now, then = copy.read_bytes(), original.read_bytes()
+                if now != then and now.strip() and real.is_file() and real.read_bytes() == then:
+                    tmp = real.with_name(real.name + ".evals-tmp")
+                    tmp.write_bytes(now)
+                    os.replace(tmp, real)
+        finally:
+            copy.unlink(missing_ok=True)
+            original.unlink(missing_ok=True)
 
 
 def kill_strays(path: Path) -> None:

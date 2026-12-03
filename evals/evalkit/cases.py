@@ -15,6 +15,7 @@ same cases can run there too; `kind`, `network`, `git_write`, `scaffold_script`,
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -116,6 +117,12 @@ def load_grader(path: Path) -> Grader:
             raise CaseError(f"{path}: min ({lo}) is above max ({hi}); a no-trigger check needs min: 0")
     if gtype == "regex" and not opts.get("pattern"):
         raise CaseError(f"{path}: regex needs pattern")
+    for key in ("pattern", "input_match"):
+        if opts.get(key):
+            try:
+                re.compile(str(opts[key]))
+            except re.error as exc:
+                raise CaseError(f"{path}: {key} is not a valid regex: {exc}") from exc
     if gtype == "file_exists" and not opts.get("path"):
         raise CaseError(f"{path}: file_exists needs path")
     if gtype == "command" and not opts.get("run"):
@@ -187,12 +194,15 @@ def discover(evals_root: Path) -> list:
     return out
 
 
-def find_skill_dir(repo: Path, skill: str) -> Path | None:
-    """The skill's source folder: skills/<name> or harnesses/<h>/skills/<name>."""
+def find_skill_dir(repo: Path, skill: str, harness: str | None = None) -> Path | None:
+    """The skill's source folder: skills/<name>, or harnesses/<h>/skills/<name>.
+
+    With `harness`, a harness-specific skill is found only for its own harness.
+    """
     direct = repo / "skills" / skill
     if (direct / "SKILL.md").is_file():
         return direct
-    for cand in sorted(repo.glob(f"harnesses/*/skills/{skill}")):
+    for cand in sorted(repo.glob(f"harnesses/{harness or '*'}/skills/{skill}")):
         if (cand / "SKILL.md").is_file():
             return cand
     return None

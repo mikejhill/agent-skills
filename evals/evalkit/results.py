@@ -99,12 +99,14 @@ def eligible(c: dict, two_arm: bool, prev: dict | None = None, accept: bool = Fa
     Without `accept`, a result below the threshold or below its current baseline score is not
     written, so failures never become "known" and scores cannot ratchet down in small steps.
     """
-    if c.get("regressions") or c["score_with"] is None or c["errors_with"]:
+    if c["score_with"] is None or c["errors_with"]:
         return False
     if two_arm and (c["errors_without"] or c["score_without"] is None):
         return False
     if accept:
         return True
+    if c.get("regressions"):
+        return False
     if not c.get("passed"):
         return False
     return not (prev and prev.get("score") is not None and c["score_with"] < prev["score"])
@@ -121,11 +123,13 @@ def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: 
     slot["cli_version"] = cli_version
     slot["updated"] = _dt.date.today().isoformat()
     for c in todo:
+        prev = _entry(base, model, c["id"], tier) or {}
         entry = {
             "score": c["score_with"],
             "fired_rate": c["fired_rate"],
-            "tokens": c["tokens_with"],
-            "uncached": c["uncached_with"],
+            # Runs without usage (timeouts) keep the last measured counts.
+            "tokens": c["tokens_with"] if c["tokens_with"] is not None else prev.get("tokens"),
+            "uncached": c["uncached_with"] if c["uncached_with"] is not None else prev.get("uncached"),
             "runs": len(c["arms"].get("with") or []),
         }
         if c.get("delta") is not None:

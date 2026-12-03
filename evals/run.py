@@ -104,7 +104,10 @@ def skills_fired(run: graders.Run) -> list:
 
 
 def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path, keep: bool) -> dict:
-    skill_dir = casesmod.find_skill_dir(REPO, case.skill) if arm == "with" else None
+    skill_dir = casesmod.find_skill_dir(REPO, case.skill, harness.name) if arm == "with" else None
+    if arm == "with" and skill_dir is None:
+        return {"arm": arm, "run": index, "score": None, "graders": [],
+                "error": f"skill {case.skill} is not available for {harness.name}"}
     # Opaque folder name: the agent sees its working path, which must not reveal the skill or arm.
     run_dir = workspace.new_run_dir("run")
     workdir = run_dir / "work"
@@ -127,7 +130,7 @@ def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool,
             else:
                 record["score"] = round(score, 3)
         dest = out_dir / harness.name / case.skill / case.name
-        dest.mkdir(parents=True, exist_ok=True)
+        dest.mkdir(parents=True, exist_ok=True, mode=0o700)
         (dest / f"{arm}-{index}.jsonl").write_text("\n".join(run.trace) + "\n", encoding="utf-8")
         (dest / f"{arm}-{index}.final.md").write_text(run.final_message, encoding="utf-8")
     except Exception as exc:  # noqa: BLE001 - a broken run must not stop the suite
@@ -215,7 +218,10 @@ def main(argv=None) -> int:
     arms = ("with", "without") if full else ("with",)
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = args.out or EVALS / "results" / stamp
-    out_dir.mkdir(parents=True, exist_ok=True)
+    # Traces come from authenticated sessions: keep them private to this user.
+    out_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if not workspace.IS_WIN:
+        out_dir.chmod(0o700)
     report = {"schema": results.SCHEMA, "started": stamp, "tier": args.tier, "threshold": args.threshold,
               "harnesses": []}
     exit_code = 0

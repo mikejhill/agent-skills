@@ -75,3 +75,14 @@ def test_failed_user_skill_probe_is_not_a_read(tmp_path):
     run = parse_jsonl([_cmd(f"cat {home}/.agents/skills/x/SKILL.md", 1), _cmd(f"ls {home}/.agents/skills")],
                       tmp_path, "demo-skill")
     assert run.user_skill_reads == 0
+
+
+def test_probe_then_other_read_is_not_a_fire(tmp_path):
+    run = parse_jsonl([_cmd("Test-Path .agents/skills/demo-skill/SKILL.md; Get-Content README.md"),
+                       _cmd("rg --files .agents/skills/demo-skill/SKILL.md")], tmp_path, "demo-skill")
+    assert not [c for c in run.tool_calls if c["tool"] == "Skill"]
+
+
+def test_no_activity_flag(tmp_path):
+    assert not parse_jsonl([json.dumps({"type": "thread.started"})], tmp_path, "demo-skill").acted
+    assert parse_jsonl([_cmd("ls")], tmp_path, "demo-skill").acted

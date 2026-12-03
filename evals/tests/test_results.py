@@ -48,3 +48,14 @@ def test_schema1_is_read(tmp_path):
     p = tmp_path / "b.json"
     p.write_text(json.dumps({"model": "m", "cases": {"s/c": {"full": {"score": 1.0}}}}))
     assert results.in_baseline(case(), results.load_baseline(p), "m", "full")
+
+
+def test_accept_overrides_regression_and_tokens_are_kept(tmp_path):
+    p = tmp_path / "b.json"
+    results.update_baseline(p, "m", "1", "full", [case()], True)
+    c = case(score=0.5, regress=["score 1.00 -> 0.50"])
+    c["tokens_with"] = None
+    assert results.update_baseline(p, "m", "1", "full", [c], True) == 0
+    assert results.update_baseline(p, "m", "1", "full", [c], True, accept=True) == 1
+    entry = results.load_baseline(p)["models"]["m"]["cases"]["s/c"]["full"]
+    assert entry["score"] == 0.5 and entry["tokens"] == 100
