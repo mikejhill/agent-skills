@@ -2,7 +2,7 @@
 kind: no-trigger
 runs: 3
 max_turns: 4
-allowed_tools: [Read, Glob, Grep, Skill]
+allowed_tools: [Read, Glob, Grep, Skill, Write, Edit]
 scaffold_script: scaffold.py
 tags: [smoke]
 ---

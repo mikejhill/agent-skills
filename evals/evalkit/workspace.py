@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import shutil
 import signal
 import subprocess
@@ -34,8 +35,20 @@ def temp_root() -> Path:
 
 
 def new_run_dir(label: str) -> Path:
+    """A fresh run directory with inherited permissions.
+
+    tempfile.mkdtemp creates 0o700 directories, which Python 3.13+ on Windows enforces with an
+    owner-only ACL that Codex's sandbox token cannot open, so plain mkdir is used instead.
+    """
     safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in label)[:60]
-    return Path(tempfile.mkdtemp(prefix=f"{safe}-", dir=temp_root()))
+    root = temp_root()
+    while True:
+        path = root / f"{safe}-{secrets.token_hex(4)}"
+        try:
+            path.mkdir()
+            return path
+        except FileExistsError:
+            continue
 
 
 def remove_tree(path: Path) -> None:

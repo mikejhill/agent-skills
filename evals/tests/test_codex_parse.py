@@ -44,3 +44,13 @@ def test_minimal_config(tmp_path):
     out = minimal_config(cfg)
     assert 'model = "gpt-x"' in out and 'sandbox = "unelevated"' in out and "[windows]" in out
     assert "notify" not in out and "mcp_servers" not in out and "foo" not in out
+
+
+def test_user_skill_reads_are_not_fires(tmp_path):
+    from pathlib import Path
+
+    home = Path.home().as_posix()
+    lines = [json.dumps({"type": "item.completed", "item": {"type": "command_execution",
+                         "command": f"cat {home}/.agents/skills/demo-skill/SKILL.md"}})]
+    run = parse_jsonl(lines, tmp_path, "demo-skill")
+    assert [c["tool"] for c in run.tool_calls] == ["Bash"] and run.user_skill_reads == 1

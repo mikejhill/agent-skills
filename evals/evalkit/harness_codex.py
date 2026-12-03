@@ -114,8 +114,11 @@ class CodexHarness:
         home = self._home(run_dir)
         if skill_dir is not None:
             shutil.copytree(skill_dir, workdir / ".agents" / "skills" / skill_dir.name)
-            workspace.run_git(workdir, "add", "-A", ".agents")
-            workspace.run_git(workdir, "commit", "-q", "-m", "eval: add skill under test")
+            # Keep the skill copy out of the case's git history and status.
+            exclude = workdir / ".git" / "info" / "exclude"
+            exclude.parent.mkdir(parents=True, exist_ok=True)
+            with open(exclude, "a", encoding="utf-8") as fh:
+                fh.write("\n/.agents/\n")
         sandbox = "workspace-write" if WRITE_TOOLS & set(case.allowed_tools) else "read-only"
         env = dict(os.environ, CODEX_HOME=str(home))
         before = workspace.snapshot(workdir)
@@ -137,6 +140,10 @@ class CodexHarness:
             run.error = "api error: " + API_ERROR.search(stderr).group(0)
         if skill_dir is None and any(c["tool"] == "Skill" for c in run.tool_calls):
             run.error = run.error or f"isolation: skill {case.skill} was read in the without-arm"
+        if run.user_skill_reads:
+            run.error = run.error or (
+                f"isolation: the agent read {run.user_skill_reads} file(s) from your own skill folders"
+            )
         return run
 
     def judge(self, prompt: str, run_dir: Path) -> str:
@@ -164,12 +171,24 @@ def _skill_rx(skill: str):
     return re.compile(r"[\\/]" + re.escape(skill) + r"[\\/]SKILL\.md", re.I) if skill else None
 
 
+def _user_skill_rx():
+    """Paths into the user's own skill folders (either slash style)."""
+    roots = [Path.home() / ".agents" / "skills", real_codex_home() / "skills"]
+    alts = []
+    for r in roots:
+        parts = [re.escape(p) for p in r.as_posix().strip("/").split("/") if p]
+        alts.append(r"[\\/]+".join(parts))
+    return re.compile("(" + "|".join(alts) + ")", re.I)
+
+
 def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
     """Turn `codex exec --json` lines into a Run. Tool items map to Claude tool names."""
     trace, calls, messages = [], [], []
     usage = {"input": 0, "cached_input": 0, "uncached_input": 0, "output": 0, "total": 0}
     turns, error, has_result = 0, None, False
     rx = _skill_rx(skill)
+    user_rx = _user_skill_rx()
+    user_reads = 0
     for line in lines:
         line = line.strip()
         if not line.startswith("{"):
@@ -205,7 +224,9 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
             elif itype == "command_execution":
                 command = item.get("command") or ""
                 calls.append({"tool": "Bash", "input": {"command": command, "exit_code": item.get("exit_code")}})
-                if rx and rx.search(str(command)):
+                if user_rx.search(str(command)):
+                    user_reads += 1
+                elif rx and rx.search(str(command)):
                     calls.append({"tool": "Skill", "input": {"skill": skill}})
             elif itype == "file_change":
                 if item.get("status") == "failed":
@@ -220,4 +241,5 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
                 calls.append({"tool": "WebSearch", "input": {"query": item.get("query")}})
     final = messages[-1] if messages else ""
     return Run(final_message=final, trace=trace, tool_calls=calls, created_files=[], workdir=workdir,
-               usage=usage, turns=turns or None, error=error, trace_has_result=has_result)
+               usage=usage, turns=turns or None, error=error, trace_has_result=has_result,
+               user_skill_reads=user_reads)

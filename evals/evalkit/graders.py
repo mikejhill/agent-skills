@@ -54,6 +54,7 @@ class Run:
     loaded_skills: list | None = None  # skills the harness reported as available, if it reports them
     trace_has_result: bool = False
     model: str | None = None  # model id the harness reported, if any
+    user_skill_reads: int = 0  # commands that touched the user's own skill folders (Codex)
 
 
 @dataclass
@@ -117,7 +118,8 @@ def _tool_used(g: Grader, run: Run) -> tuple[bool, str]:
     hi = g.options.get("max")
     ok = count >= lo and (hi is None or count <= int(hi))
     bound = f"[{lo}, {hi if hi is not None else 'inf'}]"
-    return ok, f"{tool} called {count} time(s), expected {bound}"
+    what = f"{tool} calls matching {pattern!r}" if pattern else f"{tool} calls"
+    return ok, f"{count} {what}, expected {bound}"
 
 
 def _file_exists(g: Grader, run: Run) -> tuple[bool, str]:
