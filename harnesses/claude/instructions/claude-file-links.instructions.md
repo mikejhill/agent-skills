@@ -21,10 +21,12 @@ final `result:` lines, and Markdown reports or notes Claude saves for the user t
   - Expand `~`, environment variables, and `.`/`..` segments first.
   - Put the line in the link text when pointing at specific code:
     `[file.ext:44](file:///home/me/project/file.ext)`.
-- For a file that is not on the local disk, such as one read only from a remote
-  repository, link its page on the repository host, pinned to the branch or commit that
-  was read, with the host's line anchor (on GitHub, `#L44` or `#L86-L99`). If the URL is
-  unknown, name the repository and path in plain text and say the file is remote.
-- Files committed to a repository follow that repository's link conventions, not this
-  rule.
+- Link the copy that was actually read. For a file read from a repository host (a pull
+  request, a remote branch, a file not checked out), link its page on that host at the
+  commit SHA that was read, with the host's line anchor (on GitHub, `#L44` or
+  `#L86-L99`). If only a branch URL is available, say the link follows the branch and may
+  move. If no URL is known, name the repository, path, and revision in plain text.
+- Links written inside a document meant for a repository (a README, docs, a committed
+  report) follow that repository's link conventions, never `file://`. Citations in
+  replies stay clickable even when the target is a tracked file.
 - Before sending, check every file name and path in the output against this rule.

@@ -18,13 +18,6 @@ Make every file Claude references something the user can open with one click.
 - Line numbers are included when pointing at specific code.
 - File references are absolute. Relative paths are not allowed: they resolve only
   from the working directory and break elsewhere.
-- One link form for local files, with no fallback that can be read as compliant
-  while rendering as plain text.
-- The rule states that it overrides the harness default of citing `path:line` in
-  inline code.
-- Files Claude read only from a remote repository are linked to their web page.
-- Scope covers every reference Claude writes for the user, including saved reports,
-  but not files committed to a repository.
 
 ## Log
 
@@ -71,3 +64,10 @@ Make every file Claude references something the user can open with one click.
   local-path-leak cases), widened scope to saved reports while excluding committed
   repository files, and added a pre-send check. Line numbers moved into link text,
   since editors ignore fragments on `file://` targets.
+- 2026-12-03: [agent] Codex (gpt-6.2-astra) review: the repository exception keyed on
+  the target's Git status, so it exempted reply citations of tracked files and missed
+  uncommitted repository docs; now it keys on the document holding the link. A local
+  existence check could link the wrong version, so the rule now links the copy that was
+  read. Branch URLs are not pins; links use the commit SHA, or say they move. The new
+  link-form, override, and scope choices are agent decisions, so they stay in this log
+  rather than Requirements.
