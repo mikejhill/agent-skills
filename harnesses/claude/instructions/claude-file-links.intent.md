@@ -5,10 +5,11 @@ Make every file Claude references something the user can open with one click.
 ## Goals
 
 1. File references in Claude's output are navigable links, not inline code.
-2. Claude's output uses the clickable file paths Claude Code added in
-   [anthropics/claude-code#13008](https://github.com/anthropics/claude-code/issues/13008):
-   file paths are emitted as OSC 8 hyperlinks in supporting terminals, so a
-   Cmd/Ctrl-click opens the file.
+2. Claude's output uses links Claude Code renders as clickable (see
+   [anthropics/claude-code#13008](https://github.com/anthropics/claude-code/issues/13008)):
+   OSC 8 hyperlinks in supporting terminals, so a Cmd/Ctrl-click opens the file.
+3. The rule holds through long sessions and against competing defaults, not only in
+   short exchanges.
 
 ## Requirements
 
@@ -17,6 +18,13 @@ Make every file Claude references something the user can open with one click.
 - Line numbers are included when pointing at specific code.
 - File references are absolute. Relative paths are not allowed: they resolve only
   from the working directory and break elsewhere.
+- One link form for local files, with no fallback that can be read as compliant
+  while rendering as plain text.
+- The rule states that it overrides the harness default of citing `path:line` in
+  inline code.
+- Files Claude read only from a remote repository are linked to their web page.
+- Scope covers every reference Claude writes for the user, including saved reports,
+  but not files committed to a repository.
 
 ## Log
 
@@ -49,3 +57,17 @@ Make every file Claude references something the user can open with one click.
   choices (URI scheme, encoding) out of Requirements into this log. `file://` links
   still cannot open from an HTTPS-hosted viewer; accepted, since Claude's replies
   render in local clients.
+- 2026-12-03: [operator] An agent under this rule left a report path as a bare
+  Windows path and cited remote repository files in backticks. "Can you analyze,
+  assess, and determine how to properly remediate?"
+- 2026-12-03: [agent] Gaps found: (1) the harness default "reference code as
+  `file_path:line_number`" competed with the rule and neither stated precedence;
+  (2) the bare-path option was not linkified in a background job's `result:` line
+  yet read as compliant; (3) remote-only files had no instruction, so they were
+  treated as identifiers; (4) nothing prompted a check at write time, so the
+  default habit won late in a long session; scope also left saved reports unclear.
+  Fixes: removed the bare-path option, stated the override, added remote files
+  (narrowed to files not on disk, which avoids the earlier unpushed-file and
+  local-path-leak cases), widened scope to saved reports while excluding committed
+  repository files, and added a pre-send check. Line numbers moved into link text,
+  since editors ignore fragments on `file://` targets.
