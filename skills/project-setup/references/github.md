@@ -13,7 +13,7 @@ Record these project-specific choices in the existing project guidance:
 | Required CI checks | Exact observed context/job names and expected reporting GitHub App/integration |
 | Security tool and thresholds | Working CodeQL configuration and explicit code/security alert severity thresholds |
 | Release identity | Approved trigger, source revision/tag, registry project, and trusted workflow identity |
-| Automation PR identity | Whether release/bot workflows open PRs, which identity they use (the owner's release App, a fine-grained PAT, or `GITHUB_TOKEN`), and that its secret lives in the `main` environment |
+| Automation PR identity | Whether release/bot workflows open PRs, which identity they use (the user's release App, a fine-grained PAT, or `GITHUB_TOKEN`), and that its secret lives in the `main` environment |
 
 Check platform/plan support and every applicable ruleset. If the requested owner-only identity or security control cannot be represented, report the precise limitation rather than granting a broader role or claiming enforcement.
 
@@ -99,31 +99,39 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
 
    ```bash
    gh repo view --json owner,visibility -q '.owner.login + " " + .visibility'
+   gh api user -q .login   # the current user
    ```
 
    | Owner | Default identity |
    | --- | --- |
-   | `mikejhill` | The owner's release App (table below) |
+   | The current user, and the repository should release | A release GitHub App owned by the user: the preferred pattern (below) |
    | Any other account or organization, where the user can make a fine-grained PAT with that owner as resource owner | A fine-grained PAT for this repository only (procedure below) |
    | An owner the user cannot select as a PAT resource owner (a collaborator on someone else's personal repository, an outside collaborator restricted by the organization) | Ask the owner to provision the identity (their own App or PAT) |
    | Unclear, an organization the user controls, a repository that should stay on `GITHUB_TOKEN`, or a private repository where environments are unavailable | Ask the user before choosing |
 
    The user's explicit instructions for a repository override this table.
 
-   **The owner's release App.** It already exists; never create a second one. One App serves only repositories with the same trusted maintainers and secret handling: its private key is stored in every repository it serves, and that key can mint tokens for every repository in the installation, whatever scope a single run requests. Before adding a repository to the installation, confirm it sits inside that trust boundary; otherwise it needs its own App or a PAT.
+   **The user's release App.** If the user's own skills or instructions name a release App for their account, use it and its recorded client ID, and never create a second one. Otherwise offer to create one; it then serves every repository of theirs that releases. One App serves only repositories with the same trusted maintainers and secret handling: its private key is stored in every repository it serves, and that key can mint tokens for every repository in the installation, whatever scope a single run requests. Before adding a repository to the installation, confirm it sits inside that trust boundary; otherwise it needs its own App or a PAT.
 
-   | Field | Value |
+   | Setting | Value |
    | --- | --- |
-   | Owner | `mikejhill` (personal account) |
-   | App name | `<set after creation>` |
-   | Client ID | `<set after creation>` (not secret), stored per repository as variable `RELEASE_APP_CLIENT_ID` |
-   | Private key | Environment secret `RELEASE_APP_PRIVATE_KEY` in environment `main`. The master `.pem` lives only in the owner's password manager |
+   | Owner | The user's personal account |
    | Permissions | Contents, Pull requests, and Issues read/write; Metadata read (automatic). Nothing else |
    | Webhook | Off |
    | Installable by | Only this account |
    | Installation | Only selected repositories: those that release. Adding a repository means adding it to the installation |
+   | Client ID | Not secret. Stored per repository as variable `RELEASE_APP_CLIENT_ID` |
+   | Private key | Environment secret `RELEASE_APP_PRIVATE_KEY` in environment `main`. The master `.pem` lives only in the user's password manager |
 
-   Per repository: the user adds it to the installation (*Settings → Applications → Installed GitHub Apps → Configure*); the agent creates the `main` environment (step 5) and sets the variable (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the client ID from this table, or from the user while the table still shows a placeholder (never set a placeholder: the token step would run and fail instead of falling back); the user stores the key from the password manager (`gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO" < key.pem`) and deletes the file at once.
+   Creating it is a browser step for the user. Give them this prefilled link (App names are global, so they may need another name), with `<name>` and `<login>` filled in:
+
+   ```text
+   https://github.com/settings/apps/new?name=<name>&url=https://github.com/<login>&public=false&webhook_active=false&contents=write&pull_requests=write&issues=write
+   ```
+
+   Then ask them to *Generate a private key* and save the `.pem` in their password manager, install the App on the releasing repositories (*Install App → Only select repositories*), and tell you the App name and client ID. Suggest they record both in their own private instructions so later sessions reuse the App.
+
+   Per repository: the user adds it to the installation (*Settings → Applications → Installed GitHub Apps → Configure*); the agent creates the `main` environment (step 5) and sets the variable (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the recorded client ID, never a placeholder (the token step would run and fail instead of falling back); the user stores the key from the password manager (`gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO" < key.pem`) and deletes the file at once.
 
    App rules:
 
