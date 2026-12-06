@@ -158,6 +158,7 @@ jobs:
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: main       # holds RELEASE_APP_PRIVATE_KEY; default branch only
     permissions:
       issues: write
     steps:
@@ -225,6 +226,7 @@ jobs:
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: main       # holds RELEASE_APP_PRIVATE_KEY; default branch only
     steps:
       # A PR opened with GITHUB_TOKEN gets no checks, so the ratchet needs the App.
       - id: app-token
@@ -233,6 +235,8 @@ jobs:
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - uses: actions/checkout@v7
         if: steps.app-token.outcome == 'success'
         with:
