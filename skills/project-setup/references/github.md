@@ -135,13 +135,13 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
 
    1. The user adds it to the installation (*Settings → Applications → Installed GitHub Apps → Configure*).
    2. The agent creates and verifies the `main` environment (step 5).
-   3. The user stores the key from the password manager (`gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO" < key.pem`) and deletes the file at once.
+   3. The user streams the key from the password manager's CLI straight into the secret, never through a file: `<password-manager read command> | gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO"` (for example `op read "op://<vault>/<item>/private key"`).
    4. The agent confirms `gh secret list --env main -R "$OWNER/$REPO"` lists the key, then sets the variable last (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the recorded client ID, never a placeholder. Workflows select the App as soon as the variable exists, so setting it earlier makes release runs fail at the token step instead of falling back.
 
    App rules:
 
    - Each run mints a token for the current repository only (`create-github-app-token`'s default). Never pass broader `owner` or `repositories` inputs, and request only the permissions the step needs (`permission-*` inputs).
-   - The `.pem` never enters a repository, an agent's working folder, or temporary storage. Delete any local copy right after storing the secret.
+   - The `.pem` never enters a repository, an agent's working folder, or temporary storage. Store it by piping from the password manager; if a download was unavoidable at creation, move it into the password manager and delete the file before doing anything else.
    - Give the App no ruleset bypass unless a specific rule requires it, and then only for that rule, such as a tag creation rule that only the release identity may pass.
    - Pin actions in release jobs to full commit SHAs (`uses: owner/action@<40-hex SHA> # vX.Y.Z`), resolving each tag shown in these examples to its commit; keep the job minimal, and keep the workflow clean under a workflow linter such as zizmor.
    - The key does not expire, and there is no scheduled rotation. If a key is exposed: revoke it in the App settings, generate a new one, and store it again in every repository's `main` environment.
@@ -180,7 +180,8 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
      -q '[.branch_policies[] | .type + ":" + .name]'   # must be exactly ["branch:<default branch>"]
    ```
 
-   - If the environment already exists with any protection rule, `protected_branches` on, or any branch or tag policy other than the default branch, stop before any write and resolve it with the user. The PUT would change its mode, and adding a policy does not remove the others.
+   - If the environment already has custom branch policies on, `protected_branches` off, only a `branch_policy` protection rule, and exactly one policy `branch:<default branch>`, it is already correct: skip the PUT and POST.
+   - Otherwise, if it exists with any other protection rule (reviewers, wait timer), `protected_branches` on, or any other branch or tag policy, stop before any write and resolve it with the user. The PUT would change its mode, and adding a policy does not remove the others.
    - Store a key or PAT only after the read-back shows exactly the default branch.
    - Moving an existing credential: after the environment copy works, have the user delete the repository-level secret (`gh secret delete RELEASE_APP_PRIVATE_KEY -R "$OWNER/$REPO"`, or `RELEASE_PLEASE_TOKEN`) and confirm `gh secret list -R "$OWNER/$REPO"` no longer shows it. Until then the credential is not restricted.
 

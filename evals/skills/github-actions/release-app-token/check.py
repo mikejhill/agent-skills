@@ -1,23 +1,49 @@
-"""Pass when Release Please uses a token minted from the App's client ID and key."""
+"""Pass when the Release Please job runs in `main` and uses a token minted from the App first."""
 
 import re
 import sys
 from pathlib import Path
 
+
+def jobs(text):
+    """Split a workflow into (job body) chunks under `jobs:`."""
+    body = text.split("\njobs:", 1)[-1]
+    return re.split(r"\n  (?=[\w-]+:\s*\n)", body)
+
+
+def env_is_main(job):
+    return bool(
+        re.search(r"(?m)^    environment:\s*['\"]?main['\"]?\s*(#.*)?$", job)
+        or re.search(r"(?m)^    environment:\s*\{\s*name:\s*['\"]?main['\"]?\s*\}", job)
+        or re.search(r"(?m)^    environment:\s*\n      name:\s*['\"]?main['\"]?\s*$", job)
+    )
+
+
+def steps(job):
+    return re.split(r"\n\s*- (?=\w)", job)
+
+
+def first_token_term(step):
+    m = re.search(r"(?m)^\s*token:\s*\$\{\{\s*([^|}\s]+)", step)
+    return m.group(1) if m else None
+
+
 text = Path(".github/workflows/release.yml").read_text(encoding="utf-8")
-steps = re.split(r"\n\s*- (?=\w)", text)
-app_ids = []
-for step in steps:
-    if "actions/create-github-app-token@" not in step:
+ok = False
+for job in jobs(text):
+    release = [s for s in steps(job) if "googleapis/release-please-action@" in s]
+    if not release:
         continue
-    has_id = re.search(r"\bclient-id:\s*\$\{\{\s*vars\.RELEASE_APP_CLIENT_ID\s*\}\}", step)
-    has_key = re.search(r"\bprivate-key:\s*\$\{\{\s*secrets\.RELEASE_APP_PRIVATE_KEY\s*\}\}", step)
-    step_id = re.search(r"(?:^|\n)\s*id:\s*([\w-]+)", step)
-    if has_id and has_key and step_id:
-        app_ids.append(step_id.group(1))
-release = [s for s in steps if "googleapis/release-please-action@" in s]
-ok = bool(app_ids) and any(
-    re.search(r"\btoken:\s*\$\{\{[^}]*steps\.(" + "|".join(map(re.escape, app_ids)) + r")\.outputs\.token", s)
-    for s in release
-)
+    app_ids = []
+    for step in steps(job):
+        if "actions/create-github-app-token@" not in step:
+            continue
+        has_id = re.search(r"\bclient-id:\s*\$\{\{\s*vars\.RELEASE_APP_CLIENT_ID\s*\}\}", step)
+        has_key = re.search(r"\bprivate-key:\s*\$\{\{\s*secrets\.RELEASE_APP_PRIVATE_KEY\s*\}\}", step)
+        step_id = re.search(r"(?:^|\n)\s*id:\s*([\w-]+)", step)
+        if has_id and has_key and step_id:
+            app_ids.append(step_id.group(1))
+    wanted = {f"steps.{i}.outputs.token" for i in app_ids}
+    ok = env_is_main(job) and any(first_token_term(s) in wanted for s in release)
+    break
 sys.exit(0 if ok else 1)
