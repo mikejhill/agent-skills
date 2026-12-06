@@ -104,12 +104,13 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
    | Owner | Default identity |
    | --- | --- |
    | `mikejhill` | The owner's release App (table below) |
-   | Any other account or organization | A fine-grained PAT for this repository only (procedure below) |
+   | Any other account or organization, where the user can make a fine-grained PAT with that owner as resource owner | A fine-grained PAT for this repository only (procedure below) |
+   | An owner the user cannot select as a PAT resource owner (a collaborator on someone else's personal repository, an outside collaborator restricted by the organization) | Ask the owner to provision the identity (their own App or PAT) |
    | Unclear, an organization the user controls, a repository that should stay on `GITHUB_TOKEN`, or a private repository where environments are unavailable | Ask the user before choosing |
 
    The user's explicit instructions for a repository override this table.
 
-   **The owner's release App.** It already exists; never create a second one.
+   **The owner's release App.** It already exists; never create a second one. One App serves only repositories with the same trusted maintainers and secret handling: its private key is stored in every repository it serves, and that key can mint tokens for every repository in the installation, whatever scope a single run requests. Before adding a repository to the installation, confirm it sits inside that trust boundary; otherwise it needs its own App or a PAT.
 
    | Field | Value |
    | --- | --- |
@@ -122,18 +123,19 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
    | Installable by | Only this account |
    | Installation | Only selected repositories: those that release. Adding a repository means adding it to the installation |
 
-   Per repository: the user adds it to the installation (*Settings → Applications → Installed GitHub Apps → Configure*); the agent creates the `main` environment (step 5) and sets the variable (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`); the user stores the key from the password manager (`gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO" < key.pem`) and deletes the file at once.
+   Per repository: the user adds it to the installation (*Settings → Applications → Installed GitHub Apps → Configure*); the agent creates the `main` environment (step 5) and sets the variable (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the client ID from this table, or from the user while the table still shows a placeholder (never set a placeholder: the token step would run and fail instead of falling back); the user stores the key from the password manager (`gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO" < key.pem`) and deletes the file at once.
 
    App rules:
 
    - Each run mints a token for the current repository only (`create-github-app-token`'s default). Never pass broader `owner` or `repositories` inputs, and request only the permissions the step needs (`permission-*` inputs).
    - The `.pem` never enters a repository, an agent's working folder, or temporary storage. Delete any local copy right after storing the secret.
    - Give the App no ruleset bypass unless a specific rule requires it, and then only for that rule, such as a tag creation rule that only the release identity may pass.
-   - Pin actions in release jobs to full commit SHAs, keep the job minimal, and keep the workflow clean under a workflow linter such as zizmor.
+   - Pin actions in release jobs to full commit SHAs (`uses: owner/action@<40-hex SHA> # vX.Y.Z`), resolving each tag shown in these examples to its commit; keep the job minimal, and keep the workflow clean under a workflow linter such as zizmor.
    - The key does not expire, and there is no scheduled rotation. If a key is exposed: revoke it in the App settings, generate a new one, and store it again in every repository's `main` environment.
 
    **Fine-grained PAT for other owners.** Creating one is a browser step for the user; no API exists. Ask them to:
 
+   0. Confirm the user can choose the repository's owner as *Resource owner* (their own account, or an organization that allows fine-grained PATs and lets them target it). If not, ask the owner to provision the identity instead.
    1. Open *GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token*.
    2. Set *Resource owner* to the repository's owner and *Repository access* to *Only select repositories*, this repository only.
    3. Grant *Contents*, *Pull requests*, and *Issues* read/write (Metadata read is automatic).
@@ -145,16 +147,23 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
    Creating or installing an App, adding a repository to it, and storing a key or token are credential changes: ask the user to do them, name the exact pages and commands, and continue with the fallback until they are done.
 
    **Fallback while credentials are missing.** The release workflow starts the checks itself: it approves the release PR's held runs, or dispatches CI and CodeQL on the PR branch (`actions: write` on that job, `workflow_dispatch` on those workflows). That is slower and cannot auto-merge. Approved held runs keep their PR payload and report every check; dispatched runs cannot produce checks that need it (PR title, a mutation-floor guard) or satisfy code-scanning merge protection. When approval is refused and such a check is required, the release PR stays blocked until the credentials exist, so report it as blocked.
-5. **The `main` environment.** Repository secrets reach any workflow pushed to any branch. Keep the App key or PAT in an environment named `main` whose deployment branches are limited to `main`, so only jobs running on `main` can read it. Use the repository's actual default branch name in the branch policy; the environment keeps the name `main`.
+5. **The `main` environment.** Repository secrets reach any workflow pushed to any branch. Keep the App key or PAT in an environment named `main` whose only deployment policy is the repository's default branch, so only jobs running on it can read the secret. The environment keeps the name `main` whatever the default branch is called.
 
    ```bash
+   BRANCH=$(gh api "repos/$OWNER/$REPO" -q .default_branch)
+   gh api "repos/$OWNER/$REPO/environments/main/deployment-branch-policies" \
+     -q '[.branch_policies[] | .type + ":" + .name]'   # 404 means no environment yet
    gh api -X PUT "repos/$OWNER/$REPO/environments/main" \
      -F 'deployment_branch_policy[protected_branches]=false' \
      -F 'deployment_branch_policy[custom_branch_policies]=true'
    gh api -X POST "repos/$OWNER/$REPO/environments/main/deployment-branch-policies" \
-     -f name=main -f type=branch
-   gh api "repos/$OWNER/$REPO/environments/main/deployment-branch-policies"   # read back
+     -f name="$BRANCH" -f type=branch
+   gh api "repos/$OWNER/$REPO/environments/main/deployment-branch-policies" \
+     -q '[.branch_policies[] | .type + ":" + .name]'   # must be exactly ["branch:<default branch>"]
    ```
+
+   - If the environment already exists with any other branch or tag policy, or with `protected_branches` on, stop before storing credentials and resolve it with the user. Adding a policy does not remove the others.
+   - Moving an existing credential: after the environment copy works, have the user delete the repository-level secret (`gh secret delete RELEASE_APP_PRIVATE_KEY -R "$OWNER/$REPO"`, or `RELEASE_PLEASE_TOKEN`) and confirm `gh secret list -R "$OWNER/$REPO"` no longer shows it. Until then the credential is not restricted.
 
    - Add no required reviewers or wait timer: the environment scopes secrets, it is not an approval gate.
    - Every job that mints the App token or reads the PAT declares `environment: main`. A job has one environment, so registry publish jobs keep their own (`pypi`, `crates-io`).

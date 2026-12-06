@@ -158,13 +158,13 @@ jobs:
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    environment: main       # holds RELEASE_APP_PRIVATE_KEY; default branch only
+    environment: main       # holds the App key or PAT; default branch only
     permissions:
       issues: write
     steps:
       # Issues created with GITHUB_TOKEN start no workflows. A label-triggered agent
-      # queue needs the App token (the App must have Issues: write); a polling queue
-      # works with either.
+      # queue needs the App token (the App must have Issues: write) or the release PAT;
+      # a polling queue works with any of them.
       - id: app-token
         if: vars.RELEASE_APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@v3
@@ -178,7 +178,7 @@ jobs:
         with:
           name: mutation-results
       - env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN || github.token }}
           VERDICT: ${{ needs.mutate.outputs.verdict || 'execution-failure' }}
           SCORE: ${{ needs.mutate.outputs.score }}
           FLOOR: ${{ needs.mutate.outputs.floor }}
@@ -226,9 +226,9 @@ jobs:
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: main       # holds RELEASE_APP_PRIVATE_KEY; default branch only
+    environment: main       # holds the App key or PAT; default branch only
     steps:
-      # A PR opened with GITHUB_TOKEN gets no checks, so the ratchet needs the App.
+      # A PR opened with GITHUB_TOKEN gets no checks, so the ratchet needs the App or the PAT.
       - id: app-token
         if: vars.RELEASE_APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@v3
@@ -237,18 +237,22 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+      - id: bot
+        env:
+          BOT_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN }}
+        run: echo "has_token=$([ -n "$BOT_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
-        if: steps.app-token.outcome == 'success'
+        if: steps.bot.outputs.has_token == 'true'
         with:
-          token: ${{ steps.app-token.outputs.token }}
+          token: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN }}
       - env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN }}
           SCORE: ${{ needs.mutate.outputs.score }}
           FLOOR: ${{ needs.mutate.outputs.floor }}
         run: |
           new=$(awk -v s="$SCORE" -v m="$RATCHET_MARGIN" 'BEGIN { printf "%d", s - m }')
           awk -v n="$new" -v f="$FLOOR" 'BEGIN { exit !(n > f) }' || { echo "Floor $FLOOR stays"; exit 0; }
-          [ -z "$GH_TOKEN" ] && { echo "::warning::Raise .mutation-floor to $new (no App token for a PR)"; exit 0; }
+          [ -z "$GH_TOKEN" ] && { echo "::warning::Raise .mutation-floor to $new (no App token or PAT for a PR)"; exit 0; }
           git switch -C mutation-floor
           echo "$new" > .mutation-floor
           git -c user.name="mutation-ratchet" -c user.email="mutation-ratchet@users.noreply.github.com" \
