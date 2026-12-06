@@ -131,7 +131,12 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
 
    Then ask them to *Generate a private key* and save the `.pem` in their password manager, install the App on the releasing repositories (*Install App → Only select repositories*), and tell you the App name and client ID. Suggest they record both in their own private instructions so later sessions reuse the App.
 
-   Per repository: the user adds it to the installation (*Settings → Applications → Installed GitHub Apps → Configure*); the agent creates the `main` environment (step 5) and sets the variable (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the recorded client ID, never a placeholder (the token step would run and fail instead of falling back); the user stores the key from the password manager (`gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO" < key.pem`) and deletes the file at once.
+   Per repository, in this order:
+
+   1. The user adds it to the installation (*Settings → Applications → Installed GitHub Apps → Configure*).
+   2. The agent creates and verifies the `main` environment (step 5).
+   3. The user stores the key from the password manager (`gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO" < key.pem`) and deletes the file at once.
+   4. The agent confirms `gh secret list --env main -R "$OWNER/$REPO"` lists the key, then sets the variable last (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the recorded client ID, never a placeholder. Workflows select the App as soon as the variable exists, so setting it earlier makes release runs fail at the token step instead of falling back.
 
    App rules:
 
@@ -148,7 +153,8 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
    2. Set *Resource owner* to the repository's owner and *Repository access* to *Only select repositories*, this repository only.
    3. Grant *Contents*, *Pull requests*, and *Issues* read/write (Metadata read is automatic).
    4. Set an expiry, and record it in the repository, for example in `docs/releasing.md`.
-   5. Store it as an environment secret: `gh secret set RELEASE_PLEASE_TOKEN --env main -R "$OWNER/$REPO"`.
+   5. If the organization requires approval for fine-grained tokens, wait until the token shows as approved and active: a pending token is selected over `GITHUB_TOKEN` and then fails to write.
+   6. After the `main` environment is verified (step 5), store it as an environment secret: `gh secret set RELEASE_PLEASE_TOKEN --env main -R "$OWNER/$REPO"`.
 
    The PAT acts as the user and expires; renew it before the recorded date. Never use a classic PAT with `repo` scope.
 
@@ -159,8 +165,12 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
 
    ```bash
    BRANCH=$(gh api "repos/$OWNER/$REPO" -q .default_branch)
+   # Inspect first; 404 means no environment yet.
+   gh api "repos/$OWNER/$REPO/environments/main" \
+     -q '{policy: .deployment_branch_policy, rules: [.protection_rules[].type]}'
    gh api "repos/$OWNER/$REPO/environments/main/deployment-branch-policies" \
-     -q '[.branch_policies[] | .type + ":" + .name]'   # 404 means no environment yet
+     -q '[.branch_policies[] | .type + ":" + .name]'
+   # Only after the checks below pass:
    gh api -X PUT "repos/$OWNER/$REPO/environments/main" \
      -F 'deployment_branch_policy[protected_branches]=false' \
      -F 'deployment_branch_policy[custom_branch_policies]=true'
@@ -170,7 +180,8 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
      -q '[.branch_policies[] | .type + ":" + .name]'   # must be exactly ["branch:<default branch>"]
    ```
 
-   - If the environment already exists with any other branch or tag policy, or with `protected_branches` on, stop before storing credentials and resolve it with the user. Adding a policy does not remove the others.
+   - If the environment already exists with any protection rule, `protected_branches` on, or any branch or tag policy other than the default branch, stop before any write and resolve it with the user. The PUT would change its mode, and adding a policy does not remove the others.
+   - Store a key or PAT only after the read-back shows exactly the default branch.
    - Moving an existing credential: after the environment copy works, have the user delete the repository-level secret (`gh secret delete RELEASE_APP_PRIVATE_KEY -R "$OWNER/$REPO"`, or `RELEASE_PLEASE_TOKEN`) and confirm `gh secret list -R "$OWNER/$REPO"` no longer shows it. Until then the credential is not restricted.
 
    - Add no required reviewers or wait timer: the environment scopes secrets, it is not an approval gate.

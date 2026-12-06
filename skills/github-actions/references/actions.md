@@ -2,7 +2,7 @@
 
 This table is the single source for pins: every example in this skill uses the same ref. Pins were current when written; check each with `gh api repos/<owner>/<repo>/releases/latest --jq .tag_name` before use.
 
-Pin the floating major tag (`@v7`) where the publisher maintains one. Some publishers stop moving major tags (`astral-sh/setup-uv` has none after `v7`); pin those to the exact release (`@v10.4.0`) and confirm the tag exists with `git ls-remote --tags https://github.com/<owner>/<repo> <tag>`.
+Pin the floating major tag (`@v7`) where the publisher maintains one, except in jobs that can read a release credential (an App key, a release PAT, or `id-token: write`): there, pin the full commit SHA of the tag and keep the tag as a comment (`uses: owner/action@<40-hex SHA> # v3.4.0`). Examples in this skill show tags; resolve them before use with `git ls-remote https://github.com/<owner>/<repo> "refs/tags/<tag>*"` (for an annotated tag, take the `^{}` line). Some publishers stop moving major tags (`astral-sh/setup-uv` has none after `v7`); pin those to the exact release (`@v10.4.0`) and confirm the tag exists with `git ls-remote --tags https://github.com/<owner>/<repo> <tag>`.
 
 ## Selection Criteria
 
