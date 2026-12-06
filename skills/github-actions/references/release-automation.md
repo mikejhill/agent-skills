@@ -95,6 +95,9 @@ jobs:
       github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Holds RELEASE_APP_PRIVATE_KEY or RELEASE_PLEASE_TOKEN; its branch policy
+    # releases them only to default-branch runs. No reviewers.
+    environment: main
     permissions:
       actions: write        # fallback only: approve or dispatch the release PR's checks
       contents: write
@@ -111,6 +114,9 @@ jobs:
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
       - id: release
         uses: googleapis/release-please-action@v5
         with:
@@ -316,10 +322,11 @@ Events created with `GITHUB_TOKEN` start no workflows, so a release PR opened wi
 
 | Identity | Setup | Result |
 | --- | --- | --- |
-| GitHub App token (default) | Variable `RELEASE_APP_CLIENT_ID` and secret `RELEASE_APP_PRIVATE_KEY` for an App installed on this repository (Contents, Pull requests, Issues: read/write). One App can serve all of an owner's repositories | Normal PR events: every check starts at once, including PR-title and code-scanning gates. Can arm auto-merge. The only identity that can bypass a tag creation rule |
-| Fine-grained PAT | `RELEASE_PLEASE_TOKEN` secret scoped to this repository | Normal PR events and auto-merge; expires, so record the expiry |
+| GitHub App token (default for the user's own repositories) | Repository variable `RELEASE_APP_CLIENT_ID` and secret `RELEASE_APP_PRIVATE_KEY` in environment `main`, for the user's App installed on this repository (Contents, Pull requests, Issues: read/write). One App serves only repositories with the same trusted maintainers: its key can mint tokens for every repository in the installation | Normal PR events: every check starts at once, including PR-title and code-scanning gates. Can arm auto-merge. The only identity that can bypass a tag creation rule |
+| Fine-grained PAT (default for other owners) | `RELEASE_PLEASE_TOKEN` secret in environment `main`, scoped to this repository | Normal PR events and auto-merge; expires, so record the expiry |
 | `GITHUB_TOKEN` (fallback) | Nothing | The step above approves held runs, which keep their PR payload and report every check, or else dispatches each required workflow on the PR branch. Dispatched runs cannot produce checks that need the PR payload (PR title, mutation-floor guard) or satisfy code-scanning protection. Slower, needs `actions: write` and `workflow_dispatch` on those workflows, no auto-merge |
 
+- Keep the key or PAT in an environment named `main` whose deployment branches are limited to the default branch, never as a repository secret: repository secrets reach workflows pushed to any branch. Every job that uses them declares `environment: main`; publish jobs keep their registry environment, since a job has one. The client ID stays a repository variable, so a job missing the environment fails at the token step instead of silently falling back. Each run records a deployment to `main`, which is expected. Recovery runs dispatched from a tag skip this job, so the branch policy does not block them.
 - Installing the App and storing its key are credential changes for the user. Set up the workflow first and report the missing App. The fallback keeps releases moving when the held runs can be approved, or when every required check accepts `workflow_dispatch`. Otherwise a check that needs the PR payload or code-scanning protection blocks the release PR until the App or a PAT exists.
 - List every required workflow in `REQUIRED_WORKFLOWS`. The approve endpoint is meant for fork PRs and may be refused for a same-repository PR; the step then dispatches.
 - After the run, confirm on the release PR that every required check reported. Missing checks block the merge; report them rather than bypassing.

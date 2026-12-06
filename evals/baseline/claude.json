@@ -2,8 +2,8 @@
   "schema": 2,
   "models": {
     "claude-sonnet-5-5": {
-      "cli_version": "2.1.335",
-      "updated": "2026-12-02",
+      "cli_version": "2.1.337",
+      "updated": "2026-12-06",
       "cases": {
         "git-history/commit-staged": {
           "full": {
@@ -47,6 +47,39 @@
             "runs": 3,
             "delta": 0.667,
             "tokens_without": 44255
+          }
+        },
+        "github-actions/makefile-no-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 58355,
+            "uncached": 15172,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 77648
+          }
+        },
+        "github-actions/pytest-workflow-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 90963,
+            "uncached": 22299,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 57655
+          }
+        },
+        "github-actions/release-app-token": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 124200,
+            "uncached": 24115,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 79867
           }
         },
         "gitignore-standards/dockerignore": {
@@ -124,6 +157,39 @@
             "runs": 3,
             "delta": 0.0,
             "tokens_without": 176198
+          }
+        },
+        "project-setup/org-repo-identity": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 104831,
+            "uncached": 26970,
+            "runs": 3,
+            "delta": 0.778,
+            "tokens_without": 124504
+          }
+        },
+        "project-setup/regex-no-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 18706,
+            "uncached": 14425,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 18660
+          }
+        },
+        "project-setup/release-checks-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 70997,
+            "uncached": 25629,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 56530
           }
         }
       }

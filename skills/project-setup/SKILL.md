@@ -20,7 +20,7 @@ Run these phases in order. Each phase follows any standards the user has for its
 3. **Repository.** The baseline below, created with the repository and verified on the host.
 4. **Implementation.** Follow the language standards and any language-agnostic architecture standards the user has.
 5. **Verification.** Lint, type checks, and every relevant test suite (unit, integration, end to end, performance, UX), plus SAST and dependency audit. Mutation testing runs on a schedule.
-6. **Workflows and release.** CI, security analysis, mutation schedule, and automated releases that agents can complete without manual steps, matching the owner's sibling projects. Ask the user to install their release GitHub App on the repository and store its credentials; that is the one step an agent cannot do for them.
+6. **Workflows and release.** CI, security analysis, mutation schedule, and automated releases that agents can complete without manual steps, matching the owner's sibling projects. Choose the release identity by the repository's owner (for the user's own repositories, their release GitHub App; otherwise a repository-scoped PAT) and keep its secret in a `main` environment limited to the default branch. Ask the user to create or install the App, or create the PAT, and to store the secret; those are the steps an agent cannot do for them.
 
 Inspect two or three recent sibling projects first when the user has them, and copy their current patterns over older ones.
 
@@ -30,7 +30,7 @@ Inspect two or three recent sibling projects first when the user has them, and c
 | --- | --- |
 | Root files | `README.md` (logo, badges, one-line purpose, quick start), `LICENSE`, `CHANGELOG.md` (generated), `CONTRIBUTING.md`, `SECURITY.md`, `.gitignore`, `.editorconfig` where useful |
 | Documentation | `docs/design/philosophy.md`, `docs/design/ux-contract.md` (user-facing tools), `docs/architecture.md` or the architecture section of the philosophy, `docs/testing.md`, `docs/releasing.md`, `docs/brand/`, `docs/decisions/` |
-| Host | Default branch protected by PR-only rules, required CI and security checks (not strict), linear history, auto-merge allowed; Actions may open PRs; release GitHub App installed; private vulnerability reporting, secret scanning, and push protection on |
+| Host | Default branch protected by PR-only rules, required CI and security checks (not strict), linear history, auto-merge allowed; Actions may open PRs; release identity chosen by owner (release App installed, or a repository-scoped PAT) with its secret in a `main` environment limited to the default branch; private vulnerability reporting, secret scanning, and push protection on |
 | Automation | CI with one aggregate required check and path-aware jobs, PR-title check, CodeQL, mutation testing (advisory on PR diffs, scheduled full runs that open issues for agents and ratchet the floor), Dependabot with grouping and cooldown, release-PR-based releases with provenance |
 | Quality | Formatter, strict linter and type checker, coverage floor, diff coverage on PRs, every suite documented with its command |
 

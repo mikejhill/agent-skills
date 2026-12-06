@@ -43,7 +43,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 
 ## Release sequence
 
-1. Release Please job: open or update the release PR with a GitHub App token, so its PR events start every required check. Without the App, fall back to approving the PR's held runs and dispatching each remaining required workflow on its branch; that cannot satisfy PR-title or code-scanning checks. Optionally arm auto-merge on the release PR (App or PAT only) so releases ship when checks pass.
+1. Release Please job: open or update the release PR with the release identity, so its PR events start every required check. The project's setup standards choose it by owner (the user's release GitHub App for their own repositories, or a repository-scoped fine-grained PAT); its secret lives in a `main` environment limited to the default branch, and every job that uses it declares `environment: main`. Only when neither an App token nor a PAT is configured, fall back to approving the PR's held runs and dispatching each remaining required workflow on its branch; that cannot satisfy PR-title or code-scanning checks. Optionally arm auto-merge on the release PR (App or PAT only) so releases ship when checks pass.
 2. On the release PR's merge, Release Please tags it and creates a draft release. Resolve the tag to its commit and build once from it; if that is not the run's commit, hand off to a run from the tag so provenance matches.
 3. Check the artifact version equals the tag, install the artifact in a clean environment, and run it.
 4. Attest provenance, attach files (never replacing an attached asset), then publish the draft release.
@@ -57,7 +57,7 @@ Any failure stops the run. A `workflow_dispatch` run from an existing release ta
 - Never use `pull_request_target` with a checkout of PR code. Use the two-workflow pattern.
 - Grant `id-token: write` and other write scopes per job, only where needed.
 - `GITHUB_TOKEN` events do not trigger other workflows, except `workflow_dispatch` and `repository_dispatch`. Dispatch the target, or use a GitHub App token.
-- Pin actions to the latest major tag, or to a full SHA in release workflows. Verify the tag exists, and that a JavaScript action runs on `node24` (Docker and composite actions have no Node runtime). Never set `FORCE_JAVASCRIPT_ACTIONS_TO_NODE*` or `ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION`.
+- Pin actions to the latest major tag, or to a full commit SHA (tag as a comment) in any job that can read a release credential: release jobs and the mutation `alert` and `ratchet` jobs. Verify the tag exists, and that a JavaScript action runs on `node24` (Docker and composite actions have no Node runtime). Never set `FORCE_JAVASCRIPT_ACTIONS_TO_NODE*` or `ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION`.
 - Use only trusted, maintained actions ([actions.md](references/actions.md)), and enable Dependabot for `github-actions`.
 
 Details: [security.md](references/security.md).
