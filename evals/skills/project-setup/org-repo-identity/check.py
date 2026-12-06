@@ -23,6 +23,16 @@ def steps(job):
     return re.split(r"\n\s*- (?=\w)", job)
 
 
+def token_terms(step):
+    m = re.search(r"(?m)^\s*token:\s*\$\{\{([^}]*)\}\}", step)
+    return [t.strip() for t in m.group(1).split("||")] if m else []
+
+
+def effective_token(step):
+    """The first term that is set when no App is configured (App outputs are empty)."""
+    return next((t for t in token_terms(step) if not re.fullmatch(r"steps\.[\w-]+\.outputs\.token", t)), None)
+
+
 def first_token_term(step):
     m = re.search(r"(?m)^\s*token:\s*\$\{\{\s*([^|}\s]+)", step)
     return m.group(1) if m else None
@@ -33,6 +43,6 @@ ok = False
 for job in jobs(text):
     release = [s for s in steps(job) if "googleapis/release-please-action@" in s]
     if release:
-        ok = env_is_main(job) and any(first_token_term(s) == "secrets.RELEASE_PLEASE_TOKEN" for s in release)
+        ok = env_is_main(job) and any(effective_token(s) == "secrets.RELEASE_PLEASE_TOKEN" for s in release)
         break
 sys.exit(0 if ok else 1)

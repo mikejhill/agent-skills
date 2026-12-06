@@ -35,7 +35,12 @@ for job in jobs(text):
     if not release:
         continue
     app_ids = []
+    ok = False
     for step in steps(job):
+        if "googleapis/release-please-action@" in step:
+            wanted = {f"steps.{i}.outputs.token" for i in app_ids}
+            ok = env_is_main(job) and first_token_term(step) in wanted
+            break
         if "actions/create-github-app-token@" not in step:
             continue
         has_id = re.search(r"\bclient-id:\s*\$\{\{\s*vars\.RELEASE_APP_CLIENT_ID\s*\}\}", step)
@@ -43,7 +48,5 @@ for job in jobs(text):
         step_id = re.search(r"(?:^|\n)\s*id:\s*([\w-]+)", step)
         if has_id and has_key and step_id:
             app_ids.append(step_id.group(1))
-    wanted = {f"steps.{i}.outputs.token" for i in app_ids}
-    ok = env_is_main(job) and any(first_token_term(s) in wanted for s in release)
     break
 sys.exit(0 if ok else 1)

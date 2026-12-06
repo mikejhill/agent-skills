@@ -181,6 +181,7 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
    ```
 
    - If the environment already has custom branch policies on, `protected_branches` off, only a `branch_policy` protection rule, and exactly one policy `branch:<default branch>`, it is already correct: skip the PUT and POST.
+   - If it exists without a branch restriction, search the repository's workflows for jobs that already use `environment: main` and the refs they run on (tags, other branches). If any would be blocked by a default-branch-only policy, stop and decide with the user before restricting it.
    - Otherwise, if it exists with any other protection rule (reviewers, wait timer), `protected_branches` on, or any other branch or tag policy, stop before any write and resolve it with the user. The PUT would change its mode, and adding a policy does not remove the others.
    - Store a key or PAT only after the read-back shows exactly the default branch.
    - Moving an existing credential: after the environment copy works, have the user delete the repository-level secret (`gh secret delete RELEASE_APP_PRIVATE_KEY -R "$OWNER/$REPO"`, or `RELEASE_PLEASE_TOKEN`) and confirm `gh secret list -R "$OWNER/$REPO"` no longer shows it. Until then the credential is not restricted.
@@ -189,8 +190,8 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
    - Every job that mints the App token or reads the PAT declares `environment: main`. A job has one environment, so registry publish jobs keep their own (`pypi`, `crates-io`).
    - Keep `RELEASE_APP_CLIENT_ID` a repository variable. A job that forgets the environment then fails at the token step instead of silently using the fallback.
    - Each run of such a job records a deployment to `main`; that is expected.
-   - Private repositories need a paid plan for environment secrets. On a free private repository, ask the user whether to use a repository secret or upgrade.
-6. **Verify.** Run the workflow once (`gh workflow run` or a qualifying push) and confirm the bot PR opens under the chosen identity (the App's `<app-slug>[bot]` account, or the PAT's user) and that its required checks report without approval or dispatch. A saved setting is not proof.
+   - Private repositories may need a paid plan for environment secrets. If the environment is unavailable, offer an upgrade or the `GITHUB_TOKEN` fallback. Never store a shared App key as a repository secret: workflows on any branch could read it, and it mints tokens for every repository in the installation. A repository secret is acceptable only for a credential that cannot act outside this repository, such as a repository-scoped PAT, and only if the user accepts it explicitly.
+6. **Verify.** Use a qualifying push to the default branch (Release Please runs only there, so a manual dispatch proves nothing). Confirm the token step succeeded, and that the release PR's newest head revision was pushed by the chosen identity (the App's `<app-slug>[bot]` account, or the PAT's user) and its required checks report without approval or dispatch. PR authorship proves the identity only when this run created the PR; updating an existing PR keeps its original author. A saved setting is not proof.
 
 ## Implementation references
 
