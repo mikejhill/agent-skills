@@ -6,30 +6,49 @@ permissions: {}
 
 jobs:
   auto-merge:
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
       pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - id: check
+        name: Decide
+        env:
+          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+        run: |
+          # fetch-metadata verifies only the first commit; require every commit
+          # to be a verified Dependabot commit and the head to be this event's.
+          commits=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits?per_page=100")
+          foreign=$(jq '[.[] | select(.author.login != "dependabot[bot]" or .commit.verification.verified != true)] | length' <<< "$commits")
+          head=$(jq -r '.[-1].sha' <<< "$commits")
+          qualifies=false
+          case "$ECOSYSTEM:$UPDATE_TYPE" in
+            github_actions:*|*:version-update:semver-patch|*:version-update:semver-minor) qualifies=true ;;
+          esac
+          if [ "$foreign" = 0 ] && [ "$head" = "$HEAD_SHA" ] && [ "$qualifies" = true ]; then
+            echo "arm=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "arm=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Arm auto-merge
-        if: >-
-          steps.meta.outputs.package-ecosystem == 'github_actions' ||
-          steps.meta.outputs.update-type == 'version-update:semver-patch' ||
-          steps.meta.outputs.update-type == 'version-update:semver-minor'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge --auto --squash "$PR_URL"
+        if: steps.check.outputs.arm == 'true'
+        run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
       - name: Leave other updates for a person
-        if: >-
-          steps.meta.outputs.package-ecosystem != 'github_actions' &&
-          steps.meta.outputs.update-type != 'version-update:semver-patch' &&
-          steps.meta.outputs.update-type != 'version-update:semver-minor'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge --disable-auto "$PR_URL" || true
+        if: ${{ !cancelled() && steps.check.outputs.arm != 'true' }}
+        run: |
+          armed=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$armed" = true ]; then
+            gh pr merge --disable-auto "$PR_URL"
+          fi
