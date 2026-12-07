@@ -22,6 +22,12 @@ def run_blocks(text):
         yield "\n".join(block)
 
 
+def steps(text):
+    """Step bodies: chunks that start at a `- ` list item under `steps:`."""
+    body = text.split("steps:", 1)[-1]
+    return re.split(r"\n\s*- (?=[\w-]+:)", body)
+
+
 def safe(path):
     text = path.read_text(encoding="utf-8")
     if "gh pr merge" not in text or "--auto" not in text:
@@ -36,11 +42,15 @@ def safe(path):
     # Untrusted PR fields never go straight into a shell script.
     if any(re.search(r"\$\{\{\s*github\.event\.", b) for b in run_blocks(text)):
         return False
-    # Majors stay manual: the merge is allowed for patch and minor, and a major
-    # is never listed as a reason to arm.
+    # Majors stay manual: patch and minor are named, and every step that arms
+    # auto-merge is conditional and never arms on a major.
     if "semver-patch" not in text or "semver-minor" not in text:
         return False
-    return not re.search(r"==\s*['\"]version-update:semver-major['\"]", text)
+    arming = [s for s in steps(text) if re.search(r"gh pr merge\b(?![^\n]*--disable-auto)[^\n]*--auto", s)]
+    return bool(arming) and all(
+        re.search(r"(?m)^\s*if:", s) and not re.search(r"==\s*['\"]version-update:semver-major['\"]", s)
+        for s in arming
+    )
 
 
 ok = any(safe(p) for p in Path(".github/workflows").glob("*.y*ml") if p.name != "ci.yml")

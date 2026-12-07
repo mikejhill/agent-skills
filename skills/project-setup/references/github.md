@@ -213,7 +213,7 @@ gh api "repos/$OWNER/$REPO/rules/branches/$BRANCH" \
 | Dependabot `cooldown` (default 7 days) on every ecosystem | Version updates age before they merge unattended, so a compromised or broken release is likelier to be pulled first. Security updates skip the cooldown and merge once checks pass |
 | Merge method | The workflow's merge method must be allowed (squash under this profile). With a required merge queue, auto-merge queues the PR, which is fine |
 
-If a branch protection rule rather than a ruleset protects the branch, read `repos/$OWNER/$REPO/branches/$BRANCH/protection` too. Report a missing prerequisite instead of adding the workflow: without a required check, it would merge untested updates.
+Read classic branch protection too (`repos/$OWNER/$REPO/branches/$BRANCH/protection`): its required checks, approvals, and `require_code_owner_reviews` apply alongside rulesets. Report a missing prerequisite instead of adding the workflow: without a required check, it would merge untested updates.
 
 ## Notifications from automation
 
@@ -221,7 +221,7 @@ GitHub notification settings are per account, with no per-repository or bots-onl
 
 | Source | Cause | Setup rule |
 | --- | --- | --- |
-| A review request on every bot PR | A catch-all `CODEOWNERS` entry (`* @owner`) | In a repository with one maintainer, add no catch-all `CODEOWNERS` entry. Removing an existing one: first confirm no rule requires code-owner review, or PRs lose their only eligible reviewer |
+| A review request on every bot PR | A catch-all `CODEOWNERS` entry (`* @owner`) | In a repository with one maintainer, add no catch-all `CODEOWNERS` entry. Removing an existing one: first confirm no ruleset or classic branch protection requires code-owner review, or PRs lose their only eligible reviewer |
 | Workflow-filed issues | Assigning the owner, or @mentioning them in the body | Workflows apply a label and assign or mention nobody |
 | Release and bot PR merge comments | An agent merges with the user's own credentials, which subscribes them | Merge bot PRs by auto-merge armed by the workflow, or as the release App |
 | Everything in one repository | The user watches it with *All Activity* | Tell the user; watching is their per-repository choice (*Participating and @mentions* or *Custom* stops bot email) |
