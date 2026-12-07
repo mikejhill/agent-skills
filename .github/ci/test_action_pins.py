@@ -22,8 +22,8 @@ def test_every_doc_pin_matches_the_table():
     table = pins.table_pins()
     drift = [
         f"{path.relative_to(pins.REPO)}:{line}: {action}@{ref} (table: {table.get(action, 'no entry')})"
-        for path, line, action, ref in pins.doc_pins(known=set(table))
-        if pins.drifted(table, action, ref)
+        for path, line, action, ref, text in pins.doc_pins(known=set(table))
+        if pins.drifted(table, action, ref, text)
     ]
     assert not drift, "Pins differ from actions.md:\n" + "\n".join(drift)
 
@@ -61,7 +61,7 @@ def test_doc_pins_capture_the_whole_ref(tmp_path):
         encoding="utf-8",
     )
     found = pins.doc_pins([tmp_path], known={"actions/cache"})
-    assert [(a, r) for _, _, a, r in found] == [
+    assert [(a, r) for _, _, a, r, _ in found] == [
         ("actions/checkout", "v7-beta"),
         ("actions/cache", "v6"),
     ]
@@ -78,3 +78,21 @@ def test_named_refs_are_compared():
     assert pins.drifted(table, "pypa/gh-action-pypi-publish", "release/v2")
     assert not pins.drifted(table, "my-org/.github", "main")
     assert pins.drifted(table, "someone/unlisted-action", "v3")
+
+
+def test_sha_pins_must_match_the_recorded_commit():
+    shas = {"dependabot/fetch-metadata": ("v3.1.0", "25dd0e34f4fe68f24cc83900b1fe3fe149efef98")}
+    sha = "25dd0e34f4fe68f24cc83900b1fe3fe149efef98"
+    table = {"dependabot/fetch-metadata": "v3"}
+    ok = pins.drifted
+    assert not ok(table, "dependabot/fetch-metadata", sha, f"uses: x@{sha} # v3.1.0", shas)
+    assert ok(table, "dependabot/fetch-metadata", sha, f"uses: x@{sha} # v3.0.0", shas)
+    assert ok(table, "dependabot/fetch-metadata", sha, f"uses: x@{sha}", shas)
+    assert ok(table, "dependabot/fetch-metadata", "0" * 40, f"uses: x@{'0' * 40} # v3.1.0", shas)
+    assert ok(table, "astral-sh/setup-uv", sha, f"uses: x@{sha} # v3.1.0", shas)
+    assert ok(table, "dependabot/fetch-metadata", sha, f"uses: x@{sha} # v3.1.0-rc.1", shas)
+    assert ok({"dependabot/fetch-metadata": "v4"}, "dependabot/fetch-metadata", sha, f"uses: x@{sha} # v3.1.0", shas)
+
+
+def test_table_records_commit_pins():
+    assert pins.sha_pins()["dependabot/fetch-metadata"][0].startswith("v3.")

@@ -49,8 +49,33 @@ def table_pins(path: Path = TABLE) -> dict[str, str]:
     return pins
 
 
-def drifted(table: dict[str, str], action: str, ref: str) -> bool:
-    """A known action must use the table's exact ref; an unknown one may not use a version."""
+SHA = re.compile(r"^[0-9a-f]{40}$")
+SHA_ROW = re.compile(r"^\|\s*`([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`\s*\|\s*`(v\d+\.\d+\.\d+)`\s*\|\s*`([0-9a-f]{40})`\s*\|")
+
+
+def sha_pins(path: Path = TABLE) -> dict[str, tuple[str, str]]:
+    """Map owner/repo to (release, commit) for the table's commit pins used in examples."""
+    pins: dict[str, tuple[str, str]] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if m := SHA_ROW.match(line):
+            pins[m.group(1)] = (m.group(2), m.group(3))
+    return pins
+
+
+def drifted(table: dict[str, str], action: str, ref: str, line: str = "", shas: dict[str, tuple[str, str]] | None = None) -> bool:
+    """A known action must use the table's exact ref; an unknown one may not use a version.
+
+    A full commit SHA must be the one recorded for that action in the table's
+    commit pins, with its release as the line's comment (`# vX.Y.Z`).
+    """
+    if SHA.match(ref):
+        shas = sha_pins() if shas is None else shas
+        tag = re.search(r"#\s*(v\d+\.\d+\.\d+)(?![\w.-])", line)
+        if not (tag and shas.get(action) == (tag.group(1), ref)):
+            return True
+        # The commit pin must stay on the curated table's release line.
+        curated = table.get(action, "")
+        return bool(curated) and not (tag.group(1) == curated or tag.group(1).startswith(curated + "."))
     if action in table:
         return table[action] != ref
     return bool(VERSIONED.match(ref))
@@ -61,8 +86,8 @@ def skill_roots() -> list[Path]:
     return [SKILLS, *sorted((REPO / "harnesses").glob("*/skills"))]
 
 
-def doc_pins(roots: list[Path] | None = None, known: set[str] | None = None) -> list[tuple[Path, int, str, str]]:
-    """Versioned action refs in skill Markdown: (file, line, action, ref).
+def doc_pins(roots: list[Path] | None = None, known: set[str] | None = None) -> list[tuple[Path, int, str, str, str]]:
+    """Versioned action refs in skill Markdown: (file, line number, action, ref, line text).
 
     A ref counts on a `uses:` line, or anywhere when its action is in `known`
     (the table), so prose such as `go install host/org/tool@v1.2.3` is ignored.
@@ -76,7 +101,7 @@ def doc_pins(roots: list[Path] | None = None, known: set[str] | None = None) -> 
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             for m in PIN.finditer(line):
                 if "uses:" in line or m.group(1) in known:
-                    found.append((path, number, m.group(1), m.group(2)))
+                    found.append((path, number, m.group(1), m.group(2), line))
     return found
 
 
@@ -134,14 +159,16 @@ def main(argv: list[str] | None = None) -> int:
 
     table = table_pins()
     if not args.online:
-        drift = [(p, n, a, r) for p, n, a, r in doc_pins(known=set(table)) if drifted(table, a, r)]
+        drift = [(p, n, a, r) for p, n, a, r, t in doc_pins(known=set(table)) if drifted(table, a, r, t)]
         for path, number, action, ref in drift:
             print(f"{path.relative_to(REPO)}:{number}: {action}@{ref}, table has {table.get(action, 'no entry')}")
         return 1 if drift else 0
 
     token = os.environ.get("GITHUB_TOKEN")
     rows, errors = [], []
-    for action, pin in sorted(table.items()):
+    # Commit pins are frozen at an exact release, so compare that release too.
+    checks = sorted(table.items()) + sorted((a, release) for a, (release, _) in sha_pins().items())
+    for action, pin in checks:
         if not VERSIONED.match(pin):
             continue  # named refs (stable, release/v1) have no version to compare
         try:
@@ -155,8 +182,8 @@ def main(argv: list[str] | None = None) -> int:
     if rows:
         lines += ["| Action | Table | Latest |", "| --- | --- | --- |", *rows, ""]
         lines.append(
-            "Update `skills/github-actions/references/actions.md` and every example that uses these actions, "
-            "after checking each release's breaking changes."
+            "Update `skills/github-actions/references/actions.md` (both tables) and every example that uses these "
+            "actions, after checking each release's breaking changes."
         )
     if errors:
         lines += ["", "Could not check:", *errors]
