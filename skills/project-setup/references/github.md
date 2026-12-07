@@ -211,7 +211,7 @@ gh api "repos/$OWNER/$REPO/rules/branches/$BRANCH" \
 | A required check on the default branch (the aggregate CI check) | Auto-merge waits only for required checks; with none, it merges at once |
 | Mandatory approvals at 0 | A required approval leaves every bot PR waiting for a person, which defeats the workflow |
 | Dependabot `cooldown` (default 7 days) on every ecosystem | Version updates age before they merge unattended, so a compromised or broken release is likelier to be pulled first. Security updates skip the cooldown and merge once checks pass |
-| Merge method | The workflow's merge method must be allowed (squash under this profile). With a required merge queue, auto-merge queues the PR, which is fine |
+| Merge method, no merge queue | The workflow's merge method must be allowed (squash under this profile). A required merge queue blocks it, because the workflow's token cannot add PRs to the queue |
 
 Read classic branch protection too (`repos/$OWNER/$REPO/branches/$BRANCH/protection`): its required checks, approvals, and `require_code_owner_reviews` apply alongside rulesets. Report a missing prerequisite instead of adding the workflow: without a required check, it would merge untested updates.
 

@@ -583,8 +583,11 @@ jobs:
       - name: Leave this update for a person
         if: ${{ !cancelled() && steps.check.outputs.action != 'arm' && steps.check.outputs.action != 'none' }}
         run: |
-          armed=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
-          if [ "$armed" = true ]; then
+          # Act only for the live head: an older run must not undo a newer decision.
+          state=$(gh pr view "$PR_URL" --json headRefOid,autoMergeRequest)
+          if [ "$(jq -r .headRefOid <<< "$state")" != "$HEAD_SHA" ]; then
+            echo "Superseded; the run for the current head decides."
+          elif [ "$(jq '.autoMergeRequest != null' <<< "$state")" = true ]; then
             gh pr merge --disable-auto "$PR_URL"
           fi
 ```
@@ -592,10 +595,10 @@ jobs:
 - Use `pull_request_target` and check out nothing. It runs the default branch's copy of the workflow and its pinned `fetch-metadata`, so a Dependabot PR that edits the workflow or bumps that action never runs its own version with the write token; under `pull_request` it would. A Dependabot-triggered run gets a read-only token by default; the job's `permissions` raise it to what the merge needs.
 - Only PRs that Dependabot opened against the default branch qualify. `fetch-metadata` verifies and reads only the PR's first commit, so the `check` step requires exactly one verified Dependabot commit and judges every entry of `updated-dependencies-json`, not the aggregate `update-type`. A dependency without a semver type (a commit-SHA bump) keeps the PR manual. `--match-head-commit` arms auto-merge only for the commit that was judged.
 - `package-ecosystem` comes from the branch name, so GitHub Actions reads `github_actions`.
-- Runs for the same head commit replace each other, and a run whose commit is no longer the head does nothing, so a rerun of an old run never cancels or overrides the decision for the current head. The last step disarms auto-merge whenever the current head does not qualify, including when the check itself fails.
+- Runs for the same head commit replace each other. A run whose commit is no longer the live head does nothing, checked again just before it disarms, so an older run or a rerun never undoes the decision for the current head. The last step disarms auto-merge whenever the current head does not qualify, including when the check itself fails.
 - Auto-merge is not re-checked at merge time. If someone pushes to an armed Dependabot PR, the run for that push disarms it within seconds, but a required check that finishes first could still merge the push. Avoid pushing to Dependabot PRs; close and recreate them instead.
 - GitHub sometimes refuses to arm auto-merge with `GITHUB_TOKEN` for a PR that changes `.github/workflows/`, asking for the `workflow` scope, which that token cannot get. The step then fails and the PR waits for a person. Check the first GitHub Actions update after installing the workflow; if it fails this way, report it rather than adding a user token.
-- `--squash` matches this profile's linear history. Use a merge method the repository allows. With a required merge queue, `--auto` queues the PR instead.
+- `--squash` matches this profile's linear history. Use a merge method the repository allows. A required merge queue blocks this workflow: `GITHUB_TOKEN` cannot add PRs to it. Report that instead of installing the workflow.
 - Action updates merge at every level, majors included: CI exercises them on the PR. Actions used only by release or deploy jobs are not exercised there; a break shows on the next release run. Where that matters, give those actions their own Dependabot group and exclude it from auto-merge. Package majors stay manual because they can break behavior that CI does not cover. Narrow or widen the rule per repository when the user asks.
 - Auto-merge does not wait for checks that are not required. Before adding the workflow, verify the repository allows auto-merge and that a ruleset or branch protection on the default branch requires the aggregate CI check; without a required check, `gh pr merge --auto` merges at once or fails. Repository settings belong to repository setup; report them when missing.
 - A merge armed with `GITHUB_TOKEN` starts no workflows, so the default-branch push from a Dependabot merge does not run Release Please, CI, or CodeQL. `ci:` and `build:` commits do not release, and the next push catches up. Do not merge as the release App to avoid that: Dependabot runs cannot read the `main` environment, and a Dependabot secret is readable by every Dependabot run on any branch, which breaks the rule that a shared App key lives only in `main`.
