@@ -168,10 +168,15 @@ def run_temp_env(run_dir: Path) -> dict:
     """TMPDIR, TEMP, and TMP pointing at a private folder in the disposable run directory.
 
     Anything the agent writes to the OS temp directory (a handoff file, a scratch clone) then
-    stays out of the user's real temp folder and is removed with the run.
+    stays out of the user's real temp folder and is removed with the run. On Windows the folder
+    inherits the run directory's ACL (see new_run_dir: a 0o700 mkdir locks out Codex's sandbox);
+    on POSIX it is 0o700.
     """
     tmp = run_dir / "tmp"
-    tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name == "nt":
+        tmp.mkdir(parents=True, exist_ok=True)
+    else:
+        tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
     return {"TMPDIR": str(tmp), "TEMP": str(tmp), "TMP": str(tmp)}
 
 
