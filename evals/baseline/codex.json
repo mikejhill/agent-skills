@@ -191,6 +191,50 @@
             "delta": 1.0,
             "tokens_without": 90398
           }
+        },
+        "session-handoff/another-agent-continues": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 145252,
+            "uncached": 14258,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 182094
+          }
+        },
+        "session-handoff/pause-same-chat": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 16987,
+            "uncached": 2999,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 16893
+          }
+        },
+        "session-handoff/status-report-for-manager": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 88529,
+            "uncached": 7904,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 87590
+          }
+        },
+        "session-handoff/stopping-for-today": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 79477,
+            "uncached": 6678,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 74344
+          }
         }
       }
     }

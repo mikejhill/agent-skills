@@ -173,11 +173,13 @@ Omit a section only when it would be empty; never pad. Keep the headings so a re
 
 ## Final Response
 
-Reply to the user with only:
+When the user asked only for the handoff, reply with only:
 
 1. The link, as a Markdown link whose target is the `file://` URI and whose text is the absolute path.
 2. One line stating the goal and next step the handoff leads with.
 3. For a remote session, the retrieval step from [Remote sessions](#remote-sessions).
+
+When the handoff started alongside another request, answer that request first, then add the link and the goal line.
 
 Do not paste the document into the reply.
 
