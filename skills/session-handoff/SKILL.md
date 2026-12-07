@@ -25,10 +25,10 @@ Capture the current session in one compact Markdown document that a new session,
 **When to start it:**
 
 - The user asks for a handoff, a write-up to resume from, or to continue the work in a new session, with or without naming this skill.
-- The user says they are stopping and will pick the work up later or elsewhere, and work remains.
+- Work remains and the user says it will resume without this conversation: in a fresh session, another chat, or another tool.
 - Unfinished work is about to pass to another session or agent that cannot read this conversation.
 
-Do not start it only because the session is long or a context limit is near, when the work is finished, or when the user wants a status report for a person rather than a resume point for an agent.
+An explicit request always runs. Without one, do not start it because the session is long or a context limit is near, because the work is finished, or because the user is pausing and will continue in this same conversation. A status report for a person is not a handoff.
 
 **Out-of-scope:**
 
