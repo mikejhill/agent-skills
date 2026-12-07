@@ -19,6 +19,7 @@ Build the smallest maintainable project that its users can discover, run, test, 
 - Owner may bypass CI only, through PRs only, when configured and authorized.
 - Mutation testing runs asynchronously on the default branch, not as a PR gate. Alert only when a valid score is below the threshold; execution failures are separate alerts.
 - Automated releases without manual approval gates by default. Bot workflows (Release Please, dependency bumpers) must be able to open PRs, and their required checks must run.
+- Bot PRs merge unattended once required checks pass (Dependabot: actions and semver patch/minor; majors wait), and bot activity does not email the owner.
 - OIDC trusted publishing, narrowly scoped write permissions, provenance checks.
 - Report unsupported controls or readiness gaps instead of claiming enforcement.
 
@@ -36,3 +37,4 @@ Build the smallest maintainable project that its users can discover, run, test, 
 - 2026-12-06: [agent] Codex round 3: inspect the environment before any write; store credentials only after the branch policy reads back; client ID set last, after the key is listed; PAT stored only once approved and after the environment is verified.
 - 2026-12-06: [agent] Codex round 4: the App key is piped from the password manager, never written to a file; an already-correct `main` environment is reused; exact refs resolved for SHA pins; eval graders check the first token term and the job's environment.
 - 2026-12-06: [agent] Codex round 5: no shared App key as a repository secret (upgrade or `GITHUB_TOKEN` fallback instead); check existing `environment: main` consumers before restricting; verify on a qualifying push by the newest head's pusher; graders evaluate the effective token and step order. Stopped Codex rounds here, matching earlier PRs.
+- 2026-12-07: [operator] Cut notification email from bot activity at the repository level, since GitHub notification settings are account-wide. Added Dependabot auto-merge prerequisites (auto-merge allowed, a required check on the default branch, 0 approvals, 7-day cooldown), no catch-all `CODEOWNERS` in single-maintainer repositories, workflow issues labeled rather than assigned or mentioned, and bot PRs merged by auto-merge or the release App.

@@ -193,6 +193,39 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
    - Private repositories may need a paid plan for environment secrets. If the environment is unavailable, offer an upgrade or the `GITHUB_TOKEN` fallback. Never store a shared App key as a repository secret: workflows on any branch could read it, and it mints tokens for every repository in the installation. A repository secret is acceptable only for a credential that cannot act outside this repository, such as a repository-scoped PAT, and only if the user accepts it explicitly.
 6. **Verify.** Use a qualifying push to the default branch (Release Please runs only there, so a manual dispatch proves nothing). Confirm the token step succeeded, and that the release PR's newest head revision was pushed by the chosen identity (the App's `<app-slug>[bot]` account, or the PAT's user) and its required checks report without approval or dispatch. PR authorship proves the identity only when this run created the PR; updating an existing PR keeps its original author. A saved setting is not proof.
 
+## Dependency update auto-merge
+
+Dependabot PRs merge themselves once required checks pass: action updates and semver patch or minor package updates. Semver-major package updates wait for a person. The workflow itself belongs to the workflow standards; the repository must provide what it relies on. Check each before adding it:
+
+```bash
+gh api "repos/$OWNER/$REPO" -q '{auto_merge: .allow_auto_merge, squash: .allow_squash_merge}'
+gh api "repos/$OWNER/$REPO/rules/branches/$BRANCH" \
+  -q '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]'
+gh api "repos/$OWNER/$REPO/rules/branches/$BRANCH" \
+  -q '[.[] | select(.type == "pull_request") | .parameters | {approvals: .required_approving_review_count, code_owners: .require_code_owner_review}]'
+```
+
+| Prerequisite | Why |
+| --- | --- |
+| *Allow auto-merge* on | `gh pr merge --auto` fails without it |
+| A required check on the default branch (the aggregate CI check) | Auto-merge waits only for required checks; with none, it merges at once |
+| Mandatory approvals at 0 | A required approval leaves every bot PR waiting for a person, which defeats the workflow |
+| Dependabot `cooldown` (default 7 days) on every ecosystem | New releases age before they merge unattended, so a compromised or broken release is likelier to be pulled first |
+
+If a branch protection rule rather than a ruleset protects the branch, read `repos/$OWNER/$REPO/branches/$BRANCH/protection` too. Report a missing prerequisite instead of adding the workflow: without a required check, it would merge untested updates.
+
+## Notifications from automation
+
+GitHub notification settings are per account, with no per-repository or bots-only switch. Keep bot activity from emailing the user through repository configuration:
+
+| Source | Cause | Setup rule |
+| --- | --- | --- |
+| A review request on every bot PR | A catch-all `CODEOWNERS` entry (`* @owner`) | In a repository with one maintainer, add no catch-all `CODEOWNERS` entry. Removing an existing one: first confirm no rule requires code-owner review, or PRs lose their only eligible reviewer |
+| Workflow-filed issues | Assigning the owner, or @mentioning them in the body | Workflows apply a label and assign or mention nobody |
+| Release and bot PR merge comments | An agent merges with the user's own credentials, which subscribes them | Merge bot PRs by auto-merge armed by the workflow, or as the release App |
+
+Keep review and code-scanning notifications on PRs that agents open as the user: those are real findings.
+
 ## Implementation references
 
 Consult current primary documentation before changing platform controls; availability and APIs can change:

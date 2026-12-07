@@ -25,6 +25,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 | Release | `release.yml` | Default-branch `push`; `workflow_dispatch` from a release tag for recovery only | Release PR; on its merge, build from the tag, attest, publish |
 | CodeQL | `codeql.yml` | `pull_request`, default-branch `push`, weekly | Security gate |
 | Mutation | `mutation.yml`; `mutation-pr.yml` | Weekly `schedule`, `workflow_dispatch`; `pull_request` for the diff run, never required | Score against `.mutation-floor`; open `agent-ready` issues; raise the floor by PR; annotate PR survivors |
+| Dependabot auto-merge | `dependabot-auto-merge.yml` | `pull_request` from Dependabot | Arm auto-merge for action updates and semver patch/minor package updates; majors wait for a person ([release-automation.md](references/release-automation.md#auto-merge)) |
 | Deploy (optional) | `deploy.yml` | `workflow_dispatch` from the release workflow's final job | Promote a release to an environment |
 
 ## CI rules
@@ -57,8 +58,9 @@ Any failure stops the run. A `workflow_dispatch` run from an existing release ta
 - Never use `pull_request_target` with a checkout of PR code. Use the two-workflow pattern.
 - Grant `id-token: write` and other write scopes per job, only where needed.
 - `GITHUB_TOKEN` events do not trigger other workflows, except `workflow_dispatch` and `repository_dispatch`. Dispatch the target, or use a GitHub App token.
-- Pin actions to the latest major tag, or to a full commit SHA (tag as a comment) in any job that can read a release credential: release jobs and the mutation `alert` and `ratchet` jobs. Verify the tag exists, and that a JavaScript action runs on `node24` (Docker and composite actions have no Node runtime). Never set `FORCE_JAVASCRIPT_ACTIONS_TO_NODE*` or `ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION`.
-- Use only trusted, maintained actions ([actions.md](references/actions.md)), and enable Dependabot for `github-actions`.
+- Pin actions to the latest major tag, or to a full commit SHA (tag as a comment) in any job that can read a release credential or merge into the default branch: release jobs, the mutation `alert` and `ratchet` jobs, and Dependabot auto-merge. Verify the tag exists, and that a JavaScript action runs on `node24` (Docker and composite actions have no Node runtime). Never set `FORCE_JAVASCRIPT_ACTIONS_TO_NODE*` or `ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION`.
+- Use only trusted, maintained actions ([actions.md](references/actions.md)), and enable Dependabot for `github-actions`, with a 7-day cooldown and the auto-merge workflow.
+- Bot activity must not email the user: workflows label issues instead of assigning or mentioning a person, and bot PRs merge by auto-merge or the release App, not with the user's own credentials.
 
 Details: [security.md](references/security.md).
 

@@ -22,6 +22,7 @@ Define GitHub Actions standards for any releasable project, regardless of langua
 - Explicit minimal permissions, no expression injection, safe fork handling, OIDC publishing where available.
 - Only trusted, maintained actions, on their latest major versions, with `references/actions.md` as the single source for pins. No Node-runtime override variables.
 - README status badges for CI, Release, and License.
+- Dependabot updates merge themselves when required checks pass, except semver-major package updates; workflows never email the owner through assignments, mentions, or merges made with the owner's credentials.
 
 ## Log
 
@@ -43,3 +44,4 @@ Define GitHub Actions standards for any releasable project, regardless of langua
 - 2026-12-06: [operator] Release secrets move from repository level to a `main` environment limited to the default branch. The Release Please job and the mutation `alert` and `ratchet` jobs declare `environment: main`; publish jobs keep their registry environments; the client ID stays a repository variable so a job without the environment fails loudly. Identity is chosen by owner (the user's App for their own repositories, or a repository-scoped PAT for other owners), and App tokens request only the permissions each step needs. No environment reviewers.
 - 2026-12-06: [agent] Codex review fixes: mutation `alert` and `ratchet` fall back to the release PAT when no App token exists; check dispatch is only for the token-only fallback; shared App limited to one trust boundary. Eval cases added.
 - 2026-12-06: [agent] Codex round 3: jobs that can read a release credential pin full commit SHAs (pinning rule in `actions.md`); eval graders check the actual token wiring.
+- 2026-12-07: [operator] Bot activity on the owner's repositories emails them (Dependabot PRs, release-please comments, workflow-filed issues). Added a Dependabot auto-merge workflow (`pull_request`, `fetch-metadata`, arms squash auto-merge for action updates and semver patch/minor package updates, disarms otherwise; majors manual), kept the 7-day cooldown, mutation alerts route by label with no assignee or @mention, and release PRs merge through the release identity rather than the user's own credentials.

@@ -30,8 +30,9 @@ Inspect two or three recent sibling projects first when the user has them, and c
 | --- | --- |
 | Root files | `README.md` (logo, badges, one-line purpose, quick start), `LICENSE`, `CHANGELOG.md` (generated), `CONTRIBUTING.md`, `SECURITY.md`, `.gitignore`, `.editorconfig` where useful |
 | Documentation | `docs/design/philosophy.md`, `docs/design/ux-contract.md` (user-facing tools), `docs/architecture.md` or the architecture section of the philosophy, `docs/testing.md`, `docs/releasing.md`, `docs/brand/`, `docs/decisions/` |
-| Host | Default branch protected by PR-only rules, required CI and security checks (not strict), linear history, auto-merge allowed; Actions may open PRs; release identity chosen by owner (release App installed, or a repository-scoped PAT) with its secret in a `main` environment limited to the default branch; private vulnerability reporting, secret scanning, and push protection on |
-| Automation | CI with one aggregate required check and path-aware jobs, PR-title check, CodeQL, mutation testing (advisory on PR diffs, scheduled full runs that open issues for agents and ratchet the floor), Dependabot with grouping and cooldown, release-PR-based releases with provenance |
+| Host | Default branch protected by PR-only rules, required CI and security checks (not strict), linear history, auto-merge allowed; Actions may open PRs; release identity chosen by owner (release App installed, or a repository-scoped PAT) with its secret in a `main` environment limited to the default branch; private vulnerability reporting, secret scanning, and push protection on; no catch-all `CODEOWNERS` entry in a repository with one maintainer |
+| Automation | CI with one aggregate required check and path-aware jobs, PR-title check, CodeQL, mutation testing (advisory on PR diffs, scheduled full runs that open issues for agents and ratchet the floor), Dependabot with grouping, a 7-day cooldown, and auto-merge for action and semver patch/minor updates, release-PR-based releases with provenance |
+| Notifications | Bot activity does not email the owner: workflow-filed issues are labeled, not assigned or @mentioned; bot and release PRs merge by auto-merge or the release App |
 | Quality | Formatter, strict linter and type checker, coverage floor, diff coverage on PRs, every suite documented with its command |
 
 Skip rows that do not apply, and say which were skipped and why.
@@ -72,4 +73,4 @@ Use principles → conventions → profiles. This skill supplies principles; pro
 
 ## References
 
-- [github.md](references/github.md): read when designing or applying rulesets, required checks, CodeQL gates, release identity, or bot PR permissions on GitHub.
+- [github.md](references/github.md): read when designing or applying rulesets, required checks, CodeQL gates, release identity, bot PR permissions, Dependabot auto-merge prerequisites, or notification noise from automation on GitHub.

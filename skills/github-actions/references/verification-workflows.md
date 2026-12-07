@@ -269,6 +269,7 @@ jobs:
 
 - Three verdicts, two issue labels. A crashed or incomplete run is never scored, never closes the score issue, and never raises the floor.
 - At or above the floor passes; survivors stay in the uploaded report and the job summary.
+- Route alerts by label only. Never assign a person or @mention one in the title or body: each assignment and mention emails them. Whoever works the queue filters on the labels.
 - One open issue per label. Later runs refresh its body and comment; a passing run closes it with the run link. An issue open past `OVERDUE_DAYS` gets the `overdue` label.
 - `agent-ready` marks the issue as a self-contained task: whatever works the repository's agent queue (a scheduled agent task, or an agent workflow triggered by the label) takes it and opens a PR that kills or justifies each survivor. Justify an equivalent mutant with the tool's skip annotation and a reason, not by deleting the mutant from the report.
 - Verify the unmutated baseline first, so a broken suite is reported as an execution failure, not a low score.

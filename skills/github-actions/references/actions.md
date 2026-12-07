@@ -2,7 +2,7 @@
 
 This table is the single source for pins: every example in this skill uses the same ref. Pins were current when written; check each with `gh api repos/<owner>/<repo>/releases/latest --jq .tag_name` before use.
 
-Pin the floating major tag (`@v7`) where the publisher maintains one, except in jobs that can read a release credential (an App key, a release PAT, or `id-token: write`): there, pin the full commit SHA of the tag and keep the tag as a comment (`uses: owner/action@<40-hex SHA> # v3.4.0`). Examples in this skill show tags; resolve the exact ref before use: `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag> "refs/tags/<tag>^{}"` (take the `^{}` commit when the tag is annotated), or `refs/heads/<branch>` for an action pinned to a branch such as `release/v1`. Some publishers stop moving major tags (`astral-sh/setup-uv` has none after `v7`); pin those to the exact release (`@v10.4.0`) and confirm the tag exists with `git ls-remote --tags https://github.com/<owner>/<repo> <tag>`.
+Pin the floating major tag (`@v7`) where the publisher maintains one, except in jobs that can read a release credential (an App key, a release PAT, or `id-token: write`) or can merge into the default branch (the Dependabot auto-merge job): there, pin the full commit SHA of the tag and keep the tag as a comment (`uses: owner/action@<40-hex SHA> # v3.4.0`). Examples in this skill show tags; resolve the exact ref before use: `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag> "refs/tags/<tag>^{}"` (take the `^{}` commit when the tag is annotated), or `refs/heads/<branch>` for an action pinned to a branch such as `release/v1`. Some publishers stop moving major tags (`astral-sh/setup-uv` has none after `v7`); pin those to the exact release (`@v10.4.0`) and confirm the tag exists with `git ls-remote --tags https://github.com/<owner>/<repo> <tag>`.
 
 ## Selection Criteria
 
@@ -45,6 +45,7 @@ Only use actions that meet ALL of these requirements:
 | PR title lint    | `amannn/action-semantic-pull-request@v6`        |
 | Release PR       | `googleapis/release-please-action@v5`           |
 | GitHub App token | `actions/create-github-app-token@v3`            |
+| Dependabot PR metadata | `dependabot/fetch-metadata@v3`           |
 | Provenance       | `actions/attest-build-provenance@v4`            |
 | CodeQL           | `github/codeql-action/init@v4`, `/analyze@v4`   |
 | Markdown lint    | `DavidAnson/markdownlint-cli2-action@v25`       |
