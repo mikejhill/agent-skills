@@ -153,7 +153,8 @@ class CodexHarness:
         # read-only under workspace-write; cases that commit or rewrite history need full access,
         # which the operator grants with --allow-unsandboxed.
         sandbox = "danger-full-access" if case.git_write else "workspace-write"
-        env = dict(workspace.git_env(gitconfig=run_dir / "empty.gitconfig"), CODEX_HOME=str(home))
+        env = dict(workspace.git_env(gitconfig=run_dir / "empty.gitconfig"), CODEX_HOME=str(home),
+                   **workspace.run_temp_env(run_dir))
         before = workspace.snapshot(workdir)
         out_path, err_path = run_dir / "trace.jsonl", run_dir / "stderr.txt"
         code, secs, timed_out = workspace.run_process(

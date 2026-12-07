@@ -58,7 +58,8 @@ class ClaudeHarness:
         return cfg
 
     def _env(self, cfg: Path) -> dict:
-        env = dict(workspace.git_env(gitconfig=cfg.parent / "empty.gitconfig"), CLAUDE_CONFIG_DIR=str(cfg))
+        env = dict(workspace.git_env(gitconfig=cfg.parent / "empty.gitconfig"), CLAUDE_CONFIG_DIR=str(cfg),
+                   **workspace.run_temp_env(cfg.parent))
         env.pop("CLAUDECODE", None)
         return env
 

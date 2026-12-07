@@ -3,8 +3,8 @@ name: session-handoff
 description: >-
   Write a handoff document that lets a fresh agent session resume the current
   work, saved in the user's temp directory with a link. Use when the user asks
-  for a handoff or to continue in a new session, or when unfinished work must
-  pass to another session or agent that lacks this conversation.
+  for a handoff or to continue in a new session, or when another session or
+  agent without this conversation takes over the unfinished work.
 argument-hint: "[optional focus for the next session]"
 ---
 
@@ -26,7 +26,7 @@ Capture the current session in one compact Markdown document that a new session,
 
 - The user asks for a handoff, a write-up to resume from, or to continue the work in a new session, with or without naming this skill.
 - Work remains and the user says it will resume without this conversation: in a fresh session, another chat, or another tool.
-- Unfinished work is about to pass to another session or agent that cannot read this conversation.
+- Another session or agent that cannot read this conversation is taking over responsibility for the unfinished work. Delegating a subtask whose result comes back to this session is not a handoff.
 
 An explicit request always runs. Without one, do not start it because the session is long or a context limit is near, because the work is finished, or because the user is pausing and will continue in this same conversation. A status report for a person is not a handoff.
 
