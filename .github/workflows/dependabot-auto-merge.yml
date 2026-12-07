@@ -4,6 +4,10 @@ on: pull_request
 
 permissions: {}
 
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   auto-merge:
     if: >-
@@ -17,36 +21,39 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       PR_URL: ${{ github.event.pull_request.html_url }}
-      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
       - id: check
         name: Decide
         env:
-          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
-          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          DEPS: ${{ steps.meta.outputs.updated-dependencies-json }}
         run: |
-          # fetch-metadata verifies only the first commit; require every commit
-          # to be a verified Dependabot commit and the head to be this event's.
           commits=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits?per_page=100")
-          foreign=$(jq '[.[] | select(.author.login != "dependabot[bot]" or .commit.verification.verified != true)] | length' <<< "$commits")
-          head=$(jq -r '.[-1].sha' <<< "$commits")
-          qualifies=false
-          case "$ECOSYSTEM:$UPDATE_TYPE" in
-            github_actions:*|*:version-update:semver-patch|*:version-update:semver-minor) qualifies=true ;;
-          esac
-          if [ "$foreign" = 0 ] && [ "$head" = "$HEAD_SHA" ] && [ "$qualifies" = true ]; then
-            echo "arm=true" >> "$GITHUB_OUTPUT"
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)
+          if [ "$head" != "$HEAD_SHA" ]; then
+            echo "Superseded by $head; the run for that commit decides."
+            echo "action=none" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # fetch-metadata reads only the first commit, so require exactly one
+          # verified Dependabot commit, and judge every updated dependency.
+          single=$(jq 'length == 1 and .[0].author.login == "dependabot[bot]" and .[0].commit.verification.verified == true' <<< "$commits")
+          eligible=$(jq 'length > 0 and all(.[]; .packageEcosystem == "github_actions"
+            or .updateType == "version-update:semver-patch"
+            or .updateType == "version-update:semver-minor")' <<< "${DEPS:-[]}")
+          if [ "$single" = true ] && [ "$eligible" = true ]; then
+            echo "action=arm" >> "$GITHUB_OUTPUT"
           else
-            echo "arm=false" >> "$GITHUB_OUTPUT"
+            echo "action=disarm" >> "$GITHUB_OUTPUT"
           fi
       - name: Arm auto-merge
-        if: steps.check.outputs.arm == 'true'
+        if: steps.check.outputs.action == 'arm'
         run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
-      - name: Leave other updates for a person
-        if: ${{ !cancelled() && steps.check.outputs.arm != 'true' }}
+      - name: Leave this update for a person
+        if: ${{ !cancelled() && steps.check.outputs.action != 'arm' && steps.check.outputs.action != 'none' }}
         run: |
           armed=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')
           if [ "$armed" = true ]; then
