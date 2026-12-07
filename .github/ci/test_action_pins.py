@@ -90,6 +90,8 @@ def test_sha_pins_must_match_the_recorded_commit():
     assert ok(table, "dependabot/fetch-metadata", sha, f"uses: x@{sha}", shas)
     assert ok(table, "dependabot/fetch-metadata", "0" * 40, f"uses: x@{'0' * 40} # v3.1.0", shas)
     assert ok(table, "astral-sh/setup-uv", sha, f"uses: x@{sha} # v3.1.0", shas)
+    assert ok(table, "dependabot/fetch-metadata", sha, f"uses: x@{sha} # v3.1.0-rc.1", shas)
+    assert ok({"dependabot/fetch-metadata": "v4"}, "dependabot/fetch-metadata", sha, f"uses: x@{sha} # v3.1.0", shas)
 
 
 def test_table_records_commit_pins():

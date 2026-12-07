@@ -70,8 +70,12 @@ def drifted(table: dict[str, str], action: str, ref: str, line: str = "", shas: 
     """
     if SHA.match(ref):
         shas = sha_pins() if shas is None else shas
-        tag = re.search(r"#\s*(v\d+\.\d+\.\d+)\b", line)
-        return not (tag and shas.get(action) == (tag.group(1), ref))
+        tag = re.search(r"#\s*(v\d+\.\d+\.\d+)(?![\w.-])", line)
+        if not (tag and shas.get(action) == (tag.group(1), ref)):
+            return True
+        # The commit pin must stay on the curated table's release line.
+        curated = table.get(action, "")
+        return bool(curated) and not (tag.group(1) == curated or tag.group(1).startswith(curated + "."))
     if action in table:
         return table[action] != ref
     return bool(VERSIONED.match(ref))
