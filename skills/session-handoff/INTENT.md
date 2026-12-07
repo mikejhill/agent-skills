@@ -1,11 +1,11 @@
 # Intent
 
-Let the user end a session and start a fresh one without losing its goals, context, progress, or next steps, by writing one handoff document on request.
+Let the user end a session and start a fresh one without losing its goals, context, progress, or next steps, by writing one handoff document when the work must move to another session or agent.
 
 ## Goals
 
 1. A new session can resume from the document alone, without re-asking anything the previous session settled.
-2. Runs only when the user invokes it; the model never triggers it on its own.
+2. Runs when the user asks for a handoff, or when unfinished work must pass to another session or agent; not merely because a session is long.
 3. Covers the session goals, key paths and URLs, critical context, steps taken, artifacts, blockers, and next steps.
 4. Accepts an optional next-session focus that shapes the document.
 5. Writes to the user's temp directory on Windows, macOS, and Linux, and returns a link to the file.
@@ -13,11 +13,10 @@ Let the user end a session and start a fresh one without losing its goals, conte
 
 ## Requirements
 
-- User-invocable only, with an optional next-session focus argument.
+- Invocable by the user and the model, with an optional next-session focus argument.
 - Output goes to the platform temp directory, and the reply links to the file.
 - Covers session goals, key paths and URLs, critical context, steps taken, artifacts, blockers, and next steps.
 - Compact enough to read in one pass.
-- Keep the Codex `agents/openai.yaml` sidecar: it is the only way to enforce explicit-only invocation on Codex.
 
 ## Log
 
@@ -30,3 +29,8 @@ Let the user end a session and start a fresh one without losing its goals, conte
 - 2026-11-22: Keep `agents/openai.yaml` in the skill: an inert sidecar elsewhere and the only way to enforce explicit-only invocation on Codex. Harness sidecar files are acceptable; harness-specific content is not.
 - 2026-11-22: [agent] Migrated to the `skill-development` standard: README added, Requirements section added from the goals and log. The handoff directory moved from `agent-handoffs` (Windows) and `agent-handoffs-<uid>` (Unix) to the standard `agent-skills\session-handoff` and `agent-skills-<uid>/session-handoff`, with both Unix levels created `0700` and checked, so this skill matches the path convention that `skill-development` cites it for. Older handoffs stay in the old folder.
 - 2026-11-22: [agent] Codex review fixes on the migration: the no-Python fallback verifies the parent directory before creating the child.
+- 2026-12-07: Made model-invocable (user request). Removed `disable-model-invocation` and the Codex `agents/openai.yaml` sidecar (implicit invocation is Codex's default, and the library standard adds no sidecar for default invocation). The description and a "When to start it" scope list say when the model may start it; it still never starts only because a session is long. Added trigger and no-trigger eval cases.
+- 2026-12-07: [agent] Codex review (gpt-6.2-astra) fixes: a pause only counts when the work resumes without this conversation; the finished-work and long-session exclusions apply only when nobody asked, so an explicit request always runs; the `stopping-for-today` eval no longer asks for a write-up, so it tests automatic invocation.
+- 2026-12-07: [agent] Codex round 2 fixes: only a takeover of the work triggers it, not a delegated subtask this session still owns; added the `pause-same-chat` no-trigger eval; eval runs now point TMPDIR, TEMP, and TMP at the disposable run folder so test handoffs never land in the user's temp directory.
+- 2026-12-07: [agent] Codex round 3: the eval temp folder inherits the run directory's ACL on Windows (a `0700` folder locked out Codex's sandbox, so no handoff file was written). Documented that Windows eval roots must stay inside the user profile instead of adding a runtime check.
+- 2026-12-07: [agent] Codex round 4: an implicit handoff no longer replaces the answer to the user's other request; recorded full-tier baselines for the four cases (all pass; 6 of 6 Codex trigger runs wrote their file in the run folder). Declined: a README note on removing the old Codex sidecar when overlaying a manual copy (installs go through SkillSinc, not manual copies). Review rounds stopped here.

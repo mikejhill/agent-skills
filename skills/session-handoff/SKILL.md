@@ -2,10 +2,10 @@
 name: session-handoff
 description: >-
   Write a handoff document that lets a fresh agent session resume the current
-  session's work, save it in the user's temp directory, and return a link to it.
-  Run only when the user explicitly invokes it.
+  work, saved in the user's temp directory with a link. Use when the user asks
+  for a handoff or to continue in a new session, or when another session or
+  agent without this conversation takes over the unfinished work.
 argument-hint: "[optional focus for the next session]"
-disable-model-invocation: true
 ---
 
 # Session Handoff
@@ -22,9 +22,16 @@ Capture the current session in one compact Markdown document that a new session,
 - Narrowing the document to a next-session focus the user supplies
 - Writing the file to the platform temp directory and reporting its location
 
+**When to start it:**
+
+- The user asks for a handoff, a write-up to resume from, or to continue the work in a new session, with or without naming this skill.
+- Work remains and the user says it will resume without this conversation: in a fresh session, another chat, or another tool.
+- Another session or agent that cannot read this conversation is taking over responsibility for the unfinished work. Delegating a subtask whose result comes back to this session is not a handoff.
+
+An explicit request always runs. Without one, do not start it because the session is long or a context limit is near, because the work is finished, or because the user is pausing and will continue in this same conversation. A status report for a person is not a handoff.
+
 **Out-of-scope:**
 
-- Auto-triggering. Run this skill only when the user invokes it by name. Never start it because a session is long, a context limit is near, or work is ending.
 - Committing, pushing, uploading, or sharing the document anywhere
 - Persisting facts to long-term memory or instruction files
 - Starting the next session
@@ -166,11 +173,13 @@ Omit a section only when it would be empty; never pad. Keep the headings so a re
 
 ## Final Response
 
-Reply to the user with only:
+When the user asked only for the handoff, reply with only:
 
 1. The link, as a Markdown link whose target is the `file://` URI and whose text is the absolute path.
 2. One line stating the goal and next step the handoff leads with.
 3. For a remote session, the retrieval step from [Remote sessions](#remote-sessions).
+
+When the handoff started alongside another request, answer that request first, then add the link and the goal line.
 
 Do not paste the document into the reply.
 
