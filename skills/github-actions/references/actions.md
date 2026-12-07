@@ -2,7 +2,7 @@
 
 This table is the single source for pins: every example in this skill uses the same ref. Pins were current when written; check each with `gh api repos/<owner>/<repo>/releases/latest --jq .tag_name` before use.
 
-Pin the floating major tag (`@v7`) where the publisher maintains one, except in jobs that can read a release credential (an App key, a release PAT, or `id-token: write`) or can merge into the default branch (the Dependabot auto-merge job): there, pin the full commit SHA of the tag and keep the tag as a comment (`uses: owner/action@<40-hex SHA> # v3.4.0`). Examples in this skill show tags, except where a full SHA is given with its release as a comment; check that release is still current, and resolve every other exact ref before use: `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag> "refs/tags/<tag>^{}"` (take the `^{}` commit when the tag is annotated), or `refs/heads/<branch>` for an action pinned to a branch such as `release/v1`. Some publishers stop moving major tags (`astral-sh/setup-uv` has none after `v7`); pin those to the exact release (`@v10.4.0`) and confirm the tag exists with `git ls-remote --tags https://github.com/<owner>/<repo> <tag>`.
+Pin the floating major tag (`@v7`) where the publisher maintains one, except in jobs that can read a release credential (an App key, a release PAT, or `id-token: write`) or can merge into the default branch (the Dependabot auto-merge job): there, pin the full commit SHA of the tag and keep the tag as a comment (`uses: owner/action@<40-hex SHA> # v3.4.0`). Examples in this skill show tags, except those using a commit pin from the table below; resolve every other exact ref before use: `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag> "refs/tags/<tag>^{}"` (take the `^{}` commit when the tag is annotated), or `refs/heads/<branch>` for an action pinned to a branch such as `release/v1`. Some publishers stop moving major tags (`astral-sh/setup-uv` has none after `v7`); pin those to the exact release (`@v10.4.0`) and confirm the tag exists with `git ls-remote --tags https://github.com/<owner>/<repo> <tag>`.
 
 ## Selection Criteria
 
@@ -49,6 +49,14 @@ Only use actions that meet ALL of these requirements:
 | Provenance       | `actions/attest-build-provenance@v4`            |
 | CodeQL           | `github/codeql-action/init@v4`, `/analyze@v4`   |
 | Markdown lint    | `DavidAnson/markdownlint-cli2-action@v25`       |
+
+### Commit pins in examples
+
+Examples that show a full SHA use these. The weekly pin check compares each release with the newest one.
+
+| Action | Release | Commit |
+| ------ | ------- | ------ |
+| `dependabot/fetch-metadata` | `v3.1.0` | `25dd0e34f4fe68f24cc83900b1fe3fe149efef98` |
 
 The table above reflects current latest major versions. Action versions
 move; see [Action Version Currency](security.md#action-version-currency) for how to

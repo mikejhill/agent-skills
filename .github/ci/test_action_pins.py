@@ -80,10 +80,17 @@ def test_named_refs_are_compared():
     assert pins.drifted(table, "someone/unlisted-action", "v3")
 
 
-def test_sha_pins_must_name_the_table_major():
-    table = {"dependabot/fetch-metadata": "v3"}
+def test_sha_pins_must_match_the_recorded_commit():
+    shas = {"dependabot/fetch-metadata": ("v3.1.0", "25dd0e34f4fe68f24cc83900b1fe3fe149efef98")}
     sha = "25dd0e34f4fe68f24cc83900b1fe3fe149efef98"
-    assert not pins.drifted(table, "dependabot/fetch-metadata", sha, f"uses: x@{sha} # v3.1.0")
-    assert pins.drifted(table, "dependabot/fetch-metadata", sha, f"uses: x@{sha} # v2.5.0")
-    assert pins.drifted(table, "dependabot/fetch-metadata", sha, f"uses: x@{sha}")
-    assert pins.drifted({"a/b": "v30"}, "a/b", sha, f"uses: a/b@{sha} # v3.0.0")
+    table = {"dependabot/fetch-metadata": "v3"}
+    ok = pins.drifted
+    assert not ok(table, "dependabot/fetch-metadata", sha, f"uses: x@{sha} # v3.1.0", shas)
+    assert ok(table, "dependabot/fetch-metadata", sha, f"uses: x@{sha} # v3.0.0", shas)
+    assert ok(table, "dependabot/fetch-metadata", sha, f"uses: x@{sha}", shas)
+    assert ok(table, "dependabot/fetch-metadata", "0" * 40, f"uses: x@{'0' * 40} # v3.1.0", shas)
+    assert ok(table, "astral-sh/setup-uv", sha, f"uses: x@{sha} # v3.1.0", shas)
+
+
+def test_table_records_commit_pins():
+    assert pins.sha_pins()["dependabot/fetch-metadata"][0].startswith("v3.")

@@ -50,17 +50,28 @@ def table_pins(path: Path = TABLE) -> dict[str, str]:
 
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
+SHA_ROW = re.compile(r"^\|\s*`([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`\s*\|\s*`(v\d+\.\d+\.\d+)`\s*\|\s*`([0-9a-f]{40})`\s*\|")
 
 
-def drifted(table: dict[str, str], action: str, ref: str, line: str = "") -> bool:
+def sha_pins(path: Path = TABLE) -> dict[str, tuple[str, str]]:
+    """Map owner/repo to (release, commit) for the table's commit pins used in examples."""
+    pins: dict[str, tuple[str, str]] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if m := SHA_ROW.match(line):
+            pins[m.group(1)] = (m.group(2), m.group(3))
+    return pins
+
+
+def drifted(table: dict[str, str], action: str, ref: str, line: str = "", shas: dict[str, tuple[str, str]] | None = None) -> bool:
     """A known action must use the table's exact ref; an unknown one may not use a version.
 
-    A full commit SHA counts as the table's ref when its line comments the
-    release it resolves (`# vX.Y.Z`) on the table's major.
+    A full commit SHA must be the one recorded for that action in the table's
+    commit pins, with its release as the line's comment (`# vX.Y.Z`).
     """
-    if action in table and SHA.match(ref):
-        tag = re.search(r"#\s*(v\d+)(?:\.\d+){0,2}\b", line)
-        return not (tag and re.match(re.escape(tag.group(1)) + r"(?:\.|$)", table[action]))
+    if SHA.match(ref):
+        shas = sha_pins() if shas is None else shas
+        tag = re.search(r"#\s*(v\d+\.\d+\.\d+)\b", line)
+        return not (tag and shas.get(action) == (tag.group(1), ref))
     if action in table:
         return table[action] != ref
     return bool(VERSIONED.match(ref))
@@ -151,7 +162,9 @@ def main(argv: list[str] | None = None) -> int:
 
     token = os.environ.get("GITHUB_TOKEN")
     rows, errors = [], []
-    for action, pin in sorted(table.items()):
+    # Commit pins are frozen at an exact release, so compare that release too.
+    checks = sorted(table.items()) + sorted((a, release) for a, (release, _) in sha_pins().items())
+    for action, pin in checks:
         if not VERSIONED.match(pin):
             continue  # named refs (stable, release/v1) have no version to compare
         try:
@@ -165,8 +178,8 @@ def main(argv: list[str] | None = None) -> int:
     if rows:
         lines += ["| Action | Table | Latest |", "| --- | --- | --- |", *rows, ""]
         lines.append(
-            "Update `skills/github-actions/references/actions.md` and every example that uses these actions, "
-            "after checking each release's breaking changes."
+            "Update `skills/github-actions/references/actions.md` (both tables) and every example that uses these "
+            "actions, after checking each release's breaking changes."
         )
     if errors:
         lines += ["", "Could not check:", *errors]

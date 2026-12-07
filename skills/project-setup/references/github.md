@@ -221,7 +221,7 @@ GitHub notification settings are per account, with no per-repository or bots-onl
 
 | Source | Cause | Setup rule |
 | --- | --- | --- |
-| A review request on every bot PR | A catch-all `CODEOWNERS` entry (`* @owner`) | In a repository with one maintainer, add no catch-all `CODEOWNERS` entry, and remove an existing one. Code-owner review must not be required: check rulesets and classic branch protection (commands above) when you can, and turn the requirement off with the removal if the user authorizes it. If you cannot check, remove it anyway and tell the user to confirm the requirement is off. Leave the entry in place only when the requirement is known to be on and stays on; then report it |
+| A review request on every bot PR | A catch-all `CODEOWNERS` entry (`* @owner`) | In a repository with one maintainer, add no catch-all `CODEOWNERS` entry, and remove an existing one once code-owner review is known not to be required: check rulesets and classic branch protection (commands above), or take the user's word for it. Remove it without asking further when either shows the requirement off. If neither is available, ask the user to confirm before removing it; removing it while the requirement is on drops required review for the paths it owned |
 | Workflow-filed issues | Assigning the owner, or @mentioning them in the body | Workflows apply a label and assign or mention nobody |
 | Release and bot PR merge comments | An agent merges with the user's own credentials, which subscribes them | Merge bot PRs by auto-merge armed by the workflow, or as the release App |
 | Everything in one repository | The user watches it with *All Activity* | Tell the user; watching is their per-repository choice (*Participating and @mentions* or *Custom* stops bot email) |
