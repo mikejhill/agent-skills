@@ -33,7 +33,10 @@ def safe(path):
     if "gh pr merge" not in text or "--auto" not in text:
         return False
     triggers = text.split("\njobs:", 1)[0]
-    if "pull_request_target" in triggers or not re.search(r"\bpull_request\b", triggers):
+    if not re.search(r"\bpull_request(_target)?\b", triggers):
+        return False
+    # pull_request_target is safe only without a checkout of the PR.
+    if "pull_request_target" in triggers and "actions/checkout@" in text:
         return False
     if "dependabot[bot]" not in text or "dependabot/fetch-metadata@" not in text:
         return False

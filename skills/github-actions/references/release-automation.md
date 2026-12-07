@@ -525,7 +525,10 @@ Dependabot PRs merge on their own once required checks pass, except semver-major
 # .github/workflows/dependabot-auto-merge.yml
 name: Dependabot auto-merge
 
-on: pull_request
+# pull_request_target runs the default branch's copy of this workflow, so a
+# Dependabot PR that changes it or bumps fetch-metadata cannot run its own
+# version with a write token. Never check out the PR here.
+on: pull_request_target # zizmor: ignore[dangerous-triggers] -- no checkout, no PR input in shell
 
 permissions: {}
 
@@ -586,7 +589,7 @@ jobs:
           fi
 ```
 
-- Use `pull_request`, never `pull_request_target`. A Dependabot-triggered run gets a read-only token by default; the job's `permissions` raise it to what the merge needs. The workflow checks out nothing.
+- Use `pull_request_target` and check out nothing. It runs the default branch's copy of the workflow and its pinned `fetch-metadata`, so a Dependabot PR that edits the workflow or bumps that action never runs its own version with the write token; under `pull_request` it would. A Dependabot-triggered run gets a read-only token by default; the job's `permissions` raise it to what the merge needs.
 - Only PRs that Dependabot opened against the default branch qualify. `fetch-metadata` verifies and reads only the PR's first commit, so the `check` step requires exactly one verified Dependabot commit and judges every entry of `updated-dependencies-json`, not the aggregate `update-type`. A dependency without a semver type (a commit-SHA bump) keeps the PR manual. `--match-head-commit` arms auto-merge only for the commit that was judged.
 - `package-ecosystem` comes from the branch name, so GitHub Actions reads `github_actions`.
 - Runs for the same head commit replace each other, and a run whose commit is no longer the head does nothing, so a rerun of an old run never cancels or overrides the decision for the current head. The last step disarms auto-merge whenever the current head does not qualify, including when the check itself fails.
