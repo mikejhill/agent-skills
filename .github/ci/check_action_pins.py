@@ -49,8 +49,18 @@ def table_pins(path: Path = TABLE) -> dict[str, str]:
     return pins
 
 
-def drifted(table: dict[str, str], action: str, ref: str) -> bool:
-    """A known action must use the table's exact ref; an unknown one may not use a version."""
+SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def drifted(table: dict[str, str], action: str, ref: str, line: str = "") -> bool:
+    """A known action must use the table's exact ref; an unknown one may not use a version.
+
+    A full commit SHA counts as the table's ref when its line comments the
+    release it resolves (`# vX.Y.Z`) on the table's major.
+    """
+    if action in table and SHA.match(ref):
+        tag = re.search(r"#\s*(v\d+)(?:\.\d+){0,2}\b", line)
+        return not (tag and re.match(re.escape(tag.group(1)) + r"(?:\.|$)", table[action]))
     if action in table:
         return table[action] != ref
     return bool(VERSIONED.match(ref))
@@ -61,8 +71,8 @@ def skill_roots() -> list[Path]:
     return [SKILLS, *sorted((REPO / "harnesses").glob("*/skills"))]
 
 
-def doc_pins(roots: list[Path] | None = None, known: set[str] | None = None) -> list[tuple[Path, int, str, str]]:
-    """Versioned action refs in skill Markdown: (file, line, action, ref).
+def doc_pins(roots: list[Path] | None = None, known: set[str] | None = None) -> list[tuple[Path, int, str, str, str]]:
+    """Versioned action refs in skill Markdown: (file, line number, action, ref, line text).
 
     A ref counts on a `uses:` line, or anywhere when its action is in `known`
     (the table), so prose such as `go install host/org/tool@v1.2.3` is ignored.
@@ -76,7 +86,7 @@ def doc_pins(roots: list[Path] | None = None, known: set[str] | None = None) -> 
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             for m in PIN.finditer(line):
                 if "uses:" in line or m.group(1) in known:
-                    found.append((path, number, m.group(1), m.group(2)))
+                    found.append((path, number, m.group(1), m.group(2), line))
     return found
 
 
@@ -134,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
 
     table = table_pins()
     if not args.online:
-        drift = [(p, n, a, r) for p, n, a, r in doc_pins(known=set(table)) if drifted(table, a, r)]
+        drift = [(p, n, a, r) for p, n, a, r, t in doc_pins(known=set(table)) if drifted(table, a, r, t)]
         for path, number, action, ref in drift:
             print(f"{path.relative_to(REPO)}:{number}: {action}@{ref}, table has {table.get(action, 'no entry')}")
         return 1 if drift else 0

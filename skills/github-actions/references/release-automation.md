@@ -553,7 +553,7 @@ jobs:
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - id: meta
-        uses: dependabot/fetch-metadata@v3   # pin the full commit SHA of the release (actions.md)
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
       - id: check
         name: Decide
         env:
