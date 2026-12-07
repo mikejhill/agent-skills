@@ -1,11 +1,11 @@
 # Intent
 
-Let the user end a session and start a fresh one without losing its goals, context, progress, or next steps, by writing one handoff document on request.
+Let the user end a session and start a fresh one without losing its goals, context, progress, or next steps, by writing one handoff document when the work must move to another session or agent.
 
 ## Goals
 
 1. A new session can resume from the document alone, without re-asking anything the previous session settled.
-2. Runs only when the user invokes it; the model never triggers it on its own.
+2. Runs when the user asks for a handoff, or when unfinished work must pass to another session or agent; not merely because a session is long.
 3. Covers the session goals, key paths and URLs, critical context, steps taken, artifacts, blockers, and next steps.
 4. Accepts an optional next-session focus that shapes the document.
 5. Writes to the user's temp directory on Windows, macOS, and Linux, and returns a link to the file.
@@ -13,11 +13,10 @@ Let the user end a session and start a fresh one without losing its goals, conte
 
 ## Requirements
 
-- User-invocable only, with an optional next-session focus argument.
+- Invocable by the user and the model, with an optional next-session focus argument.
 - Output goes to the platform temp directory, and the reply links to the file.
 - Covers session goals, key paths and URLs, critical context, steps taken, artifacts, blockers, and next steps.
 - Compact enough to read in one pass.
-- Keep the Codex `agents/openai.yaml` sidecar: it is the only way to enforce explicit-only invocation on Codex.
 
 ## Log
 
@@ -30,3 +29,4 @@ Let the user end a session and start a fresh one without losing its goals, conte
 - 2026-11-22: Keep `agents/openai.yaml` in the skill: an inert sidecar elsewhere and the only way to enforce explicit-only invocation on Codex. Harness sidecar files are acceptable; harness-specific content is not.
 - 2026-11-22: [agent] Migrated to the `skill-development` standard: README added, Requirements section added from the goals and log. The handoff directory moved from `agent-handoffs` (Windows) and `agent-handoffs-<uid>` (Unix) to the standard `agent-skills\session-handoff` and `agent-skills-<uid>/session-handoff`, with both Unix levels created `0700` and checked, so this skill matches the path convention that `skill-development` cites it for. Older handoffs stay in the old folder.
 - 2026-11-22: [agent] Codex review fixes on the migration: the no-Python fallback verifies the parent directory before creating the child.
+- 2026-12-07: Made model-invocable (user request). Removed `disable-model-invocation` and the Codex `agents/openai.yaml` sidecar (implicit invocation is Codex's default, and the library standard adds no sidecar for default invocation). The description and a "When to start it" scope list say when the model may start it; it still never starts only because a session is long. Added trigger and no-trigger eval cases.

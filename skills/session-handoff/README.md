@@ -4,7 +4,7 @@ Writes one compact Markdown handoff that lets a fresh agent session pick up the 
 
 ## Use
 
-Runs only when you invoke it by name, optionally with a focus for the next session, for example: "Use session-handoff, focus on the Safari export bug."
+Runs when you ask for a handoff or to continue in a new session, or when unfinished work must pass to another session or agent. Add a focus for the next session if you want one, for example: "Write a handoff, focus on the Safari export bug." You can also invoke it by name.
 
 ## Requirements
 

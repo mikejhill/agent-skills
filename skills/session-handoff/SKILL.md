@@ -2,10 +2,10 @@
 name: session-handoff
 description: >-
   Write a handoff document that lets a fresh agent session resume the current
-  session's work, save it in the user's temp directory, and return a link to it.
-  Run only when the user explicitly invokes it.
+  work, saved in the user's temp directory with a link. Use when the user asks
+  for a handoff or to continue in a new session, or when unfinished work must
+  pass to another session or agent that lacks this conversation.
 argument-hint: "[optional focus for the next session]"
-disable-model-invocation: true
 ---
 
 # Session Handoff
@@ -22,9 +22,16 @@ Capture the current session in one compact Markdown document that a new session,
 - Narrowing the document to a next-session focus the user supplies
 - Writing the file to the platform temp directory and reporting its location
 
+**When to start it:**
+
+- The user asks for a handoff, a write-up to resume from, or to continue the work in a new session, with or without naming this skill.
+- The user says they are stopping and will pick the work up later or elsewhere, and work remains.
+- Unfinished work is about to pass to another session or agent that cannot read this conversation.
+
+Do not start it only because the session is long or a context limit is near, when the work is finished, or when the user wants a status report for a person rather than a resume point for an agent.
+
 **Out-of-scope:**
 
-- Auto-triggering. Run this skill only when the user invokes it by name. Never start it because a session is long, a context limit is near, or work is ending.
 - Committing, pushing, uploading, or sharing the document anywhere
 - Persisting facts to long-term memory or instruction files
 - Starting the next session
