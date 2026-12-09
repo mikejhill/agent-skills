@@ -86,6 +86,10 @@ env:
   # Workflow files whose checks the release PR needs. Each must accept
   # workflow_dispatch unless it only runs on pull_request (see below).
   REQUIRED_WORKFLOWS: ci.yml codeql.yml
+  # Identity that opens and merges the release PR: app, pat, or github-token
+  # (see "Checks on the Release PR"). With app or pat, a missing credential
+  # fails the run instead of silently releasing as GITHUB_TOKEN.
+  RELEASE_IDENTITY: app
 
 jobs:
   release-please:
@@ -99,7 +103,7 @@ jobs:
     # releases them only to default-branch runs. No reviewers.
     environment: main
     permissions:
-      actions: write        # fallback only: approve or dispatch the release PR's checks
+      # actions: write      # only with RELEASE_IDENTITY github-token: approve or dispatch the PR's checks
       contents: write
       pull-requests: write
       issues: write         # release labels
@@ -117,6 +121,17 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
           permission-issues: write
+      - name: Require the release identity
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          PAT: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+        run: |
+          case "$RELEASE_IDENTITY" in
+            app) [ -n "$APP_TOKEN" ] || { echo "::error::release App not configured: set RELEASE_APP_CLIENT_ID and RELEASE_APP_PRIVATE_KEY in environment main"; exit 1; } ;;
+            pat) [ -n "$PAT" ] || { echo "::error::RELEASE_PLEASE_TOKEN not configured in environment main"; exit 1; } ;;
+            github-token) ;;
+            *) echo "::error::RELEASE_IDENTITY must be app, pat, or github-token"; exit 1 ;;
+          esac
       - id: release
         uses: googleapis/release-please-action@v5
         with:
@@ -151,16 +166,15 @@ jobs:
             sleep 15
           fi
           { echo "number=$number"; echo "branch=$branch"; } >> "$GITHUB_OUTPUT"
-      # Fallback for GITHUB_TOKEN only: its PR events start no workflows.
+      # RELEASE_IDENTITY github-token only: its PR events start no workflows.
+      # Delete this step (and actions: write) in repositories that use app or pat.
       - name: Run required checks on the release PR
-        if: steps.pr.outputs.number != ''
+        if: steps.pr.outputs.number != '' && env.RELEASE_IDENTITY == 'github-token'
         env:
           GH_TOKEN: ${{ github.token }}
-          BOT_TOKEN: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN }}
           NUMBER: ${{ steps.pr.outputs.number }}
           BRANCH: ${{ steps.pr.outputs.branch }}
         run: |
-          [ -n "$BOT_TOKEN" ] && { echo "PR events from the App or PAT start the checks"; exit 0; }
           repo=$GITHUB_REPOSITORY
           sha=$(gh api "repos/$repo/pulls/$NUMBER" --jq .head.sha)
           for wf in $REQUIRED_WORKFLOWS; do
@@ -318,19 +332,20 @@ jobs:
 
 ## Checks on the Release PR
 
-Events created with `GITHUB_TOKEN` start no workflows, so a release PR opened with it gets no required checks, and a merge made with it does not start the release run. The workflow picks the first identity configured:
+Events created with `GITHUB_TOKEN` start no workflows, so a release PR opened with it gets no required checks, and a merge made with it does not start the release run. `RELEASE_IDENTITY` declares the identity the repository relies on; Release Please uses the first credential configured:
 
 | Identity | Setup | Result |
 | --- | --- | --- |
 | GitHub App token (default for the user's own repositories) | Repository variable `RELEASE_APP_CLIENT_ID` and secret `RELEASE_APP_PRIVATE_KEY` in environment `main`, for the user's App installed on this repository (Contents, Pull requests, Issues: read/write). One App serves only repositories with the same trusted maintainers: its key can mint tokens for every repository in the installation | Normal PR events: every check starts at once, including PR-title and code-scanning gates. Can arm auto-merge. The only identity that can bypass a tag creation rule |
 | Fine-grained PAT (default for other owners) | `RELEASE_PLEASE_TOKEN` secret in environment `main`, scoped to this repository | Normal PR events and auto-merge; expires, so record the expiry |
-| `GITHUB_TOKEN` (fallback) | Nothing | The step above approves held runs, which keep their PR payload and report every check, or else dispatches each required workflow on the PR branch. Dispatched runs cannot produce checks that need the PR payload (PR title, mutation-floor guard) or satisfy code-scanning protection. Slower, needs `actions: write` and `workflow_dispatch` on those workflows, no auto-merge |
+| `GITHUB_TOKEN` (only with `RELEASE_IDENTITY: github-token`) | Nothing; uncomment `actions: write` | The step above approves held runs, which keep their PR payload and report every check, or else dispatches each required workflow on the PR branch. Dispatched runs cannot produce checks that need the PR payload (PR title, mutation-floor guard) or satisfy code-scanning protection. Slower, needs `actions: write` and `workflow_dispatch` on those workflows, no auto-merge |
 
 - Keep the key or PAT in an environment named `main` whose deployment branches are limited to the default branch, never as a repository secret: repository secrets reach workflows pushed to any branch. Every job that uses them declares `environment: main`; publish jobs keep their registry environment, since a job has one. The client ID stays a repository variable, so a job missing the environment fails at the token step instead of silently falling back. Each run records a deployment to `main`, which is expected. Recovery runs dispatched from a tag skip this job, so the branch policy does not block them.
-- Installing the App and storing its key are credential changes for the user. Set up the workflow first and report the missing App. The fallback keeps releases moving when the held runs can be approved, or when every required check accepts `workflow_dispatch`. Otherwise a check that needs the PR payload or code-scanning protection blocks the release PR until the App or a PAT exists.
+- **Fail fast.** With `app` or `pat`, the "Require the release identity" step fails the run when the credential is missing (variable unset, secret absent, job outside the environment), so a broken setup shows as a red Release run instead of a release PR that never gets its checks. Drop the fallback step and `actions: write` from such repositories. Choose `github-token` only for a repository that deliberately runs without a release credential.
+- Installing the App and storing its key are credential changes for the user. Set up the workflow first and report the missing App. Until it exists, either let the Release run fail (nothing releases) or set `github-token` temporarily, which keeps releases moving when the held runs can be approved, or when every required check accepts `workflow_dispatch`. Otherwise a check that needs the PR payload or code-scanning protection blocks the release PR until the App or a PAT exists. Switch back to `app` or `pat` once the credential is stored.
 - List every required workflow in `REQUIRED_WORKFLOWS`. The approve endpoint is meant for fork PRs and may be refused for a same-repository PR; the step then dispatches.
 - After the run, confirm on the release PR that every required check reported. Missing checks block the merge; report them rather than bypassing.
-- The repository must also allow Actions to create pull requests (*Settings → Actions → General → Workflow permissions*) for the fallback. That setting belongs to repository setup; verify it and report it when missing.
+- With `github-token`, the repository must also allow Actions to create pull requests (*Settings → Actions → General → Workflow permissions*). That setting belongs to repository setup; verify it and report it when missing.
 
 ## Release Latency
 

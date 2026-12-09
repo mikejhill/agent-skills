@@ -75,7 +75,7 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
        runs-on: ubuntu-latest
        environment: main   # releases the App key or PAT only on the default branch
        permissions:
-         actions: write   # only for the fallback that starts the PR's checks
+         # actions: write   # only for the GITHUB_TOKEN fallback that starts the PR's checks
          contents: write
          pull-requests: write
          issues: write
@@ -158,9 +158,11 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
 
    The PAT acts as the user and expires; renew it before the recorded date. Never use a classic PAT with `repo` scope.
 
-   Creating or installing an App, adding a repository to it, and storing a key or token are credential changes: ask the user to do them, name the exact pages and commands, and continue with the fallback until they are done.
+   Creating or installing an App, adding a repository to it, and storing a key or token are credential changes: ask the user to do them, name the exact pages and commands, and set up everything else meanwhile.
 
-   **Fallback while credentials are missing.** The release workflow starts the checks itself: it approves the release PR's held runs, or dispatches CI and CodeQL on the PR branch (`actions: write` on that job, `workflow_dispatch` on those workflows). That is slower and cannot auto-merge. Approved held runs keep their PR payload and report every check; dispatched runs cannot produce checks that need it (PR title, a mutation-floor guard) or satisfy code-scanning merge protection. When approval is refused and such a check is required, the release PR stays blocked until the credentials exist, so report it as blocked.
+   **Fail fast once an identity is chosen.** A repository that uses the App or a PAT declares it in the release workflow (for example `RELEASE_IDENTITY: app`) and fails the release run when the credential is missing, rather than silently opening the release PR as `GITHUB_TOKEN`. Remove the fallback step and `actions: write` there.
+
+   **Fallback, only when chosen.** Use it for a repository that deliberately has no release credential, or temporarily while the user stores one. The release workflow starts the checks itself: it approves the release PR's held runs, or dispatches CI and CodeQL on the PR branch (`actions: write` on that job, `workflow_dispatch` on those workflows). That is slower and cannot auto-merge. Approved held runs keep their PR payload and report every check; dispatched runs cannot produce checks that need it (PR title, a mutation-floor guard) or satisfy code-scanning merge protection. When approval is refused and such a check is required, the release PR stays blocked until the credentials exist, so report it as blocked.
 5. **The `main` environment.** Repository secrets reach any workflow pushed to any branch. Keep the App key or PAT in an environment named `main` whose only deployment policy is the repository's default branch, so only jobs running on it can read the secret. The environment keeps the name `main` whatever the default branch is called.
 
    ```bash
@@ -188,7 +190,7 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
 
    - Add no required reviewers or wait timer: the environment scopes secrets, it is not an approval gate.
    - Every job that mints the App token or reads the PAT declares `environment: main`. A job has one environment, so registry publish jobs keep their own (`pypi`, `crates-io`).
-   - Keep `RELEASE_APP_CLIENT_ID` a repository variable. A job that forgets the environment then fails at the token step instead of silently using the fallback.
+   - Keep `RELEASE_APP_CLIENT_ID` a repository variable. A job that forgets the environment then fails at the token step, and the identity check fails a run where the variable is missing.
    - Each run of such a job records a deployment to `main`; that is expected.
    - Private repositories may need a paid plan for environment secrets. If the environment is unavailable, offer an upgrade or the `GITHUB_TOKEN` fallback. Never store a shared App key as a repository secret: workflows on any branch could read it, and it mints tokens for every repository in the installation. A repository secret is acceptable only for a credential that cannot act outside this repository, such as a repository-scoped PAT, and only if the user accepts it explicitly.
 6. **Verify.** Use a qualifying push to the default branch (Release Please runs only there, so a manual dispatch proves nothing). Confirm the token step succeeded, and that the release PR's newest head revision was pushed by the chosen identity (the App's `<app-slug>[bot]` account, or the PAT's user) and its required checks report without approval or dispatch. PR authorship proves the identity only when this run created the PR; updating an existing PR keeps its original author. A saved setting is not proof.
