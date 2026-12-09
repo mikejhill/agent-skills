@@ -13,8 +13,14 @@ Make every project start from a written philosophy and give users a modern, clea
 - "Philosophy: Start with this. Ensure that a robust and foundational philosophy is established for this project before proceeding."
 - "Design: Embed a design and UX methodology into our philosophy. Ensure that a modern, clean, consistent, and efficient experience is offered to the user."
 - "Design methodology: Modern, clean, consistent, efficient."
+- "Make sure that proper capitalization is used in all cases, including UI elements. Many of these should use Title Case. Some should not."
+  - Title Case for labels, titles, buttons, headers, and status values; sentence case for sentences; data and identifiers as typed; machine output unchanged.
+  - Acronyms uppercase and official product casing, from the user's example: `ok`, `windows`, `powershell 5.1`, `broker: ready (optional; ... adds it)` -> `OK`, `Windows`, `PowerShell 5.1`, `Broker: Ready (optional; run ... to install)`.
+  - Rules apply wherever the string is defined. Requiring one strings module was rejected: many frameworks declare labels inline (key bindings, table definitions, CLI help, templates).
+  - Verification is reading rendered output in review. An automated casing checker was rejected: it cannot tell labels from sentences or data, and would be over-trusted.
 - Applies to GUIs, CLIs, and services alike. Code structure, branding assets, and test mechanics are out of scope.
 
 ## Log
 
 - 2026-11-28: Created from the owner's project prompts and the philosophy and UX contract documents in recent projects.
+- 2026-12-09: [agent] Added Interface Text casing rules after agents shipped lowercase CLI and UI labels in a project built with this skill.

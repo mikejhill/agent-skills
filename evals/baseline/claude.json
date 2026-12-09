@@ -3,7 +3,7 @@
   "models": {
     "claude-sonnet-5-5": {
       "cli_version": "2.1.337",
-      "updated": "2026-12-06",
+      "updated": "2026-12-08",
       "cases": {
         "git-history/commit-staged": {
           "full": {
@@ -168,6 +168,39 @@
             "runs": 3,
             "delta": 0.0,
             "tokens_without": 176198
+          }
+        },
+        "product-design/cli-doctor-labels": {
+          "full": {
+            "score": 0.833,
+            "fired_rate": 1.0,
+            "tokens": 117690,
+            "uncached": 19063,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 88188
+          }
+        },
+        "product-design/review-cli-labels": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 39155,
+            "uncached": 16496,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 18693
+          }
+        },
+        "product-design/variable-rename": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 58149,
+            "uncached": 15466,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 57763
           }
         },
         "project-setup/codeowners-review-noise": {

@@ -3,7 +3,7 @@
   "models": {
     "gpt-6.2-astra": {
       "cli_version": "0.173.0",
-      "updated": "2026-12-07",
+      "updated": "2026-12-08",
       "cases": {
         "git-history/commit-staged": {
           "full": {
@@ -168,6 +168,39 @@
             "runs": 3,
             "delta": 0.0,
             "tokens_without": 73122
+          }
+        },
+        "product-design/cli-doctor-labels": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 160748,
+            "uncached": 6872,
+            "runs": 3,
+            "delta": 0.5,
+            "tokens_without": 109699
+          }
+        },
+        "product-design/review-cli-labels": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 35584,
+            "uncached": 4567,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 16969
+          }
+        },
+        "product-design/variable-rename": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 87094,
+            "uncached": 3734,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 86387
           }
         },
         "project-setup/codeowners-review-noise": {
