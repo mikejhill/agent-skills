@@ -84,11 +84,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 84990,
-            "uncached": 15949,
+            "tokens": 97717,
+            "uncached": 13836,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 39537
+            "tokens_without": 39620
           }
         },
         "github-actions/release-app-token": {
@@ -106,11 +106,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 107718,
-            "uncached": 20400,
+            "tokens": 98972,
+            "uncached": 23018,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 70836
+            "tokens_without": 67347
           }
         },
         "gitignore-standards/dockerignore": {
