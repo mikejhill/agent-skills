@@ -218,6 +218,7 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
     per_case = {c.id: {"with": [], "without": []} for c in applicable}
     leak_checks = []
     problems = []  # isolation leaks or unverified isolation; any one skips the harness's baseline update
+    verified = set()  # skills with a clean, completed without-skill run
 
     def job(t, harness=harness):
         case, arm, i, canary = t
@@ -236,10 +237,16 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
             else:
                 per_case[cid][arm].append(rec)
             if rec.get("isolation"):
-                problems.append({"case": cid, "error": rec["isolation"]})
-            elif canary and rec.get("error"):
-                # The check did not complete (rate limit, timeout), so isolation is unverified.
-                problems.append({"case": cid, "error": f"isolation check did not complete: {rec['error']}"})
+                problems.append({"case": cid, "kind": "leak", "error": rec["isolation"]})
+            elif arm == "without" and not rec.get("error") and not rec.get("note"):
+                verified.add(cid.split("/", 1)[0])
+    if full:
+        # Isolation counts as checked only when a without-skill run for that skill finished cleanly
+        # (not skipped, errored, or timed out).
+        for skill in dict.fromkeys(c.skill for c in applicable):
+            if skill not in verified and not any(p["case"].split("/", 1)[0] == skill for p in problems):
+                problems.append({"case": skill, "kind": "unverified",
+                                 "error": "no without-skill run for this skill finished cleanly"})
     for prob in problems:
         print(f"warning: {hname} {prob['case']}: {prob['error']}", file=sys.stderr)
     if problems:

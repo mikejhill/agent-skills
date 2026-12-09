@@ -144,7 +144,33 @@ def test_incomplete_leak_check_blocks_baseline(tmp_path, monkeypatch):
     code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
                      "--tier", "full", "--runs", "1", "--update-baseline", "--out", str(out)])
     assert not written and code == 2
-    assert "did not complete" in (out / "summary.md").read_text()
+    summary = (out / "summary.md").read_text()
+    assert "isolation not verified" in summary and "rate limit" not in summary
+
+
+def test_timed_out_or_skipped_without_runs_do_not_verify_isolation(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Stalls(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            if not skill_dir:
+                if case.kind == "outcome":
+                    r.error = "git_write case needs --allow-unsandboxed"
+                else:
+                    r.note = "timed out after 240s"
+            return r
+
+    written = []
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Stalls())
+    monkeypatch.setattr(run.results, "update_baseline", lambda *a, **k: written.append(a) or 0)
+    for case in ("*new-python-project", "*python-layout"):
+        out = tmp_path / case.strip("*")
+        run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", case,
+                  "--tier", "full", "--runs", "1", "--update-baseline", "--out", str(out)])
+        report = json.loads((out / "results.json").read_text())
+        assert report["harnesses"][0]["isolation_problems"][0]["kind"] == "unverified"
+    assert not written
 
 
 def test_each_skill_gets_its_own_leak_check(tmp_path, monkeypatch):

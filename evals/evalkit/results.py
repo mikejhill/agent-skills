@@ -201,8 +201,10 @@ def summary_markdown(report: dict) -> str:
                 f"{_fmt(c['tokens_without'])} | {_fmt(c['token_delta_pct'], pct=True)} | {result} |"
             )
         for prob in h.get("isolation_problems") or []:
+            # Fixed wording only: the raw diagnostic (paths, CLI stderr) stays in results.json.
+            what = "skill leaked into a without-skill run" if prob.get("kind") == "leak" else "isolation not verified"
             lines.append("")
-            lines.append(f"**Isolation check FAILED** ({prob['case']}): {prob['error']}. "
+            lines.append(f"**Isolation check FAILED** ({prob['case']}): {what}. "
                          "Treat this harness's results as invalid; --update-baseline skips it.")
         lines.append("")
     lines.append(
