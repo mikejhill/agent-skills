@@ -74,7 +74,7 @@ Grader types (frontmatter `type`; optional `weight`, and `arm: both` or `with-on
 | `tool_used` | `tool`, `input_match`, `min`, `max` | The tool was called between `min` (default 1) and `max` times with input matching the regex. `tool: Skill` checks that a skill loaded (Codex: its `SKILL.md` was read) |
 | `regex` | `pattern`, `flags`, `match`, `target` | Pattern found in `last_message` (default), `trace`, `files`, or `{source: file, path: x}`. `match: not_contains` or `count:N` |
 | `file_exists` | `path`, `exists` | A file created during the run matches the glob |
-| `command` | `run`, `timeout_seconds` | The shell command exits 0 in the workdir. Placeholders: `{python}`, `{case_dir}`, `{repo}` |
+| `command` | `run`, `timeout_seconds` | The shell command exits 0 in the workdir. Placeholders: `{python}`, `{case_dir}`, `{repo}`. The runner needs only the standard library; a grader script that imports more (the workflow graders need PyYAML: `python -m pip install pyyaml`) says so and exits 2 when it is missing. Graders must read the agent's output, never execute it |
 | `llm` | `focus` | A judge votes PASS on the rubric (the file body) in 2 of 3 votes. Full tier only; no majority makes the run an error. For an `.html` file focus, scripts and styles are stripped first |
 
 Rules the CI checks enforce:

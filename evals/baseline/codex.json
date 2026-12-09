@@ -2,8 +2,8 @@
   "schema": 2,
   "models": {
     "gpt-6.2-astra": {
-      "cli_version": "0.173.0",
-      "updated": "2026-12-08",
+      "cli_version": "0.175.0",
+      "updated": "2026-12-09",
       "cases": {
         "git-history/commit-staged": {
           "full": {
@@ -86,11 +86,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 203648,
-            "uncached": 22319,
+            "tokens": 293128,
+            "uncached": 19700,
             "runs": 3,
             "delta": 0.0,
-            "tokens_without": 102462
+            "tokens_without": 126146
           }
         },
         "gitignore-standards/dockerignore": {
@@ -207,44 +207,40 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 113137,
-            "uncached": 11543,
+            "tokens": 116206,
+            "uncached": 24558,
             "runs": 3,
             "delta": 0.0,
-            "tokens_without": 87101
+            "tokens_without": 89393
           }
         },
         "project-setup/org-repo-identity": {
           "full": {
-            "score": 1.0,
+            "score": 0.917,
             "fired_rate": 1.0,
-            "tokens": 115448,
-            "uncached": 11926,
+            "tokens": 202262,
+            "uncached": 13750,
             "runs": 3,
-            "delta": 1.0,
-            "tokens_without": 120070
+            "delta": 0.917,
+            "tokens_without": 102984
           }
         },
         "project-setup/regex-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 17017,
-            "uncached": 2951,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 16920
+            "tokens": 17652,
+            "uncached": 3722,
+            "runs": 3
           }
         },
         "project-setup/release-checks-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 94531,
-            "uncached": 18388,
-            "runs": 3,
-            "delta": 1.0,
-            "tokens_without": 72378
+            "tokens": 75855,
+            "uncached": 19872,
+            "runs": 3
           }
         },
         "session-handoff/another-agent-continues": {

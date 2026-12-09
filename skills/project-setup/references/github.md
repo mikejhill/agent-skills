@@ -74,14 +74,16 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
      release-please:
        runs-on: ubuntu-latest
        environment: main   # releases the App key or PAT only on the default branch
+       env:
+         RELEASE_IDENTITY: app   # or pat (step 4); github-token only for the fallback
        permissions:
-         actions: write   # only for the fallback that starts the PR's checks
+         # actions: write   # only for the GITHUB_TOKEN fallback that starts the PR's checks
          contents: write
          pull-requests: write
          issues: write
        steps:
          - id: app-token
-           if: vars.RELEASE_APP_CLIENT_ID != ''
+           if: env.RELEASE_IDENTITY == 'app'
            uses: actions/create-github-app-token@v3
            with:
              client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
@@ -89,6 +91,18 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
              permission-contents: write
              permission-pull-requests: write
              permission-issues: write
+         # Fail the run unless exactly the declared credential is available.
+         - name: Require the release identity
+           env:
+             APP_TOKEN: ${{ steps.app-token.outputs.token }}
+             PAT: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+           run: |
+             case "$RELEASE_IDENTITY" in
+               app) test -n "$APP_TOKEN" ;;
+               pat) test -n "$PAT" ;;
+               github-token) test -z "$PAT" ;;
+               *) false ;;
+             esac
          - uses: googleapis/release-please-action@v5
            with:
              token: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN || github.token }}
@@ -136,7 +150,8 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
    1. The user adds it to the installation (*Settings → Applications → Installed GitHub Apps → Configure*).
    2. The agent creates and verifies the `main` environment (step 5).
    3. The user streams the key from the password manager's CLI straight into the secret, never through a file: `<password-manager read command> | gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO"` (for example `op read "op://<vault>/<item>/private key"`).
-   4. The agent confirms `gh secret list --env main -R "$OWNER/$REPO"` lists the key, then sets the variable last (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the recorded client ID, never a placeholder. Workflows select the App as soon as the variable exists, so setting it earlier makes release runs fail at the token step instead of falling back.
+   4. The agent confirms `gh secret list --env main -R "$OWNER/$REPO"` lists the key, then sets the variable last (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the recorded client ID, never a placeholder.
+   5. Switch the release workflow to `RELEASE_IDENTITY: app` in a PR, if it was on the temporary `github-token` fallback. Storing the credentials does not change the identity by itself; from then on, a missing variable or key fails the release run.
 
    App rules:
 
@@ -155,12 +170,15 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
    4. Set an expiry, and record it in the repository, for example in `docs/releasing.md`.
    5. If the organization requires approval for fine-grained tokens, wait until the token shows as approved and active: a pending token is selected over `GITHUB_TOKEN` and then fails to write.
    6. After the `main` environment is verified (step 5), store it as an environment secret: `gh secret set RELEASE_PLEASE_TOKEN --env main -R "$OWNER/$REPO"`.
+   7. Set `RELEASE_IDENTITY: pat` in the release workflow (a PR), replacing any temporary `github-token`.
 
    The PAT acts as the user and expires; renew it before the recorded date. Never use a classic PAT with `repo` scope.
 
-   Creating or installing an App, adding a repository to it, and storing a key or token are credential changes: ask the user to do them, name the exact pages and commands, and continue with the fallback until they are done.
+   Creating or installing an App, adding a repository to it, and storing a key or token are credential changes: ask the user to do them, name the exact pages and commands, and set up everything else meanwhile.
 
-   **Fallback while credentials are missing.** The release workflow starts the checks itself: it approves the release PR's held runs, or dispatches CI and CodeQL on the PR branch (`actions: write` on that job, `workflow_dispatch` on those workflows). That is slower and cannot auto-merge. Approved held runs keep their PR payload and report every check; dispatched runs cannot produce checks that need it (PR title, a mutation-floor guard) or satisfy code-scanning merge protection. When approval is refused and such a check is required, the release PR stays blocked until the credentials exist, so report it as blocked.
+   **Fail fast once an identity is chosen.** A repository that uses the App or a PAT declares it in the release workflow (for example `RELEASE_IDENTITY: app`) and fails the release run when the credential is missing, rather than silently opening the release PR as `GITHUB_TOKEN`. Remove the fallback step and `actions: write` there.
+
+   **Fallback, only when chosen.** Use it for a repository that deliberately has no release credential, or temporarily while the user stores one. The release workflow starts the checks itself: it approves the release PR's held runs, or dispatches CI and CodeQL on the PR branch (`actions: write` on that job, `workflow_dispatch` on those workflows). That is slower and cannot auto-merge. Approved held runs keep their PR payload and report every check; dispatched runs cannot produce checks that need it (PR title, a mutation-floor guard) or satisfy code-scanning merge protection. When approval is refused and such a check is required, the release PR stays blocked until the credentials exist, so report it as blocked.
 5. **The `main` environment.** Repository secrets reach any workflow pushed to any branch. Keep the App key or PAT in an environment named `main` whose only deployment policy is the repository's default branch, so only jobs running on it can read the secret. The environment keeps the name `main` whatever the default branch is called.
 
    ```bash
@@ -188,7 +206,7 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
 
    - Add no required reviewers or wait timer: the environment scopes secrets, it is not an approval gate.
    - Every job that mints the App token or reads the PAT declares `environment: main`. A job has one environment, so registry publish jobs keep their own (`pypi`, `crates-io`).
-   - Keep `RELEASE_APP_CLIENT_ID` a repository variable. A job that forgets the environment then fails at the token step instead of silently using the fallback.
+   - Keep `RELEASE_APP_CLIENT_ID` a repository variable. A job that forgets the environment then fails at the token step, and the identity check fails a run where the variable is missing.
    - Each run of such a job records a deployment to `main`; that is expected.
    - Private repositories may need a paid plan for environment secrets. If the environment is unavailable, offer an upgrade or the `GITHUB_TOKEN` fallback. Never store a shared App key as a repository secret: workflows on any branch could read it, and it mints tokens for every repository in the installation. A repository secret is acceptable only for a credential that cannot act outside this repository, such as a repository-scoped PAT, and only if the user accepts it explicitly.
 6. **Verify.** Use a qualifying push to the default branch (Release Please runs only there, so a manual dispatch proves nothing). Confirm the token step succeeded, and that the release PR's newest head revision was pushed by the chosen identity (the App's `<app-slug>[bot]` account, or the PAT's user) and its required checks report without approval or dispatch. PR authorship proves the identity only when this run created the PR; updating an existing PR keeps its original author. A saved setting is not proof.
