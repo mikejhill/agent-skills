@@ -1,9 +1,8 @@
-"""Model-free tests of the fail-fast graders (runs in CI)."""
+"""Model-free tests of the static fail-fast graders (runs in CI)."""
 
 from __future__ import annotations
 
 import re
-import shutil
 import subprocess
 import sys
 import textwrap
@@ -15,8 +14,6 @@ EVALS = Path(__file__).resolve().parents[1]
 REPO = EVALS.parent
 APP = EVALS / "skills/github-actions/release-app-token/check_failfast.py"
 PAT = EVALS / "skills/project-setup/org-repo-identity/check_failfast.py"
-
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 
 MINT = """
       - id: app-token
@@ -34,9 +31,12 @@ RELEASE = """
 """
 
 
-def workflow(*steps, env=""):
-    body = "".join(steps) + RELEASE
-    return f"name: Release\non:\n  push:\nenv:\n  RELEASE_IDENTITY: app\n{env}jobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:{body}"
+def workflow(*steps, job_env="", release=RELEASE):
+    body = "".join(steps) + release
+    return (
+        "name: Release\non:\n  push:\nenv:\n  RELEASE_IDENTITY: app\njobs:\n  release:\n"
+        f"    runs-on: ubuntu-latest\n{job_env}    steps:{body}"
+    )
 
 
 def guard(script, var="APP_TOKEN", value="${{ steps.app-token.outputs.token }}"):
@@ -65,6 +65,20 @@ CASES = [
     ("mint gated on declared identity", workflow(MINT.format(cond="if: env.RELEASE_IDENTITY == 'app'")), True),
     ("unconditional mint, errors ignored", workflow(MINT.format(cond="continue-on-error: true")), False),
     ("conditional mint, no guard", workflow(MINT.format(cond="if: vars.RELEASE_APP_CLIENT_ID != ''")), False),
+    ("guard before mint", workflow(guard('test -n "$APP_TOKEN"'), MINT.format(cond="if: vars.RELEASE_APP_CLIENT_ID != ''")), False),
+    (
+        "guard accepts App token or PAT",
+        workflow(
+            MINT.format(cond="if: vars.RELEASE_APP_CLIENT_ID != ''"),
+            guard('test -n "$T"', var="T", value="${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN }}"),
+        ),
+        False,
+    ),
+    (
+        "release runs after failure",
+        workflow(MINT.format(cond="name: Mint"), release=RELEASE.replace("- id: release", "- id: release\n        if: always()")),
+        False,
+    ),
 ]
 
 
@@ -79,6 +93,22 @@ def test_pat_grader(tmp_path):
     assert not grade(tmp_path, workflow(), PAT, "pat")
 
 
+def test_pat_grader_job_level_binding(tmp_path):
+    job_env = "    env:\n      PAT: ${{ secrets.RELEASE_PLEASE_TOKEN }}\n"
+    step = """
+      - name: Guard
+        run: test -n "$PAT"
+"""
+    assert grade(tmp_path, workflow(step, job_env=job_env), PAT, "pat")
+
+
+def test_grader_executes_nothing(tmp_path):
+    marker = tmp_path / "ran"
+    text = workflow(MINT.format(cond="if: vars.RELEASE_APP_CLIENT_ID != ''"), guard(f'touch "{marker}"; test -n "$APP_TOKEN"'))
+    grade(tmp_path, text)
+    assert not marker.exists()
+
+
 def test_graders_are_identical():
     assert APP.read_bytes() == PAT.read_bytes()
 
@@ -86,4 +116,11 @@ def test_graders_are_identical():
 def test_canonical_template_fails_fast(tmp_path):
     doc = (REPO / "skills/github-actions/references/release-automation.md").read_text(encoding="utf-8")
     block = re.search(r"```yaml\n(name: Release\n.*?)```", doc, re.S).group(1)
+    assert grade(tmp_path, block)
+
+
+def test_canonical_guard_alone_fails_fast(tmp_path):
+    doc = (REPO / "skills/github-actions/references/release-automation.md").read_text(encoding="utf-8")
+    block = re.search(r"```yaml\n(name: Release\n.*?)```", doc, re.S).group(1)
+    block = block.replace("if: env.RELEASE_IDENTITY == 'app'", "if: vars.RELEASE_APP_CLIENT_ID != ''", 1)
     assert grade(tmp_path, block)

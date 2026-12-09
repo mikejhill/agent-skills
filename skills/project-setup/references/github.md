@@ -150,7 +150,8 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
    1. The user adds it to the installation (*Settings → Applications → Installed GitHub Apps → Configure*).
    2. The agent creates and verifies the `main` environment (step 5).
    3. The user streams the key from the password manager's CLI straight into the secret, never through a file: `<password-manager read command> | gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO"` (for example `op read "op://<vault>/<item>/private key"`).
-   4. The agent confirms `gh secret list --env main -R "$OWNER/$REPO"` lists the key, then sets the variable last (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the recorded client ID, never a placeholder. Workflows select the App as soon as the variable exists, so setting it earlier makes release runs fail at the token step instead of falling back.
+   4. The agent confirms `gh secret list --env main -R "$OWNER/$REPO"` lists the key, then sets the variable last (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the recorded client ID, never a placeholder.
+   5. Switch the release workflow to `RELEASE_IDENTITY: app` in a PR, if it was on the temporary `github-token` fallback. Storing the credentials does not change the identity by itself; from then on, a missing variable or key fails the release run.
 
    App rules:
 
@@ -169,6 +170,7 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
    4. Set an expiry, and record it in the repository, for example in `docs/releasing.md`.
    5. If the organization requires approval for fine-grained tokens, wait until the token shows as approved and active: a pending token is selected over `GITHUB_TOKEN` and then fails to write.
    6. After the `main` environment is verified (step 5), store it as an environment secret: `gh secret set RELEASE_PLEASE_TOKEN --env main -R "$OWNER/$REPO"`.
+   7. Set `RELEASE_IDENTITY: pat` in the release workflow (a PR), replacing any temporary `github-token`.
 
    The PAT acts as the user and expires; renew it before the recorded date. Never use a classic PAT with `repo` scope.
 
