@@ -3,7 +3,7 @@
   "models": {
     "claude-sonnet-5-5": {
       "cli_version": "2.1.337",
-      "updated": "2026-12-08",
+      "updated": "2026-12-09",
       "cases": {
         "git-history/commit-staged": {
           "full": {
@@ -64,11 +64,9 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 58271,
-            "uncached": 15208,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 57977
+            "tokens": 58619,
+            "uncached": 15320,
+            "runs": 3
           }
         },
         "github-actions/pytest-workflow-trigger": {
@@ -86,11 +84,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 121326,
-            "uncached": 35005,
+            "tokens": 120430,
+            "uncached": 21893,
             "runs": 3,
             "delta": 0.0,
-            "tokens_without": 59746
+            "tokens_without": 59964
           }
         },
         "gitignore-standards/dockerignore": {
@@ -229,22 +227,18 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 18704,
-            "uncached": 14423,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 18700
+            "tokens": 18935,
+            "uncached": 14616,
+            "runs": 3
           }
         },
         "project-setup/release-checks-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 71744,
-            "uncached": 26780,
-            "runs": 3,
-            "delta": 1.0,
-            "tokens_without": 78555
+            "tokens": 73139,
+            "uncached": 27506,
+            "runs": 3
           }
         },
         "session-handoff/another-agent-continues": {
