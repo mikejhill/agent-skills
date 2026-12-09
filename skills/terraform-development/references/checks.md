@@ -1,0 +1,62 @@
+# Checks
+
+Every check fails the run on any finding. Run them locally through pre-commit and again in CI from a clean checkout. Fix the code. Never lower a severity, disable a rule globally, or widen a skip list to get green.
+
+Versions below were current on 2026-12-09; pin them and update them in their own change.
+
+## Tools
+
+| Stage | Tool | Command | Fails on |
+| --- | --- | --- | --- |
+| Format | `terraform fmt` | `terraform fmt -check -recursive -diff` | Any file fmt would change, including `.tfvars` and `.tftest.hcl` |
+| Validate | `terraform validate` | `terraform init -backend=false -input=false` then `terraform validate` in each module, example, and root | Syntax, types, references, provider schema |
+| Lint | TFLint 0.66 with `tflint-ruleset-terraform` 0.17 (`preset = "all"`) and the provider ruleset | `tflint --init` then `tflint --recursive --config "$(pwd)/.tflint.hcl" --minimum-failure-severity=notice` | Every rule, including unused declarations, undocumented or untyped variables and outputs, unpinned modules, standard module structure, naming, invalid provider values |
+| Custom rules | `check_terraform.py` from this skill, copied into the repo | `python3 tools/check_terraform.py --recursive --shared <module>... .` | `depends_on` necessity, type in names, `count` over collections, create toggles, providers or backends in shared modules |
+| Security | Trivy 0.77 | `trivy config --exit-code 1 --severity LOW,MEDIUM,HIGH,CRITICAL .` | Misconfigurations (tfsec's checks now live here) |
+| Security and compliance | Checkov 3.4 | `checkov -d . --framework terraform --quiet --compact` | Failed policies, including graph checks across resources |
+| Docs | terraform-docs 0.25 | `terraform-docs --output-check .` in each module (config from `.terraform-docs.yml`) | README inputs and outputs out of date |
+| Tests | `terraform test` | `terraform test` in each shared module | Any failed `run` or assertion |
+| Lock files | `terraform providers lock` | `terraform providers lock -platform=...` then `git diff --exit-code .terraform.lock.hcl` in roots | Missing platform hashes or uncommitted changes |
+
+OpenTofu: `tofu fmt`, `tofu validate`, `tofu test`, and `tofu providers lock` take the same flags. TFLint, Trivy, Checkov, and terraform-docs read OpenTofu code too.
+
+## Configuration
+
+- [assets/tflint.hcl](../assets/tflint.hcl): copy to `.tflint.hcl` at the repository root. Keep only the provider plugins in use. `deep_check = true` on the AWS plugin catches invalid IDs and AMIs but needs read credentials; enable it in CI jobs that have them.
+- [assets/pre-commit-config.yaml](../assets/pre-commit-config.yaml): copy to `.pre-commit-config.yaml`. Edit the `--shared` list of the custom hook to name every shared module folder.
+- [assets/terraform-docs.yml](../assets/terraform-docs.yml): copy to `.terraform-docs.yml` in each module; the README needs `<!-- BEGIN_TF_DOCS -->` and `<!-- END_TF_DOCS -->` markers.
+- Add `.terraform/`, `*.tfstate*`, `*.tfplan`, and `crash.log` to `.gitignore`; commit `.terraform.lock.hcl` in roots only.
+
+## Shared modules: extra strictness
+
+- Run the custom checker with `--shared <module>` so the create-toggle and no-provider rules apply.
+- TFLint `terraform_standard_module_structure`, `terraform_documented_variables`, `terraform_documented_outputs`, and `terraform_unused_required_providers` must pass (all on under `preset = "all"`).
+- Run `validate` and TFLint in every `examples/*` folder; they are the module's public contract.
+- `terraform test` must include the required tests in [testing.md](testing.md); a module without `tests/` fails review.
+- A module release must not lower `required_version` or provider floors below what the code uses: `terraform validate` with the floor versions installed proves it.
+
+## Suppressing one finding
+
+Only at the exact block or line, always with a reason, and reviewed like code:
+
+| Tool | Syntax |
+| --- | --- |
+| TFLint | `# tflint-ignore: <rule_name> # <reason>` on the line above |
+| Trivy | `#trivy:ignore:<check-id>` on the line above, with a reason in the same comment block |
+| Checkov | `#checkov:skip=<CKV_ID>:<reason>` inside the resource block |
+| Custom checker | `# tfcheck:ignore=<rule> <reason>` on the line above the block or attribute |
+
+Never use a repository-wide skip list for a finding that is fixable in code. Organization-wide policy exceptions go in the tool's config file with a comment naming who accepted them.
+
+## CI order
+
+Run cheap, deterministic stages first and stop at the first failure:
+
+1. Format, then custom checker (no init needed).
+2. `init -backend=false`, validate, TFLint.
+3. Trivy, Checkov.
+4. terraform-docs check.
+5. Unit tests (mocks).
+6. For roots: `plan -out` with real credentials and a read-only role, plan uploaded for review; `apply` of that plan file only after approval on the protected branch.
+
+`pre-commit run --all-files` covers stages 1 to 4 locally and in CI. Run tests and plans as separate CI steps.

@@ -1,0 +1,19 @@
+# Copy to each module folder as .terraform-docs.yml. Check with: terraform-docs --output-check .
+formatter: markdown table
+
+output:
+  file: README.md
+  mode: inject
+
+sort:
+  enabled: true
+  by: required
+
+settings:
+  anchor: false
+  default: true
+  hide-empty: true
+  lockfile: false
+  required: true
+  sensitive: true
+  type: true
