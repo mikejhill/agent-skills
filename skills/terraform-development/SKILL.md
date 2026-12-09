@@ -41,7 +41,7 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 - `count` only for a bool toggle. Use `for_each` over a map or set with stable keys for anything plural; never `count = length(...)`.
 - `depends_on` only for a dependency Terraform cannot see, with a `#` comment saying what it is. Never on a `module` block. Pass the value instead, so the reference creates the edge.
 - Rename or move an address only with a `moved` block; adopt with `import` blocks and drop with `removed` blocks, never with `terraform state` commands in normal work.
-- Secrets never go in variable defaults, `.tfvars`, outputs, or state: use ephemeral resources, write-only (`*_wo`) arguments, or runtime lookups. `sensitive = true` hides display only.
+- Secrets never go in variable defaults, `.tfvars`, outputs, or state: read them with ephemeral resources or ephemeral variables and pass them to write-only (`*_wo`) arguments. An ordinary data source read lands in state. `sensitive = true` hides display only.
 - Capture assumptions and guarantees as `precondition`, `postcondition`, and `validation`, so errors surface at plan.
 
 **Checks are a gate.** Formatting, linting, security, documentation, tests, and the custom checker all fail on any finding. Fix the code; never relax a config or add a blanket skip. Suppress one finding only inline, with a reason, at the exact line.
@@ -53,7 +53,7 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 3. Write code following [code-style.md](references/code-style.md).
 4. Write tests following [testing.md](references/testing.md). Shared modules need the full required set.
 5. Set up and run the checks in [checks.md](references/checks.md), using [assets/tflint.hcl](assets/tflint.hcl), [assets/pre-commit-config.yaml](assets/pre-commit-config.yaml), and [assets/terraform-docs.yml](assets/terraform-docs.yml). Fix every finding before delivering.
-6. For a root configuration, deliver a saved plan for review. Never apply, and never `destroy`, without a reviewed plan and the user's go-ahead.
+6. For a root configuration, deliver the plan output for review; the saved plan file holds secrets in clear form, so keep it private. Never apply, and never `destroy`, without a reviewed plan and the user's go-ahead.
 
 ## Custom checker
 

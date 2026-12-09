@@ -1,5 +1,5 @@
 ---
 type: llm
-focus: files
+focus: {source: file, path: variables.tf}
 ---
-The module keeps both queues (main and dead-letter) and the redrive policy. It has no provider block. Queue names, the visibility timeout, and the max receive count are variables with descriptions and explicit types, and inputs with constraints have validation blocks. Every output has a description and returns null when the module is disabled with create = false. There is a test file covering create = false and turning the dead-letter queue off, and an example root configuration under examples/.
+The file declares a bool `create` variable defaulting to true with `nullable = false`, a bool `create_*` toggle for the dead-letter queue, and variables for the queue names, the visibility timeout, and the max receive count. Every variable has a description and an explicit type (no `any`), and the constrained ones (timeout range, receive count range, or name format) have validation blocks with specific error messages.

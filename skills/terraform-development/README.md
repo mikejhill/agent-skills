@@ -12,7 +12,7 @@ Loads automatically when the agent writes, reviews, or refactors Terraform, or s
 
 ## Requirements
 
-- Terraform 1.11+ (or OpenTofu 1.10+) and Python 3.9+ for the bundled checker.
+- Terraform 1.11+ (or OpenTofu 1.11+) and Python 3.9+ for the bundled checker.
 - For the full check suite: TFLint, Trivy, Checkov, terraform-docs, and pre-commit. The skill pins versions in its config templates.
 
 ## Results

@@ -38,7 +38,7 @@ A root configuration is where `plan` and `apply` run. It composes modules, confi
 
 | Item | Constraint |
 | --- | --- |
-| Terraform | `required_version = "~> 1.17.0"` (pin the minor) |
+| Terraform | `required_version = "~> 1.17.0"` (pin the minor of the runtime the root uses; OpenTofu numbers differ) |
 | Providers | `version = "~> 6.12"` (pin the major, floor the minor), plus the committed `.terraform.lock.hcl` |
 | Registry modules | Exact: `version = "5.4.1"` |
 | Git modules | `?ref=<tag or commit SHA>`; prefer a SHA for third-party sources |
@@ -67,6 +67,7 @@ The plan after a refactor must show no destroy or create for moved objects. Remo
 ## Plan and apply safety
 
 - Every change gets `terraform plan -out=<file>` and a review of the plan before `terraform apply <file>`. Apply the reviewed file; never re-plan in the apply step.
+- A saved plan file holds every sensitive value in clear form, including those the terminal shows as `(sensitive value)`. Keep it in restricted, short-lived storage that only the apply job can read, and publish only the redacted text output (`terraform show -no-color <file>`) for review.
 - `-auto-approve` only in automation that applies a reviewed plan file.
 - Never run `apply` or `destroy` for the user without their explicit go-ahead. For a destroy, run `terraform plan -destroy -out=<file>` first and show every resource it deletes.
 - Avoid `-target` except to recover from an incident; it hides dependencies and leaves state inconsistent with code.
@@ -75,6 +76,7 @@ The plan after a refactor must show no destroy or create for moved objects. Remo
 
 ## Secrets
 
-- Read secrets at run time with ephemeral resources (1.10+) or data sources from a secret manager, and pass them to write-only arguments (`password_wo`, 1.11+) so they never reach state.
+- Read secrets with an ephemeral resource (1.10+, for example `ephemeral "aws_secretsmanager_secret_version"`) or an `ephemeral = true` variable supplied from outside, and pass them only to write-only arguments (`password_wo`, 1.11+), provider configuration, or other ephemeral contexts. Then neither the source nor the destination reaches state.
+- An ordinary data source that reads a secret stores the value in state, even when only a write-only argument uses it. `*_wo` protects the destination, not the read.
 - Where a secret must reach state, protect the state as a secret: encrypted backend, least-privilege access, no local copies.
 - Never commit credentials; provider authentication comes from the environment (OIDC in CI, SSO or profiles locally).

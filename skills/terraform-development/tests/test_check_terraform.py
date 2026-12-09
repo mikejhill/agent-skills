@@ -293,6 +293,95 @@ class CheckTerraformTest(unittest.TestCase):
         d = self.write("root/main.tf", 'provider "aws" {}\nresource "aws_s3_bucket" "this" {}\n')
         self.assertEqual(self.rules([d]), [])
 
+    def test_attribute_does_not_absorb_following_nested_block(self) -> None:
+        d = self.write("mod/main.tf", SHARED_OK + """
+            resource "aws_s3_bucket" "extra" {
+              count = 1
+
+              lifecycle {
+                precondition {
+                  condition     = var.create
+                  error_message = "x"
+                }
+              }
+            }
+            """)
+        self.assertIn(("create-gate", 49), self.rules([], [d]))
+
+    def test_gate_must_disable_when_create_false(self) -> None:
+        d = self.write("mod/main.tf", SHARED_OK + """
+            variable "create_extra" {
+              type    = bool
+              default = false
+            }
+
+            locals {
+              create_extra = local.create && var.create_extra
+            }
+
+            resource "aws_s3_bucket" "either" {
+              count = var.create || var.create_extra ? 1 : 0
+            }
+
+            resource "aws_s3_bucket" "negated" {
+              count = !var.create ? 1 : 0
+            }
+
+            resource "aws_s3_bucket" "via_local" {
+              count = (local.create_extra) ? 1 : 0
+            }
+
+            resource "aws_s3_bucket" "wrong_branch" {
+              for_each = local.create ? {} : var.names
+            }
+
+            resource "aws_s3_bucket" "nested" {
+              for_each = local.create ? (var.create_extra ? var.names : {}) : {}
+            }
+
+            variable "names" {
+              type = map(string)
+            }
+            """)
+        gates = [line for rule, line in self.rules([], [d]) if rule == "create-gate"]
+        self.assertEqual(gates, [58, 62, 70])  # either, negated, wrong_branch
+
+    def test_create_must_be_non_nullable(self) -> None:
+        d = self.write("mod/main.tf", SHARED_OK.replace("  nullable    = false\n}\n\nvariable \"create_policy\"",
+                                                        "}\n\nvariable \"create_policy\"", 1))
+        self.assertEqual(self.rules([], [d]), [("create-variable", 2)])
+
+    def test_count_rule_ignores_locals_named_count(self) -> None:
+        d = self.write("m/main.tf", """
+            variable "names" {
+              type = list(string)
+            }
+
+            locals {
+              count = length(var.names)
+            }
+            """)
+        self.assertEqual(self.rules([d]), [])
+
+    def test_for_expression_variables_are_not_references(self) -> None:
+        d = self.write("m/main.tf", """
+            resource "terraform_data" "a" {}
+
+            resource "aws_s3_bucket" "this" {
+              tags = { for terraform_data in var.items : terraform_data.a => 1 }
+              # Must wait for the marker.
+              depends_on = [terraform_data.a]
+            }
+            """)
+        self.assertEqual(self.rules([d]), [])
+
+    def test_tofu_files_replace_same_stem_tf(self) -> None:
+        self.write("m/main.tf", 'resource "aws_s3_bucket" "logs_bucket" {}\n')
+        d = self.write("m/main.tofu", 'resource "aws_s3_bucket" "logs" {}\n')
+        self.write("m/extra.tofu", 'resource "aws_s3_bucket" "x_bucket" {}\n')
+        found = check_terraform.run([d], [], recursive=False)
+        self.assertEqual([(Path(f.path).name, f.rule) for f in found], [("extra.tofu", "type-in-name")])
+
     # ------------------------------------------------------------ CLI
 
     def test_cli_recursive_json_and_exit_codes(self) -> None:

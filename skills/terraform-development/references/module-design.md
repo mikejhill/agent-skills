@@ -24,7 +24,7 @@
 ├── .terraform-docs.yml
 ├── examples/
 │   ├── minimal/         # required inputs only
-│   └── complete/        # every option exercised
+│   └── complete/        # every option exercised; same version floors as the module, so both Terraform and OpenTofu run it
 ├── modules/<part>/      # optional internal submodules, one level only
 └── tests/*.tftest.hcl
 ```

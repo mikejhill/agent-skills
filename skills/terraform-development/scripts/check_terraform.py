@@ -4,9 +4,9 @@
 Usage:
     python3 check_terraform.py [--shared DIR]... [--recursive] [--json] [--list-rules] [DIR...]
 
-Each DIR is one Terraform module (its *.tf files, not subfolders). With --recursive, every
-folder under each DIR that holds *.tf files is checked as its own module (.terraform/ and
-hidden folders are skipped). Folders given with --shared are shared modules (libraries) and
+Each DIR is one Terraform or OpenTofu module (its *.tf and *.tofu files, not subfolders; x.tofu
+replaces x.tf as in OpenTofu). With --recursive, every folder under each DIR that holds such
+files is checked as its own module (.terraform/ and hidden folders are skipped). Folders given with --shared are shared modules (libraries) and
 also get the shared-module rules. The current folder is checked when no folder is given.
 
 Suppress one finding with a comment directly above the block or attribute it reports:
@@ -15,7 +15,8 @@ A suppression without a reason is itself reported.
 
 Prints findings as "path:line: rule: message" (JSON with --json). Exits 1 when any finding
 is reported, 2 on bad usage. Stdlib only, Python 3.9+, any OS. Reads files, never writes.
-Only native syntax (*.tf) is read; *.tf.json files are ignored.
+Only native syntax is read; *.tf.json files are ignored. Override files are read as ordinary
+files, not merged.
 """
 
 from __future__ import annotations
@@ -255,7 +256,7 @@ def split_body(block: Block) -> None:
             if hm:
                 close = match_brace(m, hm.end() - 1)
                 block.nested.append((hm.group(1), hm.end(), close))
-                starts.append(("", close, close))  # terminates the previous attribute
+                starts.append(("", close, hm.start()))  # the header ends the previous attribute
                 i = close + 1
                 at_line_start = False
                 continue
@@ -299,6 +300,51 @@ def parse(path: Path) -> list[Block]:
     return blocks
 
 
+# ---------------------------------------------------------------- expressions
+
+EMPTY = {"0", "false", "null", "{}", "[]", "toset([])", "tomap({})", "tolist([])"}
+
+
+def split_top(expr: str, sep: str) -> list[str]:
+    """Split on sep outside brackets. For "?" the split is at the first top-level ?; for ":"
+    at the colon matching it (nested ternaries in the true branch are skipped)."""
+    parts, depth, start, k, pending = [], 0, 0, 0, 0
+    while k < len(expr):
+        ch = expr[k]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif depth == 0 and sep == ":" and ch == "?":
+            pending += 1
+        elif depth == 0 and expr.startswith(sep, k):
+            if sep == ":" and pending:
+                pending -= 1
+            else:
+                parts.append(expr[start:k])
+                start = k + len(sep)
+                k = start
+                if sep in ("?", ":"):
+                    parts.append(expr[start:])
+                    return parts
+                continue
+        k += 1
+    parts.append(expr[start:])
+    return parts
+
+
+def strip_parens(e: str) -> str:
+    while e.startswith("(") and e.endswith(")"):
+        depth = 0
+        for k, ch in enumerate(e):
+            depth += ch in "([{"
+            depth -= ch in ")]}"
+            if depth == 0 and k < len(e) - 1:
+                return e
+        e = e[1:-1].strip()
+    return e
+
+
 # ---------------------------------------------------------------- model
 
 
@@ -312,9 +358,16 @@ def node_id(b: Block) -> str | None:
     return None
 
 
+BOUND = re.compile(rf"\bfor\s+({IDENT})(?:\s*,\s*({IDENT}))?\s+in\b|\biterator\s*=\s*({IDENT})|\bdynamic\s+\"({IDENT})\"")
+
+
 def refs(text: str) -> set[str]:
+    """References in masked text, minus names bound by for expressions and dynamic blocks."""
+    bound = {n for m in BOUND.finditer(text) for n in m.groups() if n}
     found = set()
     for m in REF.finditer(text):
+        if m.group(10) and m.group(10) in bound:
+            continue
         if m.group(1):
             found.add(f"{m.group(1)}.{m.group(2)}.{m.group(3)}")
         elif m.group(4):
@@ -357,6 +410,34 @@ class Module:
         node = self.nodes.get(cur)
         return cur != origin and isinstance(node, Block) and any(
             r == mod for r in refs(node.value("depends_on")))
+
+    def off_when_disabled(self, expr: str, seen: frozenset = frozenset()) -> bool:
+        """True when expr is false, 0, or empty whenever var.create is false.
+
+        Understands parentheses, &&, ||, ternaries with an empty false branch, and locals.
+        Anything else (functions, negation, for expressions) is treated as not gated.
+        """
+        e = strip_parens(expr.strip())
+        q = split_top(e, "?")
+        if len(q) == 2:
+            branches = split_top(q[1], ":")
+            if len(branches) != 2:
+                return False
+            when_false = strip_parens(branches[1].strip()).replace(" ", "")
+            return (self.off_when_disabled(q[0], seen) and when_false in EMPTY) or (
+                self.off_when_disabled(branches[0], seen) and self.off_when_disabled(branches[1], seen))
+        parts = split_top(e, "||")
+        if len(parts) > 1:
+            return all(self.off_when_disabled(p, seen) for p in parts)
+        parts = split_top(e, "&&")
+        if len(parts) > 1:
+            return any(self.off_when_disabled(p, seen) for p in parts)
+        if e == "var.create":
+            return True
+        m = re.fullmatch(rf"local\.({IDENT})", e)
+        if m and f"local.{m.group(1)}" in self.local_text and m.group(1) not in seen:
+            return self.off_when_disabled(self.local_text[f"local.{m.group(1)}"], seen | {m.group(1)})
+        return False
 
     def local_closure(self, text: str) -> set[str]:
         """References in text, expanding locals transitively."""
@@ -429,7 +510,7 @@ class Checker:
         for b in mod.blocks:
             nid = node_id(b)
             self.check_name(b)
-            if "count" in b.attrs and "length(" in b.value("count").replace(" ", ""):
+            if b.kind in GATED_KINDS and "length(" in b.value("count").replace(" ", ""):
                 a = b.attrs["count"]
                 self.report(b, a.line, "count-over-collection",
                             "count uses length(); use for_each over a map or set, or a bool toggle",
@@ -507,9 +588,11 @@ class Checker:
         else:
             typ = create.value("type").strip()
             default = create.value("default").strip()
-            if typ != "bool" or default != "true":
+            nullable = create.value("nullable").strip()
+            if typ != "bool" or default != "true" or nullable != "false":
                 self.report(create, create.line, "create-variable",
-                            'variable "create" needs type = bool and default = true', [create.line])
+                            'variable "create" needs type = bool, default = true, and nullable = false',
+                            [create.line])
         gating: set[str] = set()
         for b in mod.blocks:
             if b.kind in ("provider",):
@@ -524,15 +607,14 @@ class Checker:
                                     f"remove the {kind} block; state belongs to root configurations", [b.line, line])
             if b.kind not in GATED_KINDS:
                 continue
-            meta = b.value("count") + " " + b.value("for_each")
+            gates = [b.value("count"), b.value("for_each")]
             if b.kind == "module":
-                meta += " " + b.value("create")  # a submodule's own create switch also gates it
-            closure = mod.local_closure(meta)
-            gating |= closure
-            if "variable.create" not in closure:
+                gates.append(b.value("create"))  # a submodule's own create switch also gates it
+            gating |= mod.local_closure(" ".join(gates))
+            if not any(e.strip() and mod.off_when_disabled(e) for e in gates):
                 self.report(b, b.line, "create-gate",
-                            f'{b.kind} "{".".join(b.labels)}" must be gated by var.create '
-                            "(count = local.create ? 1 : 0, or for_each = local.create ? x : {})", [b.line])
+                            f'{b.kind} "{".".join(b.labels)}" must create nothing when var.create is false '
+                            "(count = local.create && ... ? 1 : 0, or for_each = local.create ? x : {})", [b.line])
         for nid, node in mod.nodes.items():
             if not nid.startswith("variable.create_") or not isinstance(node, Block):
                 continue
@@ -554,9 +636,15 @@ def module_dirs(root: Path, recursive: bool) -> list[Path]:
     out = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
-        if any(f.endswith(".tf") for f in filenames):
+        if any(f.endswith((".tf", ".tofu")) for f in filenames):
             out.append(Path(dirpath))
     return out
+
+
+def config_files(path: Path) -> list[Path]:
+    """*.tf and *.tofu files; OpenTofu reads x.tofu instead of x.tf when both exist."""
+    tofu = {f.stem for f in path.glob("*.tofu")}
+    return sorted([f for f in path.glob("*.tf") if f.stem not in tofu] + list(path.glob("*.tofu")))
 
 
 def run(dirs: list[Path], shared: list[Path], recursive: bool) -> list[Finding]:
@@ -569,7 +657,7 @@ def run(dirs: list[Path], shared: list[Path], recursive: bool) -> list[Finding]:
     targets += [(p, True) for p in shared if p.resolve() not in {t.resolve() for t, _ in targets}]
     for path, is_shared in targets:
         blocks: list[Block] = []
-        for f in sorted(path.glob("*.tf")):
+        for f in config_files(path):
             parsed = parse(f)
             blocks += parsed
             if parsed:
