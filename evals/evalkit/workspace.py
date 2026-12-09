@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import shutil
@@ -75,38 +76,95 @@ def new_run_dir(label: str) -> Path:
 
 
 _CRED_LOCK = threading.Lock()
+# Copies currently lent to running agents: copy path -> real path. Parallel runs share one login,
+# so a refresh in one run is saved and handed to the others while they run (see _sync_copy).
+_ACTIVE_LENDS: dict = {}
+_SYNC_SECONDS = 2.0
+_sync_thread: threading.Thread | None = None
 
 
 def lend_credential(real: Path, copy: Path) -> None:
     """Copy a login file into a run, keeping the original bytes to detect a token refresh."""
+    global _sync_thread
     with _CRED_LOCK:
         data = real.read_bytes()
-    copy.write_bytes(data)
-    copy.with_name(copy.name + ".orig").write_bytes(data)
+        copy.write_bytes(data)
+        copy.with_name(copy.name + ".orig").write_bytes(data)
+        _ACTIVE_LENDS[copy] = real
+        if _sync_thread is None:
+            _sync_thread = threading.Thread(target=_sync_loop, name="evals-credential-sync", daemon=True)
+            _sync_thread.start()
+
+
+def _write_private(target: Path, data: bytes, mode_from: Path) -> None:
+    tmp = target.with_name(f"{target.name}.evals-{secrets.token_hex(4)}")
+    # Owner-only from creation, then the reference file's own mode, so a refresh never widens access.
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+    if not IS_WIN:
+        os.chmod(tmp, stat.S_IMODE(mode_from.stat().st_mode))
+    os.replace(tmp, target)
+
+
+def _complete_json(data: bytes) -> bool:
+    """A login file the CLI has finished writing (both CLIs store JSON)."""
+    try:
+        json.loads(data.decode("utf-8"))
+        return True
+    except ValueError:
+        return False
+
+
+def _sync_copy(copy: Path, real: Path) -> None:
+    """Save a refresh made in `copy` to the real login and to the other running copies. Hold _CRED_LOCK.
+
+    A refresh can rotate the refresh token, which would leave the real file and every other
+    running copy with a spent one. The real file is written only while it still holds what was
+    lent (a newer login is never overwritten). Other copies get the new login only while the CLI
+    has not touched them, so a CLI that re-reads its file on an auth failure recovers.
+    """
+    original = copy.with_name(copy.name + ".orig")
+    if not (copy.is_file() and original.is_file()):
+        return
+    now, then = copy.read_bytes(), original.read_bytes()
+    if now == then or not now.strip() or not _complete_json(now):
+        return
+    if not (real.is_file() and real.read_bytes() == then):
+        return
+    _write_private(real, now, real)
+    original.write_bytes(now)
+    for other, other_real in list(_ACTIVE_LENDS.items()):
+        if other == copy or other_real != real:
+            continue
+        other_orig = other.with_name(other.name + ".orig")
+        try:
+            if other.read_bytes() == then and other_orig.read_bytes() == then:
+                _write_private(other, now, real)
+                other_orig.write_bytes(now)
+        except OSError:
+            continue
+
+
+def _sync_loop() -> None:
+    while True:
+        time.sleep(_SYNC_SECONDS)
+        with _CRED_LOCK:
+            for copy, real in list(_ACTIVE_LENDS.items()):
+                try:
+                    _sync_copy(copy, real)
+                except OSError:
+                    continue
 
 
 def release_credential(copy: Path, real: Path) -> None:
-    """Delete a lent login file, first saving a token refresh back to the real one.
-
-    The CLI may rotate the refresh token inside the copy; dropping it would leave the user's
-    real login with a spent token. The write-back happens only when the real file still holds
-    what was lent, so a newer login is never overwritten.
-    """
+    """Delete a lent login file, first saving a token refresh back to the real one."""
     original = copy.with_name(copy.name + ".orig")
     with _CRED_LOCK:
         try:
-            if copy.is_file() and original.is_file():
-                now, then = copy.read_bytes(), original.read_bytes()
-                if now != then and now.strip() and real.is_file() and real.read_bytes() == then:
-                    tmp = real.with_name(f"{real.name}.evals-{secrets.token_hex(4)}")
-                    # Owner-only from creation, then the real file's own mode, so a refresh never widens access.
-                    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                    with os.fdopen(fd, "wb") as fh:
-                        fh.write(now)
-                    if not IS_WIN:
-                        os.chmod(tmp, stat.S_IMODE(real.stat().st_mode))
-                    os.replace(tmp, real)
+            _sync_copy(copy, real)
         finally:
+            _ACTIVE_LENDS.pop(copy, None)
             copy.unlink(missing_ok=True)
             original.unlink(missing_ok=True)
 

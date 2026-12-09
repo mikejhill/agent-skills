@@ -34,6 +34,19 @@ class FakeHarness:
         return '{"pass": true, "reason": "fake"}'
 
 
+class CountingHarness(FakeHarness):
+    def __init__(self):
+        import threading
+
+        self.arms = []
+        self._lock = threading.Lock()
+
+    def run(self, case, workdir, run_dir, skill_dir):
+        with self._lock:
+            self.arms.append("with" if skill_dir else "without")
+        return super().run(case, workdir, run_dir, skill_dir)
+
+
 def test_full_tier_and_baseline(tmp_path, monkeypatch):
     run = load_runner()
     monkeypatch.setattr(run, "make_harness", lambda name, args: FakeHarness())
@@ -47,12 +60,71 @@ def test_full_tier_and_baseline(tmp_path, monkeypatch):
     cases = {c["case"]: c for c in report["harnesses"][0]["cases"]}
     assert cases["new-python-project"]["fired_rate"] == 1.0
     assert cases["new-python-project"]["score_with"] == 1.0
-    assert cases["new-python-project"]["score_without"] == 0.0
-    assert cases["new-python-project"]["token_delta_pct"] == 50.0
+    # Trigger and no-trigger cases skip the without-skill arm; one leak-check run stands in for it.
+    assert cases["new-python-project"]["score_without"] is None
+    assert cases["new-python-project"]["arms"].keys() == {"with"}
     assert cases["dockerignore"]["score_with"] == 1.0
+    assert report["harnesses"][0]["leak_check"]["error"] is None
     assert code == 0
     assert "| gitignore-standards/dockerignore |" in (out / "summary.md").read_text()
     assert not base_dir.exists()
+
+
+def test_outcome_cases_keep_the_without_arm(tmp_path, monkeypatch):
+    run = load_runner()
+    harness = CountingHarness()
+    monkeypatch.setattr(run, "make_harness", lambda name, args: harness)
+    out = tmp_path / "out"
+    argv = ["--harness", "claude", "--skill", "gitignore-standards", "--case", "*python-layout",
+            "--case", "*dockerignore", "--tier", "full", "--runs", "2", "--jobs", "4", "--out", str(out)]
+    run.main(argv)
+    report = json.loads((out / "results.json").read_text())
+    cases = {c["case"]: c for c in report["harnesses"][0]["cases"]}
+    assert len(cases["python-layout"]["arms"]["without"]) == 2
+    assert "without" not in cases["dockerignore"]["arms"]
+    assert "leak_check" not in report["harnesses"][0]
+    assert harness.arms.count("without") == 2 and harness.arms.count("with") == 4
+
+
+def test_leak_check_flags_a_skill_in_the_without_arm(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Leaky(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.tool_calls = [{"tool": "Skill", "input": {"skill": case.skill}}]
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Leaky())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--runs", "1", "--out", str(out)])
+    report = json.loads((out / "results.json").read_text())
+    assert "isolation" in report["harnesses"][0]["leak_check"]["error"]
+    assert code == 2
+
+
+def test_auth_error_is_retried_once(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Flaky(FakeHarness):
+        calls = 0
+
+        def run(self, case, workdir, run_dir, skill_dir):
+            Flaky.calls += 1
+            r = super().run(case, workdir, run_dir, skill_dir)
+            if Flaky.calls == 1:
+                r.error = "api error: 401 OAuth token has expired"
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Flaky())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--out", str(out)])
+    report = json.loads((out / "results.json").read_text())
+    rec = report["harnesses"][0]["cases"][0]["arms"]["with"][0]
+    assert Flaky.calls == 2 and rec["error"] is None and "401" in rec["retried"]
+    assert code == 0
 
 
 def test_changed_skill_without_cases_fails(monkeypatch, capsys):

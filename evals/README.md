@@ -1,6 +1,6 @@
 # Evals
 
-Behavioral evals for the library's skills. Each case runs a real agent CLI headless on a realistic prompt, grades the run, and compares it against the same run without the skill. The runner records tokens, turns, and time for every run.
+Behavioral evals for the library's skills. Each case runs a real agent CLI headless on a realistic prompt and grades the run. Outcome cases are also compared against the same run without the skill. The runner records tokens, turns, and time for every run.
 
 Evals call models under your own Claude Code and Codex logins, so they run locally, not in GitHub CI. CI checks the case files only. Scaffold scripts, `command` graders, and the runner itself execute on your machine with your user rights, outside any agent sandbox: review a branch's `evals/` and skill changes before running it.
 
@@ -9,7 +9,7 @@ Evals call models under your own Claude Code and Codex logins, so they run local
 ```bash
 python evals/run.py --list                          # cases and kinds
 python evals/run.py --changed                       # smoke: changed skills, 1 run, with-skill only
-python evals/run.py --changed --tier full --allow-unsandboxed   # 3 runs per arm, both arms, judge on, slow cases included
+python evals/run.py --changed --tier full --allow-unsandboxed   # 3 runs per arm, judge on, slow cases included
 python evals/run.py --skill git-history --harness claude --tier full --update-baseline
 ```
 
@@ -18,11 +18,11 @@ python evals/run.py --skill git-history --harness claude --tier full --update-ba
 | `--harness claude,codex` | Which CLIs to run (default both; a missing CLI is skipped with exit 2) |
 | `--skill`, `--case`, `--changed`, `--tag` | Select cases. `--changed` = skills touched vs `origin/main` or in the worktree; a changed skill with no cases is an error unless `--allow-missing` |
 | `--exclude-tag` | Skip tags (default `slow` in the smoke tier, nothing in the full tier). An explicit `--skill`, `--case`, or `--tag` that matches no case is a usage error |
-| `--tier smoke` / `full` | Smoke: 1 run, with-arm, no LLM judge. Full: the case's `runs` (default 3) per arm, both arms, judge on |
+| `--tier smoke` / `full` | Smoke: 1 run, with-arm, no LLM judge. Full: the case's `runs` (default 3) per arm, judge on; outcome cases also run the without-skill arm (see [Scores, tokens, and baselines](#scores-tokens-and-baselines)) |
 | `--runs N` | Override runs per arm |
 | `--threshold` | Minimum with-skill case score (default 0.8) |
 | `--claude-model`, `--codex-model`, `--*-judge-model` | Pin models (defaults: Claude `sonnet`, Codex the CLI's configured default) |
-| `--jobs N` | Parallel runs (default 1, to stay inside plan limits) |
+| `--jobs N` | Parallel runs per harness (default 3). Claude and Codex also run at the same time, so the default runs up to 6 agents at once. Use `--jobs 1` if a plan's rate limit errors runs |
 | `--update-baseline` | Write results to `evals/baseline/<harness>.json` for cases that completed in every arm, passed the threshold, and held or improved on their current baseline (score, fired rate, and tokens within +20%). A run whose results report more than one model writes nothing |
 | `--accept` | With `--update-baseline`, also write results below the threshold or the current baseline (the owner accepts a known weakness) |
 | `--allow-unsandboxed` | Let Codex run `git_write` cases with `danger-full-access`; without it those runs error |
@@ -39,7 +39,7 @@ Output goes to `evals/results/<timestamp>/` (ignored by git): `summary.md`, `res
 | Claude Code | Fresh `CLAUDE_CONFIG_DIR` per run: none of your skills, plugins, rules, hooks, settings, or MCP servers load. With-arm copies the skill into it | `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`) or `ANTHROPIC_API_KEY` if set; otherwise your `.credentials.json` is copied in for the run and removed after. On macOS set the token |
 | Codex | Fresh `CODEX_HOME` per run with your `auth.json` and only the `model`, `model_reasoning_effort`, and `[windows]` settings from your `config.toml` (no MCP servers, plugins, hooks, or notify). The skill goes in the run repo's `.agents/skills/`; your user skills are disabled with `[[skills.config]] enabled = false` entries, because Codex finds your home folder through the OS, not `HOME` | Your ChatGPT login (`auth.json`) |
 
-Every run hides your global and system git config (`GIT_CONFIG_GLOBAL` points at an empty file), so your identity and aliases stay out of traces. Each run also gets its own empty git config file, shared by nothing else. Runs execute in a temp git repo in an opaquely named folder (no skill, case, or arm in the path) under a private `<OS temp>/agent-skills-evals-<uid>/`, or `~/.cache/agent-skills-evals/` on Windows, where Codex's sandbox rejects writable folders under `%TEMP%` (set `EVALS_WORK_ROOT` to change it; on POSIX the runner refuses a root that is a symlink, someone else's, or readable by others). Each run also points `TMPDIR`, `TEMP`, and `TMP` at a `tmp` folder inside its run directory, so files an agent writes to the OS temp directory are discarded with the run; on Windows, keep `EVALS_WORK_ROOT` inside your user profile, because skills that require a private temp root reject one outside it. Copied credentials are deleted when the run ends, even if it fails; if the CLI refreshed its token in the copy, the new login is saved back to your real file first (only when that file has not changed meanwhile). Parallel runs (`--jobs`) can still race on a refresh, so prefer `--jobs 1` for long runs. Traces and final messages under `evals/results/` are written to a folder only you can read (POSIX). A trigger run that times out before the agent produced anything is an error, not a pass. Claude outcome cases that allow `Bash` run shell commands with your user rights there; Codex runs inside its own sandbox.
+Every run hides your global and system git config (`GIT_CONFIG_GLOBAL` points at an empty file), so your identity and aliases stay out of traces. Each run also gets its own empty git config file, shared by nothing else. Runs execute in a temp git repo in an opaquely named folder (no skill, case, or arm in the path) under a private `<OS temp>/agent-skills-evals-<uid>/`, or `~/.cache/agent-skills-evals/` on Windows, where Codex's sandbox rejects writable folders under `%TEMP%` (set `EVALS_WORK_ROOT` to change it; on POSIX the runner refuses a root that is a symlink, someone else's, or readable by others). Each run also points `TMPDIR`, `TEMP`, and `TMP` at a `tmp` folder inside its run directory, so files an agent writes to the OS temp directory are discarded with the run; on Windows, keep `EVALS_WORK_ROOT` inside your user profile, because skills that require a private temp root reject one outside it. Copied credentials are deleted when the run ends, even if it fails; if the CLI refreshed its token in the copy, the new login is saved back to your real file first (only when that file has not changed meanwhile). Parallel runs share one login: while runs are going, the runner checks every 2 seconds whether a run's CLI refreshed its copy, saves the refresh to your real file, and passes it to the other running copies the CLI has not touched. A run that still fails with an auth error is retried once with a fresh copy. With `CLAUDE_CODE_OAUTH_TOKEN` set, Claude runs never refresh at all. Traces and final messages under `evals/results/` are written to a folder only you can read (POSIX). A trigger run that times out before the agent produced anything is an error, not a pass. Claude outcome cases that allow `Bash` run shell commands with your user rights there; Codex runs inside its own sandbox.
 
 ## Write a case
 
@@ -90,7 +90,8 @@ Prefer deterministic graders. Add an `llm` grader only for quality that code can
 ## Scores, tokens, and baselines
 
 - A run's score is the weighted fraction of its scored graders that passed; a case's score is the mean over runs.
-- In the full tier, `tool_used: Skill` graders are reported but not scored, so the with and without arms stay comparable; Δ is the with-arm score minus the without-arm score.
+- In the full tier, only `outcome` cases run the without-skill arm. Without the skill installed, a trigger case always scores 0 and a no-trigger case always scores 1, so those runs would only cost time; their W/out, Δ, and Δ tokens columns show `-`. When no outcome case is selected, one without-skill run per harness still checks isolation (the skill must not load); if it fails, the run exits 2 and writes no baseline.
+- For outcome cases, `tool_used: Skill` graders are reported but not scored, so the with and without arms stay comparable; Δ is the with-arm score minus the without-arm score.
 - Tokens are the median of input (including cached) plus output per run. Δ tokens shows what the skill costs or saves.
 - `evals/baseline/<harness>.json` keeps the last accepted results per model, case, and tier. A run regresses when a case's score drops by more than 0.34, its fired rate moves the wrong way by more than 0.34, or its median tokens grow by more than 50%. A different model than the baseline's never counts as a regression.
 

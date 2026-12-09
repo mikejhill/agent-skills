@@ -3,8 +3,8 @@ import json
 from evalkit import results
 
 
-def case(cid="s/c", score=1.0, regress=None, err_w=0, err_wo=0, wo=0.0):
-    return {"id": cid, "kind": "trigger", "score_with": score, "score_without": wo, "errors_with": err_w,
+def case(cid="s/c", score=1.0, regress=None, err_w=0, err_wo=0, wo=0.0, kind="outcome"):
+    return {"id": cid, "kind": kind, "score_with": score, "score_without": wo, "errors_with": err_w,
             "errors_without": err_wo, "fired_rate": 1.0, "tokens_with": 100, "tokens_without": 50,
             "uncached_with": 10, "delta": None if wo is None else score - wo, "regressions": regress or [],
             "arms": {"with": [{}], "without": [{}]}, "passed": score is not None and score >= 0.8}
@@ -76,3 +76,14 @@ def test_fired_rate_cannot_ratchet_down(tmp_path):
     c = case()
     c["fired_rate"] = 0.67
     assert results.update_baseline(p, "m", "1", "full", [c], True) == 0
+
+
+def test_trigger_cases_need_no_without_arm(tmp_path):
+    p = tmp_path / "b.json"
+    c = dict(case(kind="trigger", wo=None), errors_without=0, tokens_without=None, arms={"with": [{}]})
+    assert results.update_baseline(p, "m1", "1.0", "full", [c], True) == 1
+    entry = json.loads(p.read_text())["models"]["m1"]["cases"]["s/c"]["full"]
+    assert "delta" not in entry
+    assert results.arms_for("trigger", True) == ("with",)
+    assert results.arms_for("outcome", True) == ("with", "without")
+    assert results.arms_for("outcome", False) == ("with",)
