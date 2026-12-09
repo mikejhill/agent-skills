@@ -92,7 +92,8 @@ def test_leak_check_flags_a_skill_in_the_without_arm(tmp_path, monkeypatch):
     class Leaky(FakeHarness):
         def run(self, case, workdir, run_dir, skill_dir):
             r = super().run(case, workdir, run_dir, skill_dir)
-            r.tool_calls = [{"tool": "Skill", "input": {"skill": case.skill}}]
+            if not skill_dir:
+                r.error = f"isolation: skill {case.skill} leaked into the without-arm"
             return r
 
     monkeypatch.setattr(run, "make_harness", lambda name, args: Leaky())
@@ -104,16 +105,58 @@ def test_leak_check_flags_a_skill_in_the_without_arm(tmp_path, monkeypatch):
     assert code == 2
 
 
+def test_rejected_skill_call_in_leak_check_is_not_a_leak(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Asks(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.tool_calls = [{"tool": "Skill", "input": {"skill": case.skill}}]  # requested, not loaded
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Asks())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--runs", "1", "--out", str(out)])
+    report = json.loads((out / "results.json").read_text())
+    assert report["harnesses"][0]["leak_check"]["error"] is None and code == 0
+
+
+def test_isolation_error_in_outcome_arm_blocks_baseline(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class LeakyOutcome(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            if not skill_dir:
+                r.error = f"isolation: skill {case.skill} leaked into the without-arm"
+            return r
+
+    written = []
+    monkeypatch.setattr(run, "make_harness", lambda name, args: LeakyOutcome())
+    monkeypatch.setattr(run.results, "update_baseline", lambda *a, **k: written.append(a) or 0)
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*python-layout",
+                     "--case", "*new-python-project", "--tier", "full", "--runs", "1", "--update-baseline",
+                     "--out", str(out)])
+    report = json.loads((out / "results.json").read_text())
+    assert report["harnesses"][0]["isolation_error"]["case"].endswith("python-layout")
+    assert not written and code != 0
+    assert "Isolation check FAILED" in (out / "summary.md").read_text()
+
+
 def test_auth_error_is_retried_once(tmp_path, monkeypatch):
     run = load_runner()
 
     class Flaky(FakeHarness):
         calls = 0
+        fail = 1
 
         def run(self, case, workdir, run_dir, skill_dir):
             Flaky.calls += 1
             r = super().run(case, workdir, run_dir, skill_dir)
-            if Flaky.calls == 1:
+            r.final_message = f"attempt {Flaky.calls}"
+            if Flaky.calls <= Flaky.fail:
                 r.error = "api error: 401 OAuth token has expired"
             return r
 
@@ -127,6 +170,14 @@ def test_auth_error_is_retried_once(tmp_path, monkeypatch):
     trace_dir = out / "claude" / "gitignore-standards" / "new-python-project"
     assert (trace_dir / "with-1.attempt1.jsonl").is_file() and (trace_dir / "with-1.jsonl").is_file()
     assert code == 0
+    # Both attempts fail: each keeps its own trace, and the final one is the standard name.
+    Flaky.calls, Flaky.fail = 0, 2
+    out2 = tmp_path / "out2"
+    run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+              "--out", str(out2)])
+    d2 = out2 / "claude" / "gitignore-standards" / "new-python-project"
+    assert (d2 / "with-1.attempt1.final.md").read_text() == "attempt 1"
+    assert (d2 / "with-1.final.md").read_text() == "attempt 2"
 
 
 def test_leak_check_prefers_a_trigger_case_and_shows_in_summary(tmp_path, monkeypatch):
@@ -137,7 +188,7 @@ def test_leak_check_prefers_a_trigger_case_and_shows_in_summary(tmp_path, monkey
             r = super().run(case, workdir, run_dir, skill_dir)
             if not skill_dir:
                 self.canary = case.name
-                r.tool_calls = [{"tool": "Skill", "input": {"skill": case.skill}}]
+                r.error = f"isolation: skill {case.skill} leaked into the without-arm"
             return r
 
     harness = Leaky()

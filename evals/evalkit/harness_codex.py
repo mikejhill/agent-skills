@@ -27,6 +27,13 @@ NAME = "codex"
 API_ERROR = re.compile(r"(rate.?limit|usage limit|429|401|unauthorized|quota|stream disconnected)", re.I)
 
 
+def exit_error(parsed: str | None, code: int, stderr: str) -> str:
+    """Error for a nonzero exit. A parsed terminal error (turn.failed carries the API's own
+    message, such as a 401) stays first, so the runner can still classify it."""
+    note = f"codex exited {code}: {stderr.strip()[-300:]}"
+    return f"{parsed} ({note[:200]})" if parsed else note
+
+
 def release_auth(home: Path) -> None:
     workspace.release_credential(home / "auth.json", real_codex_home() / "auth.json")
 
@@ -176,7 +183,7 @@ class CodexHarness:
             if not run.usage or not run.usage.get("total"):
                 run.usage = {}
         elif code not in (0, None) and not run.trace_has_result:
-            run.error = f"codex exited {code}: {stderr.strip()[-300:]}"
+            run.error = exit_error(run.error, code, stderr)
         if not run.error and not run.trace_has_result and API_ERROR.search(stderr):
             run.error = "api error: " + API_ERROR.search(stderr).group(0)
         if skill_dir is None and any(c["tool"] == "Skill" for c in run.tool_calls):

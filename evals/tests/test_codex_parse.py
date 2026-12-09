@@ -99,3 +99,15 @@ def test_reconnect_then_success_is_not_an_error(tmp_path):
 def test_home_relative_user_skill_read(tmp_path):
     run = parse_jsonl([_cmd("cat ~/.agents/skills/demo-skill/SKILL.md")], tmp_path, "demo-skill")
     assert run.user_skill_reads == 1 and not [c for c in run.tool_calls if c["tool"] == "Skill"]
+
+
+def test_exit_error_keeps_the_parsed_auth_error():
+    from evalkit import harness_codex
+
+    lines = ['{"type": "turn.failed", "error": {"message": "unexpected status 401 Unauthorized"}}']
+    from pathlib import Path
+
+    run = harness_codex.parse_jsonl(lines, Path("."), "s")
+    err = harness_codex.exit_error(run.error, 1, "")
+    assert err.startswith("api error:") and "401" in err
+    assert harness_codex.exit_error(None, 1, "boom") == "codex exited 1: boom"

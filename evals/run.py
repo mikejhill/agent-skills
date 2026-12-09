@@ -109,21 +109,24 @@ def skills_fired(run: graders.Run) -> list:
     return out
 
 
-def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path, keep: bool) -> dict:
-    rec = execute_once(harness, case, arm, index, two_arm, use_judge, out_dir, keep)
+def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path, keep: bool,
+            grade: bool = True) -> dict:
+    rec = execute_once(harness, case, arm, index, two_arm, use_judge, out_dir, keep, grade, attempt=1)
     if rec.get("error") and AUTH_ERROR.search(rec["error"]):
         # Another run may have rotated the shared login mid-run. Save any refresh a running copy
-        # holds, then retry with a fresh copy. The failed attempt keeps its own trace files.
+        # holds, then retry with a fresh copy. Each attempt keeps its own trace files.
         workspace.sync_credentials()
         first = rec
-        rec = execute_once(harness, case, arm, index, two_arm, use_judge, out_dir, keep)
+        rec = execute_once(harness, case, arm, index, two_arm, use_judge, out_dir, keep, grade, attempt=2)
         rec["retried"] = {"error": first["error"][:300], "trace": f"{arm}-{index}.attempt1"}
     return rec
 
 
 def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path,
-                 keep: bool) -> dict:
-    """One agent run. A run that fails with an auth error keeps its trace as <arm>-<n>.attempt1.*."""
+                 keep: bool, grade: bool = True, attempt: int = 1) -> dict:
+    """One agent run. Traces go to <arm>-<n>.*; a first attempt that failed on auth (and is
+    therefore retried) goes to <arm>-<n>.attempt1.*. With grade=False only the run's own
+    isolation evidence is recorded."""
     skill_dir = casesmod.find_skill_dir(REPO, case.skill, harness.name) if arm == "with" else None
     if arm == "with" and skill_dir is None:
         return {"arm": arm, "run": index, "score": None, "graders": [],
@@ -137,7 +140,7 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
         run = harness.run(case, workdir, run_dir, skill_dir)
         record.update(usage=run.usage, turns=run.turns, duration_s=run.duration_s, cost_usd=run.cost_usd,
                       skills_fired=skills_fired(run), note=run.note, error=run.error, model=run.model)
-        if run.error:
+        if run.error or not grade:
             record["score"] = None
             record["graders"] = []
         else:
@@ -155,7 +158,8 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
                 record["score"] = round(score, 3)
         dest = out_dir / harness.name / case.skill / case.name
         dest.mkdir(parents=True, exist_ok=True, mode=0o700)
-        stem = f"{arm}-{index}.attempt1" if record.get("error") and AUTH_ERROR.search(record["error"]) else f"{arm}-{index}"
+        retrying = attempt == 1 and record.get("error") and AUTH_ERROR.search(record["error"])
+        stem = f"{arm}-{index}.attempt1" if retrying else f"{arm}-{index}"
         (dest / f"{stem}.jsonl").write_text("\n".join(run.trace) + "\n", encoding="utf-8")
         (dest / f"{stem}.final.md").write_text(run.final_message, encoding="utf-8")
     except Exception as exc:  # noqa: BLE001 - a broken run must not stop the suite
@@ -172,7 +176,8 @@ def progress(harness_name: str, case, rec: dict, label: str | None = None) -> No
         status = f"ERROR {rec['error'][:120]}"
     else:
         tokens = (rec.get("usage") or {}).get("total")
-        status = f"score {rec['score']:.2f} tokens {tokens}"
+        score = "-" if rec.get("score") is None else f"{rec['score']:.2f}"
+        status = f"{'ok' if label else 'score ' + score} tokens {tokens}"
         failed = [g["name"] for g in rec.get("graders", []) if g["passed"] is False]
         if failed:
             status += f" failed: {', '.join(failed)}"
@@ -208,14 +213,15 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
         tasks.append((canary, "without", 1, True))
     per_case = {c.id: {"with": [], "without": []} for c in applicable}
     leak_check = None
+    isolation = None  # first isolation error from any run; it invalidates the harness's baseline update
 
     def job(t, harness=harness):
         case, arm, i, canary = t
         # Grading compares arms only when the case has a without arm; the judge runs in every full-tier run.
         two_arm = len(results.arms_for(case.kind, full)) > 1
-        rec = execute(harness, case, arm, i, two_arm, full, out_dir, args.keep)
-        if canary and not rec.get("error") and case.skill in rec.get("skills_fired", []):
-            rec["error"] = f"isolation: skill {case.skill} fired in the without-skill leak check"
+        # The leak check is unscored: no graders or judge, only the adapter's isolation evidence
+        # (Claude: the skill in the session's loaded list; Codex: its SKILL.md read).
+        rec = execute(harness, case, arm, i, two_arm, full and not canary, out_dir, args.keep, grade=not canary)
         progress(harness.name, case, rec, "leak check" if canary else None)
         return case.id, arm, rec, canary
 
@@ -225,8 +231,15 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
                 leak_check = {"case": cid, "error": rec.get("error")}
             else:
                 per_case[cid][arm].append(rec)
-    if leak_check and leak_check["error"]:
-        print(f"warning: {hname} leak check failed: {leak_check['error']}", file=sys.stderr)
+            err = str(rec.get("error") or "")
+            if err.startswith("isolation:") and isolation is None:
+                isolation = {"case": cid, "error": err}
+    if leak_check and leak_check["error"] and not leak_check["error"].startswith("isolation:"):
+        # The check could not run (rate limit, timeout); report it, but it found no leak.
+        print(f"warning: {hname} leak check did not complete: {leak_check['error']}", file=sys.stderr)
+        exit_code = 2
+    if isolation:
+        print(f"warning: {hname} isolation failed in {isolation['case']}: {isolation['error']}", file=sys.stderr)
         exit_code = 2
     version = harness.version()
     reported = [r.get("model") for runs in per_case.values() for recs in runs.values() for r in recs]
@@ -256,7 +269,9 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
     entry = {"harness": hname, "model": model, "cli_version": version, "cases": case_results}
     if leak_check:
         entry["leak_check"] = leak_check
-    if args.update_baseline and not mixed and not (leak_check and leak_check["error"]):
+    if isolation:
+        entry["isolation_error"] = isolation
+    if args.update_baseline and not mixed and not isolation:
         n = results.update_baseline(baseline_path, model, version, args.tier, case_results, full,
                                    accept=args.accept)
         print(f"baseline: wrote {n} case(s) to {baseline_path.relative_to(REPO)}")
