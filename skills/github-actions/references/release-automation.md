@@ -340,7 +340,8 @@ jobs:
 
 - Only tag runs build and publish. The tag push starts them on exactly the tagged commit, so the workflow ref, commit, and provenance all name the tag, whatever else lands on the default branch meanwhile. A recovery dispatch on the tag (`--ref vX.Y.Z`) is the same run. Never dispatch recovery from a branch with the tag as an input.
 - The tag run's actor is the release identity (the App's bot, or the PAT's user; with `github-token`, `github-actions[bot]`, through the dispatch). An Actions policy that limits who may start `release.yml` must allow it.
-- `build` releases only a tag whose commit is on the default branch, and the artifact version check ties it to the tagged manifest. With the tag rulesets below, only the release identity creates `v*` tags and none move, so a tag run builds only what a merged release PR tagged.
+- A tag run loads `release.yml` from the tagged commit, so its own checks protect nothing on their own: the tag rulesets below are what limit tag runs to tags the release identity created. `build`'s check that the tag is on the default branch, and the artifact version check, only catch mistakes.
+- Choose the release identity before setting up publishing: the tag-creation rule must let exactly that identity through (see Tag Protection).
 - Build once, from the tag commit, and publish those exact files. Never rebuild per registry. A rebuild never replaces an attached asset: identical files are skipped and a different digest stops the run.
 - Verify the distributable, not the source tree: install the built artifact in a clean environment and run one essential command.
 - Gate a registry job on a repository variable (for example `vars.PYPI_PUBLISH == 'true'`) when publishing must start later than tagging. It pauses publishing without editing the workflow.
@@ -653,6 +654,6 @@ Version tags are immutable. Never delete or move a published tag.
 | Ruleset | Rules | Bypass | When |
 | --- | --- | --- | --- |
 | Release tag immutability | *Restrict updates*, *Restrict deletions* on `v*` | None | Always |
-| Release tag creation | *Restrict creations* on `v*` | Only the release App | Only with an App token passed to Release Please. `GITHUB_TOKEN` cannot be granted this bypass, so the rule would block every release. Without it, the default-branch check in `build` is what keeps a writer's tag from publishing an unmerged commit |
+| Release tag creation | *Restrict creations* on `v*` | Only the release identity: the App, or for a PAT a role or team that only the PAT's account holds | Always with tag-triggered publishing. A tag run loads `release.yml` from the tagged commit, so without this rule a writer could tag an unmerged commit whose workflow skips every check. `GITHUB_TOKEN` cannot be granted this bypass, so a `github-token` repository cannot restrict creation and must keep its registry environments closed |
 
 Keep them separate so the release identity can create tags without being able to move or delete them.
