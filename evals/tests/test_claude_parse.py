@@ -40,3 +40,15 @@ def test_turn_cap_is_graded(tmp_path):
     lines = [json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True,
                          "result": "", "usage": {}})]
     assert parse_stream(lines, tmp_path).error is None
+
+
+def test_missing_skill_list_is_unknown_not_empty():
+    import json as _json
+    from pathlib import Path
+
+    from evalkit.harness_claude import parse_stream
+
+    init = _json.dumps({"type": "system", "subtype": "init", "model": "m"})
+    assert parse_stream([init], Path(".")).loaded_skills is None
+    init = _json.dumps({"type": "system", "subtype": "init", "skills": []})
+    assert parse_stream([init], Path(".")).loaded_skills == []

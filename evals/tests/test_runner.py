@@ -231,12 +231,12 @@ def test_each_skill_gets_its_own_leak_check(tmp_path, monkeypatch):
     harness = CountingHarness()
     monkeypatch.setattr(run, "make_harness", lambda name, args: harness)
     out = tmp_path / "out"
-    run.main(["--harness", "claude", "--skill", "gitignore-standards", "--skill", "git-history",
-              "--case", "*python-layout", "--case", "*squash-last-three", "--case", "*commit-staged",
+    run.main(["--harness", "claude", "--skill", "gitignore-standards", "--skill", "session-handoff",
+              "--case", "*python-layout", "--case", "*pause-same-chat", "--case", "*stopping-for-today",
               "--tier", "full", "--runs", "1", "--out", str(out)])
     report = json.loads((out / "results.json").read_text())
-    # gitignore-standards is covered by its outcome case; git-history needs its own check.
-    assert [c["case"] for c in report["harnesses"][0]["leak_checks"]] == ["git-history/squash-last-three"]
+    # gitignore-standards is covered by its outcome case; session-handoff needs its own check.
+    assert [c["case"] for c in report["harnesses"][0]["leak_checks"]] == ["session-handoff/stopping-for-today"]
 
 
 def test_rejected_skill_call_in_leak_check_is_not_a_leak(tmp_path, monkeypatch):
@@ -350,6 +350,18 @@ def test_single_arm_full_tier_scores_the_skill_check(tmp_path):
     two_arm = len(run.results.arms_for(case.kind, True)) > 1
     score, _ = graders.grade(case, r, "with", two_arm, None, True)
     assert score == 0.5  # the skill never fired, so the case cannot pass on the regex alone
+
+
+def test_cancel_skips_queued_runs(tmp_path, monkeypatch):
+    run = load_runner()
+    harness = CountingHarness()
+    monkeypatch.setattr(run, "make_harness", lambda name, args: harness)
+    run.STOP.set()
+    entry, _ = run.run_harness("claude", [c for c in run.casesmod.discover(EVALS) if c.name == "dockerignore"],
+                               run.argparse.Namespace(runs=1, jobs=1, keep=False, tier="smoke", threshold=0.8,
+                                                      update_baseline=False, accept=False), False, tmp_path)
+    run.STOP.clear()
+    assert harness.arms == [] and entry["cases"][0]["errors_with"] == 1
 
 
 def test_changed_skill_without_cases_fails(monkeypatch, capsys):

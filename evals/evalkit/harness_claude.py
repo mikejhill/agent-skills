@@ -173,7 +173,9 @@ def parse_stream(lines: list, workdir: Path) -> Run:
             continue
         trace.append(line)
         if etype == "system" and ev.get("subtype") == "init":
-            loaded = [str(s).split(":")[-1] for s in ev.get("skills") or []]
+            # A missing or malformed list is not evidence of an empty one: keep None.
+            skills = ev.get("skills")
+            loaded = [str(s).split(":")[-1] for s in skills] if isinstance(skills, list) else None
             model = ev.get("model")
         elif etype == "assistant":
             acted = True

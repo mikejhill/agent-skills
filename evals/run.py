@@ -21,6 +21,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -33,6 +34,7 @@ from evalkit import graders, results, workspace  # noqa: E402
 
 HARNESSES = ("claude", "codex")
 DEFAULT_JOBS = 3
+STOP = threading.Event()  # set on Ctrl+C: queued runs are skipped, runs in progress finish
 # Run errors that a parallel run's token refresh can cause; such a run is retried once with a fresh login copy.
 AUTH_ERROR = re.compile(r"(\b401\b|unauthori[sz]ed|authenticat|oauth|invalid_grant|refresh token|"
                         r"token (?:has )?(?:expired|revoked)|log ?in again|sign in again)", re.I)
@@ -226,6 +228,8 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
 
     def job(t, harness=harness):
         case, arm, i, canary = t
+        if STOP.is_set():
+            return case.id, arm, {"arm": arm, "run": i, "score": None, "graders": [], "error": "cancelled"}, canary
         # Grading compares arms only when the case has a without arm; the judge runs in every full-tier run.
         two_arm = len(results.arms_for(case.kind, full)) > 1
         # The leak check is unscored: no graders or judge, only the adapter's isolation evidence
@@ -237,13 +241,14 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         for cid, arm, rec, canary in pool.map(job, tasks):
             if canary:
-                leak_checks.append({"case": cid, "error": rec.get("error"), "note": rec.get("note"),
-                                    "isolation": rec.get("isolation"), "model": rec.get("model")})
+                # The whole run record (usage, completion, retries), kept out of score aggregation.
+                leak_checks.append({"case": cid, **{k: v for k, v in rec.items() if k != "graders"}})
             else:
                 per_case[cid][arm].append(rec)
             if rec.get("isolation"):
-                # A with-skill run can only be contaminated (it read your own skills); a without-skill one leaked.
-                kind = "leak" if arm == "without" else "contaminated"
+                # Reading your own skill folders is contamination (either arm); the target skill loading
+                # in a without-skill run is a leak.
+                kind = "contaminated" if "own skill folders" in rec["isolation"] or arm == "with" else "leak"
                 problems.append({"case": cid, "kind": kind, "arm": arm, "error": rec["isolation"]})
             elif arm == "without" and not rec.get("error") and not rec.get("note") and rec.get("complete"):
                 verified.add(cid.split("/", 1)[0])
@@ -369,8 +374,16 @@ def main(argv=None) -> int:
     report = {"schema": results.SCHEMA, "started": stamp, "tier": args.tier, "threshold": args.threshold,
               "harnesses": []}
     # Harnesses run at the same time, each with its own pool of --jobs workers.
-    with ThreadPoolExecutor(max_workers=len(names)) as pool:
+    STOP.clear()
+    pool = ThreadPoolExecutor(max_workers=len(names))
+    try:
         outcomes = list(pool.map(lambda h: run_harness(h, chosen, args, full, out_dir), names))
+    except KeyboardInterrupt:
+        STOP.set()  # queued runs return at once; only runs already in progress are waited for
+        print("interrupted: finishing runs in progress, skipping the rest", file=sys.stderr)
+        pool.shutdown(wait=True)
+        raise
+    pool.shutdown(wait=True)
     exit_code = 0
     for entry, code in outcomes:
         if entry is not None:
