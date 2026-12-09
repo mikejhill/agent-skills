@@ -4,7 +4,8 @@ description: >-
   Standards for GitHub Actions workflows: CI design, Release Please releases,
   CodeQL, scheduled mutation testing, Conventional Commits checks, caching,
   matrices, test reporting, security, and trusted actions. Use when creating,
-  changing, or reviewing workflow files.
+  changing, or reviewing workflow files, or when debugging a failed workflow
+  run, including release and publish jobs rejected by environment protection.
 ---
 
 # GitHub Actions
