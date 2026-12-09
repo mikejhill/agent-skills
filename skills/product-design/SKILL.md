@@ -2,9 +2,9 @@
 name: product-design
 description: >-
   Philosophy-first product design: purpose and principles, a UX contract that
-  maps each user-facing promise to a test, and rules for modern, clean,
-  consistent, efficient GUIs and CLIs in light and dark themes. Use when
-  starting a project, writing its philosophy, or designing or reviewing UX.
+  maps each promise to a test, and rules for clean, consistent GUIs, CLIs, and
+  interface text casing. Use when starting a project, writing its philosophy,
+  designing or reviewing UX, or writing or reviewing UI or CLI text.
 ---
 
 # Product Design
@@ -33,7 +33,7 @@ For any tool with users, `docs/design/ux-contract.md` lists every promise as a t
 
 - One observable promise per row, in the user's words. The evidence column names the tests that prove it.
 - Add the row and its test in the same change as the behavior. A promise without a test is a bug in the contract.
-- Follow the table with a short Visual Design section: theme, type, spacing, color, and icon rules for this project.
+- Follow the table with a short Visual Design section: theme, type, spacing, color, icon, and interface text rules for this project, including product names and acronyms with fixed casing.
 
 ## Experience Rules
 
@@ -59,3 +59,30 @@ For any tool with users, `docs/design/ux-contract.md` lists every promise as a t
 - Human-readable output by default, `--json` for machines, and stable exit codes documented in `--help`.
 - Errors say what failed, why, and what to do next, on stderr.
 - Quiet on success unless output is the point; progress only on a terminal.
+
+## Interface Text
+
+Apply casing to every string the product shows, wherever it is defined: inline in a widget, a key binding, a table definition, help text, or a template.
+
+| Casing | Applies to |
+| --- | --- |
+| Title Case | Window, tab, panel, border, and dialog titles; headings; buttons; menu items; column headers; field and check labels; key-binding descriptions; status labels and status values the product defines (`Ready`, `Missing`) |
+| Sentence case | Full sentences and fragments that read as one: hints, errors, explanations, progress (`Loading updates…`) |
+| As typed | Data from outside the product: catalog text, package names, versions, paths, key names, quoted commands, module and dotted identifiers |
+| Unchanged | Machine output (`--json`, exit codes), flags, config keys, and enum values a script may match |
+
+- Lowercase articles, conjunctions, and prepositions of four letters or fewer (`per`, `via`, `from`, `with`) unless first or last, or first after a colon. A word that belongs to a phrasal verb is capitalized: `Set Up`, `Sign In`.
+- Capitalize both parts of a hyphenated word: `Read-Only`.
+- Acronyms stay uppercase: `OK`, `UAC`, `CLI`, `ID`, `URL`. Product names keep their official casing, even first in a line: `PowerShell`, `WinGet`, `GitHub`, `macOS`.
+- A hint names the action: `run 'tool broker install' to install`, not `'tool broker install' adds it`.
+- One term per concept: a label and the status line, docs, and help that refer to it use the same words and casing.
+
+| Wrong | Right |
+| --- | --- |
+| `ok    windows: Windows-11-10.0.26300` | `OK    Windows: Windows-11-10.0.26300` |
+| `ok    powershell 5.1: C:\Windows\...\powershell.exe` | `OK    PowerShell 5.1: C:\Windows\...\powershell.exe` |
+| `ok    broker: ready (optional; 'tool broker install' adds it)` | `OK    Broker: Ready (optional; run 'tool broker install' to install)` |
+| `Broker ready: one UAC prompt per run` (status label) | `Broker Ready: One UAC Prompt per Run` |
+| `Loading Updates…` (progress sentence) | `Loading updates…` |
+
+Review rendered output, not only source: run the command or open each screen, and read every label against these rules. Text snapshot tests make each wording change visible in review; no casing script replaces reading it.
