@@ -111,7 +111,8 @@ class ClaudeHarness:
         if loaded is not None and skill_dir is not None and skill_dir.name not in loaded:
             run.error = run.error or f"isolation: skill {skill_dir.name} was not loaded in the with-arm"
         if loaded is not None and skill_dir is None and case.skill in loaded:
-            run.error = run.error or f"isolation: skill {case.skill} leaked into the without-arm"
+            run.isolation = f"isolation: skill {case.skill} leaked into the without-arm"
+            run.error = run.error or run.isolation
         return run
 
     # -- judge -------------------------------------------------------------------------
@@ -172,7 +173,9 @@ def parse_stream(lines: list, workdir: Path) -> Run:
             continue
         trace.append(line)
         if etype == "system" and ev.get("subtype") == "init":
-            loaded = [str(s).split(":")[-1] for s in ev.get("skills") or []]
+            # A missing or malformed list is not evidence of an empty one: keep None.
+            skills = ev.get("skills")
+            loaded = [str(s).split(":")[-1] for s in skills] if isinstance(skills, list) else None
             model = ev.get("model")
         elif etype == "assistant":
             acted = True

@@ -18,8 +18,10 @@ import argparse
 import datetime as _dt
 import fnmatch
 import json
+import re
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -31,6 +33,11 @@ from evalkit import cases as casesmod  # noqa: E402
 from evalkit import graders, results, workspace  # noqa: E402
 
 HARNESSES = ("claude", "codex")
+DEFAULT_JOBS = 3
+STOP = threading.Event()  # set on Ctrl+C: queued runs are skipped, runs in progress finish
+# Run errors that a parallel run's token refresh can cause; such a run is retried once with a fresh login copy.
+AUTH_ERROR = re.compile(r"(\b401\b|unauthori[sz]ed|authenticat|oauth|invalid_grant|refresh token|"
+                        r"token (?:has )?(?:expired|revoked)|log ?in again|sign in again)", re.I)
 
 
 def make_harness(name: str, args):
@@ -104,7 +111,25 @@ def skills_fired(run: graders.Run) -> list:
     return out
 
 
-def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path, keep: bool) -> dict:
+def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path, keep: bool,
+            grade: bool = True) -> dict:
+    rec = execute_once(harness, case, arm, index, two_arm, use_judge, out_dir, keep, grade, attempt=1)
+    if rec.get("error") and AUTH_ERROR.search(rec["error"]):
+        # Another run may have rotated the shared login mid-run. Save any refresh a running copy
+        # holds, then retry with a fresh copy. Each attempt keeps its own trace files.
+        workspace.sync_credentials()
+        first = rec
+        rec = execute_once(harness, case, arm, index, two_arm, use_judge, out_dir, keep, grade, attempt=2)
+        rec["retried"] = {"error": first["error"][:300], "trace": f"{arm}-{index}.attempt1"}
+        rec["isolation"] = rec.get("isolation") or first.get("isolation")
+    return rec
+
+
+def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path,
+                 keep: bool, grade: bool = True, attempt: int = 1) -> dict:
+    """One agent run. Traces go to <arm>-<n>.*; a first attempt that failed on auth (and is
+    therefore retried) goes to <arm>-<n>.attempt1.*. With grade=False only the run's own
+    isolation evidence is recorded."""
     skill_dir = casesmod.find_skill_dir(REPO, case.skill, harness.name) if arm == "with" else None
     if arm == "with" and skill_dir is None:
         return {"arm": arm, "run": index, "score": None, "graders": [],
@@ -116,9 +141,12 @@ def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool,
     try:
         workspace.prepare_workdir(case, workdir)
         run = harness.run(case, workdir, run_dir, skill_dir)
+        record["isolation"] = run.isolation
+        # Evidence the agent finished and the adapter saw its inventory; isolation needs both.
+        record["complete"] = bool(run.trace_has_result and (harness.name != "claude" or run.loaded_skills is not None))
         record.update(usage=run.usage, turns=run.turns, duration_s=run.duration_s, cost_usd=run.cost_usd,
                       skills_fired=skills_fired(run), note=run.note, error=run.error, model=run.model)
-        if run.error:
+        if run.error or not grade:
             record["score"] = None
             record["graders"] = []
         else:
@@ -136,8 +164,10 @@ def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool,
                 record["score"] = round(score, 3)
         dest = out_dir / harness.name / case.skill / case.name
         dest.mkdir(parents=True, exist_ok=True, mode=0o700)
-        (dest / f"{arm}-{index}.jsonl").write_text("\n".join(run.trace) + "\n", encoding="utf-8")
-        (dest / f"{arm}-{index}.final.md").write_text(run.final_message, encoding="utf-8")
+        retrying = attempt == 1 and record.get("error") and AUTH_ERROR.search(record["error"])
+        stem = f"{arm}-{index}.attempt1" if retrying else f"{arm}-{index}"
+        (dest / f"{stem}.jsonl").write_text("\n".join(run.trace) + "\n", encoding="utf-8")
+        (dest / f"{stem}.final.md").write_text(run.final_message, encoding="utf-8")
     except Exception as exc:  # noqa: BLE001 - a broken run must not stop the suite
         record.update(score=None, error=f"runner: {type(exc).__name__}: {exc}", graders=[])
     finally:
@@ -147,16 +177,128 @@ def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool,
     return record
 
 
-def progress(harness_name: str, case, rec: dict) -> None:
+def progress(harness_name: str, case, rec: dict, label: str | None = None) -> None:
     if rec.get("error"):
         status = f"ERROR {rec['error'][:120]}"
     else:
         tokens = (rec.get("usage") or {}).get("total")
-        status = f"score {rec['score']:.2f} tokens {tokens}"
+        score = "-" if rec.get("score") is None else f"{rec['score']:.2f}"
+        status = f"{'ok' if label else 'score ' + score} tokens {tokens}"
+        if rec.get("note"):
+            status += f" ({rec['note']})"
         failed = [g["name"] for g in rec.get("graders", []) if g["passed"] is False]
         if failed:
             status += f" failed: {', '.join(failed)}"
-    print(f"  {harness_name} {case.id} [{rec['arm']} #{rec['run']}] {status}", flush=True)
+    tag = label or f"{rec['arm']} #{rec['run']}"
+    if rec.get("retried"):
+        status += " (retried after an auth error)"
+    print(f"  {harness_name} {case.id} [{tag}] {status}", flush=True)
+
+
+def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tuple:
+    """Run every selected case on one harness. Returns (report entry or None, exit code)."""
+    try:
+        harness = make_harness(hname, args)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"skipping {hname}: {exc}", file=sys.stderr)
+        return None, 2
+    exit_code = 0
+    print(f"== {hname} ({harness.model}), {len(chosen)} case(s), tier {args.tier}, jobs {args.jobs}", flush=True)
+    applicable = [c for c in chosen if casesmod.find_skill_dir(REPO, c.skill, hname)]
+    for case in chosen:
+        if case not in applicable:
+            print(f"  {hname} {case.id}: not applicable (skill is for another harness)", flush=True)
+    tasks = []
+    for case in applicable:
+        n = args.runs or (case.runs if full else 1)
+        for arm in results.arms_for(case.kind, full):
+            tasks.extend((case, arm, i + 1, False) for i in range(n))
+    # Without-skill runs also check isolation (the skill must not leak in). Each selected skill
+    # without an outcome case gets one extra, ungraded without-skill run for that check.
+    covered = {c.skill for c, arm, _, _ in tasks if arm == "without"}
+    for skill in dict.fromkeys(c.skill for c in applicable):
+        if full and skill not in covered:
+            mine = [c for c in applicable if c.skill == skill]
+            # Prefer a trigger prompt: Codex detects a leak from a skill read, which a no-trigger prompt avoids.
+            tasks.append((next((c for c in mine if c.kind == "trigger"), mine[0]), "without", 1, True))
+    per_case = {c.id: {"with": [], "without": []} for c in applicable}
+    leak_checks = []
+    problems = []  # isolation leaks or unverified isolation; any one skips the harness's baseline update
+    verified = set()  # skills with a clean, completed without-skill run
+
+    def job(t, harness=harness):
+        case, arm, i, canary = t
+        if STOP.is_set():
+            return case.id, arm, {"arm": arm, "run": i, "score": None, "graders": [], "error": "cancelled"}, canary
+        # Grading compares arms only when the case has a without arm; the judge runs in every full-tier run.
+        two_arm = len(results.arms_for(case.kind, full)) > 1
+        # The leak check is unscored: no graders or judge, only the adapter's isolation evidence
+        # (Claude: the skill in the session's loaded list; Codex: its SKILL.md read).
+        rec = execute(harness, case, arm, i, two_arm, full and not canary, out_dir, args.keep, grade=not canary)
+        progress(harness.name, case, rec, "leak check" if canary else None)
+        return case.id, arm, rec, canary
+
+    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        for cid, arm, rec, canary in pool.map(job, tasks):
+            if canary:
+                # The whole run record (usage, completion, retries), kept out of score aggregation.
+                leak_checks.append({"case": cid, **{k: v for k, v in rec.items() if k != "graders"}})
+            else:
+                per_case[cid][arm].append(rec)
+            if rec.get("isolation"):
+                # Reading your own skill folders is contamination (either arm); the target skill loading
+                # in a without-skill run is a leak.
+                kind = "contaminated" if "own skill folders" in rec["isolation"] or arm == "with" else "leak"
+                problems.append({"case": cid, "kind": kind, "arm": arm, "error": rec["isolation"]})
+            elif arm == "without" and not rec.get("error") and not rec.get("note") and rec.get("complete"):
+                verified.add(cid.split("/", 1)[0])
+    if full:
+        # Isolation counts as checked only when a without-skill run for that skill finished cleanly
+        # (not skipped, errored, or timed out).
+        for skill in dict.fromkeys(c.skill for c in applicable):
+            if skill not in verified and not any(p["case"].split("/", 1)[0] == skill for p in problems):
+                problems.append({"case": skill, "kind": "unverified",
+                                 "error": "no without-skill run for this skill finished cleanly"})
+    for prob in problems:
+        print(f"warning: {hname} {prob['case']}: {prob['error']}", file=sys.stderr)
+    if problems:
+        exit_code = 2
+    version = harness.version()
+    reported = [r.get("model") for runs in per_case.values() for recs in runs.values() for r in recs]
+    reported += [lc.get("model") for lc in leak_checks]
+    reported = [m for m in reported if m]
+    models = sorted(set(reported))
+    model = models[0] if len(models) == 1 else harness.model
+    mixed = len(models) > 1
+    if mixed:
+        print(f"warning: {hname} runs reported several models ({', '.join(models)}); no regression check or "
+              "baseline update", file=sys.stderr)
+        exit_code = exit_code or 2
+    baseline_path = EVALS / "baseline" / f"{hname}.json"
+    baseline = results.load_baseline(baseline_path)
+    case_results = []
+    for case in applicable:
+        arms_runs = {a: per_case[case.id][a] for a in results.arms_for(case.kind, full)}
+        cr = results.aggregate_case(case, arms_runs, args.threshold)
+        cr["regressions"] = [] if mixed else results.compare(cr, baseline, model, args.tier)
+        case_results.append(cr)
+        # A case below threshold blocks only when it is new or worse than its baseline;
+        # a known weakness already recorded in the baseline is reported, not failed.
+        cr["known"] = not mixed and results.known_weakness(cr, baseline, model, args.tier, args.threshold)
+        if cr["regressions"] or (cr["score_with"] is not None and not cr["passed"] and not cr["known"]):
+            exit_code = 1
+        elif (cr["errors_with"] or cr["errors_without"]) and exit_code == 0:
+            exit_code = 2
+    entry = {"harness": hname, "model": model, "cli_version": version, "cases": case_results}
+    if leak_checks:
+        entry["leak_checks"] = leak_checks
+    if problems:
+        entry["isolation_problems"] = problems
+    if args.update_baseline and not mixed and not problems:
+        n = results.update_baseline(baseline_path, model, version, args.tier, case_results, full,
+                                   accept=args.accept)
+        print(f"baseline: wrote {n} case(s) to {baseline_path.relative_to(REPO)}")
+    return entry, exit_code
 
 
 def main(argv=None) -> int:
@@ -169,10 +311,12 @@ def main(argv=None) -> int:
     ap.add_argument("--exclude-tag", action="append",
                     help="skip cases with this tag (default: slow in the smoke tier, none in the full tier)")
     ap.add_argument("--tier", choices=("smoke", "full"), default="smoke",
-                    help="smoke: 1 run, with-skill only, no judge. full: case runs, with and without, judge on")
+                    help="smoke: 1 run, with-skill only, no judge. full: case runs, judge on, and a without-skill "
+                         "arm for outcome cases")
     ap.add_argument("--runs", type=int, help="override runs per arm")
     ap.add_argument("--threshold", type=float, default=0.8, help="minimum with-skill case score (default 0.8)")
-    ap.add_argument("--jobs", type=int, default=1, help="parallel runs (default 1; mind plan limits)")
+    ap.add_argument("--jobs", type=int, default=DEFAULT_JOBS,
+                    help=f"parallel runs per harness; harnesses also run at the same time (default {DEFAULT_JOBS})")
     ap.add_argument("--claude-model")
     ap.add_argument("--claude-judge-model")
     ap.add_argument("--codex-model")
@@ -215,12 +359,11 @@ def main(argv=None) -> int:
         if not chosen:
             print("no cases selected", file=sys.stderr)
         return 0
-    names = [h.strip() for h in args.harness.split(",") if h.strip()]
+    names = list(dict.fromkeys(h.strip() for h in args.harness.split(",") if h.strip()))
     if not names or any(h not in HARNESSES for h in names):
         print(f"error: --harness takes {', '.join(HARNESSES)}", file=sys.stderr)
         return 3
     full = args.tier == "full"
-    arms = ("with", "without") if full else ("with",)
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = args.out or EVALS / "results" / stamp
     # Traces come from authenticated sessions: keep them private to this user. An existing
@@ -230,66 +373,23 @@ def main(argv=None) -> int:
         out_dir.mkdir(mode=0o700)
     report = {"schema": results.SCHEMA, "started": stamp, "tier": args.tier, "threshold": args.threshold,
               "harnesses": []}
+    # Harnesses run at the same time, each with its own pool of --jobs workers.
+    STOP.clear()
+    pool = ThreadPoolExecutor(max_workers=len(names))
+    try:
+        outcomes = list(pool.map(lambda h: run_harness(h, chosen, args, full, out_dir), names))
+    except KeyboardInterrupt:
+        STOP.set()  # queued runs return at once; only runs already in progress are waited for
+        print("interrupted: finishing runs in progress, skipping the rest", file=sys.stderr)
+        pool.shutdown(wait=True)
+        raise
+    pool.shutdown(wait=True)
     exit_code = 0
-    for hname in names:
-        try:
-            harness = make_harness(hname, args)
-        except (FileNotFoundError, ValueError) as exc:
-            print(f"skipping {hname}: {exc}", file=sys.stderr)
-            exit_code = exit_code or 2
-            continue
-        print(f"== {hname} ({harness.model}), {len(chosen)} case(s), tier {args.tier}", flush=True)
-        tasks = []
-        applicable = [c for c in chosen if casesmod.find_skill_dir(REPO, c.skill, hname)]
-        for case in chosen:
-            if case not in applicable:
-                print(f"  {hname} {case.id}: not applicable (skill is for another harness)", flush=True)
-        for case in applicable:
-            n = args.runs or (case.runs if full else 1)
-            for arm in arms:
-                tasks.extend((case, arm, i + 1) for i in range(n))
-        per_case = {c.id: {"with": [], "without": []} for c in applicable}
-
-        def job(t, harness=harness):
-            case, arm, i = t
-            rec = execute(harness, case, arm, i, full, full, out_dir, args.keep)
-            progress(harness.name, case, rec)
-            return case.id, arm, rec
-
-        with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-            for cid, arm, rec in pool.map(job, tasks):
-                per_case[cid][arm].append(rec)
-        version = harness.version()
-        reported = [r.get("model") for runs in per_case.values() for recs in runs.values() for r in recs]
-        reported = [m for m in reported if m]
-        models = sorted(set(reported))
-        model = models[0] if len(models) == 1 else harness.model
-        mixed = len(models) > 1
-        if mixed:
-            print(f"warning: runs reported several models ({', '.join(models)}); no regression check or "
-                  "baseline update", file=sys.stderr)
-            exit_code = exit_code or 2
-        baseline_path = EVALS / "baseline" / f"{hname}.json"
-        baseline = results.load_baseline(baseline_path)
-        case_results = []
-        for case in applicable:
-            arms_runs = {a: per_case[case.id][a] for a in arms}
-            cr = results.aggregate_case(case, arms_runs, args.threshold)
-            cr["regressions"] = [] if mixed else results.compare(cr, baseline, model, args.tier)
-            case_results.append(cr)
-            # A case below threshold blocks only when it is new or worse than its baseline;
-            # a known weakness already recorded in the baseline is reported, not failed.
-            cr["known"] = not mixed and results.known_weakness(cr, baseline, model, args.tier, args.threshold)
-            if cr["regressions"] or (cr["score_with"] is not None and not cr["passed"] and not cr["known"]):
-                exit_code = 1
-            elif (cr["errors_with"] or cr["errors_without"]) and exit_code == 0:
-                exit_code = 2
-        report["harnesses"].append({"harness": hname, "model": model, "cli_version": version,
-                                    "cases": case_results})
-        if args.update_baseline and not mixed:
-            n = results.update_baseline(baseline_path, model, version, args.tier, case_results, full,
-                                       accept=args.accept)
-            print(f"baseline: wrote {n} case(s) to {baseline_path.relative_to(REPO)}")
+    for entry, code in outcomes:
+        if entry is not None:
+            report["harnesses"].append(entry)
+        if code == 1 or (code == 2 and exit_code == 0):
+            exit_code = code
     (out_dir / "results.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     summary = results.summary_markdown(report)
     (out_dir / "summary.md").write_text(summary, encoding="utf-8")

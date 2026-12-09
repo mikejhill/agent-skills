@@ -57,6 +57,7 @@ class Run:
     model: str | None = None  # model id the harness reported, if any
     user_skill_reads: int = 0  # commands that touched the user's own skill folders (Codex)
     acted: bool = False  # the agent produced at least one message or tool call
+    isolation: str | None = None  # leak evidence, kept even when another error is the run's error
 
 
 @dataclass

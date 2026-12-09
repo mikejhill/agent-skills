@@ -12,6 +12,13 @@ FIRED_DROP = 0.34
 TOKEN_GROWTH = 0.50  # median total tokens up by more than half
 TOKEN_SLACK = 0.20  # token growth a baseline update absorbs without --accept
 SCHEMA = 2
+# Only outcome cases run a without-skill arm in the full tier. Without the skill installed, a trigger
+# case always scores 0 and a no-trigger case always scores 1, so those runs would measure nothing.
+WITHOUT_ARM_KINDS = ("outcome",)
+
+
+def arms_for(kind: str, full: bool) -> tuple:
+    return ("with", "without") if full and kind in WITHOUT_ARM_KINDS else ("with",)
 
 
 def _median(values: list):
@@ -108,7 +115,7 @@ def eligible(c: dict, two_arm: bool, prev: dict | None = None, accept: bool = Fa
     """
     if c["score_with"] is None or c["errors_with"]:
         return False
-    if two_arm and (c["errors_without"] or c["score_without"] is None):
+    if two_arm and c.get("kind") in WITHOUT_ARM_KINDS and (c["errors_without"] or c["score_without"] is None):
         return False
     if accept:
         return True
@@ -193,9 +200,17 @@ def summary_markdown(report: dict) -> str:
                 f"{_fmt(c['delta'])} | {_fmt(c['fired_rate'])} | {_fmt(c['tokens_with'])} | "
                 f"{_fmt(c['tokens_without'])} | {_fmt(c['token_delta_pct'], pct=True)} | {result} |"
             )
+        for prob in h.get("isolation_problems") or []:
+            # Fixed wording only: the raw diagnostic (paths, CLI stderr) stays in results.json.
+            what = {"leak": "skill leaked into a without-skill run",
+                    "contaminated": "a run read your own skill folders"}.get(prob.get("kind"), "isolation not verified")
+            lines.append("")
+            lines.append(f"**Isolation check FAILED** ({prob['case']}): {what}. "
+                         "Treat this harness's results as invalid; --update-baseline skips it.")
         lines.append("")
     lines.append(
         "Scores are the mean fraction of graders passed per run. Fired = share of with-skill runs that loaded "
-        "the skill. Tokens = median input (incl. cached) + output per run."
+        "the skill. Tokens = median input (incl. cached) + output per run. Only outcome cases run without the "
+        "skill; trigger and no-trigger cases show - there."
     )
     return "\n".join(lines) + "\n"

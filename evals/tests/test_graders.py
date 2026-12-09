@@ -104,16 +104,65 @@ def test_credential_refresh_is_saved_back(tmp_path):
 
     real, copy = tmp_path / "real.json", tmp_path / "run" / "auth.json"
     copy.parent.mkdir()
-    real.write_text("old")
+    real.write_text('{"t": "old"}')
     workspace.lend_credential(real, copy)
-    copy.write_text("refreshed")
+    copy.write_text('{"t": "refreshed"}')
     workspace.release_credential(copy, real)
-    assert real.read_text() == "refreshed" and not copy.exists()
+    assert real.read_text() == '{"t": "refreshed"}' and not copy.exists()
     workspace.lend_credential(real, copy)
-    copy.write_text("stale-run")
-    real.write_text("newer-login")
+    real.write_text('{"t": "newer-login"}')
+    copy.write_text('{"t": "stale-run"}')
     workspace.release_credential(copy, real)
-    assert real.read_text() == "newer-login"
+    assert real.read_text() == '{"t": "newer-login"}'
+
+
+def test_credential_refresh_is_saved_while_runs_go_on(tmp_path):
+    from evalkit import workspace
+
+    real = tmp_path / "real.json"
+    a, b = (tmp_path / n / "auth.json" for n in "ab")
+    for p in (a, b):
+        p.parent.mkdir()
+    real.write_text('{"t": "old"}')
+    for p in (a, b):
+        workspace.lend_credential(real, p)
+    a.write_text('{"t": "refreshed"}')
+    workspace.sync_credentials()
+    assert real.read_text() == '{"t": "refreshed"}'
+    assert b.read_text() == '{"t": "old"}'  # a running CLI's own file is never replaced
+    b.write_text('{"t": "b-failed"}')
+    for p in (a, b):
+        workspace.release_credential(p, real)
+    assert real.read_text() == '{"t": "refreshed"}' and not workspace._ACTIVE_LENDS
+
+
+def test_failed_credential_write_leaves_no_temp_file(tmp_path, monkeypatch):
+    import pytest
+
+    from evalkit import workspace
+
+    target = tmp_path / "real.json"
+    target.write_text("{}")
+
+    def boom(src, dst):
+        raise OSError("locked")
+
+    monkeypatch.setattr(workspace.os, "replace", boom)
+    with pytest.raises(OSError):
+        workspace._write_private(target, b'{"t": 1}', target)
+    assert [p.name for p in tmp_path.iterdir()] == ["real.json"]
+
+
+def test_half_written_credential_is_not_saved(tmp_path):
+    from evalkit import workspace
+
+    real, copy = tmp_path / "real.json", tmp_path / "run" / "auth.json"
+    copy.parent.mkdir()
+    real.write_text('{"t": "old"}')
+    workspace.lend_credential(real, copy)
+    copy.write_text('{"t": "new')
+    workspace.release_credential(copy, real)
+    assert real.read_text() == '{"t": "old"}'
 
 
 def test_credential_write_back_keeps_mode(tmp_path):
@@ -128,12 +177,12 @@ def test_credential_write_back_keeps_mode(tmp_path):
         pytest.skip("POSIX modes")
     real, copy = tmp_path / "real.json", tmp_path / "run" / "c.json"
     copy.parent.mkdir()
-    real.write_text("old")
+    real.write_text('{"t": "old"}')
     os.chmod(real, 0o600)
     workspace.lend_credential(real, copy)
-    copy.write_text("new")
+    copy.write_text('{"t": "new"}')
     workspace.release_credential(copy, real)
-    assert real.read_text() == "new" and stat.S_IMODE(real.stat().st_mode) == 0o600
+    assert real.read_text() == '{"t": "new"}' and stat.S_IMODE(real.stat().st_mode) == 0o600
 
 
 def test_bad_grader_options_fail_at_load(tmp_path):
