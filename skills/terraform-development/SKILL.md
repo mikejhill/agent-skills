@@ -72,8 +72,9 @@ python3 "<skill-dir>/scripts/check_terraform.py" --recursive --shared <module-di
 | `count-over-collection` | `count` uses `length()` |
 | `create-variable`, `create-gate`, `create-flag-unused` | A shared module lacks the `create` switch, has an ungated block, or has a `create_*` variable that is not a bool gating something |
 | `provider-in-module`, `backend-in-module` | A shared module configures a provider, backend, or cloud block |
+| `module-readme` | A shared module has no `README.md` with terraform-docs markers |
 
-It prints `path:line: rule: message` (`--json` for JSON) and exits 1 on any finding. Suppress one finding with `# tfcheck:ignore=<rule> <reason>` on the line above the block or attribute. It reads `.tf` files only and treats module calls as opaque.
+It prints `path:line: rule: message` (`--json` for JSON) and exits 1 on any finding. Suppress one finding with `# tfcheck:ignore=<rule> <reason>` on the line above the block or attribute. It reads `.tf` and `.tofu` files (both runtimes' file sets unless `--runtime` picks one) and treats module calls as opaque. A gate passes only when it is provably off with `var.create` false, through `&&`, `||`, ternaries with an empty false branch, and locals; anything cleverer fails.
 
 ## References
 

@@ -72,7 +72,7 @@ The plan after a refactor must show no destroy or create for moved objects. Remo
 - Never run `apply` or `destroy` for the user without their explicit go-ahead. For a destroy, run `terraform plan -destroy -out=<file>` first and show every resource it deletes.
 - Avoid `-target` except to recover from an incident; it hides dependencies and leaves state inconsistent with code.
 - Watch plans for replacements (`-/+`, `+/-`) of stateful resources; add `create_before_destroy` or stop and ask when one appears.
-- Check drift on a schedule with `terraform plan -detailed-exitcode` (exit 2 means drift).
+- Check drift on a schedule with `terraform plan -refresh-only -detailed-exitcode`: exit 2 means real infrastructure differs from state. A normal plan's exit 2 also counts committed but unapplied changes, so do not report it as drift.
 
 ## Secrets
 

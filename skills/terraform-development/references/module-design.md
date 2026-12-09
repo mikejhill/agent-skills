@@ -84,6 +84,7 @@ resource "aws_lambda_permission" "this" {
 ```
 
 - Gate data sources too, so a disabled module calls no API and needs no credentials.
+- A gate must be provably off when its switch is false. Put the switch in the `count` condition or the `for_each` ternary, not inside map values, and pass `false` (never `null`) to a child's `create`.
 - Name toggles for what they create: `create_role`, `create_log_group`. A bool that changes behaviour rather than existence uses another prefix (`enable_`, `use_`, or a positive adjective such as `versioning_enabled`).
 - Default `create_*` to `true` for parts most callers need and `false` for opt-in extras.
 - Child module calls are gated the same way: pass `create = local.create && var.create_<part>` into submodules that have their own switch, rather than `count` on the module block, when the submodule supports it.

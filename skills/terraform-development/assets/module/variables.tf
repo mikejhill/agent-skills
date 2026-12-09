@@ -28,8 +28,8 @@ variable "trusted_services" {
   nullable    = false
 
   validation {
-    condition     = length(var.trusted_services) > 0 && alltrue([for s in var.trusted_services : endswith(s, ".amazonaws.com")])
-    error_message = "trusted_services needs at least one service principal ending in .amazonaws.com."
+    condition     = length(var.trusted_services) > 0 && alltrue([for s in var.trusted_services : can(regex("\\.amazonaws\\.com(\\.cn)?$", s))])
+    error_message = "trusted_services needs at least one service principal ending in .amazonaws.com or .amazonaws.com.cn."
   }
 }
 

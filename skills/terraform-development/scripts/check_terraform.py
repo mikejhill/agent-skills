@@ -2,10 +2,11 @@
 """Check Terraform code for rules that terraform fmt, validate, and TFLint do not enforce.
 
 Usage:
-    python3 check_terraform.py [--shared DIR]... [--recursive] [--json] [--list-rules] [DIR...]
+    python3 check_terraform.py [--shared DIR]... [--recursive] [--runtime R] [--json] [--list-rules] [DIR...]
 
-Each DIR is one Terraform or OpenTofu module (its *.tf and *.tofu files, not subfolders; x.tofu
-replaces x.tf as in OpenTofu). With --recursive, every folder under each DIR that holds such
+Each DIR is one Terraform or OpenTofu module (its *.tf and *.tofu files, not subfolders). Terraform
+reads only *.tf; OpenTofu also reads *.tofu, where x.tofu replaces x.tf. By default both file
+sets are checked; --runtime picks one. With --recursive, every folder under each DIR that holds such
 files is checked as its own module (.terraform/ and hidden folders are skipped). Folders given with --shared are shared modules (libraries) and
 also get the shared-module rules. The current folder is checked when no folder is given.
 
@@ -41,8 +42,10 @@ RULES = {
     "create-flag-unused": "create_* variable that is not bool or gates no count/for_each",
     "provider-in-module": "provider block in a shared module (callers pass providers)",
     "backend-in-module": "backend or cloud block in a shared module",
+    "module-readme": "shared module without README.md holding the terraform-docs markers",
 }
-SHARED_RULES = {"create-variable", "create-gate", "create-flag-unused", "provider-in-module", "backend-in-module"}
+SHARED_RULES = {"create-variable", "create-gate", "create-flag-unused", "provider-in-module", "backend-in-module",
+                "module-readme"}
 
 IDENT = r"[A-Za-z_][A-Za-z0-9_-]*"
 REF = re.compile(
@@ -270,8 +273,9 @@ def split_body(block: Block) -> None:
         if not name:
             continue
         vend = starts[k + 1][2] if k + 1 < len(starts) else end
+        expr_end = vstart + len(m[vstart:vend].rstrip())  # comments are blanked, so this ends the expression
         block.attrs[name] = Attr(name, vstart, vend, block.src.line(apos),
-                                 block.src.line(max(vstart, vend - 1)))
+                                 block.src.line(max(vstart, expr_end - 1)))
 
 
 def parse(path: Path) -> list[Block]:
@@ -302,7 +306,7 @@ def parse(path: Path) -> list[Block]:
 
 # ---------------------------------------------------------------- expressions
 
-EMPTY = {"0", "false", "null", "{}", "[]", "toset([])", "tomap({})", "tolist([])"}
+EMPTY = {"0", "false", "{}", "[]", "toset([])", "tomap({})", "tolist([])"}
 
 
 def split_top(expr: str, sep: str) -> list[str]:
@@ -411,8 +415,8 @@ class Module:
         return cur != origin and isinstance(node, Block) and any(
             r == mod for r in refs(node.value("depends_on")))
 
-    def off_when_disabled(self, expr: str, seen: frozenset = frozenset()) -> bool:
-        """True when expr is false, 0, or empty whenever var.create is false.
+    def off_when_disabled(self, expr: str, switch: str = "create", seen: frozenset = frozenset()) -> bool:
+        """True when expr is false, 0, or empty whenever var.<switch> is false.
 
         Understands parentheses, &&, ||, ternaries with an empty false branch, and locals.
         Anything else (functions, negation, for expressions) is treated as not gated.
@@ -424,34 +428,20 @@ class Module:
             if len(branches) != 2:
                 return False
             when_false = strip_parens(branches[1].strip()).replace(" ", "")
-            return (self.off_when_disabled(q[0], seen) and when_false in EMPTY) or (
-                self.off_when_disabled(branches[0], seen) and self.off_when_disabled(branches[1], seen))
+            return (self.off_when_disabled(q[0], switch, seen) and when_false in EMPTY) or (
+                self.off_when_disabled(branches[0], switch, seen) and self.off_when_disabled(branches[1], switch, seen))
         parts = split_top(e, "||")
         if len(parts) > 1:
-            return all(self.off_when_disabled(p, seen) for p in parts)
+            return all(self.off_when_disabled(p, switch, seen) for p in parts)
         parts = split_top(e, "&&")
         if len(parts) > 1:
-            return any(self.off_when_disabled(p, seen) for p in parts)
-        if e == "var.create":
+            return any(self.off_when_disabled(p, switch, seen) for p in parts)
+        if e == f"var.{switch}":
             return True
         m = re.fullmatch(rf"local\.({IDENT})", e)
         if m and f"local.{m.group(1)}" in self.local_text and m.group(1) not in seen:
-            return self.off_when_disabled(self.local_text[f"local.{m.group(1)}"], seen | {m.group(1)})
+            return self.off_when_disabled(self.local_text[f"local.{m.group(1)}"], switch, seen | {m.group(1)})
         return False
-
-    def local_closure(self, text: str) -> set[str]:
-        """References in text, expanding locals transitively."""
-        out: set[str] = set()
-        todo = list(refs(text))
-        while todo:
-            r = todo.pop()
-            if r in out:
-                continue
-            out.add(r)
-            if r in self.local_text:
-                todo.extend(refs(self.local_text[r]))
-        return out
-
 
 # ---------------------------------------------------------------- checks
 
@@ -579,6 +569,12 @@ class Checker:
             mod.edges[nid] = saved
 
     def check_shared(self, mod: Module) -> None:
+        readme = mod.path / "README.md"
+        text = readme.read_text(encoding="utf-8", errors="replace") if readme.is_file() else ""
+        if "<!-- BEGIN_TF_DOCS -->" not in text or "<!-- END_TF_DOCS -->" not in text:
+            self.findings.append(Finding(str(readme), 0, "module-readme",
+                                         "add README.md with <!-- BEGIN_TF_DOCS --> and <!-- END_TF_DOCS --> markers "
+                                         "so terraform-docs keeps the inputs and outputs current"))
         create = mod.nodes.get("variable.create")
         first = mod.blocks[0] if mod.blocks else None
         if not isinstance(create, Block):
@@ -593,7 +589,7 @@ class Checker:
                 self.report(create, create.line, "create-variable",
                             'variable "create" needs type = bool, default = true, and nullable = false',
                             [create.line])
-        gating: set[str] = set()
+        gate_exprs: list[str] = []
         for b in mod.blocks:
             if b.kind in ("provider",):
                 self.report(b, b.line, "provider-in-module",
@@ -610,7 +606,7 @@ class Checker:
             gates = [b.value("count"), b.value("for_each")]
             if b.kind == "module":
                 gates.append(b.value("create"))  # a submodule's own create switch also gates it
-            gating |= mod.local_closure(" ".join(gates))
+            gate_exprs += [e for e in gates if e.strip()]
             if not any(e.strip() and mod.off_when_disabled(e) for e in gates):
                 self.report(b, b.line, "create-gate",
                             f'{b.kind} "{".".join(b.labels)}" must create nothing when var.create is false '
@@ -621,9 +617,10 @@ class Checker:
             if node.value("type").strip() != "bool":
                 self.report(node, node.line, "create-flag-unused",
                             f"{nid[9:]} must be type = bool; use another prefix for other settings", [node.line])
-            elif nid not in gating:
+            elif not any(mod.off_when_disabled(e, nid[len("variable."):]) for e in gate_exprs):
                 self.report(node, node.line, "create-flag-unused",
-                            f"{nid[9:]} gates no count or for_each; gate the resources it names or rename it",
+                            f"{nid[9:]} turns off no count, for_each, or child create input; "
+                            "gate the resources it names or rename it",
                             [node.line])
 
 
@@ -641,13 +638,18 @@ def module_dirs(root: Path, recursive: bool) -> list[Path]:
     return out
 
 
-def config_files(path: Path) -> list[Path]:
-    """*.tf and *.tofu files; OpenTofu reads x.tofu instead of x.tf when both exist."""
-    tofu = {f.stem for f in path.glob("*.tofu")}
-    return sorted([f for f in path.glob("*.tf") if f.stem not in tofu] + list(path.glob("*.tofu")))
+def config_sets(path: Path, runtime: str) -> list[list[Path]]:
+    """The file sets each runtime reads: Terraform reads *.tf only; OpenTofu reads *.tf and
+    *.tofu, and x.tofu replaces x.tf. "both" checks each distinct set."""
+    tf = sorted(path.glob("*.tf"))
+    tofu_files = sorted(path.glob("*.tofu"))
+    stems = {f.stem for f in tofu_files}
+    sets = {"terraform": [tf], "opentofu": [sorted([f for f in tf if f.stem not in stems] + tofu_files)]}
+    chosen = sets["terraform"] + sets["opentofu"] if runtime == "both" else sets[runtime]
+    return [list(x) for x in dict.fromkeys(tuple(x) for x in chosen) if x]
 
 
-def run(dirs: list[Path], shared: list[Path], recursive: bool) -> list[Finding]:
+def run(dirs: list[Path], shared: list[Path], recursive: bool, runtime: str = "both") -> list[Finding]:
     checker = Checker()
     sources: dict[str, Source] = {}
     targets: list[tuple[Path, bool]] = []
@@ -656,16 +658,18 @@ def run(dirs: list[Path], shared: list[Path], recursive: bool) -> list[Finding]:
         targets += [(p, p.resolve() in shared_set) for p in module_dirs(d, recursive)]
     targets += [(p, True) for p in shared if p.resolve() not in {t.resolve() for t, _ in targets}]
     for path, is_shared in targets:
-        blocks: list[Block] = []
-        for f in config_files(path):
-            parsed = parse(f)
-            blocks += parsed
-            if parsed:
-                sources[str(f)] = parsed[0].src
-        if blocks:
-            checker.check_module(Module(path, blocks), is_shared)
+        for files in config_sets(path, runtime):
+            blocks: list[Block] = []
+            for f in files:
+                parsed = parse(f)
+                blocks += parsed
+                if parsed:
+                    sources[str(f)] = parsed[0].src
+            if blocks:
+                checker.check_module(Module(path, blocks), is_shared)
     checker.check_suppressions(list(sources.values()))
-    return sorted(checker.findings, key=lambda f: (f.path, f.line, f.rule))
+    unique = {(f.path, f.line, f.rule, f.message): f for f in checker.findings}
+    return sorted(unique.values(), key=lambda f: (f.path, f.line, f.rule))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -673,6 +677,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("dirs", nargs="*", type=Path, help="module folders (default: current folder)")
     ap.add_argument("--shared", action="append", type=Path, default=[], help="shared module folder (repeatable)")
     ap.add_argument("--recursive", action="store_true", help="check every folder with *.tf files under each DIR")
+    ap.add_argument("--runtime", choices=("both", "terraform", "opentofu"), default="both",
+                    help="whose file selection to check when *.tofu files exist (default: both)")
     ap.add_argument("--json", action="store_true", help="print findings as JSON")
     ap.add_argument("--list-rules", action="store_true", help="print the rules and exit")
     args = ap.parse_args(argv)
@@ -685,7 +691,7 @@ def main(argv: list[str] | None = None) -> int:
         if not d.is_dir():
             sys.stderr.write(f"not a folder: {d}\n")
             return 2
-    findings = run(dirs, args.shared, args.recursive)
+    findings = run(dirs, args.shared, args.recursive, args.runtime)
     if args.json:
         sys.stdout.write(json.dumps([f.__dict__ for f in findings], indent=2) + "\n")
     else:

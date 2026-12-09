@@ -14,13 +14,15 @@ Versions below were current on 2026-12-09; pin them and update them in their own
 | Custom rules | `check_terraform.py` from this skill, copied into the repo | `python3 tools/check_terraform.py --recursive --shared <module>... .` | `depends_on` necessity, type in names, `count` over collections, create toggles, providers or backends in shared modules |
 | Security | Trivy 0.77 | `trivy config --exit-code 1 --severity LOW,MEDIUM,HIGH,CRITICAL .` | Misconfigurations (tfsec's checks now live here) |
 | Security and compliance | Checkov 3.4 | `checkov -d . --framework terraform --quiet --compact` | Failed policies, including graph checks across resources |
-| Docs | terraform-docs 0.25 | `terraform-docs --output-check .` in each module (config from `.terraform-docs.yml`) | README inputs and outputs out of date |
+| Docs | terraform-docs 0.25 | `terraform-docs --output-check .` in each module (config from `.terraform-docs.yml`) | README inputs and outputs out of date. It skips a module whose README or markers are missing; the custom checker's `module-readme` rule fails those |
 | Unit tests | `terraform test` | `terraform test -filter=tests/unit.tftest.hcl` in each shared module | Any failed `run` or assertion |
 | Lock files | `terraform providers lock` | `terraform providers lock -platform=...`, then `git ls-files --error-unmatch .terraform.lock.hcl` and `test -z "$(git status --porcelain -- .terraform.lock.hcl)"` in roots | A lock file that is missing, untracked, or changed |
 
 A bare `terraform test` also runs `integration.tftest.hcl`, which applies real infrastructure. Run integration tests only in a separate job with sandbox credentials, never in the default gate.
 
-OpenTofu: `tofu fmt`, `tofu validate`, `tofu test`, and `tofu providers lock` take the same flags. TFLint, Trivy, Checkov, and terraform-docs read OpenTofu code too.
+OpenTofu: `tofu fmt`, `tofu validate`, `tofu test`, and `tofu providers lock` take the same flags.
+
+`.tofu` files: write `.tf` unless code needs OpenTofu-only syntax. Terraform ignores `.tofu` files, OpenTofu reads `x.tofu` in place of `x.tf`, and TFLint, Trivy, and Checkov read only `.tf`. When a configuration has `.tofu` files, scan what OpenTofu applies: copy the module to a temporary folder, replace each `x.tf` with its `x.tofu` (renamed to `.tf`), run the scanners there, and prove the gate works by planting one known finding in a `.tofu` file once. The custom checker reads both file sets itself (`--runtime` selects one).
 
 ## Configuration
 
@@ -59,7 +61,7 @@ Run cheap, deterministic stages first and stop at the first failure:
 3. Trivy, Checkov.
 4. terraform-docs check.
 5. Unit tests (mocks only, filtered as above).
-6. For roots: `plan -out` with a read-only role. Publish the redacted `terraform show` text for review; keep the plan file itself as a restricted, short-lived artifact for the apply job, because it contains sensitive values in clear form. `apply` that file only after approval on the protected branch.
+6. For roots: `terraform init -input=false` with the real backend (the role may read and lock state but not change managed infrastructure), then `plan -out` with that read-only role. Publish the redacted `terraform show` text for review; keep the plan file itself as a restricted, short-lived artifact for the apply job, because it contains sensitive values in clear form. `apply` that file only after approval on the protected branch.
 7. Integration tests (`command = apply`) in their own job with sandbox credentials, on the protected branch or a schedule.
 
 `pre-commit run --all-files` covers stages 1 to 4 locally and in CI. Run tests and plans as separate CI steps.

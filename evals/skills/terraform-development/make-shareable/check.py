@@ -1,4 +1,4 @@
-"""Pass when the module has a DLQ create toggle, no provider block, an example, and create = false tests."""
+"""Pass when the module keeps both queues and the redrive, adds create toggles, tests, and an example."""
 import re
 import sys
 from pathlib import Path
@@ -7,6 +7,11 @@ tf = {p: p.read_text(encoding="utf-8", errors="replace") for p in Path(".").glob
 code = "\n".join(tf.values())
 tests = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in Path("tests").glob("*.tftest.hcl"))
 problems = []
+if len(re.findall(r'resource\s+"aws_sqs_queue"\s+"', code)) < 2:
+    problems.append("fewer than two aws_sqs_queue resources")
+if not re.search(r"redrive_policy[\s\S]*deadLetterTargetArn\s*=\s*[^\n]*aws_sqs_queue\.", code) and not re.search(
+        r'resource\s+"aws_sqs_queue_redrive_policy"', code):
+    problems.append("no redrive policy pointing at the dead-letter queue")
 if not re.search(r'variable\s+"create"\s*\{', code):
     problems.append('no variable "create"')
 if not re.search(r'variable\s+"create_[a-z_]*(dlq|dead_letter)[a-z_]*"', code):

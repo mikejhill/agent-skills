@@ -76,6 +76,9 @@ class CheckTerraformTest(unittest.TestCase):
         p = self.root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(textwrap.dedent(text), encoding="utf-8")
+        if rel.startswith("mod/"):  # shared modules need the terraform-docs README
+            (p.parent / "README.md").write_text("# M\n\n<!-- BEGIN_TF_DOCS -->\n<!-- END_TF_DOCS -->\n",
+                                                encoding="utf-8")
         return p.parent
 
     def rules(self, dirs: list[Path], shared: list[Path] | None = None) -> list[tuple[str, int]]:
@@ -346,6 +349,45 @@ class CheckTerraformTest(unittest.TestCase):
         gates = [line for rule, line in self.rules([], [d]) if rule == "create-gate"]
         self.assertEqual(gates, [58, 62, 70])  # either, negated, wrong_branch
 
+    def test_optional_flag_must_control_existence(self) -> None:
+        d = self.write("mod/main.tf", SHARED_OK + """
+            variable "create_extra" {
+              type    = bool
+              default = false
+            }
+
+            resource "aws_s3_bucket" "extra" {
+              for_each = var.create ? { extra = var.create_extra } : {}
+            }
+            """)
+        self.assertEqual(self.rules([], [d]), [("create-flag-unused", 49)])
+
+    def test_null_child_create_is_not_disabled(self) -> None:
+        d = self.write("mod/main.tf", SHARED_OK + """
+            module "child" {
+              source = "./child"
+              create = var.create ? true : null
+            }
+            """)
+        self.assertEqual(self.rules([], [d]), [("create-gate", 49)])
+
+    def test_shared_module_needs_docs_readme(self) -> None:
+        d = self.write("lib/main.tf", SHARED_OK)
+        found = check_terraform.run([], [d], recursive=False)
+        self.assertEqual([(Path(f.path).name, f.rule) for f in found], [("README.md", "module-readme")])
+
+    def test_comment_above_next_attribute_does_not_explain_depends_on(self) -> None:
+        d = self.write("m/main.tf", """
+            resource "aws_iam_role_policy" "this" {}
+
+            resource "aws_lambda_function" "this" {
+              depends_on = [aws_iam_role_policy.this]
+              # About the lifecycle below.
+              timeout = 3
+            }
+            """)
+        self.assertEqual(self.rules([d]), [("unexplained-depends-on", 5)])
+
     def test_create_must_be_non_nullable(self) -> None:
         d = self.write("mod/main.tf", SHARED_OK.replace("  nullable    = false\n}\n\nvariable \"create_policy\"",
                                                         "}\n\nvariable \"create_policy\"", 1))
@@ -375,12 +417,17 @@ class CheckTerraformTest(unittest.TestCase):
             """)
         self.assertEqual(self.rules([d]), [])
 
-    def test_tofu_files_replace_same_stem_tf(self) -> None:
+    def test_tofu_and_tf_selection_per_runtime(self) -> None:
         self.write("m/main.tf", 'resource "aws_s3_bucket" "logs_bucket" {}\n')
         d = self.write("m/main.tofu", 'resource "aws_s3_bucket" "logs" {}\n')
         self.write("m/extra.tofu", 'resource "aws_s3_bucket" "x_bucket" {}\n')
-        found = check_terraform.run([d], [], recursive=False)
-        self.assertEqual([(Path(f.path).name, f.rule) for f in found], [("extra.tofu", "type-in-name")])
+
+        def names(runtime: str) -> list[str]:
+            return [Path(f.path).name for f in check_terraform.run([d], [], recursive=False, runtime=runtime)]
+
+        self.assertEqual(names("opentofu"), ["extra.tofu"])
+        self.assertEqual(names("terraform"), ["main.tf"])
+        self.assertEqual(names("both"), ["extra.tofu", "main.tf"])
 
     # ------------------------------------------------------------ CLI
 

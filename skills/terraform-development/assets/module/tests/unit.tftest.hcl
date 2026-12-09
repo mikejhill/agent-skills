@@ -63,6 +63,19 @@ run "create_instance_profile" {
   }
 }
 
+run "accepts_china_partition_principal" {
+  command = plan
+
+  variables {
+    trusted_services = ["ec2.amazonaws.com.cn"]
+  }
+
+  assert {
+    condition     = length(aws_iam_role.this) == 1
+    error_message = "China-partition service principals must be accepted."
+  }
+}
+
 run "rejects_non_service_principal" {
   command = plan
 

@@ -31,7 +31,7 @@ repos:
         entry: python3 tools/check_terraform.py --recursive --shared modules/example .
         language: system
         pass_filenames: false
-        files: \.tf$
+        files: \.(tf|tofu)$
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
