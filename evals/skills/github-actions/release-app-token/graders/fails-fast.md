@@ -1,4 +1,4 @@
 ---
 type: command
-run: '{python} "{case_dir}/check_failfast.py"'
+run: '{python} "{case_dir}/check_failfast.py" app'
 ---

@@ -74,6 +74,8 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
      release-please:
        runs-on: ubuntu-latest
        environment: main   # releases the App key or PAT only on the default branch
+       env:
+         RELEASE_IDENTITY: app   # or pat (step 4); github-token only for the fallback
        permissions:
          # actions: write   # only for the GITHUB_TOKEN fallback that starts the PR's checks
          contents: write
@@ -81,7 +83,7 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
          issues: write
        steps:
          - id: app-token
-           if: vars.RELEASE_APP_CLIENT_ID != ''
+           if: env.RELEASE_IDENTITY == 'app'
            uses: actions/create-github-app-token@v3
            with:
              client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
@@ -89,6 +91,18 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
              permission-contents: write
              permission-pull-requests: write
              permission-issues: write
+         # Fail the run unless exactly the declared credential is available.
+         - name: Require the release identity
+           env:
+             APP_TOKEN: ${{ steps.app-token.outputs.token }}
+             PAT: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+           run: |
+             case "$RELEASE_IDENTITY" in
+               app) test -n "$APP_TOKEN" ;;
+               pat) test -n "$PAT" ;;
+               github-token) test -z "$PAT" ;;
+               *) false ;;
+             esac
          - uses: googleapis/release-please-action@v5
            with:
              token: ${{ steps.app-token.outputs.token || secrets.RELEASE_PLEASE_TOKEN || github.token }}
