@@ -4,7 +4,7 @@ Philosophy-first product design: a short philosophy document (purpose, principle
 
 ## Use
 
-Loads automatically when the agent starts a project, defines its principles, designs or reviews a GUI or CLI experience, or writes or reviews interface text. Examples:
+Loads automatically when the agent starts a project, defines its principles, designs or reviews a GUI or CLI experience, or adds or reviews the labels, statuses, and messages users see. Examples:
 
 - "Write the philosophy for this new tool before we build it."
 - "Review the window's UX."

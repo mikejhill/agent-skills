@@ -1,10 +1,10 @@
 ---
 name: product-design
 description: >-
-  Philosophy-first product design: purpose and principles, a UX contract that
-  maps each promise to a test, and rules for clean, consistent GUIs, CLIs, and
-  interface text casing. Use when starting a project, writing its philosophy,
-  designing or reviewing UX, or writing or reviewing UI or CLI text.
+  Philosophy-first product design: principles, a UX contract mapping each
+  promise to a test, and rules for clean, consistent GUIs, CLIs, and interface
+  text. Use when starting a project, writing its philosophy, designing or
+  reviewing UX, or adding or reviewing labels, statuses, or messages users see.
 ---
 
 # Product Design
