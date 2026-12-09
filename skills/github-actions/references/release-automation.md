@@ -110,6 +110,14 @@ jobs:
       pull-requests: write
       issues: write         # release labels
     steps:
+      # Every attempt, re-runs included: an older commit's run would write with
+      # that commit's workflow against today's default branch.
+      - name: Require the current default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/$GITHUB_REF_NAME" --jq .commit.sha)
+          [ "$tip" = "$GITHUB_SHA" ] || { echo "::error::$GITHUB_REF_NAME moved to $tip; run the workflow for that commit"; exit 1; }
       # Default identity: a GitHub App (see "Checks on the Release PR").
       - id: app-token
         if: env.RELEASE_IDENTITY == 'app'
@@ -236,7 +244,9 @@ jobs:
           # Use a linear merge method the repository allows.
           method=$(gh api "repos/$GITHUB_REPOSITORY" --jq 'if .allow_squash_merge then "--squash" elif .allow_rebase_merge then "--rebase" else "" end')
           [ -z "$method" ] && { echo "::warning::Neither squash nor rebase merging is enabled"; exit 0; }
-          gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --auto "$method"
+          # Arm for the head this run saw: a later push to the branch disarms it.
+          HEAD_SHA=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .head.sha)
+          gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --auto --match-head-commit "$HEAD_SHA" "$method"
 
   build:
     name: Build and verify
@@ -341,6 +351,7 @@ jobs:
 - Only tag runs build and publish. The tag push starts them on exactly the tagged commit, so the workflow ref, commit, and provenance all name the tag, whatever else lands on the default branch meanwhile. A recovery dispatch on the tag (`--ref vX.Y.Z`) is the same run. Never dispatch recovery from a branch with the tag as an input.
 - The tag run's actor is the release identity (the App's bot, or the PAT's user; with `github-token`, `github-actions[bot]`, through the dispatch). An Actions policy that limits who may start `release.yml` must allow it.
 - A tag run loads `release.yml` from the tagged commit, so its own checks protect nothing on their own: the tag rulesets below are what limit tag runs to tags the release identity created. `build`'s check that the tag is on the default branch, and the artifact version check, only catch mistakes.
+- Migrating from a workflow that built in the default-branch run: the first release tagged on a commit whose `release.yml` lacks `push: tags` starts no tag run. Merge the new workflow before the next release PR, or dispatch that release once on its tag (`gh workflow run release.yml --ref vX.Y.Z`).
 - Choose the release identity before setting up publishing: the tag-creation rule must let exactly that identity through (see Tag Protection).
 - Build once, from the tag commit, and publish those exact files. Never rebuild per registry. A rebuild never replaces an attached asset: identical files are skipped and a different digest stops the run.
 - Verify the distributable, not the source tree: install the built artifact in a clean environment and run one essential command.
