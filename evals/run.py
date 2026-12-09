@@ -112,15 +112,18 @@ def skills_fired(run: graders.Run) -> list:
 def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path, keep: bool) -> dict:
     rec = execute_once(harness, case, arm, index, two_arm, use_judge, out_dir, keep)
     if rec.get("error") and AUTH_ERROR.search(rec["error"]):
-        # Another run may have rotated the shared login mid-run; the next copy carries the new one.
-        first = rec["error"]
+        # Another run may have rotated the shared login mid-run. Save any refresh a running copy
+        # holds, then retry with a fresh copy. The failed attempt keeps its own trace files.
+        workspace.sync_credentials()
+        first = rec
         rec = execute_once(harness, case, arm, index, two_arm, use_judge, out_dir, keep)
-        rec["retried"] = first[:200]
+        rec["retried"] = {"error": first["error"][:300], "trace": f"{arm}-{index}.attempt1"}
     return rec
 
 
 def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path,
                  keep: bool) -> dict:
+    """One agent run. A run that fails with an auth error keeps its trace as <arm>-<n>.attempt1.*."""
     skill_dir = casesmod.find_skill_dir(REPO, case.skill, harness.name) if arm == "with" else None
     if arm == "with" and skill_dir is None:
         return {"arm": arm, "run": index, "score": None, "graders": [],
@@ -152,8 +155,9 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
                 record["score"] = round(score, 3)
         dest = out_dir / harness.name / case.skill / case.name
         dest.mkdir(parents=True, exist_ok=True, mode=0o700)
-        (dest / f"{arm}-{index}.jsonl").write_text("\n".join(run.trace) + "\n", encoding="utf-8")
-        (dest / f"{arm}-{index}.final.md").write_text(run.final_message, encoding="utf-8")
+        stem = f"{arm}-{index}.attempt1" if record.get("error") and AUTH_ERROR.search(record["error"]) else f"{arm}-{index}"
+        (dest / f"{stem}.jsonl").write_text("\n".join(run.trace) + "\n", encoding="utf-8")
+        (dest / f"{stem}.final.md").write_text(run.final_message, encoding="utf-8")
     except Exception as exc:  # noqa: BLE001 - a broken run must not stop the suite
         record.update(score=None, error=f"runner: {type(exc).__name__}: {exc}", graders=[])
     finally:
@@ -199,13 +203,17 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
     # Without-skill runs also check isolation (the skill must not leak in). When no outcome case
     # brings one, a single extra run keeps that check.
     if full and applicable and not any(arm == "without" for _, arm, _, _ in tasks):
-        tasks.append((applicable[0], "without", 1, True))
+        # Prefer a trigger prompt: Codex detects a leak from a skill read, which a no-trigger prompt avoids.
+        canary = next((c for c in applicable if c.kind == "trigger"), applicable[0])
+        tasks.append((canary, "without", 1, True))
     per_case = {c.id: {"with": [], "without": []} for c in applicable}
     leak_check = None
 
     def job(t, harness=harness):
         case, arm, i, canary = t
-        rec = execute(harness, case, arm, i, full, full, out_dir, args.keep)
+        # Grading compares arms only when the case has a without arm; the judge runs in every full-tier run.
+        two_arm = len(results.arms_for(case.kind, full)) > 1
+        rec = execute(harness, case, arm, i, two_arm, full, out_dir, args.keep)
         if canary and not rec.get("error") and case.skill in rec.get("skills_fired", []):
             rec["error"] = f"isolation: skill {case.skill} fired in the without-skill leak check"
         progress(harness.name, case, rec, "leak check" if canary else None)
@@ -313,7 +321,7 @@ def main(argv=None) -> int:
         if not chosen:
             print("no cases selected", file=sys.stderr)
         return 0
-    names = [h.strip() for h in args.harness.split(",") if h.strip()]
+    names = list(dict.fromkeys(h.strip() for h in args.harness.split(",") if h.strip()))
     if not names or any(h not in HARNESSES for h in names):
         print(f"error: --harness takes {', '.join(HARNESSES)}", file=sys.stderr)
         return 3

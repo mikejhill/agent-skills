@@ -123,8 +123,48 @@ def test_auth_error_is_retried_once(tmp_path, monkeypatch):
                      "--out", str(out)])
     report = json.loads((out / "results.json").read_text())
     rec = report["harnesses"][0]["cases"][0]["arms"]["with"][0]
-    assert Flaky.calls == 2 and rec["error"] is None and "401" in rec["retried"]
+    assert Flaky.calls == 2 and rec["error"] is None and "401" in rec["retried"]["error"]
+    trace_dir = out / "claude" / "gitignore-standards" / "new-python-project"
+    assert (trace_dir / "with-1.attempt1.jsonl").is_file() and (trace_dir / "with-1.jsonl").is_file()
     assert code == 0
+
+
+def test_leak_check_prefers_a_trigger_case_and_shows_in_summary(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Leaky(CountingHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            if not skill_dir:
+                self.canary = case.name
+                r.tool_calls = [{"tool": "Skill", "input": {"skill": case.skill}}]
+            return r
+
+    harness = Leaky()
+    monkeypatch.setattr(run, "make_harness", lambda name, args: harness)
+    out = tmp_path / "out"
+    run.main(["--harness", "claude,claude", "--skill", "gitignore-standards", "--case", "*dockerignore",
+              "--case", "*new-python-project", "--tier", "full", "--runs", "1", "--out", str(out)])
+    assert harness.canary == "new-python-project"
+    report = json.loads((out / "results.json").read_text())
+    assert len(report["harnesses"]) == 1  # duplicate harness names run once
+    assert "Isolation check FAILED" in (out / "summary.md").read_text()
+
+
+def test_single_arm_full_tier_scores_the_skill_check(tmp_path):
+    from evalkit import cases, graders
+
+    d = tmp_path / "s" / "c"
+    (d / "graders").mkdir(parents=True)
+    (d / "prompt.md").write_text("---\nkind: trigger\n---\nhello\n")
+    (d / "graders" / "fired.md").write_text("---\ntype: tool_used\ntool: Skill\n---\n")
+    (d / "graders" / "said.md").write_text("---\ntype: regex\npattern: ok\n---\n")
+    case = cases.load_case(d, "s")
+    r = Run(final_message="ok", trace=[], tool_calls=[], created_files=[], workdir=tmp_path, usage={})
+    run = load_runner()
+    two_arm = len(run.results.arms_for(case.kind, True)) > 1
+    score, _ = graders.grade(case, r, "with", two_arm, None, True)
+    assert score == 0.5  # the skill never fired, so the case cannot pass on the regex alone
 
 
 def test_changed_skill_without_cases_fails(monkeypatch, capsys):

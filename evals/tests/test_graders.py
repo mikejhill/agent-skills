@@ -116,26 +116,41 @@ def test_credential_refresh_is_saved_back(tmp_path):
     assert real.read_text() == '{"t": "newer-login"}'
 
 
-def test_credential_refresh_reaches_parallel_runs(tmp_path):
+def test_credential_refresh_is_saved_while_runs_go_on(tmp_path):
     from evalkit import workspace
 
     real = tmp_path / "real.json"
-    a, b, c = (tmp_path / n / "auth.json" for n in "abc")
-    for p in (a, b, c):
+    a, b = (tmp_path / n / "auth.json" for n in "ab")
+    for p in (a, b):
         p.parent.mkdir()
     real.write_text('{"t": "old"}')
-    for p in (a, b, c):
+    for p in (a, b):
         workspace.lend_credential(real, p)
-    c.write_text('{"t": "c-wrote"}')  # c's CLI changed its file itself: leave it alone
     a.write_text('{"t": "refreshed"}')
-    with workspace._CRED_LOCK:
-        workspace._sync_copy(a, real)
+    workspace.sync_credentials()
     assert real.read_text() == '{"t": "refreshed"}'
-    assert b.read_text() == '{"t": "refreshed"}'
-    assert c.read_text() == '{"t": "c-wrote"}'
-    for p in (a, b, c):
+    assert b.read_text() == '{"t": "old"}'  # a running CLI's own file is never replaced
+    b.write_text('{"t": "b-failed"}')
+    for p in (a, b):
         workspace.release_credential(p, real)
     assert real.read_text() == '{"t": "refreshed"}' and not workspace._ACTIVE_LENDS
+
+
+def test_failed_credential_write_leaves_no_temp_file(tmp_path, monkeypatch):
+    import pytest
+
+    from evalkit import workspace
+
+    target = tmp_path / "real.json"
+    target.write_text("{}")
+
+    def boom(src, dst):
+        raise OSError("locked")
+
+    monkeypatch.setattr(workspace.os, "replace", boom)
+    with pytest.raises(OSError):
+        workspace._write_private(target, b'{"t": 1}', target)
+    assert [p.name for p in tmp_path.iterdir()] == ["real.json"]
 
 
 def test_half_written_credential_is_not_saved(tmp_path):

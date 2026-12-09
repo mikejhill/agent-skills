@@ -77,7 +77,7 @@ def new_run_dir(label: str) -> Path:
 
 _CRED_LOCK = threading.Lock()
 # Copies currently lent to running agents: copy path -> real path. Parallel runs share one login,
-# so a refresh in one run is saved and handed to the others while they run (see _sync_copy).
+# so a refresh in one run is saved to the real file while the run is still going (see _sync_copy).
 _ACTIVE_LENDS: dict = {}
 _SYNC_SECONDS = 2.0
 _sync_thread: threading.Thread | None = None
@@ -98,13 +98,16 @@ def lend_credential(real: Path, copy: Path) -> None:
 
 def _write_private(target: Path, data: bytes, mode_from: Path) -> None:
     tmp = target.with_name(f"{target.name}.evals-{secrets.token_hex(4)}")
-    # Owner-only from creation, then the reference file's own mode, so a refresh never widens access.
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "wb") as fh:
-        fh.write(data)
-    if not IS_WIN:
-        os.chmod(tmp, stat.S_IMODE(mode_from.stat().st_mode))
-    os.replace(tmp, target)
+    try:
+        # Owner-only from creation, then the reference file's own mode, so a refresh never widens access.
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        if not IS_WIN:
+            os.chmod(tmp, stat.S_IMODE(mode_from.stat().st_mode))
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)  # a failed write or replace must not leave a login copy behind
 
 
 def _complete_json(data: bytes) -> bool:
@@ -117,12 +120,12 @@ def _complete_json(data: bytes) -> bool:
 
 
 def _sync_copy(copy: Path, real: Path) -> None:
-    """Save a refresh made in `copy` to the real login and to the other running copies. Hold _CRED_LOCK.
+    """Save a refresh made in `copy` to the real login. Hold _CRED_LOCK.
 
-    A refresh can rotate the refresh token, which would leave the real file and every other
-    running copy with a spent one. The real file is written only while it still holds what was
-    lent (a newer login is never overwritten). Other copies get the new login only while the CLI
-    has not touched them, so a CLI that re-reads its file on an auth failure recovers.
+    A refresh can rotate the refresh token, which would leave the real file with a spent one.
+    The real file is written only while it still holds what was lent, so a newer login is never
+    overwritten. Copies lent to other running agents are never touched while their CLI owns them:
+    a run whose own refresh then fails with an auth error is retried with a fresh copy (run.py).
     """
     original = copy.with_name(copy.name + ".orig")
     if not (copy.is_file() and original.is_file()):
@@ -134,27 +137,22 @@ def _sync_copy(copy: Path, real: Path) -> None:
         return
     _write_private(real, now, real)
     original.write_bytes(now)
-    for other, other_real in list(_ACTIVE_LENDS.items()):
-        if other == copy or other_real != real:
-            continue
-        other_orig = other.with_name(other.name + ".orig")
-        try:
-            if other.read_bytes() == then and other_orig.read_bytes() == then:
-                _write_private(other, now, real)
-                other_orig.write_bytes(now)
-        except OSError:
-            continue
+
+
+def sync_credentials() -> None:
+    """Save any refresh the running copies hold to the real logins now."""
+    with _CRED_LOCK:
+        for copy, real in list(_ACTIVE_LENDS.items()):
+            try:
+                _sync_copy(copy, real)
+            except OSError:
+                continue  # retried on the next pass: the copy still differs from its .orig
 
 
 def _sync_loop() -> None:
     while True:
         time.sleep(_SYNC_SECONDS)
-        with _CRED_LOCK:
-            for copy, real in list(_ACTIVE_LENDS.items()):
-                try:
-                    _sync_copy(copy, real)
-                except OSError:
-                    continue
+        sync_credentials()
 
 
 def release_credential(copy: Path, real: Path) -> None:
