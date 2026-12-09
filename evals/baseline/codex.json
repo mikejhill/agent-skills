@@ -84,11 +84,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 95346,
-            "uncached": 13912,
+            "tokens": 89453,
+            "uncached": 11748,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 39579
+            "tokens_without": 41846
           }
         },
         "github-actions/release-app-token": {
@@ -216,30 +216,30 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 116504,
-            "uncached": 12775,
+            "tokens": 117015,
+            "uncached": 12923,
             "runs": 3,
             "delta": 0.0,
-            "tokens_without": 89528
+            "tokens_without": 89506
           }
         },
         "project-setup/org-repo-identity": {
           "full": {
-            "score": 0.917,
+            "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 205560,
-            "uncached": 14888,
+            "tokens": 203830,
+            "uncached": 13731,
             "runs": 3,
-            "delta": 0.917,
-            "tokens_without": 126561
+            "delta": 1.0,
+            "tokens_without": 120080
           }
         },
         "project-setup/regex-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 17664,
-            "uncached": 3733,
+            "tokens": 17666,
+            "uncached": 3722,
             "runs": 3
           }
         },
@@ -247,19 +247,19 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 98375,
-            "uncached": 16912,
+            "tokens": 98583,
+            "uncached": 21923,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 97174
+            "tokens_without": 88771
           }
         },
         "project-setup/release-checks-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 75855,
-            "uncached": 19872,
+            "tokens": 75283,
+            "uncached": 19838,
             "runs": 3
           }
         },
