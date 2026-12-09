@@ -84,11 +84,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 84921,
-            "uncached": 25679,
+            "tokens": 68200,
+            "uncached": 22462,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 57574
+            "tokens_without": 20104
           }
         },
         "github-actions/release-app-token": {
@@ -106,11 +106,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 81652,
-            "uncached": 35426,
+            "tokens": 83466,
+            "uncached": 36792,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 21004
+            "tokens_without": 20678
           }
         },
         "gitignore-standards/dockerignore": {
@@ -258,11 +258,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 75403,
-            "uncached": 28951,
+            "tokens": 75840,
+            "uncached": 29029,
             "runs": 3,
             "delta": 0.333,
-            "tokens_without": 58289
+            "tokens_without": 58321
           }
         },
         "project-setup/release-checks-trigger": {
