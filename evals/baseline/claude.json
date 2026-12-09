@@ -64,8 +64,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 58619,
-            "uncached": 15320,
+            "tokens": 59746,
+            "uncached": 15556,
             "runs": 3
           }
         },
@@ -78,6 +78,17 @@
             "runs": 3,
             "delta": 1.0,
             "tokens_without": 56493
+          }
+        },
+        "github-actions/registry-env-tag": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 95870,
+            "uncached": 23773,
+            "runs": 3,
+            "delta": 0.667,
+            "tokens_without": 58225
           }
         },
         "github-actions/release-app-token": {
@@ -216,28 +227,39 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 108355,
-            "uncached": 28753,
+            "tokens": 110247,
+            "uncached": 29120,
             "runs": 3,
-            "delta": 0.111,
-            "tokens_without": 79814
+            "delta": 0.5,
+            "tokens_without": 79130
           }
         },
         "project-setup/regex-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 18935,
+            "tokens": 18903,
             "uncached": 14616,
             "runs": 3
+          }
+        },
+        "project-setup/registry-env-setup": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 74972,
+            "uncached": 28561,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 59174
           }
         },
         "project-setup/release-checks-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 73139,
-            "uncached": 27506,
+            "tokens": 73536,
+            "uncached": 27904,
             "runs": 3
           }
         },
