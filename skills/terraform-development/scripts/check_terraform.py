@@ -16,8 +16,8 @@ A suppression without a reason is itself reported.
 
 Prints findings as "path:line: rule: message" (JSON with --json). Exits 1 when any finding
 is reported, 2 on bad usage. Stdlib only, Python 3.9+, any OS. Reads files, never writes.
-Only native syntax is read; *.tf.json files are ignored. Override files are read as ordinary
-files, not merged.
+Only native syntax is read; *.tf.json, hidden, and override files (override.tf, *_override.tf)
+are skipped.
 """
 
 from __future__ import annotations
@@ -43,9 +43,10 @@ RULES = {
     "provider-in-module": "provider block in a shared module (callers pass providers)",
     "backend-in-module": "backend or cloud block in a shared module",
     "module-readme": "shared module without README.md holding the terraform-docs markers",
+    "create-secondary-toggle": "two resources of one type gated only by var.create (secondary lacks create_*)",
 }
 SHARED_RULES = {"create-variable", "create-gate", "create-flag-unused", "provider-in-module", "backend-in-module",
-                "module-readme"}
+                "module-readme", "create-secondary-toggle"}
 
 IDENT = r"[A-Za-z_][A-Za-z0-9_-]*"
 REF = re.compile(
@@ -370,8 +371,8 @@ def refs(text: str) -> set[str]:
     bound = {n for m in BOUND.finditer(text) for n in m.groups() if n}
     found = set()
     for m in REF.finditer(text):
-        if m.group(10) and m.group(10) in bound:
-            continue
+        if (m.group(1) or m.group(4) or m.group(6) or m.group(8) or m.group(10)) in bound:
+            continue  # a for-expression or iterator name shadows this reference
         if m.group(1):
             found.add(f"{m.group(1)}.{m.group(2)}.{m.group(3)}")
         elif m.group(4):
@@ -414,6 +415,17 @@ class Module:
         node = self.nodes.get(cur)
         return cur != origin and isinstance(node, Block) and any(
             r == mod for r in refs(node.value("depends_on")))
+
+    def closure(self, text: str) -> set[str]:
+        """References in text, expanding locals transitively."""
+        out: set[str] = set()
+        todo = list(refs(text))
+        while todo:
+            r = todo.pop()
+            if r not in out:
+                out.add(r)
+                todo.extend(refs(self.local_text.get(r, "")))
+        return out
 
     def off_when_disabled(self, expr: str, switch: str = "create", seen: frozenset = frozenset()) -> bool:
         """True when expr is false, 0, or empty whenever var.<switch> is false.
@@ -538,16 +550,14 @@ class Checker:
         for target in sorted(refs(b.value("depends_on"))):
             if target not in mod.nodes:
                 continue
-            if self.reached_without(mod, nid, target):
+            if self.reached_without(mod, b, nid, target):
                 self.report(b, a.line, "redundant-depends-on",
                             f"{target} is already a dependency through references; remove it from depends_on",
                             anchors)
 
     @staticmethod
-    def reached_without(mod: Module, nid: str, target: str) -> bool:
+    def reached_without(mod: Module, b: Block, nid: str, target: str) -> bool:
         """Re-run reachability with this block's depends_on removed from its edges."""
-        b = mod.nodes[nid]
-        assert isinstance(b, Block)
         a = b.attrs["depends_on"]
         body = b.src.masked[b.body_start:a.start] + b.src.masked[a.end:b.body_end]
         saved = mod.edges[nid]
@@ -611,6 +621,7 @@ class Checker:
                 self.report(b, b.line, "create-gate",
                             f'{b.kind} "{".".join(b.labels)}" must create nothing when var.create is false '
                             "(count = local.create && ... ? 1 : 0, or for_each = local.create ? x : {})", [b.line])
+        self.check_secondary_toggles(mod)
         for nid, node in mod.nodes.items():
             if not nid.startswith("variable.create_") or not isinstance(node, Block):
                 continue
@@ -622,6 +633,24 @@ class Checker:
                             f"{nid[9:]} turns off no count, for_each, or child create input; "
                             "gate the resources it names or rename it",
                             [node.line])
+
+
+    def check_secondary_toggles(self, mod: Module) -> None:
+        """Heuristic: two resources of one type that only var.create gates means a secondary
+        resource (a dead-letter queue, a replica bucket) has no create_* toggle of its own."""
+        seen: dict[str, Block] = {}
+        for b in mod.blocks:
+            if b.kind != "resource" or len(b.labels) != 2:
+                continue
+            gate = b.value("count") + " " + b.value("for_each")
+            variables = {r for r in mod.closure(gate) if r.startswith("variable.")}
+            if variables != {"variable.create"}:
+                continue
+            first = seen.setdefault(b.labels[0], b)
+            if first is not b:
+                self.report(b, b.line, "create-secondary-toggle",
+                            f"{b.labels[0]}.{b.labels[1]} and {b.labels[0]}.{first.labels[1]} are both gated only "
+                            "by var.create; give the secondary one its own create_* variable", [b.line])
 
 
 # ---------------------------------------------------------------- driver
@@ -638,11 +667,18 @@ def module_dirs(root: Path, recursive: bool) -> list[Path]:
     return out
 
 
+def is_override(f: Path) -> bool:
+    return f.stem == "override" or f.stem.endswith("_override")
+
+
 def config_sets(path: Path, runtime: str) -> list[list[Path]]:
     """The file sets each runtime reads: Terraform reads *.tf only; OpenTofu reads *.tf and
     *.tofu, and x.tofu replaces x.tf. "both" checks each distinct set."""
-    tf = sorted(path.glob("*.tf"))
-    tofu_files = sorted(path.glob("*.tofu"))
+    def load(suffix: str) -> list[Path]:
+        return sorted(f for f in path.glob(f"*{suffix}") if not f.name.startswith(".") and not is_override(f))
+
+    tf = load(".tf")
+    tofu_files = load(".tofu")
     stems = {f.stem for f in tofu_files}
     sets = {"terraform": [tf], "opentofu": [sorted([f for f in tf if f.stem not in stems] + tofu_files)]}
     chosen = sets["terraform"] + sets["opentofu"] if runtime == "both" else sets[runtime]

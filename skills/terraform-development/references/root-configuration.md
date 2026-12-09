@@ -67,7 +67,8 @@ The plan after a refactor must show no destroy or create for moved objects. Remo
 ## Plan and apply safety
 
 - Every change gets `terraform plan -out=<file>` and a review of the plan before `terraform apply <file>`. Apply the reviewed file; never re-plan in the apply step.
-- A saved plan file holds every sensitive value in clear form, including those the terminal shows as `(sensitive value)`. Keep it in restricted, short-lived storage that only the apply job can read, and publish only the redacted text output (`terraform show -no-color <file>`) for review.
+- A saved plan file holds every sensitive value in clear form, including those the terminal shows as `(sensitive value)`. Keep it in restricted, short-lived storage that only the apply job can read.
+- The plan's text output (`terraform show <file>`) redacts only values the configuration or provider marks sensitive; anything unmarked prints in clear. Keep it under the same access as the plan, and post outside that boundary only a summary of addresses and actions (`terraform show -json <file> | jq -r '.resource_changes[] | "\(.change.actions | join(",")) \(.address)"'`).
 - `-auto-approve` only in automation that applies a reviewed plan file.
 - Never run `apply` or `destroy` for the user without their explicit go-ahead. For a destroy, run `terraform plan -destroy -out=<file>` first and show every resource it deletes.
 - Avoid `-target` except to recover from an incident; it hides dependencies and leaves state inconsistent with code.

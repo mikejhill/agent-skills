@@ -1,4 +1,5 @@
-# Copy to each module folder as .terraform-docs.yml. Check with: terraform-docs --output-check .
+# Copy to the repository root as .terraform-docs.yml. Check each module with:
+#   terraform-docs --config "$(pwd)/.terraform-docs.yml" --output-check <module-dir>
 formatter: markdown table
 
 output:

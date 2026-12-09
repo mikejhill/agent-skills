@@ -2,6 +2,8 @@ provider "aws" {
   region = var.region
 }
 
+data "aws_partition" "current" {}
+
 module "role" {
   source = "../.."
 
@@ -10,7 +12,7 @@ module "role" {
   create_instance_profile = true
 
   policy_arns = {
-    ssm = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+    ssm = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
   }
 
   tags = {

@@ -388,6 +388,47 @@ class CheckTerraformTest(unittest.TestCase):
             """)
         self.assertEqual(self.rules([d]), [("unexplained-depends-on", 5)])
 
+    def test_secondary_resource_needs_its_own_toggle(self) -> None:
+        d = self.write("mod/main.tf", SHARED_OK + """
+            resource "aws_sqs_queue" "this" {
+              count = local.create ? 1 : 0
+            }
+
+            resource "aws_sqs_queue" "dead_letter" {
+              count = local.create ? 1 : 0
+            }
+            """)
+        self.assertEqual(self.rules([], [d]), [("create-secondary-toggle", 53)])
+
+    def test_iterator_named_local_shadows_locals(self) -> None:
+        d = self.write("m/main.tf", """
+            resource "terraform_data" "a" {}
+
+            locals {
+              marker = terraform_data.a.id
+            }
+
+            resource "aws_s3_bucket" "this" {
+              tags = { for local in var.items : local.marker => 1 }
+              # Must wait for the marker.
+              depends_on = [terraform_data.a]
+            }
+            """)
+        self.assertEqual(self.rules([d]), [])
+
+    def test_override_and_hidden_files_are_skipped(self) -> None:
+        self.write("m/main.tf", """
+            resource "aws_iam_role_policy" "this" {}
+
+            resource "aws_lambda_function" "this" {
+              # Policy must exist before the function assumes the role.
+              depends_on = [aws_iam_role_policy.this]
+            }
+            """)
+        self.write("m/override.tf", 'resource "aws_lambda_function" "this" {\n  timeout = 9\n}\n')
+        d = self.write("m/.backup.tf", 'resource "aws_s3_bucket" "x_bucket" {}\n')
+        self.assertEqual(self.rules([d]), [])
+
     def test_create_must_be_non_nullable(self) -> None:
         d = self.write("mod/main.tf", SHARED_OK.replace("  nullable    = false\n}\n\nvariable \"create_policy\"",
                                                         "}\n\nvariable \"create_policy\"", 1))

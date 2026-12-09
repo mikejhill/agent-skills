@@ -14,7 +14,7 @@ repos:
           - --args=--minimum-failure-severity=notice
       - id: terraform_docs
         args:
-          - --args=--config=.terraform-docs.yml
+          - --args=--config=__GIT_WORKING_DIR__/.terraform-docs.yml
       - id: terraform_trivy
         args:
           - --args=--severity=LOW,MEDIUM,HIGH,CRITICAL

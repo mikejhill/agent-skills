@@ -21,7 +21,6 @@
 ├── variables.tf         # every variable, create first
 ├── outputs.tf           # every output
 ├── versions.tf          # terraform { required_version, required_providers }
-├── .terraform-docs.yml
 ├── examples/
 │   ├── minimal/         # required inputs only
 │   └── complete/        # every option exercised; same version floors as the module, so both Terraform and OpenTofu run it
