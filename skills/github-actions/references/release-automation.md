@@ -346,6 +346,7 @@ jobs:
 - Build once, from the tag commit, and publish those exact files. Never rebuild per registry. A rebuild never replaces an attached asset: identical files are skipped and a different digest stops the run.
 - Verify the distributable, not the source tree: install the built artifact in a clean environment and run one essential command.
 - Gate a registry job on a repository variable (for example `vars.PYPI_PUBLISH == 'true'`) when publishing must start later than tagging. It pauses publishing without editing the workflow.
+- Registry environments (`pypi`, `crates-io`, `npm`) run in both default-branch runs and tag runs (the hand-off and recovery), so their deployment policy allows the default branch and the release tag pattern: custom policies `branch:<default branch>` and `tag:v*`. An environment limited to the default branch fails the publish job in every tag run, leaving a tagged release with nothing published. Never work around it by building from the branch on the tag's commit: provenance then names the run's commit, not the tag. The `main` environment stays default-branch only; tag runs never read it.
 
 ## Checks on the Release PR
 
@@ -641,6 +642,7 @@ jobs:
 | --- | --- |
 | Release PR missing or stale | Push any commit to the default branch, or re-run the release workflow's latest push run |
 | Release PR lacks a required check | Re-run the release job; check `REQUIRED_WORKFLOWS`, `actions: write`, and `workflow_dispatch` on those workflows |
+| Tag run's publish job rejected by the registry environment ("not allowed to deploy") | Add the `tag:v*` deployment policy to that environment, then `gh workflow run release.yml --ref vX.Y.Z` |
 | Tagged, build failed for a transient reason (runner, network, registry outage) | `gh workflow run release.yml --ref vX.Y.Z`. Already attached files are kept; a rebuild that produces different bytes stops |
 | Tagged, build failed because of the tagged source, lockfile, or build script | Fix on the default branch with a `fix:` commit and ship the next patch release. Dispatching the same tag rebuilds the same defect |
 | Registry publish failed | Re-run the failed publish job, which reuses the run's attested files. Registries reject duplicate versions, so a partial publish needs a new patch release |
