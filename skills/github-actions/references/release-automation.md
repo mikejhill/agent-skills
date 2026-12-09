@@ -244,7 +244,8 @@ jobs:
           # Use a linear merge method the repository allows.
           method=$(gh api "repos/$GITHUB_REPOSITORY" --jq 'if .allow_squash_merge then "--squash" elif .allow_rebase_merge then "--rebase" else "" end')
           [ -z "$method" ] && { echo "::warning::Neither squash nor rebase merging is enabled"; exit 0; }
-          # Arm for the head this run saw: a later push to the branch disarms it.
+          # Arm only for the head this run saw. A later push by a writer keeps auto-merge
+          # armed, so only the release identity may write the branch (see Tag Protection).
           HEAD_SHA=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .head.sha)
           gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --auto --match-head-commit "$HEAD_SHA" "$method"
 
@@ -351,7 +352,7 @@ jobs:
 - Only tag runs build and publish. The tag push starts them on exactly the tagged commit, so the workflow ref, commit, and provenance all name the tag, whatever else lands on the default branch meanwhile. A recovery dispatch on the tag (`--ref vX.Y.Z`) is the same run. Never dispatch recovery from a branch with the tag as an input.
 - The tag run's actor is the release identity (the App's bot, or the PAT's user; with `github-token`, `github-actions[bot]`, through the dispatch). An Actions policy that limits who may start `release.yml` must allow it.
 - A tag run loads `release.yml` from the tagged commit, so its own checks protect nothing on their own: the tag rulesets below are what limit tag runs to tags the release identity created. `build`'s check that the tag is on the default branch, and the artifact version check, only catch mistakes.
-- Migrating from a workflow that built in the default-branch run: the first release tagged on a commit whose `release.yml` lacks `push: tags` starts no tag run. Merge the new workflow before the next release PR, or dispatch that release once on its tag (`gh workflow run release.yml --ref vX.Y.Z`).
+- Migrating from a workflow that built in the default-branch run: the first release tagged on a commit whose `release.yml` lacks `push: tags` starts no tag run. Merge the new workflow before the next release PR. Otherwise dispatch that release on its tag (`gh workflow run release.yml --ref vX.Y.Z`) only if the tagged workflow accepts `workflow_dispatch` and builds on tag refs; if not, ship a new patch release.
 - Choose the release identity before setting up publishing: the tag-creation rule must let exactly that identity through (see Tag Protection).
 - Build once, from the tag commit, and publish those exact files. Never rebuild per registry. A rebuild never replaces an attached asset: identical files are skipped and a different digest stops the run.
 - Verify the distributable, not the source tree: install the built artifact in a clean environment and run one essential command.
@@ -666,5 +667,6 @@ Version tags are immutable. Never delete or move a published tag.
 | --- | --- | --- | --- |
 | Release tag immutability | *Restrict updates*, *Restrict deletions* on `v*` | None | Always |
 | Release tag creation | *Restrict creations* on `v*` | Only the release identity: the App, or for a PAT a role or team that only the PAT's account holds | Always with tag-triggered publishing. A tag run loads `release.yml` from the tagged commit, so without this rule a writer could tag an unmerged commit whose workflow skips every check. `GITHUB_TOKEN` cannot be granted this bypass, so a `github-token` repository cannot restrict creation and must keep its registry environments closed |
+| Release branch writer | *Restrict creations*, *Restrict updates* on `release-please--branches--*` | Only the release identity | With `RELEASE_AUTO_MERGE`: a writer's push to an armed release PR would otherwise merge with it |
 
 Keep them separate so the release identity can create tags without being able to move or delete them.
