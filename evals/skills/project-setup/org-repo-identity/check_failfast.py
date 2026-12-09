@@ -14,8 +14,11 @@ Release Please step, in order, the job must have one of:
   standalone `test -n "$VAR"` / `[ -n "$VAR" ]`, or an emptiness test followed
   by `exit <non-zero>` or `false`.
 
-The Release Please step must not run after a failure (`always()`, `failure()`,
-or `!cancelled()` in its `if`).
+The Release Please step must not run after a failure. A declared
+`RELEASE_IDENTITY` other than the graded one fails. Known limit: a guard written
+as a conditional step (`if: env.PAT == ''` with `run: exit 1`) is not recognized.
+
+Needs PyYAML in the interpreter that runs the graders.
 """
 
 from __future__ import annotations
@@ -24,26 +27,52 @@ import re
 import sys
 from pathlib import Path
 
-import yaml
+try:
+    import yaml
+except ImportError:  # pragma: no cover - environment problem, not a model failure
+    sys.stderr.write("check_failfast.py needs PyYAML: python -m pip install pyyaml\n")
+    sys.exit(2)
 
 KIND = sys.argv[1] if len(sys.argv) > 1 else "app"
 FAIL = r"(?:exit\s+[1-9]\d*|false\b)"
 
 
-def norm(value):
-    """`${{ expr }}` or bare expr, with whitespace and quotes normalized."""
+def norm(value, bare=False):
+    """The expression inside `${{ }}`, whitespace and quotes normalized.
+
+    `bare` allows an undelimited expression, as in `if:`; in `env` and `with`
+    an undelimited value is literal text, so it normalizes to None.
+    """
     text = str(value).strip()
     m = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", text, re.S)
-    text = m.group(1) if m else text
+    if m:
+        text = m.group(1)
+    elif not bare:
+        return None
     return re.sub(r"\s+", " ", text).replace('"', "'")
+
+
+def code(run):
+    """The script without comments and quoted strings, so text never counts as a command."""
+    run = re.sub(r"(?m)(^|\s)#.*$", r"\1", run)
+    run = re.sub(r"'[^']*'", "''", run)
+    return re.sub(r'"(?:[^"\\]|\\.)*"', '""', run)
 
 
 def guards(run, var):
     """True when the script fails on an empty `var`."""
-    v = r"\"?\$\{?" + re.escape(var) + r"\}?\"?"
-    standalone = rf"(?m)(?:^|;|\)|&&)\s*(?:test\s+-n\s+{v}|\[\[?\s+-n\s+{v}\s+\]\]?)\s*(?:;;|;|$)"
-    on_empty = rf"-z\s+{v}\s*\]?\]?\s*(?:;\s*then|&&|\n\s*then)(?:(?!\bfi\b|\}}).)*?{FAIL}"
-    on_missing = rf"-n\s+{v}\s*\]?\]?\s*\|\|\s*(?:\{{[^}}]*?{FAIL}|{FAIL})"
+    # `test` and `[` need the expansion quoted: an empty unquoted one vanishes.
+    q = r"\"\$\{?" + re.escape(var) + r"\}?\""
+    any_q = r"\"?\$\{?" + re.escape(var) + r"\}?\"?"
+    probe = rf"(?:test\s+-[nz]\s+{q}|\[\s+-[nz]\s+{q}\s+\]|\[\[\s+-[nz]\s+{any_q}\s+\]\])"
+    # Keep the quoted variable visible while stripping other quoted text.
+    run = code(run.replace(f'"${var}"', f"@{var}@").replace(f'"${{{var}}}"', f"@{var}@"))
+    run = run.replace(f"@{var}@", f'"${var}"')
+    n_probe = probe.replace("-[nz]", "-n")
+    z_probe = probe.replace("-[nz]", "-z")
+    standalone = rf"(?m)(?:^|;|\)|&&)\s*{n_probe}\s*(?:;;|;|$)"
+    on_empty = rf"{z_probe}\s*(?:;\s*then|&&|\n\s*then)(?:(?!\bfi\b|\}}).)*?{FAIL}"
+    on_missing = rf"{n_probe}\s*\|\|\s*(?:\{{[^}}]*?{FAIL}|{FAIL})"
     return any(re.search(p, run, re.S) for p in (standalone, on_empty, on_missing))
 
 
@@ -58,6 +87,8 @@ def release_job(workflow):
 def fails_fast(workflow, job):
     base = {**(workflow.get("env") or {}), **(job.get("env") or {})}
     identity = str(base.get("RELEASE_IDENTITY", ""))
+    if identity and identity != KIND:
+        return False
     minted = []
     for step in job.get("steps") or []:
         uses = str(step.get("uses", ""))
@@ -74,7 +105,7 @@ def fails_fast(workflow, job):
             if not wired or not step.get("id"):
                 continue
             minted.append(step["id"])
-            runs_for_app = cond is None or (norm(cond) == "env.RELEASE_IDENTITY == 'app'" and identity == "app")
+            runs_for_app = cond is None or (norm(cond, bare=True) == "env.RELEASE_IDENTITY == 'app'" and identity == "app")
             if KIND == "app" and runs_for_app:
                 return True
             continue
@@ -92,9 +123,14 @@ def fails_fast(workflow, job):
 
 
 def release_runs_after_failure(job):
+    """True when the Release Please step's `if` can hold after a failed step."""
     for step in job.get("steps") or []:
         if "googleapis/release-please-action@" in str(step.get("uses", "")):
-            return bool(re.search(r"always\(\)|failure\(\)|cancelled\(\)", str(step.get("if", ""))))
+            cond = (norm(step.get("if", ""), bare=True) or "").lower().replace(" ", "")
+            if "always()" in cond or re.search(r"(?<!!)failure\(\)", cond):
+                return True
+            # `!cancelled()` alone also runs after a failure; with `!failure()` it does not.
+            return "!cancelled()" in cond and "!failure()" not in cond
     return False
 
 

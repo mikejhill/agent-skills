@@ -31,10 +31,10 @@ RELEASE = """
 """
 
 
-def workflow(*steps, job_env="", release=RELEASE):
+def workflow(*steps, job_env="", release=RELEASE, identity="app"):
     body = "".join(steps) + release
     return (
-        "name: Release\non:\n  push:\nenv:\n  RELEASE_IDENTITY: app\njobs:\n  release:\n"
+        f"name: Release\non:\n  push:\nenv:\n  RELEASE_IDENTITY: {identity}\njobs:\n  release:\n"
         f"    runs-on: ubuntu-latest\n{job_env}    steps:{body}"
     )
 
@@ -88,9 +88,39 @@ def test_app_grader(tmp_path, name, text, expected):
 
 
 def test_pat_grader(tmp_path):
-    ok = workflow(guard('test -n "$PAT"', var="PAT", value="${{ secrets.RELEASE_PLEASE_TOKEN }}"))
+    ok = workflow(guard('test -n "$PAT"', var="PAT", value="${{ secrets.RELEASE_PLEASE_TOKEN }}"), identity="pat")
     assert grade(tmp_path, ok, PAT, "pat")
-    assert not grade(tmp_path, workflow(), PAT, "pat")
+    assert not grade(tmp_path, workflow(identity="pat"), PAT, "pat")
+
+
+@pytest.mark.parametrize(
+    ("script", "value", "expected"),
+    [
+        ('test -n $PAT', "${{ secrets.RELEASE_PLEASE_TOKEN }}", False),
+        ('test -n "$PAT"', "secrets.RELEASE_PLEASE_TOKEN", False),
+        ('[ -z "$PAT" ] && echo "::error::missing; exit 1"', "${{ secrets.RELEASE_PLEASE_TOKEN }}", False),
+        ('[[ -n $PAT ]] || exit 1', "${{ secrets.RELEASE_PLEASE_TOKEN }}", True),
+    ],
+)
+def test_pat_guard_forms(tmp_path, script, value, expected):
+    text = workflow(guard(script, var="PAT", value=value), identity="pat")
+    assert grade(tmp_path, text, PAT, "pat") is expected
+
+
+def test_pat_grader_rejects_app_identity(tmp_path):
+    doc = (REPO / "skills/github-actions/references/release-automation.md").read_text(encoding="utf-8")
+    block = re.search(r"```yaml\n(name: Release\n.*?)```", doc, re.S).group(1)
+    assert not grade(tmp_path, block, PAT, "pat")
+    assert grade(tmp_path, block.replace("RELEASE_IDENTITY: app", "RELEASE_IDENTITY: pat", 1), PAT, "pat")
+
+
+@pytest.mark.parametrize(
+    ("cond", "expected"),
+    [("${{ !failure() && !cancelled() }}", True), ("FAILURE()", False), ("!cancelled()", False), ("success()", True)],
+)
+def test_release_condition(tmp_path, cond, expected):
+    release = RELEASE.replace("- id: release", f"- id: release\n        if: '{cond}'")
+    assert grade(tmp_path, workflow(MINT.format(cond="name: Mint"), release=release)) is expected
 
 
 def test_pat_grader_job_level_binding(tmp_path):
@@ -99,7 +129,7 @@ def test_pat_grader_job_level_binding(tmp_path):
       - name: Guard
         run: test -n "$PAT"
 """
-    assert grade(tmp_path, workflow(step, job_env=job_env), PAT, "pat")
+    assert grade(tmp_path, workflow(step, job_env=job_env, identity="pat"), PAT, "pat")
 
 
 def test_grader_executes_nothing(tmp_path):
