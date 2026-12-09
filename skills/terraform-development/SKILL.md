@@ -30,7 +30,7 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 **Interface (shared modules)**
 
 - A master `variable "create"` (`bool`, default `true`, `nullable = false`) disables the whole module. Mirror it in `locals { create = var.create }`.
-- Every optional resource gets a `create_<thing>` bool. Every `resource`, `data`, and `module` block is gated: `count = local.create && var.create_<thing> ? 1 : 0`, or `for_each = local.create ? var.items : {}`.
+- Every resource or resource group beyond the module's primary one (dead-letter queue, IAM role, log group, policy, alarm) gets its own `create_<thing>` bool, even when the code you start from always creates it. Every `resource`, `data`, and `module` block is gated: `count = local.create && var.create_<thing> ? 1 : 0`, or `for_each = local.create ? var.items : {}`.
 - Pair each `create_<thing>` that defaults off with an input for an existing one ("bring your own"), for example `create_role` plus `role_arn`.
 - Every caller-adjustable property is a variable with a `description`, an explicit `type` (never `any`), a safe default where one exists, `nullable = false` unless null means something, and `validation` for every constraint the provider would reject late. Invariants of the module stay in `locals`.
 - Every output has a `description`, uses `try(<resource>[0].<attr>, null)` so it is null when disabled, and exposes attributes, not whole resource objects.
@@ -49,7 +49,7 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 ## Procedure
 
 1. Pick the layer. Read [module-design.md](references/module-design.md) for a shared module or [root-configuration.md](references/root-configuration.md) for a root configuration.
-2. Start a new shared module from [assets/module/](assets/module/) (rename the resources to the real ones; keep the gating, outputs, tests, and example shape).
+2. Start a new shared module from [assets/module/](assets/module/). Replace its resources and its `create_instance_profile` toggle with the real resources and one toggle per secondary resource; keep the gating, outputs, tests, and example shape.
 3. Write code following [code-style.md](references/code-style.md).
 4. Write tests following [testing.md](references/testing.md). Shared modules need the full required set.
 5. Set up and run the checks in [checks.md](references/checks.md), using [assets/tflint.hcl](assets/tflint.hcl), [assets/pre-commit-config.yaml](assets/pre-commit-config.yaml), and [assets/terraform-docs.yml](assets/terraform-docs.yml). Fix every finding before delivering.
