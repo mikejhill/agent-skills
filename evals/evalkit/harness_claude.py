@@ -111,7 +111,8 @@ class ClaudeHarness:
         if loaded is not None and skill_dir is not None and skill_dir.name not in loaded:
             run.error = run.error or f"isolation: skill {skill_dir.name} was not loaded in the with-arm"
         if loaded is not None and skill_dir is None and case.skill in loaded:
-            run.error = run.error or f"isolation: skill {case.skill} leaked into the without-arm"
+            run.isolation = f"isolation: skill {case.skill} leaked into the without-arm"
+            run.error = run.error or run.isolation
         return run
 
     # -- judge -------------------------------------------------------------------------

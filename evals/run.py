@@ -119,6 +119,7 @@ def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool,
         first = rec
         rec = execute_once(harness, case, arm, index, two_arm, use_judge, out_dir, keep, grade, attempt=2)
         rec["retried"] = {"error": first["error"][:300], "trace": f"{arm}-{index}.attempt1"}
+        rec["isolation"] = rec.get("isolation") or first.get("isolation")
     return rec
 
 
@@ -138,6 +139,7 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
     try:
         workspace.prepare_workdir(case, workdir)
         run = harness.run(case, workdir, run_dir, skill_dir)
+        record["isolation"] = run.isolation
         record.update(usage=run.usage, turns=run.turns, duration_s=run.duration_s, cost_usd=run.cost_usd,
                       skills_fired=skills_fired(run), note=run.note, error=run.error, model=run.model)
         if run.error or not grade:
@@ -205,15 +207,17 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
         n = args.runs or (case.runs if full else 1)
         for arm in results.arms_for(case.kind, full):
             tasks.extend((case, arm, i + 1, False) for i in range(n))
-    # Without-skill runs also check isolation (the skill must not leak in). When no outcome case
-    # brings one, a single extra run keeps that check.
-    if full and applicable and not any(arm == "without" for _, arm, _, _ in tasks):
-        # Prefer a trigger prompt: Codex detects a leak from a skill read, which a no-trigger prompt avoids.
-        canary = next((c for c in applicable if c.kind == "trigger"), applicable[0])
-        tasks.append((canary, "without", 1, True))
+    # Without-skill runs also check isolation (the skill must not leak in). Each selected skill
+    # without an outcome case gets one extra, ungraded without-skill run for that check.
+    covered = {c.skill for c, arm, _, _ in tasks if arm == "without"}
+    for skill in dict.fromkeys(c.skill for c in applicable):
+        if full and skill not in covered:
+            mine = [c for c in applicable if c.skill == skill]
+            # Prefer a trigger prompt: Codex detects a leak from a skill read, which a no-trigger prompt avoids.
+            tasks.append((next((c for c in mine if c.kind == "trigger"), mine[0]), "without", 1, True))
     per_case = {c.id: {"with": [], "without": []} for c in applicable}
-    leak_check = None
-    isolation = None  # first isolation error from any run; it invalidates the harness's baseline update
+    leak_checks = []
+    problems = []  # isolation leaks or unverified isolation; any one skips the harness's baseline update
 
     def job(t, harness=harness):
         case, arm, i, canary = t
@@ -228,18 +232,17 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         for cid, arm, rec, canary in pool.map(job, tasks):
             if canary:
-                leak_check = {"case": cid, "error": rec.get("error")}
+                leak_checks.append({"case": cid, "error": rec.get("error"), "isolation": rec.get("isolation")})
             else:
                 per_case[cid][arm].append(rec)
-            err = str(rec.get("error") or "")
-            if err.startswith("isolation:") and isolation is None:
-                isolation = {"case": cid, "error": err}
-    if leak_check and leak_check["error"] and not leak_check["error"].startswith("isolation:"):
-        # The check could not run (rate limit, timeout); report it, but it found no leak.
-        print(f"warning: {hname} leak check did not complete: {leak_check['error']}", file=sys.stderr)
-        exit_code = 2
-    if isolation:
-        print(f"warning: {hname} isolation failed in {isolation['case']}: {isolation['error']}", file=sys.stderr)
+            if rec.get("isolation"):
+                problems.append({"case": cid, "error": rec["isolation"]})
+            elif canary and rec.get("error"):
+                # The check did not complete (rate limit, timeout), so isolation is unverified.
+                problems.append({"case": cid, "error": f"isolation check did not complete: {rec['error']}"})
+    for prob in problems:
+        print(f"warning: {hname} {prob['case']}: {prob['error']}", file=sys.stderr)
+    if problems:
         exit_code = 2
     version = harness.version()
     reported = [r.get("model") for runs in per_case.values() for recs in runs.values() for r in recs]
@@ -267,11 +270,11 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
         elif (cr["errors_with"] or cr["errors_without"]) and exit_code == 0:
             exit_code = 2
     entry = {"harness": hname, "model": model, "cli_version": version, "cases": case_results}
-    if leak_check:
-        entry["leak_check"] = leak_check
-    if isolation:
-        entry["isolation_error"] = isolation
-    if args.update_baseline and not mixed and not isolation:
+    if leak_checks:
+        entry["leak_checks"] = leak_checks
+    if problems:
+        entry["isolation_problems"] = problems
+    if args.update_baseline and not mixed and not problems:
         n = results.update_baseline(baseline_path, model, version, args.tier, case_results, full,
                                    accept=args.accept)
         print(f"baseline: wrote {n} case(s) to {baseline_path.relative_to(REPO)}")

@@ -64,7 +64,7 @@ def test_full_tier_and_baseline(tmp_path, monkeypatch):
     assert cases["new-python-project"]["score_without"] is None
     assert cases["new-python-project"]["arms"].keys() == {"with"}
     assert cases["dockerignore"]["score_with"] == 1.0
-    assert report["harnesses"][0]["leak_check"]["error"] is None
+    assert report["harnesses"][0]["leak_checks"][0]["error"] is None
     assert code == 0
     assert "| gitignore-standards/dockerignore |" in (out / "summary.md").read_text()
     assert not base_dir.exists()
@@ -82,7 +82,7 @@ def test_outcome_cases_keep_the_without_arm(tmp_path, monkeypatch):
     cases = {c["case"]: c for c in report["harnesses"][0]["cases"]}
     assert len(cases["python-layout"]["arms"]["without"]) == 2
     assert "without" not in cases["dockerignore"]["arms"]
-    assert "leak_check" not in report["harnesses"][0]
+    assert "leak_checks" not in report["harnesses"][0]
     assert harness.arms.count("without") == 2 and harness.arms.count("with") == 4
 
 
@@ -93,7 +93,7 @@ def test_leak_check_flags_a_skill_in_the_without_arm(tmp_path, monkeypatch):
         def run(self, case, workdir, run_dir, skill_dir):
             r = super().run(case, workdir, run_dir, skill_dir)
             if not skill_dir:
-                r.error = f"isolation: skill {case.skill} leaked into the without-arm"
+                r.isolation = r.error = f"isolation: skill {case.skill} leaked into the without-arm"
             return r
 
     monkeypatch.setattr(run, "make_harness", lambda name, args: Leaky())
@@ -101,8 +101,63 @@ def test_leak_check_flags_a_skill_in_the_without_arm(tmp_path, monkeypatch):
     code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
                      "--tier", "full", "--runs", "1", "--out", str(out)])
     report = json.loads((out / "results.json").read_text())
-    assert "isolation" in report["harnesses"][0]["leak_check"]["error"]
+    assert "isolation" in report["harnesses"][0]["leak_checks"][0]["isolation"]
     assert code == 2
+
+
+def test_leak_evidence_survives_another_error(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class LeakThenTimeout(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            if not skill_dir:
+                r.error = "timed out after 240s"
+                r.isolation = f"isolation: skill {case.skill} was read in the without-arm"
+            return r
+
+    written = []
+    monkeypatch.setattr(run, "make_harness", lambda name, args: LeakThenTimeout())
+    monkeypatch.setattr(run.results, "update_baseline", lambda *a, **k: written.append(a) or 0)
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--runs", "1", "--update-baseline", "--out", str(out)])
+    report = json.loads((out / "results.json").read_text())
+    assert "was read" in report["harnesses"][0]["isolation_problems"][0]["error"]
+    assert not written and code == 2
+
+
+def test_incomplete_leak_check_blocks_baseline(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class RateLimited(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            if not skill_dir:
+                r.error = "api error: rate limit"
+            return r
+
+    written = []
+    monkeypatch.setattr(run, "make_harness", lambda name, args: RateLimited())
+    monkeypatch.setattr(run.results, "update_baseline", lambda *a, **k: written.append(a) or 0)
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--runs", "1", "--update-baseline", "--out", str(out)])
+    assert not written and code == 2
+    assert "did not complete" in (out / "summary.md").read_text()
+
+
+def test_each_skill_gets_its_own_leak_check(tmp_path, monkeypatch):
+    run = load_runner()
+    harness = CountingHarness()
+    monkeypatch.setattr(run, "make_harness", lambda name, args: harness)
+    out = tmp_path / "out"
+    run.main(["--harness", "claude", "--skill", "gitignore-standards", "--skill", "git-history",
+              "--case", "*python-layout", "--case", "*squash-last-three", "--case", "*commit-staged",
+              "--tier", "full", "--runs", "1", "--out", str(out)])
+    report = json.loads((out / "results.json").read_text())
+    # gitignore-standards is covered by its outcome case; git-history needs its own check.
+    assert [c["case"] for c in report["harnesses"][0]["leak_checks"]] == ["git-history/squash-last-three"]
 
 
 def test_rejected_skill_call_in_leak_check_is_not_a_leak(tmp_path, monkeypatch):
@@ -119,7 +174,7 @@ def test_rejected_skill_call_in_leak_check_is_not_a_leak(tmp_path, monkeypatch):
     code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
                      "--tier", "full", "--runs", "1", "--out", str(out)])
     report = json.loads((out / "results.json").read_text())
-    assert report["harnesses"][0]["leak_check"]["error"] is None and code == 0
+    assert report["harnesses"][0]["leak_checks"][0]["error"] is None and code == 0
 
 
 def test_isolation_error_in_outcome_arm_blocks_baseline(tmp_path, monkeypatch):
@@ -129,7 +184,7 @@ def test_isolation_error_in_outcome_arm_blocks_baseline(tmp_path, monkeypatch):
         def run(self, case, workdir, run_dir, skill_dir):
             r = super().run(case, workdir, run_dir, skill_dir)
             if not skill_dir:
-                r.error = f"isolation: skill {case.skill} leaked into the without-arm"
+                r.isolation = r.error = f"isolation: skill {case.skill} leaked into the without-arm"
             return r
 
     written = []
@@ -140,7 +195,7 @@ def test_isolation_error_in_outcome_arm_blocks_baseline(tmp_path, monkeypatch):
                      "--case", "*new-python-project", "--tier", "full", "--runs", "1", "--update-baseline",
                      "--out", str(out)])
     report = json.loads((out / "results.json").read_text())
-    assert report["harnesses"][0]["isolation_error"]["case"].endswith("python-layout")
+    assert report["harnesses"][0]["isolation_problems"][0]["case"].endswith("python-layout")
     assert not written and code != 0
     assert "Isolation check FAILED" in (out / "summary.md").read_text()
 
@@ -188,7 +243,7 @@ def test_leak_check_prefers_a_trigger_case_and_shows_in_summary(tmp_path, monkey
             r = super().run(case, workdir, run_dir, skill_dir)
             if not skill_dir:
                 self.canary = case.name
-                r.error = f"isolation: skill {case.skill} leaked into the without-arm"
+                r.isolation = r.error = f"isolation: skill {case.skill} leaked into the without-arm"
             return r
 
     harness = Leaky()

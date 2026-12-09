@@ -200,10 +200,9 @@ def summary_markdown(report: dict) -> str:
                 f"{_fmt(c['delta'])} | {_fmt(c['fired_rate'])} | {_fmt(c['tokens_with'])} | "
                 f"{_fmt(c['tokens_without'])} | {_fmt(c['token_delta_pct'], pct=True)} | {result} |"
             )
-        leak = h.get("isolation_error") or {}
-        if leak.get("error"):
+        for prob in h.get("isolation_problems") or []:
             lines.append("")
-            lines.append(f"**Isolation check FAILED** ({leak.get('case')}): {leak['error']}. "
+            lines.append(f"**Isolation check FAILED** ({prob['case']}): {prob['error']}. "
                          "Treat this harness's results as invalid; --update-baseline skips it.")
         lines.append("")
     lines.append(

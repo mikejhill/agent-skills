@@ -187,11 +187,10 @@ class CodexHarness:
         if not run.error and not run.trace_has_result and API_ERROR.search(stderr):
             run.error = "api error: " + API_ERROR.search(stderr).group(0)
         if skill_dir is None and any(c["tool"] == "Skill" for c in run.tool_calls):
-            run.error = run.error or f"isolation: skill {case.skill} was read in the without-arm"
-        if run.user_skill_reads:
-            run.error = run.error or (
-                f"isolation: the agent read {run.user_skill_reads} file(s) from your own skill folders"
-            )
+            run.isolation = f"isolation: skill {case.skill} was read in the without-arm"
+        elif run.user_skill_reads:
+            run.isolation = f"isolation: the agent read {run.user_skill_reads} file(s) from your own skill folders"
+        run.error = run.error or run.isolation
         return run
 
     def judge(self, prompt: str, run_dir: Path) -> str:
