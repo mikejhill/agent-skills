@@ -28,7 +28,8 @@ class FakeHarness:
         tokens = 1500 if skill_dir else 1000
         return Run(final_message="ok", trace=["{}"], tool_calls=calls, created_files=[], workdir=workdir,
                    usage={"input": tokens - 100, "cached_input": 0, "uncached_input": tokens - 100, "output": 100,
-                          "total": tokens}, turns=1)
+                          "total": tokens}, turns=1, trace_has_result=True,
+                   loaded_skills=[case.skill] if skill_dir else [])
 
     def judge(self, prompt, run_dir):
         return '{"pass": true, "reason": "fake"}'
@@ -171,6 +172,58 @@ def test_timed_out_or_skipped_without_runs_do_not_verify_isolation(tmp_path, mon
         report = json.loads((out / "results.json").read_text())
         assert report["harnesses"][0]["isolation_problems"][0]["kind"] == "unverified"
     assert not written
+
+
+def test_without_run_with_no_result_does_not_verify(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Silent(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            if not skill_dir:
+                r.trace_has_result, r.loaded_skills = False, None
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Silent())
+    out = tmp_path / "out"
+    run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+              "--tier", "full", "--runs", "1", "--out", str(out)])
+    report = json.loads((out / "results.json").read_text())
+    assert report["harnesses"][0]["isolation_problems"][0]["kind"] == "unverified"
+
+
+def test_with_arm_contamination_is_labelled(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Reads(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            if skill_dir:
+                r.isolation = r.error = "isolation: the agent read 1 file(s) from your own skill folders"
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Reads())
+    out = tmp_path / "out"
+    run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+              "--out", str(out)])
+    assert "read your own skill folders" in (out / "summary.md").read_text()
+
+
+def test_leak_check_model_counts_toward_mixed_models(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class TwoModels(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.model = "model-a" if skill_dir else "model-b"
+            return r
+
+    written = []
+    monkeypatch.setattr(run, "make_harness", lambda name, args: TwoModels())
+    monkeypatch.setattr(run.results, "update_baseline", lambda *a, **k: written.append(a) or 0)
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--runs", "1", "--update-baseline", "--out", str(tmp_path / "o")])
+    assert not written and code == 2
 
 
 def test_each_skill_gets_its_own_leak_check(tmp_path, monkeypatch):

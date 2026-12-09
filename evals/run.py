@@ -140,6 +140,8 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
         workspace.prepare_workdir(case, workdir)
         run = harness.run(case, workdir, run_dir, skill_dir)
         record["isolation"] = run.isolation
+        # Evidence the agent finished and the adapter saw its inventory; isolation needs both.
+        record["complete"] = bool(run.trace_has_result and (harness.name != "claude" or run.loaded_skills is not None))
         record.update(usage=run.usage, turns=run.turns, duration_s=run.duration_s, cost_usd=run.cost_usd,
                       skills_fired=skills_fired(run), note=run.note, error=run.error, model=run.model)
         if run.error or not grade:
@@ -180,6 +182,8 @@ def progress(harness_name: str, case, rec: dict, label: str | None = None) -> No
         tokens = (rec.get("usage") or {}).get("total")
         score = "-" if rec.get("score") is None else f"{rec['score']:.2f}"
         status = f"{'ok' if label else 'score ' + score} tokens {tokens}"
+        if rec.get("note"):
+            status += f" ({rec['note']})"
         failed = [g["name"] for g in rec.get("graders", []) if g["passed"] is False]
         if failed:
             status += f" failed: {', '.join(failed)}"
@@ -233,12 +237,15 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         for cid, arm, rec, canary in pool.map(job, tasks):
             if canary:
-                leak_checks.append({"case": cid, "error": rec.get("error"), "isolation": rec.get("isolation")})
+                leak_checks.append({"case": cid, "error": rec.get("error"), "note": rec.get("note"),
+                                    "isolation": rec.get("isolation"), "model": rec.get("model")})
             else:
                 per_case[cid][arm].append(rec)
             if rec.get("isolation"):
-                problems.append({"case": cid, "kind": "leak", "error": rec["isolation"]})
-            elif arm == "without" and not rec.get("error") and not rec.get("note"):
+                # A with-skill run can only be contaminated (it read your own skills); a without-skill one leaked.
+                kind = "leak" if arm == "without" else "contaminated"
+                problems.append({"case": cid, "kind": kind, "arm": arm, "error": rec["isolation"]})
+            elif arm == "without" and not rec.get("error") and not rec.get("note") and rec.get("complete"):
                 verified.add(cid.split("/", 1)[0])
     if full:
         # Isolation counts as checked only when a without-skill run for that skill finished cleanly
@@ -253,6 +260,7 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
         exit_code = 2
     version = harness.version()
     reported = [r.get("model") for runs in per_case.values() for recs in runs.values() for r in recs]
+    reported += [lc.get("model") for lc in leak_checks]
     reported = [m for m in reported if m]
     models = sorted(set(reported))
     model = models[0] if len(models) == 1 else harness.model
