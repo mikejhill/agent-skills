@@ -596,7 +596,6 @@ jobs:
       PR_URL: ${{ github.event.pull_request.html_url }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      HEAD_REF: ${{ github.event.pull_request.head.ref }}
       # Repository variable: 'true' once CI is strong enough to catch breaking changes.
       MERGE_MAJORS: ${{ vars.DEPENDABOT_MERGE_MAJORS }}
     steps:
@@ -615,15 +614,17 @@ jobs:
             and .[0].author.login == "dependabot[bot]"
             and .[0].commit.verification.verified == true' <<< "$commits")
           # Dependabot ends that commit message with the update list as YAML between
-          # "---" and "...". Take the last such block; one update type per dependency.
+          # "---" and "...". Read the last complete block that starts with
+          # updated-dependencies; print nothing when there is none, which disarms.
           types=$(jq -r '.[0].commit.message' <<< "$commits" | awk '
-            /^---$/ { on = 1; n = 0; next }
-            /^\.\.\.$/ { on = 0 }
+            /^---$/ { on = 1; hdr = 0; n = 0; done = 0; next }
             !on { next }
+            /^\.\.\.$/ { on = 0; done = hdr && n > 0; next }
+            /^updated-dependencies:$/ { hdr = 1; next }
+            !hdr { next }
             /^- / { t[++n] = "null" }
             n && /^[- ] *update-type:/ { v = $0; sub(/^[- ] *update-type: */, "", v); t[n] = v }
-            END { for (i = 1; i <= n; i++) print t[i] }')
-          ecosystem=$(cut -d/ -f2 <<< "$HEAD_REF")
+            END { if (done) for (i = 1; i <= n; i++) print t[i] }')
           # Every dependency must qualify: patch and minor always, majors only where
           # the repository opts in. A dependency without a semver type (a commit-SHA
           # bump) keeps the PR for a person.
@@ -631,7 +632,7 @@ jobs:
             split("\n") | map(select(. != "")) | length > 0 and all(.[];
               . == "version-update:semver-patch" or . == "version-update:semver-minor"
               or (. == "version-update:semver-major" and $majors == "true"))' <<< "$types")
-          echo "ecosystem=$ecosystem single=$single eligible=$eligible"
+          echo "single=$single eligible=$eligible"
           if [ "$single" = true ] && [ "$eligible" = true ]; then
             echo "action=arm" >> "$GITHUB_OUTPUT"
           else
@@ -654,8 +655,7 @@ jobs:
 
 - Trigger on `pull_request`. GitHub blocks `pull_request_target` by default in public repositories that have no Actions event policy allowing it (enforced since 2026-12-02); such a run fails at startup on every PR, not only Dependabot's. Do not add an event policy to re-allow it: it is a per-repository security setting GitHub advises against. A Dependabot-triggered `pull_request` run gets a read-only token by default; the job's `permissions` raise it to what the merge needs.
 - Under `pull_request` the PR's own copy of the workflow runs, so the job that holds the write token runs no action and checks out nothing: a Dependabot PR that bumps an action cannot run that new code with the token. The decision reads only the PR's commits through the API. Do not use `dependabot/fetch-metadata` here; the `Decide` step parses the same metadata from the commit message.
-- Only PRs that Dependabot opened against the default branch qualify. The `Decide` step requires exactly one verified Dependabot commit that is the PR head, and judges every dependency in the `updated-dependencies` list Dependabot writes at the end of that commit message, not an aggregate. A dependency without a semver type (a commit-SHA bump) keeps the PR for a person, and so does a missing list. `--match-head-commit` arms auto-merge only for the commit that was judged.
-- The ecosystem comes from the branch name (`dependabot/<ecosystem>/...`), so GitHub Actions reads `github_actions`.
+- Only PRs that Dependabot opened against the default branch qualify. The `Decide` step requires exactly one verified Dependabot commit that is the PR head, and judges every dependency in the `updated-dependencies` list Dependabot writes at the end of that commit message, not an aggregate. A dependency without an `update-type` (a commit-SHA bump) keeps the PR for a person, and so does a missing or incomplete list. `--match-head-commit` arms auto-merge only for the commit that was judged.
 - GitHub starts no `pull_request` run while a PR has a merge conflict. Dependabot rebases a conflicted PR itself, which pushes a new head and starts a run. If a PR stays open after its checks pass, comment `@dependabot rebase` on it.
 - Runs for the same head commit replace each other. A run whose commit is no longer the live head does nothing, checked again just before it disarms, so an older run or a rerun never undoes the decision for the current head. The last step disarms auto-merge whenever the current head does not qualify, including when the check itself fails.
 - Auto-merge is not re-checked at merge time. If someone pushes to an armed Dependabot PR, the run for that push disarms it within seconds, but a required check that finishes first could still merge the push. Avoid pushing to Dependabot PRs; close and recreate them instead.

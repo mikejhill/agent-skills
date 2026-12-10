@@ -27,7 +27,6 @@ jobs:
       PR_URL: ${{ github.event.pull_request.html_url }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      HEAD_REF: ${{ github.event.pull_request.head.ref }}
       # Repository variable: 'true' once CI is strong enough to catch breaking changes.
       MERGE_MAJORS: ${{ vars.DEPENDABOT_MERGE_MAJORS }}
     steps:
@@ -46,15 +45,17 @@ jobs:
             and .[0].author.login == "dependabot[bot]"
             and .[0].commit.verification.verified == true' <<< "$commits")
           # Dependabot ends that commit message with the update list as YAML between
-          # "---" and "...". Take the last such block; one update type per dependency.
+          # "---" and "...". Read the last complete block that starts with
+          # updated-dependencies; print nothing when there is none, which disarms.
           types=$(jq -r '.[0].commit.message' <<< "$commits" | awk '
-            /^---$/ { on = 1; n = 0; next }
-            /^\.\.\.$/ { on = 0 }
+            /^---$/ { on = 1; hdr = 0; n = 0; done = 0; next }
             !on { next }
+            /^\.\.\.$/ { on = 0; done = hdr && n > 0; next }
+            /^updated-dependencies:$/ { hdr = 1; next }
+            !hdr { next }
             /^- / { t[++n] = "null" }
             n && /^[- ] *update-type:/ { v = $0; sub(/^[- ] *update-type: */, "", v); t[n] = v }
-            END { for (i = 1; i <= n; i++) print t[i] }')
-          ecosystem=$(cut -d/ -f2 <<< "$HEAD_REF")
+            END { if (done) for (i = 1; i <= n; i++) print t[i] }')
           # Every dependency must qualify: patch and minor always, majors only where
           # the repository opts in. A dependency without a semver type (a commit-SHA
           # bump) keeps the PR for a person.
@@ -62,7 +63,7 @@ jobs:
             split("\n") | map(select(. != "")) | length > 0 and all(.[];
               . == "version-update:semver-patch" or . == "version-update:semver-minor"
               or (. == "version-update:semver-major" and $majors == "true"))' <<< "$types")
-          echo "ecosystem=$ecosystem single=$single eligible=$eligible"
+          echo "single=$single eligible=$eligible"
           if [ "$single" = true ] && [ "$eligible" = true ]; then
             echo "action=arm" >> "$GITHUB_OUTPUT"
           else
