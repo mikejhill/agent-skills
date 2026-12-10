@@ -55,13 +55,13 @@ jobs:
             n && /^[- ] *update-type:/ { v = $0; sub(/^[- ] *update-type: */, "", v); t[n] = v }
             END { for (i = 1; i <= n; i++) print t[i] }')
           ecosystem=$(cut -d/ -f2 <<< "$HEAD_REF")
-          # Every dependency must qualify: patch and minor always; majors for action
-          # updates, and for packages only where the repository opts in. A dependency
-          # without a semver type (a commit-SHA bump) keeps the PR for a person.
-          eligible=$(jq -R -s --arg eco "$ecosystem" --arg majors "$MERGE_MAJORS" '
+          # Every dependency must qualify: patch and minor always, majors only where
+          # the repository opts in. A dependency without a semver type (a commit-SHA
+          # bump) keeps the PR for a person.
+          eligible=$(jq -R -s --arg majors "$MERGE_MAJORS" '
             split("\n") | map(select(. != "")) | length > 0 and all(.[];
               . == "version-update:semver-patch" or . == "version-update:semver-minor"
-              or (. == "version-update:semver-major" and ($eco == "github_actions" or $majors == "true")))' <<< "$types")
+              or (. == "version-update:semver-major" and $majors == "true"))' <<< "$types")
           echo "ecosystem=$ecosystem single=$single eligible=$eligible"
           if [ "$single" = true ] && [ "$eligible" = true ]; then
             echo "action=arm" >> "$GITHUB_OUTPUT"

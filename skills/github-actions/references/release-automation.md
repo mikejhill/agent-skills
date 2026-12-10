@@ -563,7 +563,7 @@ Add one entry per package ecosystem with `prefix: build` (runtime) and `prefix-d
 
 ### Auto-merge
 
-Dependabot PRs merge on their own once required checks pass. Semver-major updates of packages wait for a person unless the repository variable `DEPENDABOT_MERGE_MAJORS` is `true`:
+Dependabot PRs merge on their own once required checks pass. Semver-major updates wait for a person unless the repository variable `DEPENDABOT_MERGE_MAJORS` is `true`:
 
 ```yaml
 # .github/workflows/dependabot-auto-merge.yml
@@ -624,13 +624,13 @@ jobs:
             n && /^[- ] *update-type:/ { v = $0; sub(/^[- ] *update-type: */, "", v); t[n] = v }
             END { for (i = 1; i <= n; i++) print t[i] }')
           ecosystem=$(cut -d/ -f2 <<< "$HEAD_REF")
-          # Every dependency must qualify: patch and minor always; majors for action
-          # updates, and for packages only where the repository opts in. A dependency
-          # without a semver type (a commit-SHA bump) keeps the PR for a person.
-          eligible=$(jq -R -s --arg eco "$ecosystem" --arg majors "$MERGE_MAJORS" '
+          # Every dependency must qualify: patch and minor always, majors only where
+          # the repository opts in. A dependency without a semver type (a commit-SHA
+          # bump) keeps the PR for a person.
+          eligible=$(jq -R -s --arg majors "$MERGE_MAJORS" '
             split("\n") | map(select(. != "")) | length > 0 and all(.[];
               . == "version-update:semver-patch" or . == "version-update:semver-minor"
-              or (. == "version-update:semver-major" and ($eco == "github_actions" or $majors == "true")))' <<< "$types")
+              or (. == "version-update:semver-major" and $majors == "true"))' <<< "$types")
           echo "ecosystem=$ecosystem single=$single eligible=$eligible"
           if [ "$single" = true ] && [ "$eligible" = true ]; then
             echo "action=arm" >> "$GITHUB_OUTPUT"
@@ -661,7 +661,7 @@ jobs:
 - Auto-merge is not re-checked at merge time. If someone pushes to an armed Dependabot PR, the run for that push disarms it within seconds, but a required check that finishes first could still merge the push. Avoid pushing to Dependabot PRs; close and recreate them instead.
 - GitHub sometimes refuses to arm auto-merge with `GITHUB_TOKEN` for a PR that changes `.github/workflows/`, asking for the `workflow` scope, which that token cannot get. The step then fails and the PR waits for a person. Check the first GitHub Actions update after installing the workflow; if it fails this way, report it rather than adding a user token.
 - `--squash` matches this profile's linear history. Use a merge method the repository allows. A required merge queue blocks this workflow: `GITHUB_TOKEN` cannot add PRs to it. Report that instead of installing the workflow.
-- Action updates merge at every level, majors included: CI exercises them on the PR. Actions used only by release or deploy jobs are not exercised there; a break shows on the next release run. Where that matters, give those actions their own Dependabot group and exclude it from auto-merge. Package majors merge only with `DEPENDABOT_MERGE_MAJORS=true`. Set it only after checking that the required checks would catch a breaking change in each ecosystem: tests import and exercise the runtime dependencies, the build or package step runs on PRs, and dev tools are actually invoked. Leave it unset where they would not.
+- Majors, of actions and packages alike, merge only with `DEPENDABOT_MERGE_MAJORS=true`. Set it only after checking that the required checks would catch a breaking change in each ecosystem: tests import and exercise the runtime dependencies, the build or package step runs on PRs, and dev tools are actually invoked. Actions used only by release or deploy jobs are not exercised on a PR, so an opted-in repository needs a PR-time dry run of its release path (build, attest, publish to a test index or with `--dry-run`); without one, a broken release action shows only on the next release. Leave the variable unset where the checks would not catch a break.
 - Auto-merge does not wait for checks that are not required. Before adding the workflow, verify the repository allows auto-merge and that a ruleset or branch protection on the default branch requires the aggregate CI check; without a required check, `gh pr merge --auto` merges at once or fails. Repository settings belong to repository setup; report them when missing.
 - A merge armed with `GITHUB_TOKEN` starts no workflows, so the default-branch push from a Dependabot merge does not run Release Please, CI, or CodeQL. `ci:` and `build:` commits do not release, and the next push catches up. Do not merge as the release App to avoid that: Dependabot runs cannot read the `main` environment, and a Dependabot secret is readable by every Dependabot run on any branch, which breaks the rule that a shared App key lives only in `main`.
 

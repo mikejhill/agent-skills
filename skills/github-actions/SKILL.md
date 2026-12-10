@@ -25,7 +25,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 | Release | `release.yml` | Default-branch `push`; `workflow_dispatch` from a release tag for recovery only | Release PR; on its merge, build from the tag, attest, publish |
 | CodeQL | `codeql.yml` | `pull_request`, default-branch `push`, weekly | Security gate |
 | Mutation | `mutation.yml`; `mutation-pr.yml` | Weekly `schedule`, `workflow_dispatch`; `pull_request` for the diff run, never required | Score against `.mutation-floor`; open `agent-ready` issues; raise the floor by PR; annotate PR survivors |
-| Dependabot auto-merge | `dependabot-auto-merge.yml` | `pull_request` from Dependabot, no checkout | Arm auto-merge for action updates and semver patch/minor package updates; package majors only with `DEPENDABOT_MERGE_MAJORS=true` ([release-automation.md](references/release-automation.md#auto-merge)) |
+| Dependabot auto-merge | `dependabot-auto-merge.yml` | `pull_request` from Dependabot, no checkout | Arm auto-merge for semver patch/minor updates; majors only with `DEPENDABOT_MERGE_MAJORS=true` ([release-automation.md](references/release-automation.md#auto-merge)) |
 | Deploy (optional) | `deploy.yml` | `workflow_dispatch` from the release workflow's final job | Promote a release to an environment |
 
 ## CI rules
