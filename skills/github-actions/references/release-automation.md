@@ -569,10 +569,9 @@ Dependabot PRs merge on their own once required checks pass, except semver-major
 # .github/workflows/dependabot-auto-merge.yml
 name: Dependabot auto-merge
 
-# pull_request_target runs the default branch's copy of this workflow, so a
-# Dependabot PR that changes it or bumps fetch-metadata cannot run its own
-# version with a write token. Never check out the PR here.
-on: pull_request_target # zizmor: ignore[dangerous-triggers] -- no checkout, no PR input in shell
+# pull_request, not pull_request_target: GitHub blocks pull_request_target by
+# default in public repositories. Never check out the PR here.
+on: pull_request
 
 permissions: {}
 
@@ -636,7 +635,7 @@ jobs:
           fi
 ```
 
-- Use `pull_request_target` and check out nothing. It runs the default branch's copy of the workflow and its pinned `fetch-metadata`, so a Dependabot PR that edits the workflow or bumps that action never runs its own version with the write token; under `pull_request` it would. A Dependabot-triggered run gets a read-only token by default; the job's `permissions` raise it to what the merge needs.
+- Trigger on `pull_request` and check out nothing. GitHub blocks `pull_request_target` by default in public repositories (December 2026), and the run fails at startup on every PR, not only Dependabot's. A Dependabot-triggered run gets a read-only token by default; the job's `permissions` raise it to what the merge needs. Under `pull_request` a Dependabot PR that bumps `fetch-metadata` runs the new version with that token; the SHA pin, the 7-day cooldown, and Dependabot being the only author bound that risk. Do not re-allow `pull_request_target` through an Actions event policy: it is set by hand per repository and GitHub advises against it.
 - Only PRs that Dependabot opened against the default branch qualify. `fetch-metadata` verifies and reads only the PR's first commit, so the `check` step requires exactly one verified Dependabot commit and judges every entry of `updated-dependencies-json`, not the aggregate `update-type`. A dependency without a semver type (a commit-SHA bump) keeps the PR manual. `--match-head-commit` arms auto-merge only for the commit that was judged.
 - `package-ecosystem` comes from the branch name, so GitHub Actions reads `github_actions`.
 - Runs for the same head commit replace each other. A run whose commit is no longer the live head does nothing, checked again just before it disarms, so an older run or a rerun never undoes the decision for the current head. The last step disarms auto-merge whenever the current head does not qualify, including when the check itself fails.
