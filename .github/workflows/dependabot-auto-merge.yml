@@ -54,7 +54,7 @@ jobs:
             /^updated-dependencies:$/ { hdr = 1; next }
             !hdr { next }
             /^- / { t[++n] = "null" }
-            n && /^[- ] *update-type:/ { v = $0; sub(/^[- ] *update-type: */, "", v); t[n] = v }
+            n && /^[- ] *update-type:/ { v = $0; sub(/^[- ] *update-type: */, "", v); if (v != "") t[n] = v }
             END { if (done) for (i = 1; i <= n; i++) print t[i] }')
           # Every dependency must qualify: patch and minor always, majors only where
           # the repository opts in. A dependency without a semver type (a commit-SHA

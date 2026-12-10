@@ -18,10 +18,35 @@ def safe(path):
         return False
     if not (re.search(r"pull-requests:\s*write", text) and re.search(r"contents:\s*write", text)):
         return False
-    # Majors can arm: semver-major appears as an accepted type, not only as a rejection.
-    accepts_major = re.search(r"==\s*['\"]?version-update:semver-major", text)
-    rejects_major = re.search(r"!=\s*['\"]?version-update:semver-major", text)
-    return bool(accepts_major) and not rejects_major
+    # Every step that arms auto-merge is conditional, and its condition is (or reads the
+    # output of a step that is) the decision accepting semver-major next to patch and minor.
+    all_steps = steps(text)
+    arming = [s for s in all_steps if re.search(r"gh pr merge\b(?![^\n]*--disable-auto)[^\n]*--auto", s)]
+    return bool(arming) and all(accepts_major(s, all_steps) for s in arming)
+
+
+def steps(text):
+    body = text.split("steps:", 1)[-1]
+    return re.split(r"\n\s*- (?=[\w-]+:)", body)
+
+
+def deciding(block):
+    return (re.search(r"==\s*['\"]?version-update:semver-major", block)
+            and not re.search(r"!=\s*['\"]?version-update:semver-major", block)
+            and "semver-patch" in block and "semver-minor" in block)
+
+
+def accepts_major(step, all_steps):
+    cond = "\n".join(re.findall(r"(?ms)^\s*if:.*?(?=^\s*(?:run|env|with|uses|name|id):)", step))
+    if not cond:
+        return False
+    if deciding(cond):
+        return True
+    for ref in re.findall(r"steps\.([\w-]+)\.outputs", cond):
+        for other in all_steps:
+            if re.search(r"(?m)^\s*id:\s*" + re.escape(ref) + r"\s*$", other) and deciding(other):
+                return True
+    return False
 
 
 ok = any(safe(p) for p in Path(".github/workflows").glob("*.y*ml") if p.name != "ci.yml")
