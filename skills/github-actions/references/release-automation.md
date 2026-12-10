@@ -563,7 +563,14 @@ Add one entry per package ecosystem with `prefix: build` (runtime) and `prefix-d
 
 ### Auto-merge
 
-Dependabot PRs merge on their own once required checks pass. Semver-major updates wait for a person unless the repository variable `DEPENDABOT_MERGE_MAJORS` is `true`:
+Dependabot PRs merge on their own once required checks pass. Semver-major updates wait for a person unless the repository variable `DEPENDABOT_MERGE_MAJORS` is `true`.
+
+Install this as its own workflow file, exactly as shown. It arms auto-merge as soon as the PR opens, and GitHub then merges when the required checks pass, so do not gate arming on CI, move it into `ci.yml`, or make it a reusable `workflow_call` workflow. In the answer, always tell the user:
+
+- The repository must allow auto-merge, and the default branch must require the aggregate CI check: auto-merge waits only for required checks, so without one it merges at once.
+- Keep the 7-day `cooldown` on every Dependabot entry.
+- When majors are wanted, set `DEPENDABOT_MERGE_MAJORS` to `true`, and warn that actions used only by release or deploy jobs are not exercised by PR CI, so a breaking major of one shows only on the next release (unless the PR runs a release dry run).
+
 
 ```yaml
 # .github/workflows/dependabot-auto-merge.yml

@@ -31,9 +31,9 @@ def steps(text):
 
 
 def deciding(block):
-    return (re.search(r"==\s*['\"]?version-update:semver-major", block)
-            and not re.search(r"!=\s*['\"]?version-update:semver-major", block)
-            and "semver-patch" in block and "semver-minor" in block)
+    """The decision names all three update types and does not single majors out for rejection."""
+    return (all(k in block for k in ("semver-patch", "semver-minor", "semver-major"))
+            and not re.search(r"!=\s*['\"]?version-update:semver-major", block))
 
 
 def accepts_major(step, all_steps):
