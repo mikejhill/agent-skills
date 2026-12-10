@@ -571,7 +571,6 @@ Install this as its own workflow file, exactly as shown. It arms auto-merge as s
 - Keep the 7-day `cooldown` on every Dependabot entry.
 - When majors are wanted, set `DEPENDABOT_MERGE_MAJORS` to `true`, and warn that actions used only by release or deploy jobs are not exercised by PR CI, so a breaking major of one shows only on the next release (unless the PR runs a release dry run).
 
-
 ```yaml
 # .github/workflows/dependabot-auto-merge.yml
 name: Dependabot auto-merge
