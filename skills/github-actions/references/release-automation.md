@@ -563,14 +563,16 @@ Add one entry per package ecosystem with `prefix: build` (runtime) and `prefix-d
 
 ### Auto-merge
 
-Dependabot PRs merge on their own once required checks pass, except semver-major updates of packages, which wait for a person:
+Dependabot PRs merge on their own once required checks pass. Semver-major updates of packages wait for a person unless the repository variable `DEPENDABOT_MERGE_MAJORS` is `true`:
 
 ```yaml
 # .github/workflows/dependabot-auto-merge.yml
 name: Dependabot auto-merge
 
 # pull_request, not pull_request_target: GitHub blocks pull_request_target by
-# default in public repositories. Never check out the PR here.
+# default in public repositories. The job holds a write token, so it runs no
+# third-party action and never checks out the PR: the decision reads only the
+# verified Dependabot commit through the API.
 on: pull_request
 
 permissions: {}
@@ -594,13 +596,12 @@ jobs:
       PR_URL: ${{ github.event.pull_request.html_url }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      # Repository variable: 'true' once CI is strong enough to catch breaking changes.
+      MERGE_MAJORS: ${{ vars.DEPENDABOT_MERGE_MAJORS }}
     steps:
-      - id: meta
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
       - id: check
         name: Decide
-        env:
-          DEPS: ${{ steps.meta.outputs.updated-dependencies-json }}
         run: |
           commits=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits?per_page=100")
           head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)
@@ -609,12 +610,28 @@ jobs:
             echo "action=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # fetch-metadata reads only the first commit, so require exactly one
-          # verified Dependabot commit, and judge every updated dependency.
-          single=$(jq 'length == 1 and .[0].author.login == "dependabot[bot]" and .[0].commit.verification.verified == true' <<< "$commits")
-          eligible=$(jq 'length > 0 and all(.[]; .packageEcosystem == "github_actions"
-            or .updateType == "version-update:semver-patch"
-            or .updateType == "version-update:semver-minor")' <<< "${DEPS:-[]}")
+          # Exactly one verified Dependabot commit, and it is the head.
+          single=$(jq --arg sha "$HEAD_SHA" 'length == 1 and .[0].sha == $sha
+            and .[0].author.login == "dependabot[bot]"
+            and .[0].commit.verification.verified == true' <<< "$commits")
+          # Dependabot ends that commit message with the update list as YAML between
+          # "---" and "...". Take the last such block; one update type per dependency.
+          types=$(jq -r '.[0].commit.message' <<< "$commits" | awk '
+            /^---$/ { on = 1; n = 0; next }
+            /^\.\.\.$/ { on = 0 }
+            !on { next }
+            /^- / { t[++n] = "null" }
+            n && /^[- ] *update-type:/ { v = $0; sub(/^[- ] *update-type: */, "", v); t[n] = v }
+            END { for (i = 1; i <= n; i++) print t[i] }')
+          ecosystem=$(cut -d/ -f2 <<< "$HEAD_REF")
+          # Every dependency must qualify: patch and minor always; majors for action
+          # updates, and for packages only where the repository opts in. A dependency
+          # without a semver type (a commit-SHA bump) keeps the PR for a person.
+          eligible=$(jq -R -s --arg eco "$ecosystem" --arg majors "$MERGE_MAJORS" '
+            split("\n") | map(select(. != "")) | length > 0 and all(.[];
+              . == "version-update:semver-patch" or . == "version-update:semver-minor"
+              or (. == "version-update:semver-major" and ($eco == "github_actions" or $majors == "true")))' <<< "$types")
+          echo "ecosystem=$ecosystem single=$single eligible=$eligible"
           if [ "$single" = true ] && [ "$eligible" = true ]; then
             echo "action=arm" >> "$GITHUB_OUTPUT"
           else
@@ -635,14 +652,16 @@ jobs:
           fi
 ```
 
-- Trigger on `pull_request` and check out nothing. GitHub blocks `pull_request_target` by default in public repositories (December 2026), and the run fails at startup on every PR, not only Dependabot's. A Dependabot-triggered run gets a read-only token by default; the job's `permissions` raise it to what the merge needs. Under `pull_request` a Dependabot PR that bumps `fetch-metadata` runs the new version with that token; the SHA pin, the 7-day cooldown, and Dependabot being the only author bound that risk. Do not re-allow `pull_request_target` through an Actions event policy: it is set by hand per repository and GitHub advises against it.
-- Only PRs that Dependabot opened against the default branch qualify. `fetch-metadata` verifies and reads only the PR's first commit, so the `check` step requires exactly one verified Dependabot commit and judges every entry of `updated-dependencies-json`, not the aggregate `update-type`. A dependency without a semver type (a commit-SHA bump) keeps the PR manual. `--match-head-commit` arms auto-merge only for the commit that was judged.
-- `package-ecosystem` comes from the branch name, so GitHub Actions reads `github_actions`.
+- Trigger on `pull_request`. GitHub blocks `pull_request_target` by default in public repositories that have no Actions event policy allowing it (enforced since 2026-12-02); such a run fails at startup on every PR, not only Dependabot's. Do not add an event policy to re-allow it: it is a per-repository security setting GitHub advises against. A Dependabot-triggered `pull_request` run gets a read-only token by default; the job's `permissions` raise it to what the merge needs.
+- Under `pull_request` the PR's own copy of the workflow runs, so the job that holds the write token runs no action and checks out nothing: a Dependabot PR that bumps an action cannot run that new code with the token. The decision reads only the PR's commits through the API. Do not use `dependabot/fetch-metadata` here; the `Decide` step parses the same metadata from the commit message.
+- Only PRs that Dependabot opened against the default branch qualify. The `Decide` step requires exactly one verified Dependabot commit that is the PR head, and judges every dependency in the `updated-dependencies` list Dependabot writes at the end of that commit message, not an aggregate. A dependency without a semver type (a commit-SHA bump) keeps the PR for a person, and so does a missing list. `--match-head-commit` arms auto-merge only for the commit that was judged.
+- The ecosystem comes from the branch name (`dependabot/<ecosystem>/...`), so GitHub Actions reads `github_actions`.
+- GitHub starts no `pull_request` run while a PR has a merge conflict. Dependabot rebases a conflicted PR itself, which pushes a new head and starts a run. If a PR stays open after its checks pass, comment `@dependabot rebase` on it.
 - Runs for the same head commit replace each other. A run whose commit is no longer the live head does nothing, checked again just before it disarms, so an older run or a rerun never undoes the decision for the current head. The last step disarms auto-merge whenever the current head does not qualify, including when the check itself fails.
 - Auto-merge is not re-checked at merge time. If someone pushes to an armed Dependabot PR, the run for that push disarms it within seconds, but a required check that finishes first could still merge the push. Avoid pushing to Dependabot PRs; close and recreate them instead.
 - GitHub sometimes refuses to arm auto-merge with `GITHUB_TOKEN` for a PR that changes `.github/workflows/`, asking for the `workflow` scope, which that token cannot get. The step then fails and the PR waits for a person. Check the first GitHub Actions update after installing the workflow; if it fails this way, report it rather than adding a user token.
 - `--squash` matches this profile's linear history. Use a merge method the repository allows. A required merge queue blocks this workflow: `GITHUB_TOKEN` cannot add PRs to it. Report that instead of installing the workflow.
-- Action updates merge at every level, majors included: CI exercises them on the PR. Actions used only by release or deploy jobs are not exercised there; a break shows on the next release run. Where that matters, give those actions their own Dependabot group and exclude it from auto-merge. Package majors stay manual because they can break behavior that CI does not cover. Narrow or widen the rule per repository when the user asks.
+- Action updates merge at every level, majors included: CI exercises them on the PR. Actions used only by release or deploy jobs are not exercised there; a break shows on the next release run. Where that matters, give those actions their own Dependabot group and exclude it from auto-merge. Package majors merge only with `DEPENDABOT_MERGE_MAJORS=true`. Set it only after checking that the required checks would catch a breaking change in each ecosystem: tests import and exercise the runtime dependencies, the build or package step runs on PRs, and dev tools are actually invoked. Leave it unset where they would not.
 - Auto-merge does not wait for checks that are not required. Before adding the workflow, verify the repository allows auto-merge and that a ruleset or branch protection on the default branch requires the aggregate CI check; without a required check, `gh pr merge --auto` merges at once or fails. Repository settings belong to repository setup; report them when missing.
 - A merge armed with `GITHUB_TOKEN` starts no workflows, so the default-branch push from a Dependabot merge does not run Release Please, CI, or CodeQL. `ci:` and `build:` commits do not release, and the next push catches up. Do not merge as the release App to avoid that: Dependabot runs cannot read the `main` environment, and a Dependabot secret is readable by every Dependabot run on any branch, which breaks the rule that a shared App key lives only in `main`.
 

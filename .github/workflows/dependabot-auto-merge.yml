@@ -1,7 +1,9 @@
 name: Dependabot auto-merge
 
 # pull_request, not pull_request_target: GitHub blocks pull_request_target by
-# default in public repositories. Never check out the PR here.
+# default in public repositories. The job holds a write token, so it runs no
+# third-party action and never checks out the PR: the decision reads only the
+# verified Dependabot commit through the API.
 on: pull_request
 
 permissions: {}
@@ -25,13 +27,12 @@ jobs:
       PR_URL: ${{ github.event.pull_request.html_url }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      # Repository variable: 'true' once CI is strong enough to catch breaking changes.
+      MERGE_MAJORS: ${{ vars.DEPENDABOT_MERGE_MAJORS }}
     steps:
-      - id: meta
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
       - id: check
         name: Decide
-        env:
-          DEPS: ${{ steps.meta.outputs.updated-dependencies-json }}
         run: |
           commits=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits?per_page=100")
           head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)
@@ -40,12 +41,28 @@ jobs:
             echo "action=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # fetch-metadata reads only the first commit, so require exactly one
-          # verified Dependabot commit, and judge every updated dependency.
-          single=$(jq 'length == 1 and .[0].author.login == "dependabot[bot]" and .[0].commit.verification.verified == true' <<< "$commits")
-          eligible=$(jq 'length > 0 and all(.[]; .packageEcosystem == "github_actions"
-            or .updateType == "version-update:semver-patch"
-            or .updateType == "version-update:semver-minor")' <<< "${DEPS:-[]}")
+          # Exactly one verified Dependabot commit, and it is the head.
+          single=$(jq --arg sha "$HEAD_SHA" 'length == 1 and .[0].sha == $sha
+            and .[0].author.login == "dependabot[bot]"
+            and .[0].commit.verification.verified == true' <<< "$commits")
+          # Dependabot ends that commit message with the update list as YAML between
+          # "---" and "...". Take the last such block; one update type per dependency.
+          types=$(jq -r '.[0].commit.message' <<< "$commits" | awk '
+            /^---$/ { on = 1; n = 0; next }
+            /^\.\.\.$/ { on = 0 }
+            !on { next }
+            /^- / { t[++n] = "null" }
+            n && /^[- ] *update-type:/ { v = $0; sub(/^[- ] *update-type: */, "", v); t[n] = v }
+            END { for (i = 1; i <= n; i++) print t[i] }')
+          ecosystem=$(cut -d/ -f2 <<< "$HEAD_REF")
+          # Every dependency must qualify: patch and minor always; majors for action
+          # updates, and for packages only where the repository opts in. A dependency
+          # without a semver type (a commit-SHA bump) keeps the PR for a person.
+          eligible=$(jq -R -s --arg eco "$ecosystem" --arg majors "$MERGE_MAJORS" '
+            split("\n") | map(select(. != "")) | length > 0 and all(.[];
+              . == "version-update:semver-patch" or . == "version-update:semver-minor"
+              or (. == "version-update:semver-major" and ($eco == "github_actions" or $majors == "true")))' <<< "$types")
+          echo "ecosystem=$ecosystem single=$single eligible=$eligible"
           if [ "$single" = true ] && [ "$eligible" = true ]; then
             echo "action=arm" >> "$GITHUB_OUTPUT"
           else
