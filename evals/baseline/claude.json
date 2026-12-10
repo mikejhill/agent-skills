@@ -53,19 +53,30 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 129517,
-            "uncached": 29683,
+            "tokens": 137383,
+            "uncached": 42462,
             "runs": 3,
-            "delta": 0.75,
-            "tokens_without": 81892
+            "delta": 0.833,
+            "tokens_without": 86819
+          }
+        },
+        "github-actions/dependabot-auto-merge-majors": {
+          "full": {
+            "score": 0.917,
+            "fired_rate": 1.0,
+            "tokens": 137047,
+            "uncached": 42314,
+            "runs": 3,
+            "delta": 0.917,
+            "tokens_without": 86431
           }
         },
         "github-actions/makefile-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 58799,
-            "uncached": 15345,
+            "tokens": 59040,
+            "uncached": 15462,
             "runs": 3
           }
         },
@@ -73,11 +84,9 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 72797,
-            "uncached": 27006,
-            "runs": 3,
-            "delta": 1.0,
-            "tokens_without": 56493
+            "tokens": 74514,
+            "uncached": 27317,
+            "runs": 3
           }
         },
         "github-actions/registry-env-tag": {
@@ -95,11 +104,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 119712,
-            "uncached": 21750,
+            "tokens": 132021,
+            "uncached": 39729,
             "runs": 3,
             "delta": 0.0,
-            "tokens_without": 100934
+            "tokens_without": 61318
           }
         },
         "github-actions/release-tag-trigger": {
