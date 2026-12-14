@@ -111,3 +111,53 @@ def test_exit_error_keeps_the_parsed_auth_error():
     err = harness_codex.exit_error(run.error, 1, "")
     assert err.startswith("api error:") and "401" in err
     assert harness_codex.exit_error(None, 1, "boom") == "codex exited 1: boom"
+
+
+SKILL_MD = """---
+name: demo-skill
+description: >-
+  Only when the user asks for the other agent.
+---
+
+# Demo skill
+
+Hand a review from the current agent to the other one, only on an explicit request.
+
+## Usage
+
+Run the helper script with the target and collect its result.
+"""
+
+
+def _read(command, output):
+    return json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": command,
+                                                          "aggregated_output": output, "exit_code": 0}})
+
+
+def _fired(run):
+    return [c for c in run.tool_calls if c["tool"] == "Skill"]
+
+
+def test_frontmatter_only_read_is_not_a_fire(tmp_path):
+    from evalkit.harness_codex import body_lines
+
+    md = tmp_path / "SKILL.md"
+    md.write_text(SKILL_MD, encoding="utf-8")
+    body = body_lines(md)
+    assert body == ["Hand a review from the current agent to the other one, only on an explicit request.",
+                    "Run the helper script with the target and collect its result."]
+    head = "\r\n".join(SKILL_MD.splitlines()[:8])  # frontmatter, blank line, and the heading
+    peek = _read("Get-Content .agents\\skills\\demo-skill\\SKILL.md -TotalCount 8", head)
+    assert not _fired(parse_jsonl([peek], tmp_path, "demo-skill", body))
+    full = _read("cat .agents/skills/demo-skill/SKILL.md", SKILL_MD)
+    assert _fired(parse_jsonl([peek, full], tmp_path, "demo-skill", body))
+    numbered = _read("nl -ba .agents/skills/demo-skill/SKILL.md | sed -n '10,14p'",
+                     "    12\tRun the helper script with the target\n       and collect its result.\n")
+    assert _fired(parse_jsonl([numbered], tmp_path, "demo-skill", body))
+
+
+def test_read_without_output_or_body_still_fires(tmp_path):
+    no_output = _cmd("cat .agents/skills/demo-skill/SKILL.md")
+    assert _fired(parse_jsonl([no_output], tmp_path, "demo-skill", ["Run the helper script with the target."]))
+    head = _read("head -n 5 .agents/skills/demo-skill/SKILL.md", "---\nname: demo-skill\n")
+    assert _fired(parse_jsonl([head], tmp_path, "demo-skill"))

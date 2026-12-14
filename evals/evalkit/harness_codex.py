@@ -5,7 +5,9 @@ effort, and [windows] settings (nothing else from config.toml), plus
 `[[skills.config]] enabled = false` entries for every skill in the user's skill folders,
 so they do not load. The with-arm places the skill under test in the run's repository at
 .agents/skills/<name>/, which Codex discovers as a repo-scoped skill. Codex preloads only
-names and descriptions; a skill counts as used when the agent reads its SKILL.md.
+names and descriptions; a skill counts as used when the agent reads its SKILL.md past the
+frontmatter. Codex often reads only the first lines (`Get-Content SKILL.md -TotalCount 8`)
+to decide whether a skill applies, and that is not a use.
 
 Codex resolves the user's home through the OS (not $HOME) on Windows, which is why user
 skills are disabled through config rather than hidden with environment variables.
@@ -20,7 +22,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import workspace
+from . import frontmatter, workspace
 from .graders import Run
 
 NAME = "codex"
@@ -169,7 +171,8 @@ class CodexHarness:
             stdin_text=case.prompt, timeout=case.timeout_seconds, stdout_path=out_path, stderr_path=err_path,
         )
         stderr = err_path.read_text(encoding="utf-8", errors="replace")
-        run = parse_jsonl(out_path.read_text(encoding="utf-8", errors="replace").splitlines(), workdir, case.skill)
+        run = parse_jsonl(out_path.read_text(encoding="utf-8", errors="replace").splitlines(), workdir, case.skill,
+                          body_lines(skill_dir / "SKILL.md") if skill_dir is not None else None)
         run.created_files = sorted(workspace.snapshot(workdir) - before)
         run.duration_s = round(secs, 1)
         if timed_out:
@@ -246,6 +249,30 @@ def reads_file(command: str, path_rx, folder_rx=None) -> bool:
     return False
 
 
+# Body lines shorter than this (fences, "- Yes.") could appear in output for other reasons.
+MIN_BODY_LINE = 20
+
+
+def body_lines(skill_md: Path) -> list | None:
+    """Distinctive lines of the SKILL.md body: not blank, not headings, not short."""
+    try:
+        _, body = frontmatter.split(skill_md.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, frontmatter.FrontmatterError):
+        return None
+    out = [ln.strip() for ln in body.splitlines()]
+    return [ln for ln in out if len(ln) >= MIN_BODY_LINE and not ln.startswith("#")] or None
+
+
+def shows_body(item: dict, body: list | None) -> bool:
+    """Whether a SKILL.md read's output reached the body. Without the body text or the
+    command's output, any read counts, as before."""
+    output = item.get("aggregated_output")
+    if not body or not isinstance(output, str):
+        return True
+    text = " ".join(output.split())
+    return any(" ".join(ln.split()) in text for ln in body)
+
+
 def _user_skill_rx():
     """Paths into the user's own skill folders (either slash style)."""
     roots = [Path.home() / ".agents" / "skills", real_codex_home() / "skills"]
@@ -260,8 +287,11 @@ def _user_skill_rx():
     return re.compile("(" + "|".join(alts) + ")", re.I)
 
 
-def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
-    """Turn `codex exec --json` lines into a Run. Tool items map to Claude tool names."""
+def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None) -> Run:
+    """Turn `codex exec --json` lines into a Run. Tool items map to Claude tool names.
+
+    `body` holds the skill's body lines (see body_lines). With it, a read of SKILL.md fires
+    only when its output shows one of them, so a frontmatter-only read is not a use."""
     trace, calls, messages = [], [], []
     usage = {"input": 0, "cached_input": 0, "uncached_input": 0, "output": 0, "total": 0}
     turns, error, has_result = 0, None, False
@@ -316,7 +346,7 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
                 ok = item.get("exit_code") == 0
                 if ok and reads_file(str(command), user_rx):
                     user_reads += 1
-                elif ok and rx and reads_file(str(command), rx, folder_rx):
+                elif ok and rx and reads_file(str(command), rx, folder_rx) and shows_body(item, body):
                     calls.append({"tool": "Skill", "input": {"skill": skill}})
             elif itype == "file_change":
                 if item.get("status") == "failed":
