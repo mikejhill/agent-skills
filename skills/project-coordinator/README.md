@@ -14,7 +14,7 @@ Then send ordinary follow-ups such as “Have the worker that isolated the date 
 
 ## Requirements
 
-- Python 3.9+ with SQLite, and a signed-in local CLI with permission to run the helper and write user state.
+- Python 3.10+ with SQLite, and a signed-in local CLI with permission to run the helper and write user state.
 - Claude Code needs background sessions in a trusted directory and local peer messaging. Keep all sessions on the same side of the Windows and WSL boundary.
 - For native Codex delegation, launch `codex --enable multi_agent_v2` if needed. Where native controls are incomplete, the bundled adapter requires local App Server support and concurrent shell commands. A flag alone cannot guarantee tool availability.
 

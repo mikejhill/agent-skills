@@ -62,3 +62,4 @@ Teach agents to build and review agent context (skills, instruction files, agent
 - 2026-11-27: [agent] `check_skill.py` coupling check counts skills and instruction files across every `skills/` and `instructions/` folder of a library, including `harnesses/<harness>/`, so a dependency across that boundary still warns (Codex review on PR #38).
 - 2026-11-28: [agent] Instructions are always-on (`applyTo: "**"`) only; path-scoped guidance goes in a skill. Operator: path conditions on instructions are flaky across harnesses, and that content doesn't need to apply to every prompt.
 - 2026-11-28: [agent] Codex review: the type picker now routes file-pattern rules to skills and reserves instruction files for all work.
+- 2026-12-14: [operator] Dropped Python 3.9 (end of life; PyYAML 6.0.4 needs 3.10). Scripts default to stdlib-only Python 3.10 or later, and CI tests 3.10 as the oldest version.

@@ -25,7 +25,7 @@ node "<skill-dir>/scripts/<name>.mjs" <args>
 
 | Order | Language | Use |
 | --- | --- | --- |
-| 1 | Python 3.9+, stdlib only | Default. Portable across OSes, and present on most developer machines. |
+| 1 | Python 3.10+, stdlib only | Default. Portable across OSes, and present on most developer machines. |
 | 2 | Node.js 18+ (`.mjs`) | Only to wrap npm packages or JavaScript-centric tooling. |
 | 3 | POSIX sh or Bash | Only for wrappers under about 50 lines. Unix only, so ship a PowerShell twin if Windows matters. |
 | 4 | PowerShell 7 | Only for Windows-only system integration. |

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run agent-skill evals against Claude Code and Codex. Standard library only, Python 3.9+.
+"""Run agent-skill evals against Claude Code and Codex. Standard library only, Python 3.10+.
 
 Examples:
   python evals/run.py --list
