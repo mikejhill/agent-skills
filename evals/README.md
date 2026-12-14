@@ -71,7 +71,7 @@ Grader types (frontmatter `type`; optional `weight`, and `arm: both` or `with-on
 
 | Type | Options | Passes when |
 | --- | --- | --- |
-| `tool_used` | `tool`, `input_match`, `min`, `max` | The tool was called between `min` (default 1) and `max` times with input matching the regex. `tool: Skill` checks that a skill loaded (Codex: its `SKILL.md` was read) |
+| `tool_used` | `tool`, `input_match`, `min`, `max` | The tool was called between `min` (default 1) and `max` times with input matching the regex. `tool: Skill` checks that a skill loaded (Codex: its `SKILL.md` reads showed at least a quarter of the lines under its level-2 (`##`) sections; a peek at the frontmatter and intro to decide whether the skill applies does not count) |
 | `regex` | `pattern`, `flags`, `match`, `target` | Pattern found in `last_message` (default), `trace`, `files`, or `{source: file, path: x}`. `match: not_contains` or `count:N` |
 | `file_exists` | `path`, `exists` | A file created during the run matches the glob |
 | `command` | `run`, `timeout_seconds` | The shell command exits 0 in the workdir. Placeholders: `{python}`, `{case_dir}`, `{repo}`. The runner needs only the standard library; a grader script that imports more (the workflow graders need PyYAML: `python -m pip install pyyaml`) says so and exits 2 when it is missing. Graders must read the agent's output, never execute it |

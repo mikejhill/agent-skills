@@ -5,7 +5,10 @@ effort, and [windows] settings (nothing else from config.toml), plus
 `[[skills.config]] enabled = false` entries for every skill in the user's skill folders,
 so they do not load. The with-arm places the skill under test in the run's repository at
 .agents/skills/<name>/, which Codex discovers as a repo-scoped skill. Codex preloads only
-names and descriptions; a skill counts as used when the agent reads its SKILL.md.
+names and descriptions; a skill counts as used when the agent's reads of its SKILL.md show
+at least a quarter of its sections. Codex often reads only the first lines
+(`Get-Content SKILL.md -TotalCount 15`) to decide whether a skill applies, and that is not
+a use.
 
 Codex resolves the user's home through the OS (not $HOME) on Windows, which is why user
 skills are disabled through config rather than hidden with environment variables.
@@ -20,7 +23,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import workspace
+from . import frontmatter, workspace
 from .graders import Run
 
 NAME = "codex"
@@ -149,8 +152,12 @@ class CodexHarness:
 
     def _run(self, case, workdir: Path, run_dir: Path, skill_dir: Path | None, home: Path) -> Run:
         self._home(run_dir)
+        body = None
         if skill_dir is not None:
-            shutil.copytree(skill_dir, workdir / ".agents" / "skills" / skill_dir.name)
+            installed = workdir / ".agents" / "skills" / skill_dir.name
+            shutil.copytree(skill_dir, installed)
+            # Grade reads against the copy the agent sees, captured before it can change.
+            body = body_lines(installed / "SKILL.md")
             # Keep the skill copy out of the case's git history and status.
             exclude = workdir / ".git" / "info" / "exclude"
             exclude.parent.mkdir(parents=True, exist_ok=True)
@@ -169,7 +176,8 @@ class CodexHarness:
             stdin_text=case.prompt, timeout=case.timeout_seconds, stdout_path=out_path, stderr_path=err_path,
         )
         stderr = err_path.read_text(encoding="utf-8", errors="replace")
-        run = parse_jsonl(out_path.read_text(encoding="utf-8", errors="replace").splitlines(), workdir, case.skill)
+        run = parse_jsonl(out_path.read_text(encoding="utf-8", errors="replace").splitlines(), workdir, case.skill,
+                          body)
         run.created_files = sorted(workspace.snapshot(workdir) - before)
         run.duration_s = round(secs, 1)
         if timed_out:
@@ -246,6 +254,45 @@ def reads_file(command: str, path_rx, folder_rx=None) -> bool:
     return False
 
 
+# Body lines shorter than this (fences, "- Yes.") could appear in output for other reasons.
+MIN_BODY_LINE = 20
+# Share of the skill's section lines a run must see before the skill counts as used.
+MIN_COVERAGE = 0.25
+
+
+def _norm(s: str) -> str:
+    return " ".join(s.split())
+
+
+def body_lines(skill_md: Path) -> list | None:
+    """Distinctive lines of the SKILL.md sections, the instructions an agent reads to use the
+    skill: from the first `## ` heading on (the whole body if it has none), not blank, not
+    headings, not short, and not repeating frontmatter or intro text. The intro before the
+    first section is left out: like the description, it says when the skill applies."""
+    try:
+        fm, body = frontmatter.split(skill_md.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, frontmatter.FrontmatterError):
+        return None
+    lines = body.splitlines()
+    start = next((i for i, ln in enumerate(lines) if ln.startswith("## ")), 0)
+    head = _norm(fm + " " + " ".join(lines[:start]))
+    out = []
+    for ln in lines[start:]:
+        ln = _norm(ln)
+        if len(ln) >= MIN_BODY_LINE and not ln.startswith("#") and ln not in head and ln not in out:
+            out.append(ln)
+    return out or None
+
+
+def shown_lines(item: dict, body: list) -> set | None:
+    """Body lines a SKILL.md read's output shows, or None when the item has no output."""
+    output = item.get("aggregated_output")
+    if not isinstance(output, str):
+        return None
+    text = _norm(output)
+    return {ln for ln in body if ln in text}
+
+
 def _user_skill_rx():
     """Paths into the user's own skill folders (either slash style)."""
     roots = [Path.home() / ".agents" / "skills", real_codex_home() / "skills"]
@@ -260,8 +307,13 @@ def _user_skill_rx():
     return re.compile("(" + "|".join(alts) + ")", re.I)
 
 
-def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
-    """Turn `codex exec --json` lines into a Run. Tool items map to Claude tool names."""
+def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None) -> Run:
+    """Turn `codex exec --json` lines into a Run. Tool items map to Claude tool names.
+
+    `body` holds the skill's section lines (see body_lines). With it, reads of SKILL.md fire
+    once their outputs together show MIN_COVERAGE of them, so a peek at the frontmatter and
+    intro to decide whether the skill applies is not a use. Without it, or for a read with
+    no output, any successful read fires."""
     trace, calls, messages = [], [], []
     usage = {"input": 0, "cached_input": 0, "uncached_input": 0, "output": 0, "total": 0}
     turns, error, has_result = 0, None, False
@@ -269,6 +321,7 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
     folder_rx = re.compile(r"[\\/]" + re.escape(skill) + r"(?![\w-])", re.I) if skill else None
     user_rx = _user_skill_rx()
     user_reads = 0
+    seen, fired = set(), False
     acted = False
     pending_error = None
     last_terminal = None
@@ -317,7 +370,15 @@ def parse_jsonl(lines: list, workdir: Path, skill: str) -> Run:
                 if ok and reads_file(str(command), user_rx):
                     user_reads += 1
                 elif ok and rx and reads_file(str(command), rx, folder_rx):
-                    calls.append({"tool": "Skill", "input": {"skill": skill}})
+                    if not body:
+                        calls.append({"tool": "Skill", "input": {"skill": skill}})
+                    elif not fired:
+                        # A read with no output counts in full, as before.
+                        shown = shown_lines(item, body)
+                        seen |= shown or set()
+                        if shown is None or len(seen) >= MIN_COVERAGE * len(body):
+                            fired = True
+                            calls.append({"tool": "Skill", "input": {"skill": skill}})
             elif itype == "file_change":
                 if item.get("status") == "failed":
                     continue
