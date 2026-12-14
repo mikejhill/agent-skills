@@ -152,8 +152,12 @@ class CodexHarness:
 
     def _run(self, case, workdir: Path, run_dir: Path, skill_dir: Path | None, home: Path) -> Run:
         self._home(run_dir)
+        body = None
         if skill_dir is not None:
-            shutil.copytree(skill_dir, workdir / ".agents" / "skills" / skill_dir.name)
+            installed = workdir / ".agents" / "skills" / skill_dir.name
+            shutil.copytree(skill_dir, installed)
+            # Grade reads against the copy the agent sees, captured before it can change.
+            body = body_lines(installed / "SKILL.md")
             # Keep the skill copy out of the case's git history and status.
             exclude = workdir / ".git" / "info" / "exclude"
             exclude.parent.mkdir(parents=True, exist_ok=True)
@@ -173,7 +177,7 @@ class CodexHarness:
         )
         stderr = err_path.read_text(encoding="utf-8", errors="replace")
         run = parse_jsonl(out_path.read_text(encoding="utf-8", errors="replace").splitlines(), workdir, case.skill,
-                          body_lines(skill_dir / "SKILL.md") if skill_dir is not None else None)
+                          body)
         run.created_files = sorted(workspace.snapshot(workdir) - before)
         run.duration_s = round(secs, 1)
         if timed_out:
