@@ -14,7 +14,7 @@ Reads, when present at the given root:
 Each plugin a catalog lists by a local path is checked too.
 
 Prints findings (JSON with --json). Exits 1 when any error is found, 2 on bad usage.
-Stdlib only, Python 3.9+, any OS. It never writes files or fetches anything. Files that
+Stdlib only, Python 3.10+, any OS. It never writes files or fetches anything. Files that
 resolve outside the checked root (symlinks, junctions) are reported and never read.
 """
 

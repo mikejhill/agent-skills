@@ -19,7 +19,7 @@ python3 <skill-dir>/scripts/check_plugin.py path/to/plugin-or-repo --json
 
 ## Requirements
 
-- Python 3.9+ for the checker (stdlib only). It reads files and never fetches anything.
+- Python 3.10+ for the checker (stdlib only). It reads files and never fetches anything.
 - Each target harness's CLI, for its own validation and local install tests.
 
 ## Results

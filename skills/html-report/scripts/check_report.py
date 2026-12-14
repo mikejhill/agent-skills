@@ -90,7 +90,7 @@ def main():
     h1 = s.headings.count(1)
     if h1 != 1:
         warns.append(f"{h1} <h1> elements (want exactly 1)")
-    for prev, cur in zip(s.headings, s.headings[1:]):
+    for prev, cur in zip(s.headings, s.headings[1:], strict=False):
         if cur > prev + 1:
             warns.append(f"heading level skips h{prev} -> h{cur}")
             break

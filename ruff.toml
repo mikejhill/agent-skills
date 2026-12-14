@@ -1,6 +1,6 @@
 # Lint the Python scripts that skills ship. The rule set targets real defects
 # (syntax errors, undefined names, unused code, bug-prone patterns), not style.
-target-version = "py39"
+target-version = "py310"
 line-length = 120
 
 [lint]
