@@ -1,4 +1,4 @@
 # Test runner for the script tests. The skills' scripts support Python 3.10+.
 pytest==9.2.0
 # Parses instruction frontmatter in test_layout.py.
-PyYAML==6.0.3
+PyYAML==6.0.4
