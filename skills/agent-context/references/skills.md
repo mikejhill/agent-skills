@@ -74,7 +74,7 @@ Name ephemeral files `<kind>-<YYYYMMDD-HHMMSS>[-<slug>].<ext>` using local time,
 ## Scripts
 
 - Put scripts in `scripts/` and run them from source: `python3 "<skill-dir>/scripts/<name>.py"`. On Windows, use `py -3` or `python`.
-- Default to stdlib-only Python 3.9 or later. Use Node.js (`.mjs`) only to wrap npm tooling. Use shell only for trivial wrappers, and provide both POSIX sh and PowerShell when Windows matters.
+- Default to stdlib-only Python 3.10 or later. Use Node.js (`.mjs`) only to wrap npm tooling. Use shell only for trivial wrappers, and provide both POSIX sh and PowerShell when Windows matters.
 - Scripts are non-interactive. They provide `--help`, write results to stdout (JSON when an agent parses them), write diagnostics to stderr, and exit non-zero on failure.
 - State OS limits in the script header and in `README.md`, and give the alternative for other OSes.
 

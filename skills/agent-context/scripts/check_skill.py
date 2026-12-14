@@ -7,7 +7,7 @@ Usage:
 A path that holds SKILL.md is checked as one skill; otherwise every direct
 subfolder that holds SKILL.md is checked. Prints findings (human text, or
 JSON with --json) and exits 1 if any error was found, else 0.
-Stdlib only; Python 3.9+; Windows, macOS, and Linux.
+Stdlib only; Python 3.10+; Windows, macOS, and Linux.
 """
 
 from __future__ import annotations

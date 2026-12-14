@@ -11,7 +11,7 @@ Loads automatically when a task needs your browser. Examples:
 
 ## Requirements
 
-- Python 3.8+ (stdlib only).
+- Python 3.10+ (stdlib only).
 - Chrome, Edge, or Brave with remote debugging allowed for the running instance: open `edge://inspect/#remote-debugging` or `chrome://inspect/#remote-debugging` and turn on **Allow remote debugging for this browser instance**. No restart is needed.
 - The agent must run on the same machine as the browser.
 

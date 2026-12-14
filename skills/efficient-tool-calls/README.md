@@ -8,7 +8,7 @@ Loads automatically when a task will need many shell or tool calls. The agent ma
 
 ## Requirements
 
-- Python 3.8+ for the shell probe (stdlib only). A manual fallback works without Python.
+- Python 3.10+ for the shell probe (stdlib only). A manual fallback works without Python.
 
 ## Results
 

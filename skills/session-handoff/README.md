@@ -8,7 +8,7 @@ Runs when you ask for a handoff or to continue in a new session, or when unfinis
 
 ## Requirements
 
-- Python 3.9+ to reserve the file (stdlib only). Without Python, the agent follows a manual fallback.
+- Python 3.10+ to reserve the file (stdlib only). Without Python, the agent follows a manual fallback.
 
 ## Results
 

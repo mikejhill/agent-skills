@@ -3,7 +3,7 @@ name: project-coordinator
 description: >-
   Keep this conversation in charge of temporary local workers across assignments, with individual messages, reuse, and recovery.
   Run only when the user explicitly invokes it.
-compatibility: Interactive Claude Code or Codex CLI on Windows, macOS, or Linux with Python 3.9+, SQLite, and local session controls.
+compatibility: Interactive Claude Code or Codex CLI on Windows, macOS, or Linux with Python 3.10+, SQLite, and local session controls.
 disable-model-invocation: true
 argument-hint: "[project slug and objective]"
 ---

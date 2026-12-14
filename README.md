@@ -102,7 +102,7 @@ Without SkillSinc, copy a skill folder into your harness's skills directory (for
 | Skill format | Every skill (`skills/` and `harnesses/*/skills/`) against the [skills-ref](https://github.com/agentskills/agentskills/tree/main/skills-ref) reference validator and the `agent-context` checker |
 | Code lint | Python (ruff), shell (shellcheck), PowerShell (PSScriptAnalyzer), YAML (yamllint), and workflows (actionlint) |
 | Markdown lint | markdownlint-cli2 with [.markdownlint-cli2.jsonc](.markdownlint-cli2.jsonc) |
-| Tests | Layout checks for `harnesses/` and always-on instruction scope, eval case-file checks and runner unit tests, skill unit tests and script smoke tests on Linux (Python 3.9 and latest), Windows, and macOS |
+| Tests | Layout checks for `harnesses/` and always-on instruction scope, eval case-file checks and runner unit tests, skill unit tests and script smoke tests on Linux (Python 3.10 and latest), Windows, and macOS |
 | Action pins | Every `owner/repo@vN` in a skill doc matches the trusted-actions table (`skills/github-actions/references/actions.md`) |
 | Language coverage | Fails when a skill adds a script in a language no job lints or tests (for example Go or TypeScript); add a job for it first |
 | PR title | Conventional Commits |

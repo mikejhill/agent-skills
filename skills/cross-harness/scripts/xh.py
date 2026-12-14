@@ -13,7 +13,7 @@ supervisor:
 - records state per job (owner pid, target dir, pids with start times), so any
   invocation from any directory can list, cancel, or sweep jobs.
 
-Python 3.8+, standard library only.
+Python 3.10+, standard library only.
 """
 
 from __future__ import annotations

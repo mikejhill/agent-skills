@@ -19,7 +19,7 @@ python3 <skill-dir>/scripts/check_skill.py path/to/skills --json
 
 ## Requirements
 
-- Python 3.9+ for the checker (stdlib only). It accepts only a strict, unambiguous YAML subset in frontmatter. The guidance itself needs nothing.
+- Python 3.10+ for the checker (stdlib only). It accepts only a strict, unambiguous YAML subset in frontmatter. The guidance itself needs nothing.
 - The checker covers skills only. Other feature types are checked against their reference's checklist.
 
 ## Results

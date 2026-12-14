@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """browser.py - control the user's own running Chromium browser (Chrome, Edge, Brave).
 
-Stdlib only (Python 3.8+). The broker holds a single WebSocket to the browser so the
+Stdlib only (Python 3.10+). The broker holds a single WebSocket to the browser so the
 user approves the browser's "Allow remote debugging?" prompt once per session, not once
 per command. Every CLI call talks to the broker over a token-protected localhost socket.
 

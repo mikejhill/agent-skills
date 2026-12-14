@@ -5,7 +5,7 @@ description: >-
   CLI (Codex from Claude Code, or Claude Code from Codex): run a code review, prompt,
   or task there and collect the result, files, and generated images. Not for reviews
   or tasks you do yourself.
-compatibility: Claude Code or Codex, with the other agent's CLI installed and signed in. Python 3.8+.
+compatibility: Claude Code or Codex, with the other agent's CLI installed and signed in. Python 3.10+.
 ---
 
 # Cross-harness
@@ -25,7 +25,7 @@ on your own initiative.
 
 ## How it works
 
-`scripts/xh.py` (Python 3.8+, stdlib only) runs each job as **one** short-lived CLI
+`scripts/xh.py` (Python 3.10+, stdlib only) runs each job as **one** short-lived CLI
 process (`codex exec` or `claude -p`) under a small supervisor. No daemon or shared
 server runs, and nothing is installed into either harness. The supervisor:
 

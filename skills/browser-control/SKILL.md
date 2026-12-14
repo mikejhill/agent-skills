@@ -13,7 +13,7 @@ Operate the user's real, already-open browser as they would, inside their logged
 Inspection (cookies, storage, network, console, emulation) is there when a task needs it, but
 the job is completing the task in the browser, not debugging it.
 
-`scripts/browser.py` (Python 3.8+, stdlib only) is the CLI. It talks to a **broker**: a
+`scripts/browser.py` (Python 3.10+, stdlib only) is the CLI. It talks to a **broker**: a
 windowless background process holding the **one** connection to the browser. The browser
 asks the user to approve each new connection, so one broker = one approval for as long as it
 runs, across tasks. The broker exits on `stop`, after 60 idle minutes, or when the browser

@@ -14,7 +14,7 @@ From the [Agent Skills specification](https://agentskills.io/specification):
 | `allowed-tools` | No | Experimental. A space-separated list of pre-approved tools. |
 
 - Use `>-` folded scalars for a description longer than one line. Quote any value that contains a colon followed by a space, or starts with a YAML indicator character.
-- Use `compatibility` for facts that block a run, such as `Requires Python 3.9+ and network access to api.github.com` or `Claude Code only: drives its subagent API`. Do not use it for preferences.
+- Use `compatibility` for facts that block a run, such as `Requires Python 3.10+ and network access to api.github.com` or `Claude Code only: drives its subagent API`. Do not use it for preferences.
 - Put a `version` or `owner` in `metadata`, not in new top-level keys.
 
 ## Invocation flags
