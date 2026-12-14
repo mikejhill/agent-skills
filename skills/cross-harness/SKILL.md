@@ -97,7 +97,9 @@ read-only. `--fix` and `--post` still work as follow-up steps.
 Before relaying findings, check each one against the code. Say which you confirmed,
 which you refuted and why, and fix only what the user asked for. Posting and fixing
 change things outside the conversation, so do either only when the user or their
-instructions ask. Details: [reviews](references/reviews.md).
+instructions ask. For repeated rounds, keep the same model and effort, stop after 3
+rounds or once a round finds nothing confirmed that blocks shipping, and report what is
+still open. Details: [reviews](references/reviews.md).
 
 ## Tasks
 

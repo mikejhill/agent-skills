@@ -84,6 +84,39 @@ The reviewer's output is a claim, not a fact.
 4. A clean review is weak evidence. Name the scope that was reviewed, and don't
    present it as proof of correctness.
 
+## Review loops
+
+When the user or their instructions ask for repeated rounds (review, fix, review the
+fixes), the loop needs an end the user can predict. Reviewers rarely return nothing,
+and each fix is new code for the next round to question.
+
+- **Keep the reviewer fixed.** Use the same target, `--model`, and `--effort` in every
+  round. If the user named a model or effort, reuse it. If not, leave both unset in
+  every round so the configured default applies throughout. A different model
+  changes what counts as a repeat and makes rounds hard to compare. If the model is
+  rejected mid-loop, stop and tell the user instead of switching.
+- **Cap the rounds.** At most 3 rounds, unless the user or their instructions set a
+  different cap. A round is one review plus the fixes for its confirmed findings.
+- **Stop early** when a round has any of these:
+  - No confirmed finding that blocks shipping: incorrect behavior, a security or
+    data-loss risk, or a broken stated requirement. Judge severity yourself; the
+    reviewer's labels (P0, P1, and so on) are part of its claim.
+  - Only findings that repeat, or reword, ones refuted or declined in an earlier
+    round.
+  - Only findings about conditions the change can't reasonably control, such as
+    races against the agent itself or misuse by the user.
+- **Carry declined findings forward.** In prompt mode (`--adversarial` or `--focus`),
+  list each one in `--focus` with the reason, and ask the reviewer to raise it again
+  only with new evidence. Codex's native review takes no instructions, so filter
+  repeats yourself.
+- **Prefer the smallest fix.** A fix that adds a new mechanism gives the next round
+  more to find. Decline a finding when its fix costs more than the risk it removes,
+  and say why.
+
+When the loop stops, report the rounds run, the reviewer's model and effort (or "the
+configured default"), why it stopped (clean, repeats only, or the cap), and every
+finding still open with your verdict.
+
 ## Recurring review instructions
 
 An instruction such as "run a Codex review on every PR before marking it ready, and

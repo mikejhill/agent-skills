@@ -70,6 +70,10 @@ Codex plugin for Claude Code (`openai/codex-plugin-cc`, unmaintained since 2026-
   denies. Outputs are found by comparing before and after snapshots, not timestamps,
   and copies are exclusive, link-free, and watched by the job's watchdog.
 - **One nesting level** (`CROSS_HARNESS_DEPTH`), to stop ping-pong loops.
+- **Bounded review loops** (operator, 2026-12-14). Repeated rounds keep one model and
+  effort, stop at 3 rounds by default, and stop early when a round has no confirmed
+  blocker or only repeats declined findings. Earlier loops ran up to 8 rounds, with the
+  reviewer re-raising a declined finding, and stopped only by ad hoc judgment.
 
 ## Upstream problems addressed
 
@@ -145,3 +149,4 @@ one `claude -p` per job with the prompt on stdin, which this skill follows.
 - 2026-11-25: [agent] Live check on Windows: attach, resume, and `--out` worked; an image-only answer was reported as failed, and Codex's Windows `workspace-write` sandbox needed escalation to write. Astra review (9 findings) and fixes: read-only Claude keeps full write denies (no scoped allow); image-only answers succeed; exclusive, non-replacing copies with errors reported; snapshot-based output detection with a scan cap and watchdog checks; comma paths listed instead of `-i`; `--add-dir` instead of replacing writable roots, and no change under `--sandbox inherit`; TOML-safe paths.
 - 2026-11-25: [agent] Astra round 2 (10 findings, all addressed): copies recheck the outputs folder and source identity and are created 0o666; scans count every entry, skip junctions, and warn when cut off; copies check the watchdog per chunk; `--add-dir` on the parent `exec` for resume instead of replacing writable roots; inherit-mode prompts name `--out`; thread-name resumes fall back to timestamps with a warning; docs say other files need `--write` and `--out`.
 - 2026-11-25: [agent] Astra round 3 (7 findings). Fixed: the source image is opened without following links and checked by identity; the outputs folder's identity is checked before listing its files; scans stream folder entries; a cut-off first scan doesn't make old files look new; only this session's copied images make an empty answer succeed; a relative `CODEX_HOME` resolves against `--cwd`. Declined: binding the destination to a directory handle. Swapping `--out` mid-run needs an agent that can write outside its sandbox, Windows has no portable `dir_fd`, and the identity check already catches a replaced folder. Stopped after this round: findings had narrowed to races against the agent itself.
+- 2026-12-14: [operator] "Does the cross-harness skill provide any guidance on model selection or review round cap to ensure convergence is approached?" [agent] It did not: `--model` and `--effort` were pass-through only, and nothing capped or ended review loops (the Claude-only review gate caps 2 rounds per turn). Added a "Review loops" section to `references/reviews.md`: same model and effort every round, a 3-round default cap, early-stop conditions, declined findings carried into `--focus`, smallest fixes, and an end-of-loop report.
