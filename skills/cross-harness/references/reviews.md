@@ -104,7 +104,9 @@ and each fix is new code for the next round to question.
   `--base`, because its native review picks its own base. Fixes stay local: commit or
   push them only when the user or their instructions allow it. For a PR, the checkout
   check above applies to the first round. Later rounds review your local fixes on top
-  of the fetched head, unless you pushed them and fetched the head again.
+  of the fetched head, unless you pushed them and fetched the head again. Drop `--pr`
+  and `--post` for those local rounds: with them, Claude's native review targets the
+  published PR, not your local fixes.
 - **Stop early** when a round has any of these:
   - No confirmed finding that blocks shipping: incorrect behavior, a security or
     data-loss risk, or a broken stated requirement. Judge severity yourself; the
