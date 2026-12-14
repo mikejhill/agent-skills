@@ -2,8 +2,8 @@
   "schema": 2,
   "models": {
     "claude-sonnet-5-5": {
-      "cli_version": "2.1.337",
-      "updated": "2026-12-09",
+      "cli_version": "2.1.346",
+      "updated": "2026-12-13",
       "cases": {
         "git-history/commit-staged": {
           "full": {
@@ -230,6 +230,24 @@
             "runs": 3,
             "delta": 0.0,
             "tokens_without": 57763
+          }
+        },
+        "project-coordinator/design-only": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 17900,
+            "uncached": 13846,
+            "runs": 3
+          }
+        },
+        "project-coordinator/one-off": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 17926,
+            "uncached": 13847,
+            "runs": 3
           }
         },
         "project-setup/codeowners-review-noise": {
