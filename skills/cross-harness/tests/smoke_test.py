@@ -92,7 +92,7 @@ def gone(pid, wait=10.0):
 
 def case(name):
     def deco(fn):
-        (TMP / "pids").unlink(missing_ok=True) if sys.version_info >= (3, 8) else None
+        (TMP / "pids").unlink(missing_ok=True)
         try:
             fn()
             print(f"PASS {name}")
