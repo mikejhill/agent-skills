@@ -331,6 +331,35 @@
     },
     "gpt-6.3-astra": {
       "cases": {
+        "cross-harness/codex-second-opinion": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 283210,
+            "uncached": 18043,
+            "runs": 3
+          }
+        },
+        "cross-harness/plain-self-review": {
+          "full": {
+            "score": 0.0,
+            "fired_rate": 1.0,
+            "tokens": 54319,
+            "uncached": 4318,
+            "runs": 3
+          }
+        },
+        "cross-harness/review-loop-plan": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 45942,
+            "uncached": 7694,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 13154
+          }
+        },
         "project-coordinator/design-only": {
           "full": {
             "score": 1.0,
@@ -351,7 +380,7 @@
         }
       },
       "cli_version": "0.177.4",
-      "updated": "2026-12-13"
+      "updated": "2026-12-14"
     }
   }
 }

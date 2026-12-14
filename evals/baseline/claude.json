@@ -5,6 +5,35 @@
       "cli_version": "2.1.346",
       "updated": "2026-12-13",
       "cases": {
+        "cross-harness/codex-second-opinion": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 61930,
+            "uncached": 17678,
+            "runs": 3
+          }
+        },
+        "cross-harness/plain-self-review": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 38287,
+            "uncached": 14927,
+            "runs": 3
+          }
+        },
+        "cross-harness/review-loop-plan": {
+          "full": {
+            "score": 0.667,
+            "fired_rate": 0.667,
+            "tokens": 41281,
+            "uncached": 17694,
+            "runs": 3,
+            "delta": 0.667,
+            "tokens_without": 42397
+          }
+        },
         "git-history/commit-staged": {
           "full": {
             "score": 1.0,
