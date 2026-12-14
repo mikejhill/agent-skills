@@ -113,16 +113,17 @@ runtime such as `docker` / `composite`) at the pinned tag. If a
 dependency still ships `using: node20` at its latest tag, raise an
 upstream issue and consider alternatives; do not mask the warning.
 
-Not every publisher maintains a floating major tag. Before pinning to
-`@vN`, confirm the tag exists:
+Pin every action to a full commit SHA with its release as a comment
+(`owner/action@<40-hex SHA> # vX.Y.Z`). Resolve the SHA from the
+release tag, and confirm the tag exists first:
 
 ```bash
-gh api repos/{owner}/{repo}/tags --jq '.[].name' | head
+git ls-remote --tags https://github.com/{owner}/{repo} 'vX.Y.Z' 'vX.Y.Z^{}'
 ```
 
-If only `vN.M.P` tags are published (e.g. `astral-sh/setup-uv` at the
-time of writing), pin to the specific patch version instead of `@vN`;
-a non-existent floating tag causes an immediate workflow failure.
+Require SHA pinning in the repository settings so GitHub enforces it.
+The setting also fails a tag used inside a composite action, so check
+a composite action's own `uses:` lines before adopting it.
 
 ### Keeping currency
 
