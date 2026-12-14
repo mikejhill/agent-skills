@@ -192,3 +192,20 @@ def test_read_without_output_or_body_still_fires(tmp_path):
     assert _fired(parse_jsonl([no_output], tmp_path, "demo-skill", _body(tmp_path)))
     head = _read("head -n 5 .agents/skills/demo-skill/SKILL.md", "---\nname: demo-skill\n")
     assert _fired(parse_jsonl([head], tmp_path, "demo-skill"))
+
+
+def test_intro_repeats_do_not_count(tmp_path):
+    from evalkit.harness_codex import body_lines
+
+    text = SKILL_MD.replace("only on an explicit request.\n",
+                            "only on an explicit request.\nStop after three rounds unless the user asks for more of them.\n")
+    md = tmp_path / "SKILL.md"
+    md.write_text(text, encoding="utf-8")
+    assert "Stop after three rounds unless the user asks for more of them." not in body_lines(md)
+
+
+def test_one_fire_when_some_reads_lack_output(tmp_path):
+    body = _body(tmp_path)
+    no_output = _cmd("cat .agents/skills/demo-skill/SKILL.md")
+    full = _read("cat .agents/skills/demo-skill/SKILL.md", SKILL_MD)
+    assert len(_fired(parse_jsonl([no_output, full], tmp_path, "demo-skill", body))) == 1

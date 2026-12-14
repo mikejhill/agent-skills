@@ -263,19 +263,19 @@ def _norm(s: str) -> str:
 def body_lines(skill_md: Path) -> list | None:
     """Distinctive lines of the SKILL.md sections, the instructions an agent reads to use the
     skill: from the first `## ` heading on (the whole body if it has none), not blank, not
-    headings, not short, and not repeating frontmatter text. The intro before the first
-    section is left out: like the description, it says when the skill applies."""
+    headings, not short, and not repeating frontmatter or intro text. The intro before the
+    first section is left out: like the description, it says when the skill applies."""
     try:
         fm, body = frontmatter.split(skill_md.read_text(encoding="utf-8", errors="replace"))
     except (OSError, frontmatter.FrontmatterError):
         return None
     lines = body.splitlines()
     start = next((i for i, ln in enumerate(lines) if ln.startswith("## ")), 0)
-    fm_text = _norm(fm)
+    head = _norm(fm + " " + " ".join(lines[:start]))
     out = []
     for ln in lines[start:]:
         ln = _norm(ln)
-        if len(ln) >= MIN_BODY_LINE and not ln.startswith("#") and ln not in fm_text and ln not in out:
+        if len(ln) >= MIN_BODY_LINE and not ln.startswith("#") and ln not in head and ln not in out:
             out.append(ln)
     return out or None
 
@@ -366,12 +366,13 @@ def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None
                 if ok and reads_file(str(command), user_rx):
                     user_reads += 1
                 elif ok and rx and reads_file(str(command), rx, folder_rx):
-                    shown = shown_lines(item, body) if body else None
-                    if shown is None:
+                    if not body:
                         calls.append({"tool": "Skill", "input": {"skill": skill}})
                     elif not fired:
-                        seen |= shown
-                        if len(seen) >= MIN_COVERAGE * len(body):
+                        # A read with no output counts in full, as before.
+                        shown = shown_lines(item, body)
+                        seen |= shown or set()
+                        if shown is None or len(seen) >= MIN_COVERAGE * len(body):
                             fired = True
                             calls.append({"tool": "Skill", "input": {"skill": skill}})
             elif itype == "file_change":

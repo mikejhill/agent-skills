@@ -335,17 +335,17 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 283210,
-            "uncached": 18043,
+            "tokens": 269495,
+            "uncached": 18734,
             "runs": 3
           }
         },
         "cross-harness/plain-self-review": {
           "full": {
-            "score": 0.0,
-            "fired_rate": 1.0,
-            "tokens": 54319,
-            "uncached": 4318,
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 54314,
+            "uncached": 7930,
             "runs": 3
           }
         },
@@ -353,11 +353,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 45942,
-            "uncached": 7694,
+            "tokens": 45892,
+            "uncached": 7746,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 13154
+            "tokens_without": 13141
           }
         },
         "project-coordinator/design-only": {
