@@ -99,10 +99,12 @@ and each fix is new code for the next round to question.
   different cap. A round is one review plus the fixes for its confirmed findings.
 - **Review the current code each round.** Never reuse an earlier round's
   `--commit SHA`: it reviews the old snapshot. With uncommitted fixes, use
-  `--uncommitted`. With committed fixes, use `--commit <fix sha>` for the fixes alone
-  or `--base <original base>` for the whole change. For a PR, push the fixes and fetch
-  the PR head again before the next round, so the checkout check above passes. If you
-  can't push, commit the fixes locally and review them with `--base`.
+  `--uncommitted`. With committed fixes, use `--commit <fix sha>` for the fixes alone,
+  or `--base <original base>` for the whole change. For Claude, add `--no-native` with
+  `--base`, because its native review picks its own base. Fixes stay local: commit or
+  push them only when the user or their instructions allow it. For a PR, the checkout
+  check above applies to the first round. Later rounds review your local fixes on top
+  of the fetched head, unless you pushed them and fetched the head again.
 - **Stop early** when a round has any of these:
   - No confirmed finding that blocks shipping: incorrect behavior, a security or
     data-loss risk, or a broken stated requirement. Judge severity yourself; the
@@ -114,8 +116,8 @@ and each fix is new code for the next round to question.
 - **Carry declined findings forward.** In prompt mode (`--adversarial` or `--focus`),
   list each one in `--focus` with the reason, and ask the reviewer to raise it again
   only with new evidence. Codex's native review takes no instructions, so filter
-  repeats yourself. After a round has declined anything, don't combine a native
-  review with `--fix`: its fixer gets every finding, including the declined ones.
+  repeats yourself. After a round has declined anything, don't use `--fix` in either
+  mode: its fixer gets every finding, including declined ones the reviewer repeated.
   Review without `--fix`, then fix the confirmed findings yourself.
 - **Prefer the smallest fix.** A fix that adds a new mechanism gives the next round
   more to find. Decline a finding when its fix costs more than the risk it removes,

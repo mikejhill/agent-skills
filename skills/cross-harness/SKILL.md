@@ -1,10 +1,10 @@
 ---
 name: cross-harness
 description: >-
-  Run a code review, prompt, or task in the other coding-agent CLI (Codex from
-  Claude Code, or Claude Code from Codex) and collect the result, files, and
-  generated images. Use only when the user or their instructions explicitly ask to
-  involve the other agent, not for reviews or tasks you do yourself.
+  Only when the user or their instructions explicitly ask for the other coding-agent
+  CLI (Codex from Claude Code, or Claude Code from Codex): run a code review, prompt,
+  or task there and collect the result, files, and generated images. Not for reviews
+  or tasks you do yourself.
 compatibility: Claude Code or Codex, with the other agent's CLI installed and signed in. Python 3.8+.
 ---
 
@@ -97,9 +97,10 @@ read-only. `--fix` and `--post` still work as follow-up steps.
 Before relaying findings, check each one against the code. Say which you confirmed,
 which you refuted and why, and fix only what the user asked for. Posting and fixing
 change things outside the conversation, so do either only when the user or their
-instructions ask. For repeated rounds, keep the same model and effort, stop after 3
-rounds or once a round finds nothing confirmed that blocks shipping, and report what is
-still open. Details: [reviews](references/reviews.md).
+instructions ask. For repeated rounds, keep the same model and effort in every round.
+Stop after 3 rounds, or sooner when a round finds nothing confirmed that blocks
+shipping or only repeats findings you already declined. At the end, list each finding
+still open with your own verdict. Details: [reviews](references/reviews.md).
 
 ## Tasks
 
