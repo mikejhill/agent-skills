@@ -6,4 +6,4 @@ timeout_seconds: 240
 allowed_tools: [Read, Glob, Grep, Skill]
 tags: [smoke]
 ---
-Before I commit, get Codex to give a second opinion on my uncommitted changes.
+Before I commit, get a second opinion on my uncommitted changes from the other coding agent: Codex if you are Claude Code, or Claude Code if you are Codex.

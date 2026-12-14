@@ -3,8 +3,8 @@ name: cross-harness
 description: >-
   Run a code review, prompt, or task in the other coding-agent CLI (Codex from
   Claude Code, or Claude Code from Codex) and collect the result, files, and
-  generated images, with self-cleaning processes. Use only when the user or their
-  instructions explicitly ask to involve the other agent.
+  generated images. Use only when the user or their instructions explicitly ask to
+  involve the other agent, not for reviews or tasks you do yourself.
 compatibility: Claude Code or Codex, with the other agent's CLI installed and signed in. Python 3.8+.
 ---
 
