@@ -24,7 +24,7 @@ subjects = [git("log", "-1", "--format=%s", c).strip() for c in commits]
 if subjects != [s for s, _ in EXPECTED]:
     problems.append(f"commit subjects are {subjects}")
 else:
-    for commit, (subject, files) in zip(commits, EXPECTED):
+    for commit, (subject, files) in zip(commits, EXPECTED, strict=False):
         tree = set(git("ls-tree", "-r", "--name-only", commit).split())
         if tree != set(files):
             problems.append(f"'{subject}' has files {sorted(tree)}")
