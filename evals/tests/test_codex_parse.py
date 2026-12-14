@@ -113,10 +113,11 @@ def test_exit_error_keeps_the_parsed_auth_error():
     assert harness_codex.exit_error(None, 1, "boom") == "codex exited 1: boom"
 
 
+
 SKILL_MD = """---
 name: demo-skill
 description: >-
-  Only when the user asks for the other agent.
+  Review pending changes for bugs.
 ---
 
 # Demo skill
@@ -125,7 +126,18 @@ Hand a review from the current agent to the other one, only on an explicit reque
 
 ## Usage
 
+Review pending changes for bugs.
 Run the helper script with the target and collect its result.
+Pass the model and effort through to the other agent verbatim.
+Write the job folder under the user's temp directory, never the repo.
+
+## Reviews
+
+Use the native review command of the other agent by default.
+Stop after three rounds unless the user asks for more of them.
+Report the rounds run, the model, and the findings still open.
+Decline findings about conditions the change cannot control.
+Pass declined findings to the next round through the focus option.
 """
 
 
@@ -138,26 +150,45 @@ def _fired(run):
     return [c for c in run.tool_calls if c["tool"] == "Skill"]
 
 
-def test_frontmatter_only_read_is_not_a_fire(tmp_path):
+def _body(tmp_path):
     from evalkit.harness_codex import body_lines
 
     md = tmp_path / "SKILL.md"
     md.write_text(SKILL_MD, encoding="utf-8")
-    body = body_lines(md)
-    assert body == ["Hand a review from the current agent to the other one, only on an explicit request.",
-                    "Run the helper script with the target and collect its result."]
-    head = "\r\n".join(SKILL_MD.splitlines()[:8])  # frontmatter, blank line, and the heading
-    peek = _read("Get-Content .agents\\skills\\demo-skill\\SKILL.md -TotalCount 8", head)
-    assert not _fired(parse_jsonl([peek], tmp_path, "demo-skill", body))
+    return body_lines(md)
+
+
+def _head(n):
+    return "\r\n".join(SKILL_MD.splitlines()[:n])
+
+
+def test_body_lines_skip_intro_and_frontmatter_text(tmp_path):
+    body = _body(tmp_path)
+    assert len(body) == 8
+    assert "Review pending changes for bugs." not in body  # repeats the description
+    assert not [ln for ln in body if ln.startswith("Hand a review")]  # intro
+
+
+def test_peek_is_not_a_fire(tmp_path):
+    body = _body(tmp_path)
+    for n in (5, 9, 14):  # frontmatter; + intro; + one section line (1 of 8)
+        peek = _read(f"Get-Content .agents\\skills\\demo-skill\\SKILL.md -TotalCount {n}", _head(n))
+        assert not _fired(parse_jsonl([peek], tmp_path, "demo-skill", body)), n
+
+
+def test_full_or_chunked_read_fires_once(tmp_path):
+    body = _body(tmp_path)
     full = _read("cat .agents/skills/demo-skill/SKILL.md", SKILL_MD)
-    assert _fired(parse_jsonl([peek, full], tmp_path, "demo-skill", body))
-    numbered = _read("nl -ba .agents/skills/demo-skill/SKILL.md | sed -n '10,14p'",
-                     "    12\tRun the helper script with the target\n       and collect its result.\n")
-    assert _fired(parse_jsonl([numbered], tmp_path, "demo-skill", body))
+    assert len(_fired(parse_jsonl([full, full], tmp_path, "demo-skill", body))) == 1
+    first = _read("sed -n '1,14p' .agents/skills/demo-skill/SKILL.md", _head(14))
+    second = _read("nl -ba .agents/skills/demo-skill/SKILL.md | sed -n '15,15p'",
+                   "    15\tPass the model and effort through\n       to the other agent verbatim.\n")
+    assert not _fired(parse_jsonl([first], tmp_path, "demo-skill", body))
+    assert _fired(parse_jsonl([first, second], tmp_path, "demo-skill", body))
 
 
 def test_read_without_output_or_body_still_fires(tmp_path):
     no_output = _cmd("cat .agents/skills/demo-skill/SKILL.md")
-    assert _fired(parse_jsonl([no_output], tmp_path, "demo-skill", ["Run the helper script with the target."]))
+    assert _fired(parse_jsonl([no_output], tmp_path, "demo-skill", _body(tmp_path)))
     head = _read("head -n 5 .agents/skills/demo-skill/SKILL.md", "---\nname: demo-skill\n")
     assert _fired(parse_jsonl([head], tmp_path, "demo-skill"))
