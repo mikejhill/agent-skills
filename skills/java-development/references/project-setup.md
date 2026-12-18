@@ -81,7 +81,7 @@ Divide by feature, never by technical role at the top level; the stages and the 
 - Other features, the delivery shell, and `Main` use a feature only through its root package. `shared` uses no feature. Nothing depends on `Main`. Features never form a cycle.
 - Class names are nouns naming one responsibility (`FileTextSource`, `SummarizeText`); no `Utils`, `Helper`, or `Manager` classes.
 
-`ArchitectureTest` checks these rules on every `./gradlew check`. Its rules match any feature package by pattern, so adding a feature needs no rule change ([templates.md](templates.md#architecturetestjava)).
+`ArchitectureTest` checks these rules on every `./gradlew check`. Its rules match any feature package by pattern and allow packages that do not exist yet, so a flat project passes and adding a feature needs no rule change ([templates.md](templates.md#architecturetestjava)).
 
 ## settings.gradle.kts
 
@@ -248,6 +248,7 @@ tasks.test {
     useJUnitPlatform()
     // Random order with a reported seed; reproduce a failure with -PtestSeed=<seed>.
     val requestedSeed = providers.gradleProperty("testSeed")
+    inputs.property("testSeed", requestedSeed.orElse("random"))
     doFirst {
         val seed = requestedSeed.getOrElse(kotlin.random.Random.nextLong().toString())
         (this as Test).systemProperty("junit.jupiter.execution.order.random.seed", seed)
@@ -314,7 +315,7 @@ Notes:
 - **NullAway** checks only `@NullMarked` code (`OnlyNullMarked`), so every `package-info.java` carries `@NullMarked`.
 - **doclint** (`-Xdoclint:all,-missing`) rejects malformed Javadoc at compile time; Checkstyle owns missing Javadoc, including private members; `javadoc -Xwerror` fails on anything the generator warns about, such as an undocumented default constructor.
 - **Coverage**: JaCoCo line and branch at 90%, excluding only the composition root. Mostly-UI or orchestration code may set a lower floor (not below 70%) with the reason beside it.
-- **Random order**: `junit-platform.properties` randomizes class and method order; Gradle prints the seed, and `-PtestSeed=<seed>` replays an order.
+- **Random order**: `junit-platform.properties` randomizes class and method order; Gradle prints the seed, and `-PtestSeed=<seed>` replays an order (the seed is a task input, so a new seed reruns the tests).
 - **Mutation**: `./gradlew pitest` writes `build/reports/pitest/`; it never runs in `check`.
 
 ## config/checkstyle/checkstyle.xml

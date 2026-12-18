@@ -432,7 +432,10 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Feature boundaries for any number of features, enforced by a tool instead of review. */
+/**
+ * Feature boundaries for any number of features, enforced by a tool instead of review. Rules for
+ * packages that appear only at later stages allow an empty selection, so a flat project passes.
+ */
 @AnalyzeClasses(
     packages = ArchitectureTest.ROOT,
     importOptions = ImportOption.DoNotIncludeTests.class)
@@ -440,16 +443,19 @@ class ArchitectureTest {
   /** The application's root package. */
   static final String ROOT = "com.example.wordstats";
 
+  /** Fewer classes than this means the scan missed the code base; raise it as the code grows. */
+  private static final int MINIMUM_CLASSES = 3;
+
   private static final Pattern INTERNAL =
       Pattern.compile(Pattern.quote(ROOT) + "\\.([a-z0-9]+)\\.(core|adapters)(\\..*)?");
 
   @ArchTest
   final ArchRule featuresHaveNoCycles =
-      slices().matching(ROOT + ".(*)..").should().beFreeOfCycles();
+      slices().matching(ROOT + ".(*)..").should().beFreeOfCycles().allowEmptyShould(true);
 
   @ArchTest
   final ArchRule featureInternalsStayInsideTheirFeature =
-      classes().should(onlyBeUsedFromTheirOwnFeature());
+      classes().should(onlyBeUsedFromTheirOwnFeature()).allowEmptyShould(true);
 
   @ArchTest
   final ArchRule coreIsFreeOfAdaptersAndIo =
@@ -458,7 +464,8 @@ class ArchitectureTest {
           .resideInAPackage(ROOT + ".*.core..")
           .should()
           .dependOnClassesThat()
-          .resideInAnyPackage(ROOT + ".*.adapters..", "java.io..", "java.nio.file..", "java.net..");
+          .resideInAnyPackage(ROOT + ".*.adapters..", "java.io..", "java.nio.file..", "java.net..")
+          .allowEmptyShould(true);
 
   @ArchTest
   final ArchRule sharedImportsNoFeature =
@@ -467,7 +474,8 @@ class ArchitectureTest {
           .resideInAPackage(ROOT + ".shared..")
           .should()
           .onlyDependOnClassesThat(
-              or(resideInAPackage(ROOT + ".shared.."), resideOutsideOfPackage(ROOT + "..")));
+              or(resideInAPackage(ROOT + ".shared.."), resideOutsideOfPackage(ROOT + "..")))
+          .allowEmptyShould(true);
 
   @ArchTest
   final ArchRule nothingDependsOnTheCompositionRoot =
@@ -475,7 +483,7 @@ class ArchitectureTest {
 
   @ArchTest
   void scanFoundTheCodeBase(JavaClasses classes) {
-    assertThat(classes.size()).isGreaterThanOrEqualTo(10);
+    assertThat(classes.size()).isGreaterThanOrEqualTo(MINIMUM_CLASSES);
   }
 
   /**

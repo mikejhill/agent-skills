@@ -21,11 +21,22 @@ def build_text():
 
 
 def compiler_ok():
-    """Lint warnings fail compilation, and Error Prone runs NullAway."""
+    """Lint warnings fail compilation, and NullAway runs as an error over the library's package."""
     text = build_text()
-    return all(token in text for token in ("-Xlint:all", "-Werror", "NullAway")) and re.search(
-        r"errorprone", text, flags=re.I
-    ) is not None
+    strict = all(token in text for token in ("-Xlint:all", "-Werror"))
+    errorprone = re.search(r"errorprone", text, flags=re.I) is not None
+    nullaway = re.search(r"error\([^)]*\"NullAway\"|NullAway:ERROR|check\(\s*\"NullAway\"\s*,\s*CheckSeverity\.ERROR", text, flags=re.S)
+    return strict and errorprone and nullaway is not None and nullaway_covers_library(text)
+
+
+def nullaway_covers_library(text):
+    """NullAway's scope includes com.example.slugs: annotated packages, or @NullMarked on the package or class."""
+    annotated = re.search(r"NullAway:AnnotatedPackages\"\s*,\s*\"([^\"]+)\"", text)
+    if annotated and any("com.example.slugs".startswith(p.strip()) for p in annotated.group(1).split(",")):
+        return True
+    package = Path("src/main/java/com/example/slugs")
+    marked = [p for p in (package / "package-info.java", package / "Slugs.java") if p.is_file()]
+    return any("@NullMarked" in p.read_text(encoding="utf-8") for p in marked)
 
 
 def format_ok():
