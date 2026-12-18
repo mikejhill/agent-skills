@@ -99,7 +99,7 @@ class TestProcessor:
 | Adapters against real technology | `tmp_path`, local servers, or containers; separate directory (`tests/integration/`) and a registered marker |
 | Property-based | Hypothesis `@given(...)` on a test method |
 | Browser end to end | Playwright for Python, in `tests/e2e/` |
-| Installed package | Build with `uv build`, install the wheel in a fresh environment (`uv run --isolated --with dist/<wheel> <command>`), and run the entry point |
+| Installed package | Build with `uv build`, install the wheel in a fresh environment (`uv run --isolated --no-project --with dist/<wheel> <command>`, so the source project is not installed), and run the entry point |
 | Mutation | mutmut on a schedule and as an advisory PR diff run, never in `poe check` ([project-setup.md](project-setup.md#tools-by-suite)) |
 
 Keep slower suites runnable on their own, by directory and marker.

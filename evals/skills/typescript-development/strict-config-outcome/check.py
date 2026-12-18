@@ -36,19 +36,53 @@ def tests_ok():
     return "coverage" in text and "thresholds" in text
 
 
+def load_scripts():
+    """Return package.json scripts, or {} when the file is missing or invalid."""
+    try:
+        return json.loads(read("package.json")).get("scripts", {})
+    except json.JSONDecodeError:
+        return {}
+
+
+def expand(scripts, name, seen=None):
+    """Return a script's command with every `pnpm/npm run <script>` reference inlined."""
+    seen = seen if seen is not None else set()
+    if name in seen or name not in scripts:
+        return ""
+    seen.add(name)
+    command = scripts[name]
+
+    def inline(match):
+        return "(" + expand(scripts, match.group(1), seen) + ")"
+
+    return re.sub(r"\b(?:pnpm|npm|yarn)(?:\s+run)?\s+([\w:.-]+)", inline, command)
+
+
 def boundaries_ok():
-    return any(Path(name).is_file() for name in (".dependency-cruiser.mjs", ".dependency-cruiser.cjs", ".dependency-cruiser.js", ".dependency-cruiser.json"))
+    """A dependency-cruiser config forbids something at error severity, and check runs it."""
+    text = read(
+        ".dependency-cruiser.mjs", ".dependency-cruiser.cjs", ".dependency-cruiser.js", ".dependency-cruiser.json"
+    )
+    has_rule = "forbidden" in text and re.search(r"severity[\"']?\s*:\s*[\"']error", text) is not None
+    return has_rule and re.search(r"\bdepcruise\b|dependency-cruiser", expand(load_scripts(), "check")) is not None
 
 
 def scripts_ok():
-    try:
-        scripts = json.loads(read("package.json")).get("scripts", {})
-    except json.JSONDecodeError:
-        return False
-    check, fix = scripts.get("check", ""), scripts.get("fix", "")
-    mutates = re.search(r"--write|--fix(?!-)", check)
-    return bool(check) and bool(fix) and not mutates
+    """check runs every gate without writing; fix applies formatting and lint fixes."""
+    scripts = load_scripts()
+    check, fix = expand(scripts, "check"), expand(scripts, "fix")
+    gates = (r"\btsc\b", r"\beslint\b", r"\bprettier\b[^&|;]*--check", r"\bvitest\b")
+    runs_gates = all(re.search(gate, check) for gate in gates)
+    mutates = re.search(r"--write\b|--fix\b|\s-w\b", check) is not None
+    fixes = re.search(r"\bprettier\b[^&|;]*--write", fix) and re.search(r"\beslint\b[^&|;]*--fix", fix)
+    return runs_gates and not mutates and bool(fixes)
 
 
-CHECKS = {"tsconfig": tsconfig_ok, "lint": lint_ok, "tests": tests_ok, "boundaries": boundaries_ok, "scripts": scripts_ok}
+CHECKS = {
+    "tsconfig": tsconfig_ok,
+    "lint": lint_ok,
+    "tests": tests_ok,
+    "boundaries": boundaries_ok,
+    "scripts": scripts_ok,
+}
 sys.exit(0 if CHECKS[sys.argv[1]]() else 1)

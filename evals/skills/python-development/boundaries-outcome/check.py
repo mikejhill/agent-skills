@@ -18,24 +18,22 @@ def load():
 
 
 def contract_ok(data):
-    """A forbidden or layers contract keeps core away from adapters and cli."""
+    """Contracts, together, keep core away from both adapters and cli."""
     linter = data.get("tool", {}).get("importlinter", {})
+    protected = set()
     for contract in linter.get("contracts", []):
         kind = contract.get("type")
         if kind == "forbidden":
-            sources = " ".join(contract.get("source_modules", []))
-            forbidden = " ".join(contract.get("forbidden_modules", []))
-            if "core" in sources and "adapters" in forbidden and "cli" in forbidden:
-                return True
+            if any(re.search(r"\bcore\b", source) for source in contract.get("source_modules", [])):
+                for target in contract.get("forbidden_modules", []):
+                    protected.update(name for name in ("adapters", "cli") if re.search(rf"\b{name}\b", target))
         if kind == "layers":
             layers = [str(layer) for layer in contract.get("layers", [])]
-            text = " ".join(layers)
-            if "core" in text and "adapters" in text and "cli" in text:
-                core = next(i for i, layer in enumerate(layers) if "core" in layer)
+            core = next((i for i, layer in enumerate(layers) if re.search(r"\bcore\b", layer)), None)
+            if core is not None:
                 above = " ".join(layers[:core])
-                if "adapters" in above and "cli" in above:
-                    return True
-    return False
+                protected.update(name for name in ("adapters", "cli") if re.search(rf"\b{name}\b", above))
+    return protected == {"adapters", "cli"}
 
 
 def wired_ok(data):
