@@ -215,9 +215,10 @@ def test_one_fire_when_some_reads_lack_output(tmp_path):
 def test_elevated_sandbox_always_runs_unelevated():
     from evalkit.harness_codex import windows_sandbox_setup
 
-    for quote in ('"', "'"):
-        out = windows_sandbox_setup(f"\n[windows]\nsandbox = {quote}elevated{quote}\n")
-        assert out == '\n[windows]\nsandbox = "unelevated"\n'
+    for key in ("sandbox", '"sandbox"', "'sandbox'"):
+        for quote in ('"', "'"):
+            out = windows_sandbox_setup(f"\n[windows]\n{key} = {quote}elevated{quote}\n")
+            assert out == f'\n[windows]\n{key} = "unelevated"\n'
 
 
 def test_unelevated_sandbox_is_left_alone():

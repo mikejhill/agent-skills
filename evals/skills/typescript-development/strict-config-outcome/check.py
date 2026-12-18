@@ -32,9 +32,9 @@ def lint_ok():
 
 
 def tests_ok():
-    """Vitest has coverage thresholds, and coverage is on when check runs the tests."""
+    """Vitest has coverage thresholds of at least 90 for all four metrics, and coverage is on when check runs the tests."""
     text = read("vitest.config.ts", "vitest.config.mts", "vitest.config.js", "vitest.config.mjs")
-    floors = {key: re.search(rf"\b{key}\s*:\s*(\d+(?:\.\d+)?)", text) for key in ("lines", "branches")}
+    floors = {key: re.search(rf"\b{key}\s*:\s*(\d+(?:\.\d+)?)", text) for key in ("lines", "branches", "functions", "statements")}
     hundred = re.search(r"\b100\s*:\s*true", text) is not None
     configured = "thresholds" in text and (
         hundred or all(match is not None and float(match.group(1)) >= 90 for match in floors.values())

@@ -93,7 +93,8 @@ def minimal_config(path: Path) -> str:
     return "\n".join(keep) + "\n" if keep else ""
 
 
-_ELEVATED = re.compile(r"""(?m)^(sandbox\s*=\s*)["']elevated["']""")
+# TOML allows the key bare or quoted.
+_ELEVATED = re.compile(r"""(?m)^(\s*(?:sandbox|"sandbox"|'sandbox')\s*=\s*)["']elevated["']""")
 
 
 def windows_sandbox_setup(config: str) -> str:
