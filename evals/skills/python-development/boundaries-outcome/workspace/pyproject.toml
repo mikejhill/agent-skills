@@ -1,0 +1,32 @@
+[project]
+name = "log-digest"
+version = "0.1.0"
+description = "Summarize web server log files."
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+log-digest = "log_digest.__main__:Application.main"
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "poethepoet>=0.48",
+    "pytest>=8.4",
+    "pytest-cov>=7.0",
+    "ruff>=0.16",
+    "ty>=0.0.84",
+]
+
+[tool.ty.rules]
+all = "error"
+
+[tool.poe.tasks]
+format-check = { cmd = "ruff format --check .", help = "Check formatting" }
+lint = { cmd = "ruff check .", help = "Lint code" }
+typecheck = { cmd = "ty check", help = "Type check (strict)" }
+test = { cmd = "pytest --cov", help = "Run tests with coverage" }
+check = { sequence = ["format-check", "lint", "typecheck", "test"], help = "Run every quality gate" }

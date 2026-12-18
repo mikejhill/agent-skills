@@ -1,0 +1,7 @@
+{
+  "name": "slugify-lite",
+  "version": "0.1.0",
+  "description": "Turn titles into URL slugs.",
+  "type": "module",
+  "packageManager": "pnpm@12.29.0"
+}

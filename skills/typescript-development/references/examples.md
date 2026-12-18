@@ -47,16 +47,21 @@ import type { User } from "./user.js";
 
 /** Source adapter owns transport and boundary decoding. */
 export interface UserSource {
+  /** Load every user, decoded. */
   load(): Promise<readonly User[]>;
 }
 
 /** Coordinates domain work without depending on HTTP or stdout. */
 export class UserService {
-  constructor(private readonly source: UserSource) {}
+  readonly #source: UserSource;
+
+  constructor(source: UserSource) {
+    this.#source = source;
+  }
 
   /** Return active users without mutating the source collection. */
   async activeUsers(): Promise<readonly User[]> {
-    const users = await this.source.load();
+    const users = await this.#source.load();
     return users.filter((user) => user.active);
   }
 }
@@ -67,6 +72,7 @@ Keep decodeUser in user.ts or a cohesive boundary module; inject a fetch adapter
 ## Exhaustiveness and useful generics
 
 ```typescript
+/** Result of an operation that can fail in an expected way. */
 export type Outcome<T> =
   | { readonly kind: "success"; readonly value: T }
   | { readonly kind: "failure"; readonly message: string };
@@ -102,4 +108,4 @@ Add a negative compile test showing that a mismatched renderer fails; do not use
 | broad catch returns success | specific known failure code, unexpected error boundary |
 | tests invoke source only | unit tests plus built/packed consumer smoke tests |
 
-Reuse [CLI patterns](cli-patterns.md) and [compiler/lint templates](templates.md); do not duplicate complete scaffolds or release workflows here.
+Complete files: [templates.md](templates.md); CLI structure: [cli.md](cli.md).

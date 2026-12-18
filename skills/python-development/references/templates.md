@@ -26,7 +26,9 @@ build-backend = "uv_build"
 dev = [
     "poethepoet>=0.48",
     "pytest>=8.4",
+    "import-linter>=2.18",
     "pytest-cov>=7.0",
+    "pytest-randomly>=5.1",
     "ruff>=0.16",
     "ty>=0.0.84",
 ]
@@ -77,15 +79,25 @@ show_missing = true
 skip_covered = true
 exclude_also = ["if __name__ == .__main__.:"]
 
+[tool.importlinter]
+root_package = "package_name"
+
+[[tool.importlinter.contracts]]
+name = "Domain does not depend on delivery"
+type = "forbidden"
+source_modules = ["package_name.core", "package_name.models", "package_name.exceptions", "package_name.config"]
+forbidden_modules = ["package_name.cli", "package_name.__main__"]
+
 [tool.poe.tasks]
 format = { cmd = "ruff format .", help = "Format code" }
 format-check = { cmd = "ruff format --check .", help = "Check formatting" }
 lint = { cmd = "ruff check .", help = "Lint code" }
 lint-fix = { cmd = "ruff check . --fix", help = "Lint and auto-fix" }
 typecheck = { cmd = "ty check", help = "Type check (strict)" }
+boundaries = { cmd = "lint-imports", help = "Check architecture contracts" }
 test = { cmd = "pytest --cov", help = "Run tests with coverage" }
 fix = { sequence = ["format", "lint-fix"], help = "Auto-fix formatting and lint" }
-check = { sequence = ["format-check", "lint", "typecheck", "test"], help = "Run every quality gate" }
+check = { sequence = ["format-check", "lint", "typecheck", "boundaries", "test"], help = "Run every quality gate" }
 ```
 
 ## src/package_name/\_\_init\_\_.py
