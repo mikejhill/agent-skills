@@ -41,7 +41,7 @@ Default to **FullProject** when ambiguous. Pick the target too: Library, CLI or 
 
 - All FullProject source lives in `src/`; tests live in `tests/`, mirroring `src/` as `<module>.test.ts`.
 - `src/index.ts` is the deliberate public API of a library; `src/main.ts` is the composition root and the only module with start-up side effects.
-- Grow from flat modules to `core/`, `adapters/`, and `cli/` (or `ui/`) folders, then to feature folders, following any architecture standards the user has, as in [project-setup.md](references/project-setup.md#package-structure). dependency-cruiser enforces the direction.
+- Divide by feature, never by technical role: flat files for one feature, then `src/<feature>/` folders with an `index.ts` public surface, then `core/` and `adapters/` inside a feature that grows, following any architecture standards the user has, as in [project-setup.md](references/project-setup.md#package-structure). dependency-cruiser enforces the direction.
 
 **Design**
 

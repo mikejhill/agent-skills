@@ -55,10 +55,13 @@ project-name/
 ├── src/
 │   ├── index.ts                # Public API (libraries)
 │   ├── main.ts                 # Composition root and executable entry (CLI, service)
-│   ├── core/                   # Domain values, use cases, ports, errors
-│   ├── adapters/               # One technology per adapter, implementing core ports
-│   └── cli/                    # Delivery: argument parsing, application boundary
-├── tests/                      # Mirrors src/: tests/core/stats-service.test.ts; setup.ts
+│   ├── <feature>/              # One folder per feature, e.g. stats/
+│   │   ├── index.ts            # The feature's public surface
+│   │   ├── core/               # Domain values, use cases, ports
+│   │   └── adapters/           # One technology per adapter, implementing core ports
+│   ├── cli/                    # Delivery shell: argument parsing, routing to features, exit codes
+│   └── shared/                 # Code two or more features use (error base classes)
+├── tests/                      # Mirrors src/: tests/stats/core/stats-service.test.ts; setup.ts
 │   └── fixtures/               # Static test data files
 ├── scripts/                    # Dev and maintenance scripts, not shipped
 ├── examples/                   # Runnable usage examples (libraries)
@@ -82,20 +85,22 @@ Do NOT create `.eslintrc*`, `tslint.json`, `.prettierrc*` with options the proje
 
 ## Package Structure
 
-The layout stages and the dependency rule follow any architecture standards the user has; this is how they look in TypeScript. Size the structure to the code; never create empty folders.
+Divide by feature, never by technical role at the top level; the stages and the dependency rule follow any architecture standards the user has. This is how they look in TypeScript. Size the structure to the code; never create empty folders.
 
 | Stage | Shape |
 | --- | --- |
-| Flat (a few modules) | Flat files in `src/`: `models.ts`, `errors.ts`, `<use-case>.ts`, one adapter file, `cli.ts`, `main.ts` |
-| Layered (several adapters or ~10 modules) | `src/core/` (domain values, use cases, ports, errors), `src/adapters/` (one file or folder per technology), `src/cli/` or `src/ui/` (delivery), `src/main.ts` (composition root) |
-| Feature (several unrelated areas) | `src/<feature>/` folders, each with its own `core/`, `adapters/`, and delivery split and an `index.ts` as its only entry for other features; `src/main.ts` wires them. Split into pnpm workspace packages when build time or reuse needs it ([profiles.md](profiles.md#workspaces)) |
+| Flat (one feature, a few modules) | Files in `src/`, one per responsibility: `models.ts`, `errors.ts`, `stats-service.ts`, `file-text-source.ts`, `cli.ts`, `main.ts` |
+| Features (a second capability, or ~10 modules) | `src/<feature>/` per feature with an `index.ts` public surface, plus `src/cli/` (or `ui/`, `api/`) as the delivery shell, `src/shared/`, and `src/main.ts` |
+| Layers inside features (a feature with several adapters or ~10 modules) | That feature gets `core/` (domain values, use cases, ports) and `adapters/` subfolders, as in the [templates](templates.md) |
+| Units | A feature becomes a pnpm workspace package when build time or reuse needs it ([profiles.md](profiles.md#workspaces)) |
 
-- Dependencies point inward: `core/` imports only the language, `node:` built-ins without I/O (such as `node:util`), and other `core/` modules. Adapters implement core ports. Delivery code calls use cases. Only `src/main.ts` constructs concrete adapters.
-- Add an `index.ts` only to a feature folder or package-like unit with a deliberate API; other features import only that file. No barrels that re-export everything.
+- Never add top-level `controllers/`, `services/`, `repositories/`, `models/`, or `types/` folders.
+- Inside a feature, dependencies point inward: `core/` imports only its own `core/`, `src/shared/`, the language, and `node:` built-ins without I/O (such as `node:util`). Adapters implement core ports. Only `src/main.ts` constructs concrete adapters.
+- Other features, the delivery shell, and the entry points import a feature only through its `index.ts`. `src/shared/` imports no feature. No barrels beyond a feature's `index.ts` and the library's `src/index.ts`.
 - File names are kebab-case and name one responsibility: `stats-service.ts`, `file-text-source.ts`. No `utils.ts`, `helpers.ts`, or `types.ts` grab bags.
 - Relative imports use the emitted `.js` extension (`./models.js`); TypeScript resolves them to the source.
 
-dependency-cruiser checks these rules on every `pnpm check`; update the paths in `.dependency-cruiser.mjs` when the structure grows, and add a rule that forbids imports of another feature's files other than its `index.ts`.
+dependency-cruiser checks these rules on every `pnpm check`; its rules are written for any number of features, so adding a feature folder needs no configuration change.
 
 ## package.json
 
@@ -400,7 +405,7 @@ export default defineConfig({
 ## .dependency-cruiser.mjs
 
 ```javascript
-/** @file Architecture rules: the core depends on nothing outside it. */
+/** @file Architecture rules: features are independent slices, and each feature's core depends on nothing outside it. */
 
 /** @type {import("dependency-cruiser").IConfiguration} */
 export default {
@@ -414,28 +419,51 @@ export default {
     {
       name: "core-is-independent",
       comment:
-        "The core (domain and use cases) never imports adapters, interfaces, or the composition root.",
+        "A feature's core (domain and use cases) imports only its own core and shared code.",
       severity: "error",
-      from: { path: "^src/core/" },
-      to: { path: "^src/(adapters|cli)/|^src/main\\.ts$" },
+      from: { path: "^src/([^/]+)/core/" },
+      to: { path: "^src/", pathNot: "^src/$1/core/|^src/shared/" },
     },
     {
-      name: "interfaces-skip-adapters",
+      name: "features-through-public-surface",
       comment:
-        "Interfaces receive adapters from the composition root instead of importing them.",
+        "Code in one folder imports another feature only through that feature's index.ts, never its internals.",
       severity: "error",
-      from: { path: "^src/cli/" },
-      to: { path: "^src/adapters/" },
+      from: { path: "^src/([^/]+)/" },
+      to: {
+        path: "^src/[^/]+/.+",
+        pathNot: "^src/$1/|^src/shared/|^src/[^/]+/index\\.ts$",
+      },
+    },
+    {
+      name: "entry-points-through-public-surface",
+      comment:
+        "main.ts and index.ts import features only through their index.ts; the cli/ shell and shared/ are open to them.",
+      severity: "error",
+      from: { path: "^src/[^/]+\\.ts$" },
+      to: {
+        path: "^src/[^/]+/.+",
+        pathNot: "^src/(cli|shared)/|^src/[^/]+/index\\.ts$",
+      },
     },
     {
       name: "adapters-are-isolated",
-      comment: "Adapters never import interfaces or other adapters.",
+      comment:
+        "An adapter never imports another adapter or the delivery shell.",
       severity: "error",
-      from: { path: "^src/adapters/([^/]+)" },
+      from: { path: "^src/([^/]+)/adapters/([^/]+)" },
       to: {
-        path: "^src/cli/|^src/adapters/",
-        pathNot: "^src/adapters/$1(/|$)",
+        path: "^src/[^/]+/adapters/|^src/cli/",
+        pathNot: "^src/$1/adapters/$2(/|$)",
       },
+    },
+    {
+      name: "shared-is-a-leaf",
+      comment:
+        "Shared code imports no feature, delivery, or composition-root code.",
+      severity: "error",
+      from: { path: "^src/shared/" },
+      to: { path: "^src/", pathNot: "^src/shared/" },
     },
     {
       name: "no-dev-deps-in-src",
@@ -469,7 +497,7 @@ export default {
 };
 ```
 
-The rules map the inward dependency rule onto the growing layout. For the small flat layout, point `core-is-independent` at the domain files instead; for feature folders, add one rule set per feature.
+The rules cover the feature layout with layers inside features: each feature's `core/` depends only on itself and `shared/`; folders reach other features only through `index.ts`; adapters stay isolated; `shared/` is a leaf. `cli/` is the delivery shell, open to the entry points. For the flat stage, replace them with one rule that keeps the domain files from importing the adapter and CLI files.
 
 ## stryker.config.json
 

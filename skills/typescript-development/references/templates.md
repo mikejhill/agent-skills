@@ -2,25 +2,27 @@
 
 Copy-paste skeletons for a FullProject, here a small CLI that is also a library. Replace `word-stats` and the domain names. Every file here passes `pnpm check` with the configuration in [project-setup.md](project-setup.md), on Node 26 and pnpm 12.
 
-The project uses the growing layout: `core/` (values, ports, use case, errors), `adapters/`, `cli/`, and `main.ts` as the composition root.
+The project shows the feature layout with layers inside a feature: `stats/` (the feature, with `core/` and `adapters/`), `cli/` (the delivery shell), `shared/`, and `main.ts` as the composition root. A real one-feature tool may stay flat until a second feature appears; the template shows the structure it grows into.
 
 ## src/index.ts
 
-Libraries only. Export the deliberate public surface; adapters appear here only when consumers construct them.
+Libraries only. Re-export the deliberate public surface from each feature's `index.ts` and `shared/`.
 
 ```typescript
 /** @file Public API of the word-stats library. */
 
-export { AppError, InputError, UsageError } from "./core/errors.js";
-export type { TextStats } from "./core/models.js";
-export type { TextSource } from "./core/ports.js";
-export { StatsService } from "./core/stats-service.js";
-export { FileTextSource } from "./adapters/file-text-source.js";
+export { AppError, InputError, UsageError } from "./shared/errors.js";
+export {
+  FileTextSource,
+  StatsService,
+  type TextSource,
+  type TextStats,
+} from "./stats/index.js";
 ```
 
 ## src/main.ts
 
-Composition root and `bin` entry: the only module with start-up side effects. It decodes package metadata instead of casting it.
+Composition root and `bin` entry: the only module with start-up side effects. It imports features only through their `index.ts` and decodes package metadata instead of casting it.
 
 ```typescript
 #!/usr/bin/env node
@@ -28,9 +30,8 @@ Composition root and `bin` entry: the only module with start-up side effects. It
 
 import { createRequire } from "node:module";
 
-import { FileTextSource } from "./adapters/file-text-source.js";
 import { Application, ExitCode } from "./cli/application.js";
-import { StatsService } from "./core/stats-service.js";
+import { FileTextSource, StatsService } from "./stats/index.js";
 
 const metadata: unknown = createRequire(import.meta.url)("../package.json");
 const version =
@@ -61,7 +62,9 @@ application.run(process.argv.slice(2)).then(
 );
 ```
 
-## src/core/errors.ts
+## src/shared/errors.ts
+
+Shared by every feature; `shared/` imports no feature.
 
 ```typescript
 /** @file Error hierarchy for expected application failures. */
@@ -81,7 +84,20 @@ export class InputError extends AppError {}
 export class UsageError extends AppError {}
 ```
 
-## src/core/models.ts
+## src/stats/index.ts
+
+The feature's public surface: the only file other folders import.
+
+```typescript
+/** @file Public surface of the stats feature: the only module other features import. */
+
+export { FileTextSource } from "./adapters/file-text-source.js";
+export type { TextStats } from "./core/models.js";
+export type { TextSource } from "./core/ports.js";
+export { StatsService } from "./core/stats-service.js";
+```
+
+## src/stats/core/models.ts
 
 ```typescript
 /** @file Value objects returned by the statistics use case. */
@@ -94,7 +110,7 @@ export interface TextStats {
 }
 ```
 
-## src/core/ports.ts
+## src/stats/core/ports.ts
 
 Ports are narrow interfaces named for the core's need.
 
@@ -108,7 +124,7 @@ export interface TextSource {
 }
 ```
 
-## src/core/stats-service.ts
+## src/stats/core/stats-service.ts
 
 A use case: a class with injected ports and `#private` state.
 
@@ -152,7 +168,7 @@ export class StatsService {
 }
 ```
 
-## src/adapters/file-text-source.ts
+## src/stats/adapters/file-text-source.ts
 
 One technology per adapter; it translates technology errors into domain errors.
 
@@ -161,7 +177,7 @@ One technology per adapter; it translates technology errors into domain errors.
 
 import { readFile } from "node:fs/promises";
 
-import { InputError } from "../core/errors.js";
+import { InputError } from "../../shared/errors.js";
 import type { TextSource } from "../core/ports.js";
 
 /** Read UTF-8 text files from disk. */
@@ -194,14 +210,14 @@ export class FileTextSource implements TextSource {
 
 ## src/cli/command-line.ts
 
-Parsing is a stateless function: typescript-eslint rejects static-only classes. See [cli.md](cli.md).
+The delivery shell. Parsing is a stateless function: typescript-eslint rejects static-only classes. See [cli.md](cli.md).
 
 ```typescript
 /** @file Parse command-line arguments into a typed command. */
 
 import { parseArgs } from "node:util";
 
-import { UsageError } from "../core/errors.js";
+import { UsageError } from "../shared/errors.js";
 
 /** A parsed request to the application. */
 export type Command =
@@ -257,13 +273,13 @@ function tokenize(argv: readonly string[]): RawArguments {
 
 ## src/cli/application.ts
 
-Maps outcomes to exit codes once, at the boundary; streams are injected.
+Routes commands to features and maps outcomes to exit codes once, at the boundary; streams are injected.
 
 ```typescript
 /** @file Application boundary: run a command and map outcomes to exit codes. */
 
-import { AppError, UsageError } from "../core/errors.js";
-import type { StatsService } from "../core/stats-service.js";
+import { AppError, UsageError } from "../shared/errors.js";
+import type { StatsService } from "../stats/index.js";
 import { type Command, parseCommandLine, USAGE } from "./command-line.js";
 
 /** Destination for text output, such as process.stdout. */
@@ -350,7 +366,7 @@ afterEach(() => {
 });
 ```
 
-## tests/core/stats-service.test.ts
+## tests/stats/core/stats-service.test.ts
 
 Use cases are tested with in-memory fakes of their ports.
 
@@ -359,9 +375,9 @@ Use cases are tested with in-memory fakes of their ports.
 
 import { describe, expect, it } from "vitest";
 
-import { InputError } from "../../src/core/errors.js";
-import type { TextSource } from "../../src/core/ports.js";
-import { StatsService } from "../../src/core/stats-service.js";
+import { InputError } from "../../../src/shared/errors.js";
+import type { TextSource } from "../../../src/stats/core/ports.js";
+import { StatsService } from "../../../src/stats/core/stats-service.js";
 
 /** In-memory TextSource fake keyed by input name. */
 class FakeTextSource implements TextSource {
@@ -409,7 +425,7 @@ describe("StatsService.measure", () => {
 });
 ```
 
-## tests/adapters/file-text-source.test.ts
+## tests/stats/adapters/file-text-source.test.ts
 
 Adapters are tested against the real technology, here a temporary directory.
 
@@ -422,8 +438,8 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { FileTextSource } from "../../src/adapters/file-text-source.js";
-import { InputError } from "../../src/core/errors.js";
+import { FileTextSource } from "../../../src/stats/adapters/file-text-source.js";
+import { InputError } from "../../../src/shared/errors.js";
 
 describe("FileTextSource.read", () => {
   let directory = "";
@@ -463,7 +479,7 @@ describe("FileTextSource.read", () => {
 import { describe, expect, it } from "vitest";
 
 import { parseCommandLine } from "../../src/cli/command-line.js";
-import { UsageError } from "../../src/core/errors.js";
+import { UsageError } from "../../src/shared/errors.js";
 
 describe("parseCommandLine", () => {
   it.each([
@@ -501,9 +517,8 @@ import {
   ExitCode,
   type TextWriter,
 } from "../../src/cli/application.js";
-import { InputError } from "../../src/core/errors.js";
-import type { TextSource } from "../../src/core/ports.js";
-import { StatsService } from "../../src/core/stats-service.js";
+import { InputError } from "../../src/shared/errors.js";
+import { StatsService, type TextSource } from "../../src/stats/index.js";
 
 /** TextWriter that records everything written to it. */
 class CapturedWriter implements TextWriter {

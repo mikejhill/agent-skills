@@ -75,17 +75,20 @@ Do NOT create `main.py`, `setup.py`, `setup.cfg`, `requirements*.txt`, `Pipfile`
 
 ## Package Structure
 
-The layout stages and the dependency rule follow any architecture standards the user has; this is how they look in Python. Size the structure to the code; never create empty packages.
+Divide by feature, never by technical role at the top level; the stages and the dependency rule follow any architecture standards the user has. This is how they look in Python. Size the structure to the code; never create empty packages.
 
 | Stage | Shape |
 | --- | --- |
-| Flat (a few modules) | Flat modules in `src/<package>/`: `models.py`, `exceptions.py`, `config.py`, `core.py`, `cli.py`, `__main__.py` (the [templates](templates.md)) |
-| Layered (several adapters or ~10 modules) | Subpackages `core/` (domain values, use cases, `Protocol` ports, errors), `adapters/` (one module or subpackage per technology), `cli/` or `gui/` (delivery); `__main__.py` is the composition root |
-| Feature (several unrelated areas) | `src/<package>/<feature>/` subpackages, each with its own `core/`, `adapters/`, and delivery split; other features import only names the feature's `__init__.py` exports; `__main__.py` wires them. Split into uv workspace members when build time or reuse needs it |
+| Flat (one feature, a few modules) | Modules in `src/<package>/`, one per responsibility: `models.py`, `exceptions.py`, `config.py`, `core.py`, `cli.py`, `__main__.py` (the [templates](templates.md)) |
+| Features (a second capability, or ~10 modules) | `src/<package>/<feature>/` subpackages whose `__init__.py` exports the feature's public names, plus `cli/` (or `gui/`, `api/`) as the delivery shell, `shared/`, and `__main__.py` as the composition root |
+| Layers inside features (a feature with several adapters or ~10 modules) | That feature gets `core/` (domain values, use cases, `Protocol` ports) and `adapters/` subpackages |
+| Units | A feature becomes a uv workspace member when build time or reuse needs it |
 
-- Dependencies point inward: the core imports only the standard library (no I/O modules) and other core modules. Adapters implement core `Protocol`s. Delivery code calls use cases. Only `__main__.py` constructs concrete adapters.
+- Never add top-level `controllers/`, `services/`, `repositories/`, or `models/` packages.
+- Inside a feature, dependencies point inward: `core` imports only its own `core`, `shared`, and the standard library (no I/O modules). Adapters implement core `Protocol`s. Only `__main__.py` constructs concrete adapters.
+- Other features, the delivery shell, and `__main__.py` import a feature only through its package (`from package_name.billing import Invoice`), never its submodules. `shared` imports no feature.
 - Modules are named for one responsibility (`stats_service.py`, `file_text_source.py`); no `utils.py`, `helpers.py`, or `common.py`.
-- import-linter checks the direction on every `uv run poe check`; update the contracts when the structure grows, and, for feature subpackages, add a `forbidden` contract per feature that bars the other features from its `core`, `adapters`, and delivery subpackages (use `independence` when features must not depend on each other at all).
+- import-linter checks these rules on every `uv run poe check`; add each new feature to the contracts.
 
 ## pyproject.toml
 
@@ -233,29 +236,40 @@ source_modules = ["package_name.core", "package_name.models", "package_name.exce
 forbidden_modules = ["package_name.cli", "package_name.__main__"]
 ```
 
-Growing layout:
+Feature layout with layers inside features (`billing` and `search` shown):
 
 ```toml
 [tool.importlinter]
 root_package = "package_name"
 
 [[tool.importlinter.contracts]]
-name = "Core depends on nothing outside it"
-type = "forbidden"
-source_modules = ["package_name.core"]
-forbidden_modules = ["package_name.adapters", "package_name.cli", "package_name.__main__"]
+name = "Each feature's core never imports its adapters"
+type = "layers"
+containers = ["package_name.billing", "package_name.search"]
+layers = ["adapters", "core"]
 
 [[tool.importlinter.contracts]]
-name = "Interfaces receive adapters from the composition root"
+name = "Feature cores never import delivery or the composition root"
 type = "forbidden"
-source_modules = ["package_name.cli"]
-forbidden_modules = ["package_name.adapters"]
+source_modules = ["package_name.billing.core", "package_name.search.core"]
+forbidden_modules = ["package_name.cli", "package_name.__main__"]
 
 [[tool.importlinter.contracts]]
-name = "Adapters are independent of each other"
-type = "independence"
-modules = ["package_name.adapters.*"]
+name = "Other code reaches billing only through its public surface"
+type = "forbidden"
+source_modules = ["package_name.search", "package_name.cli", "package_name.shared"]
+forbidden_modules = ["package_name.billing.core", "package_name.billing.adapters"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Other code reaches search only through its public surface"
+type = "forbidden"
+source_modules = ["package_name.billing", "package_name.cli", "package_name.shared"]
+forbidden_modules = ["package_name.search.core", "package_name.search.adapters"]
+allow_indirect_imports = true
 ```
+
+`allow_indirect_imports` lets `search` import `package_name.billing` (whose `__init__.py` imports billing's internals) while still rejecting a direct import of `package_name.billing.core`. Add one public-surface contract per feature.
 
 Every module a contract names must exist. Never delete a broken contract to pass; fix the import or move the code.
 

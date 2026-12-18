@@ -36,7 +36,7 @@ Default to **FullProject** when ambiguous. Details and guardrails: [references/m
 
 - All FullProject source code lives in `src/<package>/` — no flat layouts, no `main.py` at the root.
 - Tests live in `tests/`, mirroring the source modules.
-- Grow from flat modules to `core/`, `adapters/`, and `cli/` subpackages, then to feature subpackages, following any architecture standards the user has, as in [project-setup.md](references/project-setup.md#package-structure). import-linter enforces the direction.
+- Divide by feature, never by technical role: flat modules for one feature, then `<feature>/` subpackages that export their public names from `__init__.py`, then `core/` and `adapters/` inside a feature that grows, following any architecture standards the user has, as in [project-setup.md](references/project-setup.md#package-structure). import-linter enforces the direction.
 
 **Design**
 

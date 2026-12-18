@@ -9,7 +9,7 @@ Adaptations of the default Node ESM project for other targets and for existing r
 - Node-side files (`vite.config.ts`, `vitest.config.ts`, scripts) get a separate Node tsconfig with `types: ["node"]`; never copy Bundler resolution into unbundled Node output.
 - Add the framework's ESLint plugin (React hooks, Vue, Svelte) and an accessibility plugin for its markup; extend `files` to `**/*.tsx` or the framework's extension.
 - Component tests: Vitest with jsdom or happy-dom only where DOM behaviour matters. End to end: Playwright against the built app; jsdom does not replace a real browser.
-- dependency-cruiser layers map to `core/` (state and rules), `adapters/` (API clients, storage), and `ui/` (components).
+- Features stay the top-level folders; inside a feature, `core/` holds state and rules, `adapters/` API clients and storage, and `ui/` its components. The dependency-cruiser rules apply unchanged.
 
 ## Workspaces
 

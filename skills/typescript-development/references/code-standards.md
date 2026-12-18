@@ -32,6 +32,7 @@ Prefer classes for anything with state, collaborators, or a lifecycle. A module 
 
 ### Dependency direction
 
+- Code is divided by feature; a feature's internals are private to it, and other code imports only its `index.ts` (dependency-cruiser).
 - Domain values and use cases depend on ports they own, never on concrete HTTP, database, file-system, or CLI code. Adapters translate external data and errors. Only the composition root wires concrete classes (dependency-cruiser).
 - No circular imports (dependency-cruiser). A folder's `index.ts`, when it has one, is an intentional public surface, not a barrel that drags adapters into the core.
 
@@ -41,13 +42,13 @@ Enforced by ESLint `naming-convention` except file names:
 
 | Element | Convention | Example |
 | --- | --- | --- |
-| Files, folders, package names | kebab-case | `stats-service.ts`, `adapters/` |
+| Files, folders, package names | kebab-case; folders named for features, not roles | `stats-service.ts`, `stats/` |
 | Classes, interfaces, type aliases | PascalCase, no `I` prefix | `StatsService`, `TextSource` |
 | Functions, methods, properties, variables | camelCase | `parseCommandLine`, `retryCount` |
 | Module constants | UPPER_SNAKE_CASE or camelCase | `USAGE`, `defaultTimeoutMs` |
 | `as const` lookup objects | PascalCase, paired with a same-named type | `ExitCode` |
 | Private members | `#name` | `#source` |
-| Tests | `<module>.test.ts` in the mirrored `tests/` path | `tests/core/stats-service.test.ts` |
+| Tests | `<module>.test.ts` in the mirrored `tests/` path | `tests/stats/core/stats-service.test.ts` |
 
 Names describe intent; booleans read as predicates (`isExpired`, `hasErrors`). Units go in the name when a type can't carry them (`timeoutMs`). Honor framework conventions where a framework requires them (PascalCase components, route file names, default exports in config files).
 

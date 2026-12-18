@@ -47,7 +47,7 @@ A single file inside a project's `scripts/` folder, for development or maintenan
 - `src/` and `tests/` layout, `package.json` with `packageManager`, `.node-version`, and `pnpm-lock.yaml` committed.
 - Dev tools as exact-pinned devDependencies; runtime dependencies in `dependencies`.
 - Scripts `check` and `fix` exist; `pnpm check` passes clean.
-- Business logic in classes under `src/core/`; `src/main.ts` wires the application.
+- Business logic in classes inside feature folders (`src/<feature>/`); `src/main.ts` wires the application.
 - Vitest tests in `tests/` with the coverage floor enforced.
 
 Setup and configuration: [project-setup.md](project-setup.md). File skeletons: [templates.md](templates.md).

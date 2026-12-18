@@ -7,16 +7,18 @@ Vitest standards for FullProject. Test design (one behaviour per test, naming, b
 ```text
 tests/
 ├── fixtures/                    # Static data files (sample JSON, CSV, ...)
-├── core/
-│   └── stats-service.test.ts    # Mirrors src/core/stats-service.ts
-├── adapters/
-│   └── file-text-source.test.ts # Real technology: temp dirs, local servers
+├── setup.ts                     # Per-test cleanup (real timers)
+├── stats/
+│   ├── core/
+│   │   └── stats-service.test.ts    # Mirrors src/stats/core/stats-service.ts
+│   └── adapters/
+│       └── file-text-source.test.ts # Real technology: temp dirs, local servers
 └── cli/
     ├── application.test.ts
     └── command-line.test.ts
 ```
 
-Tests import source through relative `.js` paths (`../../src/core/stats-service.js`); `tsconfig.json` type-checks them, the build excludes them.
+Tests import source through relative `.js` paths (`../../../src/stats/core/stats-service.js`); `tsconfig.json` type-checks them, the build excludes them.
 
 ## Rules
 

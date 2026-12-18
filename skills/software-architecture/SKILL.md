@@ -27,18 +27,19 @@ Dependencies point inward. The core knows nothing about frameworks, I/O, deliver
 
 ## Package Layout
 
-Code is grouped either by **technical role** (`controllers/`, `services/`, `repositories/`) or by **feature**, a vertical slice of the product (`billing/`, `search/`). Use both, at different levels:
+Divide code by **feature**: a vertical slice named for a domain capability (`billing/`, `search/`, `stats/`). Never group the top level by technical role (`controllers/`, `services/`, `repositories/`, `models/`); role is a concern inside a feature, not a way to divide the code base.
 
 | Stage | When | Shape |
 | --- | --- | --- |
-| Flat | A few modules | One module per responsibility, named for it (`stats_service`, `file_text_source`), in one package |
-| Layered | Several adapters or about ten modules | One folder per layer: `core/` (domain and application), `adapters/`, delivery (`cli/`, `ui/`, `api/`), and the composition root beside them |
-| Feature | Several unrelated areas | Top-level folders by feature, each keeping its own layer split inside; shared domain code in a `shared/` feature only when two features truly need it |
-| Units | Build time, reuse, or enforcement needs it | Each feature or layer becomes a separate package, module, or crate with declared dependencies |
+| Flat | One feature, a few modules | The package is the feature: one module per responsibility, named for it (`stats_service`, `file_text_source`) |
+| Features | A second capability appears, or about ten modules | One folder per feature, each holding its own modules for every layer it needs. Beside them only the delivery shell (`cli/`, `api/`, `ui/`) that routes to features, the composition root, and `shared/` |
+| Layers inside features | A feature grows several adapters or about ten modules | That feature gets `core/` (domain and application) and `adapters/` subfolders, plus feature-specific delivery when it has its own handlers |
+| Units | Build time, reuse, or enforcement needs it | Each feature becomes a separate package, module, or crate with declared dependencies |
 
 - Move to the next stage when the current one stops fitting, not in advance. Never create empty layers or placeholder folders.
-- Role names map onto the layers: a controller or handler is delivery, a service is an application use case, a repository or gateway is a port in the core with its implementation in an adapter, a model or entity is domain.
-- Features import each other only through a feature's public surface (an index module or package API), never its internals, and never in a cycle.
+- Inside a feature, role names map onto the layers: a controller or handler is delivery, a service is an application use case, a repository or gateway is a port in the feature's core with its implementation in an adapter, a model or entity is domain.
+- Each feature has one public surface (an index module or package API). Other features, the delivery shell, and the composition root import only that surface, never a feature's internals, and never in a cycle.
+- `shared/` holds only code that two or more features genuinely use (error base classes, value types); it imports no feature. Move code there when a second feature needs it, not before.
 - Some ecosystems use "feature" for a UI module (Android `-feature-*`). Say which meaning a project uses.
 
 ## Design Checks
@@ -73,7 +74,7 @@ Code is grouped either by **technical role** (`controllers/`, `services/`, `repo
 
 ## Enforcement
 
-Check the dependency rule in CI with the ecosystem's boundary tool, such as import-linter (Python), dependency-cruiser (TypeScript), ArchUnit or Gradle modules (Java and Kotlin), or crates in a Cargo workspace (Rust). Where no tool exists, add a test that scans imports. The check covers layers, feature-to-feature imports, and cycles, and runs in the project's single check command.
+Check the dependency rule in CI with the ecosystem's boundary tool, such as import-linter (Python), dependency-cruiser (TypeScript), ArchUnit or Gradle modules (Java and Kotlin), or crates in a Cargo workspace (Rust). Where no tool exists, add a test that scans imports. The check covers the layers inside each feature, imports between features (public surface only), `shared/` staying a leaf, and cycles, and runs in the project's single check command.
 
 ## Documentation
 

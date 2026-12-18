@@ -1,6 +1,6 @@
 # typescript-development
 
-TypeScript standards for snippets, scripts, libraries, Node.js services, CLIs, and browser apps. It matches `python-development` in depth: one predefined toolset, a concrete `src/` layout that grows into `core/`, `adapters/`, and `cli/`, strict lint and type rules enforced by configuration, and one reproducible check task.
+TypeScript standards for snippets, scripts, libraries, Node.js services, CLIs, and browser apps. It matches `python-development` in depth: one predefined toolset, a concrete `src/` layout divided by feature, with layers inside each feature, strict lint and type rules enforced by configuration, and one reproducible check task.
 
 ## Use
 
