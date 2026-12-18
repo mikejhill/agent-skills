@@ -1,0 +1,42 @@
+# Copy to the repository root as .pre-commit-config.yaml. CI runs: pre-commit run --all-files
+# Needs terraform (or tofu), tflint, trivy, checkov, and terraform-docs on PATH.
+repos:
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.109.6
+    hooks:
+      - id: terraform_fmt
+      - id: terraform_validate
+        args:
+          - --hook-config=--retry-once-with-cleanup=true
+      - id: terraform_tflint
+        args:
+          - --args=--config=__GIT_WORKING_DIR__/.tflint.hcl
+          - --args=--minimum-failure-severity=notice
+      - id: terraform_docs
+        args:
+          - --args=--config=__GIT_WORKING_DIR__/.terraform-docs.yml
+      - id: terraform_trivy
+        args:
+          - --args=--severity=LOW,MEDIUM,HIGH,CRITICAL
+          - --args=--skip-dirs=**/.terraform
+      - id: terraform_checkov
+        args:
+          - --args=--quiet
+          - --args=--compact
+  - repo: local
+    hooks:
+      - id: check-terraform
+        name: check-terraform (custom rules)
+        # Copied from the skill into the repository; list every shared module with --shared.
+        entry: python3 tools/check_terraform.py --recursive --shared modules/example .
+        language: system
+        pass_filenames: false
+        files: \.(tf|tofu)$
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: mixed-line-ending
+        args: [--fix=lf]
