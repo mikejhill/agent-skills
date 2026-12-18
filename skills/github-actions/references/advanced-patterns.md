@@ -80,18 +80,20 @@ on:
 
 jobs:
   ci:
-    uses: my-org/.github/.github/workflows/reusable-ci.yml@main
+    uses: my-org/.github/.github/workflows/reusable-ci.yml@<40-hex SHA> # v1.2.0
     with:
       node-version: "22"
-    secrets: inherit
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
 
 ### Guidelines
 
 - Store reusable workflows in an organization `.github` repository
   for maximum sharing.
-- Pin to a branch or tag, not `@main` in production, to avoid
-  unexpected changes.
+- Pin a reusable workflow to the full commit SHA of a release, with
+  the version as a comment, like an action. The repository's SHA
+  pinning setting does not enforce this for reusable workflows.
 - Use `secrets: inherit` only when the caller trusts the reusable
   workflow completely. Prefer explicit secret passing otherwise.
 - Reusable workflows count toward the 20-workflow nesting limit and

@@ -51,10 +51,11 @@ why something failed without rerunning it.
 Also add `.github/dependabot.yml` for `gradle` and `github-actions`, with grouped weekly updates. List
 `directories: ["/", "/.github/actions/*"]` so actions used inside composite actions get updated too.
 
-Pin actions to their current major version, and check what the latest major is before writing the
-workflow; don't copy versions from memory. Releases move quickly: in late 2026 these were
-`checkout@v7`, `setup-java@v6`, `setup-gradle@v6`, `upload-artifact@v7`, `download-artifact@v8`
-and `cache@v6`.
+Pin each action to the full commit SHA of its latest release, with the version as a comment
+(`actions/setup-java@<40-hex SHA> # v6.3.0`), following any skills defining GitHub Actions
+standards. Check the latest release before writing the workflow; don't copy versions from memory.
+Releases move quickly: in late 2026 the current majors were `checkout` v7, `setup-java` v6,
+`setup-gradle` v6, `upload-artifact` v7, `download-artifact` v8 and `cache` v6.
 
 ## 3. Caching
 

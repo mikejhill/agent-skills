@@ -55,16 +55,23 @@ with minimum necessary scopes.
 
 ## Action Pinning
 
-Pin to major version tags for readability, or full commit SHAs for
-maximum security in release workflows:
+Pin every action to a full commit SHA, with the release it came from as
+a comment, in every workflow and composite action:
 
 ```yaml
-uses: actions/checkout@v7                                              # Major tag
-uses: actions/checkout@<full-commit-sha>                               # SHA pin
+uses: actions/checkout@<40-hex SHA> # v7.0.1
 ```
 
-When SHA-pinning, look up the full commit hash for the tag on the
-action's releases page. Dependabot automatically updates SHA pins.
+A tag or branch can be moved to new code; a commit cannot. Look up the
+commit with `git ls-remote` (see [Action Version Currency](#action-version-currency)).
+Dependabot updates the SHA and the comment together.
+
+Also turn on the repository setting that requires full-length commit SHA
+pins (*Settings → Actions → General*). GitHub then rejects a tag or
+branch ref at job setup, including one inside a third-party composite
+action or a called reusable workflow, but not a local `./` action, a
+`docker://` image, or the reusable workflow reference itself. A
+workflow lockfile also satisfies it; these skills still pin literal SHAs.
 
 Configure Dependabot to keep action versions current. See
 [Release Automation Reference](release-automation.md) for
@@ -97,8 +104,8 @@ incompatibilities. Bump the action version instead.
 
 ### Verifying currency
 
-Before committing a workflow, verify each `uses:` reference is on the
-latest major version:
+Before committing a workflow, verify each `uses:` reference pins the
+latest release:
 
 ```bash
 # Latest release of an action
@@ -113,17 +120,15 @@ runtime such as `docker` / `composite`) at the pinned tag. If a
 dependency still ships `using: node20` at its latest tag, raise an
 upstream issue and consider alternatives; do not mask the warning.
 
-Pin every action to a full commit SHA with its release as a comment
-(`owner/action@<40-hex SHA> # vX.Y.Z`). Resolve the SHA from the
-release tag, and confirm the tag exists first:
+Resolve the pinned commit from the release tag, and confirm the tag
+exists first (take the `^{}` commit when the tag is annotated):
 
 ```bash
 git ls-remote --tags https://github.com/{owner}/{repo} 'vX.Y.Z' 'vX.Y.Z^{}'
 ```
 
-Require SHA pinning in the repository settings so GitHub enforces it.
-The setting also fails a tag used inside a composite action, so check
-a composite action's own `uses:` lines before adopting it.
+Before adopting a composite action, check that its own `uses:` lines
+are SHA-pinned: the repository setting rejects a tag there too.
 
 ### Keeping currency
 
