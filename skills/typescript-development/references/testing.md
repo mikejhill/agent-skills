@@ -30,7 +30,7 @@ Tests import source through relative `.js` paths (`../../src/core/stats-service.
 - Give `expect` a message naming what is checked: `expect(code, "exit code").toBe(ExitCode.usage)`.
 - Await every async assertion; a missing `await` passes silently (`vitest/valid-expect`).
 - Test through public APIs; never reach into `#private` members.
-- Fake ports with small in-memory classes implementing the port interface, injected through the constructor. Use `vi.fn()` or `vi.spyOn` only for process boundaries without a port; `restoreMocks`, `unstubEnvs`, and `unstubGlobals` reset them after each test.
+- Fake ports with small in-memory classes implementing the port interface, injected through the constructor. Use `vi.fn()` or `vi.spyOn` only for process boundaries without a port; `restoreMocks`, `unstubEnvs`, and `unstubGlobals` reset them after each test, and `tests/setup.ts` restores real timers.
 - Deterministic: no real network, no sleeps, no wall-clock or order dependence. Inject a clock or use `vi.useFakeTimers()`; tests run shuffled.
 - File-system tests use `mkdtemp(join(tmpdir(), ...))` and remove the directory in `afterEach`.
 - No `.only` or `.skip` in committed code (enforced).

@@ -20,19 +20,25 @@ def load():
 def contract_ok(data):
     """Contracts, together, keep core away from both adapters and cli."""
     linter = data.get("tool", {}).get("importlinter", {})
+    roots = linter.get("root_packages", [linter.get("root_package")])
+    if "log_digest" not in roots:
+        return False
     protected = set()
     for contract in linter.get("contracts", []):
         kind = contract.get("type")
         if kind == "forbidden":
-            if any(re.search(r"\bcore\b", source) for source in contract.get("source_modules", [])):
+            if "log_digest.core" in contract.get("source_modules", []):
                 for target in contract.get("forbidden_modules", []):
-                    protected.update(name for name in ("adapters", "cli") if re.search(rf"\b{name}\b", target))
+                    protected.update(name for name in ("adapters", "cli") if target == f"log_digest.{name}")
         if kind == "layers":
             layers = [str(layer) for layer in contract.get("layers", [])]
-            core = next((i for i, layer in enumerate(layers) if re.search(r"\bcore\b", layer)), None)
+            container = contract.get("containers", [""])
+            prefix = "" if container == ["log_digest"] else "log_digest."
+            names = [[part.strip() for part in re.split(r"[|:]", layer)] for layer in layers]
+            core = next((i for i, parts in enumerate(names) if f"{prefix}core" in parts), None)
             if core is not None:
-                above = " ".join(layers[:core])
-                protected.update(name for name in ("adapters", "cli") if re.search(rf"\b{name}\b", above))
+                above = {part for parts in names[:core] for part in parts}
+                protected.update(name for name in ("adapters", "cli") if f"{prefix}{name}" in above)
     return protected == {"adapters", "cli"}
 
 

@@ -58,7 +58,7 @@ project-name/
 │   ├── core/                   # Domain values, use cases, ports, errors
 │   ├── adapters/               # One technology per adapter, implementing core ports
 │   └── cli/                    # Delivery: argument parsing, application boundary
-├── tests/                      # Mirrors src/: tests/core/stats-service.test.ts
+├── tests/                      # Mirrors src/: tests/core/stats-service.test.ts; setup.ts
 │   └── fixtures/               # Static test data files
 ├── scripts/                    # Dev and maintenance scripts, not shipped
 ├── examples/                   # Runnable usage examples (libraries)
@@ -379,6 +379,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
+    setupFiles: ["tests/setup.ts"],
     restoreMocks: true,
     unstubEnvs: true,
     unstubGlobals: true,
@@ -394,7 +395,7 @@ export default defineConfig({
 });
 ```
 
-`src/main.ts` is excluded from coverage the way Python excludes its `__main__` guard: it only wires objects, and the packed-install check covers it.
+`tests/setup.ts` ([templates](templates.md#testssetupts)) restores real timers after each test, which no Vitest option does. `src/main.ts` is excluded from coverage the way Python excludes its `__main__` guard: it only wires objects, and the packed-install check covers it.
 
 ## .dependency-cruiser.mjs
 
@@ -431,7 +432,10 @@ export default {
       comment: "Adapters never import interfaces or other adapters.",
       severity: "error",
       from: { path: "^src/adapters/([^/]+)" },
-      to: { path: "^src/cli/|^src/adapters/", pathNot: "^src/adapters/$1" },
+      to: {
+        path: "^src/cli/|^src/adapters/",
+        pathNot: "^src/adapters/$1(/|$)",
+      },
     },
     {
       name: "no-dev-deps-in-src",
