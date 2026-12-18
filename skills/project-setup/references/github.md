@@ -155,6 +155,12 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
       gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO" < "<path to .pem>"
       ```
 
+      PowerShell has no `<` redirect; give this form there:
+
+      ```powershell
+      Get-Content -Raw "<path to .pem>" | gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO"
+      ```
+
    4. The agent confirms `gh secret list --env main -R "$OWNER/$REPO"` lists the key, then sets the variable last (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the recorded client ID, never a placeholder.
    5. Switch the release workflow to `RELEASE_IDENTITY: app` in a PR, if it was on the temporary `github-token` fallback. Storing the credentials does not change the identity by itself; from then on, a missing variable or key fails the release run.
 
