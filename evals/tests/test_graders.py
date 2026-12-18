@@ -208,3 +208,79 @@ def test_grader_runtime_error_is_unscored(tmp_path):
     score, res = graders.grade(case, make_run(tmp_path), "with", False, None, False)
     broken = [r for r in res if r.detail.startswith("grader error:")]
     assert broken and broken[0].passed is None and score == 1.0
+
+
+def test_logged_out_copy_never_replaces_the_real_login(tmp_path):
+    import json
+
+    from evalkit import workspace
+
+    real = tmp_path / "real.json"
+    copy = tmp_path / "run" / ".credentials.json"
+    copy.parent.mkdir()
+    login = {"claudeAiOauth": {"accessToken": "a", "refreshToken": "r", "expiresAt": 5}}
+    real.write_text(json.dumps(login))
+    for logged_out in (
+        {"claudeAiOauth": {"accessToken": "", "refreshToken": "", "expiresAt": 0}},
+        {"claudeAiOauth": {"accessToken": "a2", "refreshToken": "r2", "expiresAt": 0}},
+        {},
+    ):
+        workspace.lend_credential(real, copy)
+        copy.write_text(json.dumps(logged_out))
+        workspace.release_credential(copy, real)
+        assert json.loads(real.read_text()) == login, logged_out
+    workspace.lend_credential(real, copy)
+    refreshed = {"claudeAiOauth": {"accessToken": "a2", "refreshToken": "r2", "expiresAt": 9}}
+    copy.write_text(json.dumps(refreshed))
+    workspace.release_credential(copy, real)
+    assert json.loads(real.read_text()) == refreshed
+
+
+def test_codex_logged_out_copy_is_not_saved(tmp_path):
+    import json
+
+    from evalkit import workspace
+
+    real = tmp_path / "auth.json"
+    copy = tmp_path / "run" / "auth.json"
+    copy.parent.mkdir()
+    login = {"OPENAI_API_KEY": None, "tokens": {"access_token": "a", "refresh_token": "r", "id_token": "i"}}
+    real.write_text(json.dumps(login))
+    workspace.lend_credential(real, copy)
+    copy.write_text(json.dumps({"OPENAI_API_KEY": None, "tokens": None}))
+    workspace.release_credential(copy, real)
+    assert json.loads(real.read_text()) == login
+
+
+def test_codex_refresh_with_unset_api_key_is_saved(tmp_path):
+    import json
+
+    from evalkit import workspace
+
+    real = tmp_path / "auth.json"
+    copy = tmp_path / "run" / "auth.json"
+    copy.parent.mkdir()
+    real.write_text(json.dumps({"OPENAI_API_KEY": None, "tokens": {"access_token": "a", "refresh_token": "r"}}))
+    workspace.lend_credential(real, copy)
+    refreshed = {"OPENAI_API_KEY": None, "tokens": {"access_token": "a2", "refresh_token": "r2"}}
+    copy.write_text(json.dumps(refreshed))
+    workspace.release_credential(copy, real)
+    assert json.loads(real.read_text()) == refreshed
+
+
+def test_unrelated_zero_expiry_does_not_block_a_refresh(tmp_path):
+    import json
+
+    from evalkit import workspace
+
+    real = tmp_path / "real.json"
+    copy = tmp_path / "run" / ".credentials.json"
+    copy.parent.mkdir()
+    mcp = {"server": {"accessToken": "", "expiresAt": 0}}
+    real.write_text(json.dumps({"claudeAiOauth": {"accessToken": "a", "refreshToken": "r", "expiresAt": 5},
+                                "mcpOAuth": mcp}))
+    workspace.lend_credential(real, copy)
+    refreshed = {"claudeAiOauth": {"accessToken": "a2", "refreshToken": "r2", "expiresAt": 9}, "mcpOAuth": mcp}
+    copy.write_text(json.dumps(refreshed))
+    workspace.release_credential(copy, real)
+    assert json.loads(real.read_text()) == refreshed

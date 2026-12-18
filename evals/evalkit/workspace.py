@@ -119,6 +119,45 @@ def _complete_json(data: bytes) -> bool:
         return False
 
 
+def _credentials(data: bytes) -> dict | None:
+    """Map each field of the active login to whether it holds a value; None if not JSON.
+
+    Only the CLI's own login is checked: Claude's `claudeAiOauth`, Codex's `tokens` and
+    `OPENAI_API_KEY`. Other entries (such as MCP OAuth tokens) do not decide whether a refresh
+    is saved. A logged-out CLI rewrites its login with empty tokens (Claude also with
+    expiresAt 0). That is valid JSON, so it is rejected here rather than saved over the
+    user's real login.
+    """
+    try:
+        doc = json.loads(data.decode("utf-8"))
+    except ValueError:
+        return None
+    if not isinstance(doc, dict):
+        return {}
+    found: dict = {}
+    claude = doc.get("claudeAiOauth")
+    if "claudeAiOauth" in doc:
+        claude = claude if isinstance(claude, dict) else {}
+        for key in ("accessToken", "refreshToken", "expiresAt"):
+            found[f"claudeAiOauth/{key}"] = bool(claude.get(key))
+    tokens = doc.get("tokens")
+    if "tokens" in doc:
+        tokens = tokens if isinstance(tokens, dict) else {}
+        for key in ("access_token", "refresh_token"):
+            found[f"tokens/{key}"] = bool(tokens.get(key))
+    if "OPENAI_API_KEY" in doc:
+        found["OPENAI_API_KEY"] = bool(doc.get("OPENAI_API_KEY"))
+    return found
+
+
+def _usable_refresh(now: bytes, then: bytes) -> bool:
+    """A finished write that keeps every credential the lent login had filled in."""
+    new, old = _credentials(now), _credentials(then) or {}
+    if new is None:
+        return False
+    return all(new.get(key) for key, had in old.items() if had)
+
+
 def _sync_copy(copy: Path, real: Path) -> None:
     """Save a refresh made in `copy` to the real login. Hold _CRED_LOCK.
 
@@ -131,7 +170,7 @@ def _sync_copy(copy: Path, real: Path) -> None:
     if not (copy.is_file() and original.is_file()):
         return
     now, then = copy.read_bytes(), original.read_bytes()
-    if now == then or not now.strip() or not _complete_json(now):
+    if now == then or not now.strip() or not _complete_json(now) or not _usable_refresh(now, then):
         return
     if not (real.is_file() and real.read_bytes() == then):
         return

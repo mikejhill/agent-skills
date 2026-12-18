@@ -34,7 +34,7 @@ Default to **FullProject** when ambiguous. Pick the target too: Library, CLI or 
 - `tsc` with the strict compiler options in [project-setup.md](references/project-setup.md) for type checking and Node builds; Vite for browser bundles.
 - ESLint flat config with typescript-eslint `strictTypeChecked` + `stylisticTypeChecked`, plus eslint-plugin-jsdoc and @vitest/eslint-plugin; `--max-warnings 0`. Prettier owns formatting.
 - Vitest with v8 coverage for tests; dependency-cruiser for the architecture rules; tsx only to run TypeScript in development.
-- package.json scripts are the task runner: `pnpm check` (never mutates) and `pnpm fix` must exist, and `pnpm check` must pass before delivery.
+- package.json scripts are the task runner: `pnpm check` (never mutates) and `pnpm fix` must exist, and `pnpm check` must pass before delivery. `check` runs every gate: `tsc`, ESLint, `prettier --check`, `depcruise` with error-severity rules, `vitest run --coverage` with `coverage.thresholds` of at least 90 for lines, branches, functions, and statements in `vitest.config.ts`, and the target's build.
 - Tool config lives in one conventional file per tool (`tsconfig.json`, `eslint.config.mjs`, `vitest.config.ts`, `.dependency-cruiser.mjs`); no legacy or duplicate configs.
 
 **Layout**
