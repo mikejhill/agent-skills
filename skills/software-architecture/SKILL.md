@@ -22,9 +22,25 @@ Dependencies point inward. The core knows nothing about frameworks, I/O, deliver
 | Composition root | The only place that constructs concrete classes and wires them | Everything |
 
 - Size the structure to the project. A small tool may be one core module, one adapter module, and one entry point. Never create empty layers or placeholder folders.
-- Group by feature once a layer holds several unrelated areas; keep the layer split inside each feature.
 - Adapters never import each other or an interface. Interfaces never import adapters; the composition root passes them in.
 - The domain and application layers never read the clock, environment, file system, or randomness directly. Inject them through ports.
+
+## Package Layout
+
+Divide code by **feature**: a vertical slice named for a domain capability (`billing/`, `search/`, `stats/`). Never group the top level by technical role (`controllers/`, `services/`, `repositories/`, `models/`); role is a concern inside a feature, not a way to divide the code base.
+
+| Stage | When | Shape |
+| --- | --- | --- |
+| Flat | One feature, a few modules | The package is the feature: one module per responsibility, named for it (`stats_service`, `file_text_source`) |
+| Features | A second capability appears, or about ten modules | One folder per feature, each holding its own modules for every layer it needs. Beside them only the delivery shell (`cli/`, `api/`, `ui/`) that routes to features, the composition root, and `shared/` |
+| Layers inside features | A feature grows several adapters or about ten modules | That feature gets `core/` (domain and application) and `adapters/` subfolders, plus feature-specific delivery when it has its own handlers |
+| Units | Build time, reuse, or enforcement needs it | Each feature becomes a separate package, module, or crate with declared dependencies |
+
+- Move to the next stage when the current one stops fitting, not in advance. Never create empty layers or placeholder folders.
+- Inside a feature, role names map onto the layers: a controller or handler is delivery, a service is an application use case, a repository or gateway is a port in the feature's core with its implementation in an adapter, a model or entity is domain.
+- Each feature has one public surface (an index module or package API). Other features, the delivery shell, and the composition root import only that surface, never a feature's internals, and never in a cycle.
+- `shared/` holds only code that two or more features genuinely use (error base classes, value types); it imports no feature. Move code there when a second feature needs it, not before.
+- Some ecosystems use "feature" for a UI module (Android `-feature-*`). Say which meaning a project uses.
 
 ## Design Checks
 
@@ -58,7 +74,7 @@ Dependencies point inward. The core knows nothing about frameworks, I/O, deliver
 
 ## Enforcement
 
-Check the dependency rule in CI with the ecosystem's boundary tool, such as import-linter (Python), dependency-cruiser or ESLint boundaries (TypeScript), ArchUnit or Gradle modules (Java and Kotlin), or crates in a Cargo workspace (Rust). Where no tool exists, add a test that scans imports.
+Check the dependency rule in CI with the ecosystem's boundary tool, such as import-linter (Python), dependency-cruiser (TypeScript), ArchUnit or Gradle modules (Java and Kotlin), or crates in a Cargo workspace (Rust). Where no tool exists, add a test that scans imports. The check covers the layers inside each feature, imports between features (public surface only), `shared/` staying a leaf, and cycles, and runs in the project's single check command.
 
 ## Documentation
 
@@ -66,4 +82,4 @@ Record the layer or package table (package, responsibility) and the key decision
 
 ## References
 
-- [language-mapping.md](references/language-mapping.md): read when mapping these layers onto a specific language's packages, modules, or build units.
+- [language-mapping.md](references/language-mapping.md): read when mapping these layers or layout stages onto a specific language's packages, modules, or build units.

@@ -33,7 +33,7 @@ Inspect two or three recent sibling projects first when the user has them, and c
 | Host | Default branch protected by PR-only rules, required CI and security checks (not strict), linear history, auto-merge allowed; Actions may open PRs; release identity chosen by owner (release App installed, or a repository-scoped PAT) with its secret in a `main` environment limited to the default branch; private vulnerability reporting, secret scanning, and push protection on; no catch-all `CODEOWNERS` entry in a repository with one maintainer |
 | Automation | CI with one aggregate required check and path-aware jobs, PR-title check, CodeQL, mutation testing (advisory on PR diffs, scheduled full runs that open issues for agents and ratchet the floor), Dependabot with grouping, a 7-day cooldown, and auto-merge for action and semver patch/minor updates, release-PR-based releases with provenance |
 | Notifications | Bot activity does not email the owner: workflow-filed issues are labeled, not assigned or @mentioned; bot and release PRs merge by auto-merge or the release App |
-| Quality | Formatter, strict linter and type checker, coverage floor, diff coverage on PRs, every suite documented with its command |
+| Quality | Formatter, strict linter and type checker, architecture boundary check, documentation rule, one non-mutating `check` command ([quality-gates.md](references/quality-gates.md)); test gates such as the coverage floor and diff coverage follow any standards the user has for designing tests; every suite documented with its command |
 
 Skip rows that do not apply, and say which were skipped and why.
 
@@ -73,4 +73,5 @@ Use principles → conventions → profiles. This skill supplies principles; pro
 
 ## References
 
+- [quality-gates.md](references/quality-gates.md): read when choosing or configuring a project's formatter, linter, type checker, boundary check, or `check` and `fix` commands, in any language.
 - [github.md](references/github.md): read when designing or applying rulesets, required checks, CodeQL gates, release identity, bot PR permissions, Dependabot auto-merge prerequisites, or notification noise from automation on GitHub.

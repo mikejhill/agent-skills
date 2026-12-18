@@ -1,13 +1,13 @@
 # Project Setup
 
-How to create and configure a FullProject: uv, repository layout, `pyproject.toml`, ruff, strict ty, poe tasks, and verification.
+How to create and configure a FullProject: uv, repository layout, package structure, `pyproject.toml`, ruff, strict ty, import-linter, poe tasks, and verification.
 
 ## Bootstrap
 
 ```bash
 uv init --package --build-backend uv --python 3.12 <project-name>
 cd <project-name>
-uv add --dev ruff ty pytest pytest-cov poethepoet
+uv add --dev ruff ty pytest pytest-cov pytest-randomly poethepoet import-linter
 uv add <runtime-dependency>          # Runtime dependencies, as needed
 ```
 
@@ -15,7 +15,7 @@ Then:
 
 1. Replace the generated `src/<package>/__init__.py` (it contains a `main()` function) with the template in [templates.md](templates.md).
 2. Point `[project.scripts]` at the class entry point: `<project-name> = "<package>.__main__:Application.main"`.
-3. Add the `[tool.ruff]`, `[tool.ty]`, `[tool.pytest]`, `[tool.coverage]`, and `[tool.poe]` sections below.
+3. Add the `[tool.ruff]`, `[tool.ty]`, `[tool.pytest]`, `[tool.coverage]`, `[tool.importlinter]`, and `[tool.poe]` sections below.
 4. Create the remaining directories from the layout as they become needed — don't add empty ones.
 5. Run `uv sync`, then `uv run poe fix` and `uv run poe check`.
 
@@ -30,9 +30,7 @@ project-name/
 ├── .python-version             # Python version pin read by uv (e.g. 3.12)
 ├── pyproject.toml              # Metadata, dependencies, and ALL tool config
 ├── uv.lock                     # Always committed
-├── README.md                   # Conventional root docs stay at the root:
-├── LICENSE                     #   README, LICENSE, CHANGELOG, CONTRIBUTING,
-├── CHANGELOG.md                #   SECURITY, CODE_OF_CONDUCT, AGENTS.md / CLAUDE.md
+├── README.md                   # Root files and docs/ follow the repository's baseline
 ├── .env.example                # Documented env vars; real .env is gitignored
 ├── src/
 │   └── package_name/           # Importable package — ALL source code lives here
@@ -51,8 +49,7 @@ project-name/
 │   ├── fixtures/               # Static test data files
 │   ├── test_core.py            # Mirrors src/package_name/core.py
 │   └── subpackage/             # Mirrors src/package_name/subpackage/
-├── docs/                       # All other documentation (guides, ADRs, design notes)
-│   └── decisions/
+├── docs/                       # Documentation beyond the root README
 ├── scripts/                    # Dev/ops helper scripts not shipped in the package
 ├── examples/                   # Runnable usage examples (libraries)
 ├── data/                       # Sample or reference data used at runtime or in dev
@@ -70,14 +67,28 @@ project-name/
 | Test data files | `tests/fixtures/` |
 | Helper scripts (release, data refresh, codegen, one-off maintenance) | `scripts/`, as PEP 723 scripts (see [modes.md](modes.md)); expose frequently used ones as poe tasks |
 | Shell or PowerShell helpers | `scripts/` |
-| Documentation other than conventional root files | `docs/` |
-| Architecture decision records | `docs/decisions/` |
-| Conventional root docs (README, LICENSE, CHANGELOG, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, AGENTS.md, CLAUDE.md) | Repo root |
-| CI configuration | `.github/workflows/` |
+| Root files (README, LICENSE, CHANGELOG, CONTRIBUTING, SECURITY, AGENTS.md), `docs/`, CI | Follow any repository-baseline and documentation standards the user has; otherwise conventional root files at the root, everything else in `docs/`, workflows in `.github/workflows/` |
 | Local secrets | `.env` (gitignored); document variables in `.env.example` |
 | Build output, caches, venvs | Never committed (`dist/`, `.venv/`, `.ruff_cache/`, `.pytest_cache/`, `.coverage`) |
 
 Do NOT create `main.py`, `setup.py`, `setup.cfg`, `requirements*.txt`, `Pipfile`, `tox.ini`, `.flake8`, `mypy.ini`, `ruff.toml`, or `pytest.ini`. Everything those files did lives in `pyproject.toml`.
+
+## Package Structure
+
+Divide by feature, never by technical role at the top level; the stages and the dependency rule follow any architecture standards the user has. This is how they look in Python. Size the structure to the code; never create empty packages.
+
+| Stage | Shape |
+| --- | --- |
+| Flat (one feature, a few modules) | Modules in `src/<package>/`, one per responsibility: `models.py`, `exceptions.py`, `config.py`, `core.py`, `cli.py`, `__main__.py` (the [templates](templates.md)) |
+| Features (a second capability, or ~10 modules) | `src/<package>/<feature>/` subpackages whose `__init__.py` exports the feature's public names, plus `cli/` (or `gui/`, `api/`) as the delivery shell, `shared/`, and `__main__.py` as the composition root |
+| Layers inside features (a feature with several adapters or ~10 modules) | That feature gets `core/` (domain values, use cases, `Protocol` ports) and `adapters/` subpackages |
+| Units | A feature becomes a uv workspace member when build time or reuse needs it |
+
+- Never add top-level `controllers/`, `services/`, `repositories/`, or `models/` packages.
+- Inside a feature, dependencies point inward: `core` imports only its own `core`, `shared`, and the standard library (no I/O modules). Adapters implement core `Protocol`s. Only `__main__.py` constructs concrete adapters.
+- Other features, the delivery shell, and `__main__.py` import a feature only through its package (`from package_name.billing import Invoice`), never its submodules. `shared` imports no feature.
+- Modules are named for one responsibility (`stats_service.py`, `file_text_source.py`); no `utils.py`, `helpers.py`, or `common.py`.
+- import-linter checks these rules on every `uv run poe check`; add each new feature to the contracts.
 
 ## pyproject.toml
 
@@ -97,9 +108,11 @@ package-name = "package_name.__main__:Application.main"
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.18",
     "poethepoet>=0.48",
     "pytest>=8.4",
     "pytest-cov>=7.0",
+    "pytest-randomly>=5.1",
     "ruff>=0.16",
     "ty>=0.0.84",
 ]
@@ -208,6 +221,64 @@ Strictness rules:
 - Suppress a single line only with a rule code and reason: `# ty: ignore[rule-name]  # reason`.
 - Combined with ruff `ANN` (incl. `ANN401` banning `Any`) and `PGH` (banning blanket ignores), this is the project's strict typing gate.
 
+### import-linter (architecture boundaries)
+
+Small flat layout (the [templates](templates.md)):
+
+```toml
+[tool.importlinter]
+root_package = "package_name"
+
+[[tool.importlinter.contracts]]
+name = "Domain does not depend on delivery"
+type = "forbidden"
+source_modules = ["package_name.core", "package_name.models", "package_name.exceptions", "package_name.config"]
+forbidden_modules = ["package_name.cli", "package_name.__main__"]
+```
+
+Feature layout with layers inside features (`billing` and `search` shown):
+
+```toml
+[tool.importlinter]
+root_package = "package_name"
+
+[[tool.importlinter.contracts]]
+name = "Each feature's core never imports its adapters"
+type = "layers"
+containers = ["package_name.billing", "package_name.search"]
+layers = ["adapters", "core"]
+
+[[tool.importlinter.contracts]]
+name = "Feature cores never import delivery or the composition root"
+type = "forbidden"
+source_modules = ["package_name.billing.core", "package_name.search.core"]
+forbidden_modules = ["package_name.cli", "package_name.__main__"]
+
+[[tool.importlinter.contracts]]
+name = "Other code reaches billing only through its public surface"
+type = "forbidden"
+source_modules = ["package_name.search", "package_name.cli", "package_name.__main__"]
+forbidden_modules = ["package_name.billing.core", "package_name.billing.adapters"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Other code reaches search only through its public surface"
+type = "forbidden"
+source_modules = ["package_name.billing", "package_name.cli", "package_name.__main__"]
+forbidden_modules = ["package_name.search.core", "package_name.search.adapters"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Shared code imports no feature, delivery, or composition root"
+type = "forbidden"
+source_modules = ["package_name.shared"]
+forbidden_modules = ["package_name.billing", "package_name.search", "package_name.cli", "package_name.__main__"]
+```
+
+`allow_indirect_imports` lets `search` import `package_name.billing` (whose `__init__.py` imports billing's internals) while still rejecting a direct import of `package_name.billing.core`. Add one public-surface contract per feature, and add each new feature to the `shared` contract.
+
+Every module a contract names must exist. Never delete a broken contract to pass; fix the import or move the code.
+
 ### pytest and coverage
 
 ```toml
@@ -236,9 +307,10 @@ format-check = { cmd = "ruff format --check .", help = "Check formatting" }
 lint = { cmd = "ruff check .", help = "Lint code" }
 lint-fix = { cmd = "ruff check . --fix", help = "Lint and auto-fix" }
 typecheck = { cmd = "ty check", help = "Type check (strict)" }
+boundaries = { cmd = "lint-imports", help = "Check architecture contracts" }
 test = { cmd = "pytest --cov", help = "Run tests with coverage" }
 fix = { sequence = ["format", "lint-fix"], help = "Auto-fix formatting and lint" }
-check = { sequence = ["format-check", "lint", "typecheck", "test"], help = "Run every quality gate" }
+check = { sequence = ["format-check", "lint", "typecheck", "boundaries", "test"], help = "Run every quality gate" }
 ```
 
 Rules:
@@ -248,6 +320,19 @@ Rules:
 - Tasks that call a helper script point at `scripts/`: `refresh-data = { cmd = "uv run scripts/refresh_data.py", help = "..." }`.
 - CI runs `uv sync --locked` then `uv run poe check`.
 
+## Tools by Suite
+
+| Need | Tool |
+| --- | --- |
+| Unit and integration tests, coverage, random order | pytest, pytest-cov, pytest-randomly |
+| Property-based tests | Hypothesis |
+| Browser end-to-end tests | Playwright for Python |
+| Mutation testing | mutmut (`[tool.mutmut]` in `pyproject.toml`), on a schedule and as an advisory PR diff run, never in `poe check` |
+| Architecture boundaries | import-linter |
+| Dependency audit | pip-audit |
+
+Add a tool only when its suite applies to the project; add it with `uv add --dev`.
+
 ## Verification
 
 After generating or changing code:
@@ -255,10 +340,10 @@ After generating or changing code:
 ```bash
 uv sync
 uv run poe fix     # Format and auto-fix lint
-uv run poe check   # format-check, lint, strict ty, tests + coverage: must all pass
+uv run poe check   # format-check, lint, strict ty, boundaries, tests + coverage: must all pass
 ```
 
-Fix findings in the code. Never loosen `[tool.ruff]`, `[tool.ty]`, or coverage settings to get a green run.
+Fix findings in the code. Never loosen `[tool.ruff]`, `[tool.ty]`, `[tool.importlinter]`, or coverage settings to get a green run.
 
 ## .gitignore
 
@@ -274,4 +359,5 @@ build/
 .coverage
 htmlcov/
 .env
+mutants/
 ```

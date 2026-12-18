@@ -1,6 +1,6 @@
 # Testing
 
-pytest standards for FullProject (and for Scripts that grow tests — at which point promote them to a FullProject).
+pytest standards for FullProject (and for Scripts that grow tests — at which point promote them to a FullProject). Test design (one behaviour per test, naming, boundaries, test data, anti-patterns) follows any standards the user has for designing tests; this file covers how to apply them with pytest. Where none exist, the rules below stand alone.
 
 ## Layout
 
@@ -30,7 +30,7 @@ No `tests/__init__.py`: pytest runs with `--import-mode=importlib` (see [project
 - Use `tmp_path` for filesystem work, `monkeypatch` for env vars and attributes, `capsys` for stdout, `caplog` for logs.
 - Test through public APIs; don't test private methods directly.
 - Mock only at process boundaries (network, clock, subprocess). Prefer injecting a fake collaborator via the constructor over `unittest.mock.patch`.
-- Tests must be deterministic: no real network, no sleeps, no reliance on wall-clock time or test order.
+- Tests must be deterministic: no real network, no sleeps, no reliance on wall-clock time or test order. pytest-randomly shuffles the order and reseeds `random` on every run; rerun a failure with `--randomly-seed=<seed>` (or `--randomly-seed=last`).
 - Coverage ≥ 90% with branch coverage (`uv run poe test`); a drop below fails the run.
 - Register custom markers in `[tool.pytest.ini_options] markers`; `--strict-markers` rejects unregistered ones.
 
@@ -91,5 +91,17 @@ class TestProcessor:
 
         assert len(result) == count
 ```
+
+## Beyond Unit Tests
+
+| Suite | How |
+| --- | --- |
+| Adapters against real technology | `tmp_path`, local servers, or containers; separate directory (`tests/integration/`) and a registered marker |
+| Property-based | Hypothesis `@given(...)` on a test method |
+| Browser end to end | Playwright for Python, in `tests/e2e/` |
+| Installed package | Build with `uv build`, install the wheel in a fresh environment (`uv run --isolated --no-project --with dist/<wheel> <command>`, so the source project is not installed), and run the entry point |
+| Mutation | mutmut on a schedule and as an advisory PR diff run, never in `poe check` ([project-setup.md](project-setup.md#tools-by-suite)) |
+
+Keep slower suites runnable on their own, by directory and marker.
 
 Complete test files: [templates.md](templates.md).
