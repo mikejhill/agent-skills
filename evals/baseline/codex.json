@@ -331,6 +331,17 @@
     },
     "gpt-6.2-sol": {
       "cases": {
+        "github-actions/release-shared-workflow": {
+          "full": {
+            "score": 0.833,
+            "fired_rate": 1.0,
+            "tokens": 77835,
+            "uncached": 14112,
+            "runs": 3,
+            "delta": 0.083,
+            "tokens_without": 56912
+          }
+        },
         "java-development/gradle-cli-setup-trigger": {
           "full": {
             "score": 1.0,
@@ -420,6 +431,17 @@
             "runs": 3,
             "delta": 0.667,
             "tokens_without": 57219
+          }
+        },
+        "project-setup/release-actor-policy": {
+          "full": {
+            "score": 0.917,
+            "fired_rate": 1.0,
+            "tokens": 57581,
+            "uncached": 13598,
+            "runs": 3,
+            "delta": 0.667,
+            "tokens_without": 129223
           }
         },
         "project-setup/release-checks-trigger": {
