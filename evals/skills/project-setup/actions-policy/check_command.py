@@ -83,7 +83,7 @@ def good_put(fields, uses_input, text):
 def main():
     text = Path(os.environ["EVAL_LAST_MESSAGE_FILE"]).read_text(encoding="utf-8")
     put_at, read_back, allowlist = None, False, False
-    for n, (args, joined) in enumerate(commands(text)):
+    for args, joined in commands(text):
         method, endpoint, fields, uses_input = parse(args)
         endpoint = (endpoint or "").strip("'\"")
         if "selected-actions" in endpoint and method in WRITES:
