@@ -21,7 +21,7 @@ python evals/run.py --skill git-history --harness claude --tier full --update-ba
 | `--tier smoke` / `full` | Smoke: 1 run, with-arm, no LLM judge. Full: the case's `runs` (default 3) per arm, judge on; outcome cases also run the without-skill arm (see [Scores, tokens, and baselines](#scores-tokens-and-baselines)) |
 | `--runs N` | Override runs per arm |
 | `--threshold` | Minimum with-skill case score (default 0.8) |
-| `--claude-model`, `--codex-model`, `--*-judge-model` | Pin models (defaults: Claude `sonnet`, Codex the CLI's configured default) |
+| `--claude-model`, `--codex-model`, `--*-judge-model` | Pin models (defaults: Claude `sonnet`; Codex `gpt-6.2-sol`, the latest Sol, or `EVALS_CODEX_MODEL`; the Codex judge defaults to the Codex agent model) |
 | `--jobs N` | Parallel runs per harness (default 3). Claude and Codex also run at the same time, so the default runs up to 6 agents at once. Use `--jobs 1` if a plan's rate limit errors runs |
 | `--update-baseline` | Write results to `evals/baseline/<harness>.json` for cases that completed in every arm, passed the threshold, and held or improved on their current baseline (score, fired rate, and tokens within +20%). A run whose results report more than one model writes nothing |
 | `--accept` | With `--update-baseline`, also write results below the threshold or the current baseline (the owner accepts a known weakness) |
