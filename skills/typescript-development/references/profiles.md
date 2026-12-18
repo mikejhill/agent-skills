@@ -21,7 +21,8 @@ Adaptations of the default Node ESM project for other targets and for existing r
 
 ## CommonJS or Dual Packages
 
-- Keep an existing CommonJS package CommonJS unless a migration is agreed. Use `module: "NodeNext"` with `"type": "commonjs"` (or `.cts`) so `tsc` emits `require` correctly.
+- Keep an existing CommonJS package CommonJS unless a migration is agreed. Use `module: "NodeNext"` with `"type": "commonjs"` (or `.cts`), and set `verbatimModuleSyntax: false`: with it on, `tsc` rejects `import`/`export` in CommonJS files instead of rewriting them to `require`, and the `import x = require()` form it wants is not erasable syntax. Keep `consistent-type-imports` in ESLint so type imports stay explicit.
+- CommonJS output has no `import.meta` and no top-level `await`: resolve package files from `__dirname`, and keep scripts that need top-level `await` as `.mts` files.
 - Dual support needs separate ESM and CommonJS outputs, `exports` conditions (`import`, `require`, each with its own `types`), and tests of both `import` and `require` from a packed install. A single ESM build is not dual support.
 - Adding `exports` to an existing package, or removing a deep import path, is a breaking change.
 

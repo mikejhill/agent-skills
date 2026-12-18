@@ -32,8 +32,11 @@ def lint_ok():
 
 
 def tests_ok():
+    """Vitest has coverage thresholds, and coverage is on when check runs the tests."""
     text = read("vitest.config.ts", "vitest.config.mts", "vitest.config.js", "vitest.config.mjs")
-    return "coverage" in text and "thresholds" in text
+    configured = "coverage" in text and "thresholds" in text
+    always_on = re.search(r"enabled\s*:\s*true", text) is not None
+    return configured and (always_on or "--coverage" in expand(load_scripts(), "check"))
 
 
 def load_scripts():

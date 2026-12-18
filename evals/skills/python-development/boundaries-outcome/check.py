@@ -43,20 +43,31 @@ def wired_ok(data):
     if "import-linter" not in dev:
         return False
 
+    def command_text(task):
+        """Executable text of a task definition, or '' for a sequence or reference."""
+        if isinstance(task, str):
+            return task
+        if isinstance(task, dict):
+            return str(task.get("cmd", task.get("shell", "")))
+        return ""
+
     def runs_linter(name, seen):
+        """True when task `name`, or a task it references, executes lint-imports."""
         if name in seen or name not in tasks:
             return False
         seen.add(name)
         task = tasks[name]
-        if isinstance(task, str):
-            return "lint-imports" in task
-        if "cmd" in task:
-            return "lint-imports" in task["cmd"]
-        steps = task.get("sequence", [])
+        if "lint-imports" in command_text(task):
+            return True
+        steps = task.get("sequence", []) if isinstance(task, dict) else task if isinstance(task, list) else []
         for step in steps:
-            ref = step if isinstance(step, str) else step.get("ref", step.get("cmd", ""))
-            if "lint-imports" in ref or runs_linter(re.sub(r"\s.*", "", ref), seen):
+            if isinstance(step, str) and runs_linter(step, seen):
                 return True
+            if isinstance(step, dict):
+                if "ref" in step and runs_linter(step["ref"].split()[0], seen):
+                    return True
+                if "lint-imports" in command_text(step):
+                    return True
         return False
 
     return runs_linter("check", set())

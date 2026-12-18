@@ -105,6 +105,7 @@ package-name = "package_name.__main__:Application.main"
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.18",
     "poethepoet>=0.48",
     "pytest>=8.4",
     "pytest-cov>=7.0",
