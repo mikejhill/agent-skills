@@ -4,11 +4,12 @@ The configuration below is a working Gradle project: it was built with `./gradle
 
 ## Bootstrap
 
-1. Install the current JDK LTS (or let the toolchain resolver download it) and any Gradle 9 to bootstrap the wrapper once: `gradle wrapper --gradle-version <latest> --distribution-type bin`. From then on use only `./gradlew`.
-2. Write `settings.gradle.kts`, `gradle/libs.versions.toml`, `gradle.properties`, `build.gradle.kts`, `config/checkstyle/checkstyle.xml`, `.editorconfig`, `.gitattributes`, and `.gitignore` from this page.
-3. Add sources and tests from [templates.md](templates.md).
-4. Record the resolved versions: `./gradlew dependencies --write-locks`, and commit `gradle.lockfile` and `settings-gradle.lockfile`.
-5. `./gradlew fix`, then `./gradlew check`.
+1. Write `settings.gradle.kts` from this page and an empty `build.gradle.kts`: Gradle refuses to run any task, `wrapper` included, in a directory with no build.
+2. Install the current JDK LTS (or let the toolchain resolver download it) and any Gradle 9 to bootstrap the wrapper once: `gradle wrapper --gradle-version <latest> --distribution-type bin`. From then on use only `./gradlew`.
+3. Write `gradle/libs.versions.toml`, `gradle.properties`, `build.gradle.kts`, `config/checkstyle/checkstyle.xml`, `.editorconfig`, `.gitattributes`, and `.gitignore` from this page.
+4. Add sources and tests from [templates.md](templates.md).
+5. Record the resolved versions: `./gradlew dependencies --write-locks`, and commit `gradle.lockfile` and `settings-gradle.lockfile`.
+6. `./gradlew fix`, then `./gradlew check`.
 
 ## Toolset
 
@@ -271,6 +272,7 @@ tasks.jacocoTestReport {
 }
 
 tasks.jacocoTestCoverageVerification {
+    dependsOn(tasks.test)
     classDirectories.setFrom(tasks.jacocoTestReport.map { it.classDirectories })
     violationRules {
         rule {

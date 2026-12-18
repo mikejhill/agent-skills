@@ -63,13 +63,21 @@ def docs_ok():
     config = "\n".join(p.read_text(encoding="utf-8") for p in Path(".").glob("**/checkstyle*.xml"))
     rules = all(rule in config for rule in ("MissingJavadocMethod", "MissingJavadocType", "CyclomaticComplexity"))
     strict = re.search(r"maxWarnings\s*=\s*0|severity\"\s+value=\"error\"", build_text() + config) is not None
-    return rules and strict
+    return rules and strict and checkstyle_applied(build_text())
+
+
+def checkstyle_applied(text):
+    """The Checkstyle plugin is applied in a plugins block or with apply(plugin = ...)."""
+    plugin_blocks = "\n".join(re.findall(r"plugins\s*\{([^}]*)\}", text))
+    in_block = re.search(r"^\s*(?:checkstyle|id\(\s*\"checkstyle\"\s*\))\s*$", plugin_blocks, flags=re.M)
+    applied = re.search(r"apply\(\s*plugin\s*=\s*\"checkstyle\"", text)
+    return in_block is not None or applied is not None
 
 
 def coverage_ok():
     """JaCoCo verifies line and branch coverage of at least 90% as part of check."""
     text = build_text()
-    floors = [float(m) for m in re.findall(r"minimum\s*=\s*\"?(0?\.\d+|1(?:\.0+)?)", text)]
+    floors = [float(m) for m in re.findall(r"minimum\s*=\s*(?:BigDecimal\(\s*)?\"?(0?\.\d+|1(?:\.0+)?)", text)]
     counters = all(re.search(rf"counter\s*=\s*\"{c}\"", text) for c in ("LINE", "BRANCH"))
     wired = re.search(r"check\"?\)?\s*\{[^}]*jacocoTestCoverageVerification", text, flags=re.S) is not None
     return counters and len(floors) >= 2 and min(floors) >= 0.9 and wired
