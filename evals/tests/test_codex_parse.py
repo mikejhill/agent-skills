@@ -209,3 +209,33 @@ def test_one_fire_when_some_reads_lack_output(tmp_path):
     no_output = _cmd("cat .agents/skills/demo-skill/SKILL.md")
     full = _read("cat .agents/skills/demo-skill/SKILL.md", SKILL_MD)
     assert len(_fired(parse_jsonl([no_output, full], tmp_path, "demo-skill", body))) == 1
+
+
+def test_elevated_sandbox_copies_setup_marker(tmp_path):
+    from evalkit.harness_codex import windows_sandbox_setup
+
+    real, home = tmp_path / "real", tmp_path / "home"
+    (real / ".sandbox").mkdir(parents=True)
+    (real / ".sandbox" / "setup_marker.json").write_text("{}")
+    home.mkdir()
+    config = '\n[windows]\nsandbox = "elevated"\n'
+    assert windows_sandbox_setup(real, home, config) == config
+    assert (home / ".sandbox" / "setup_marker.json").read_text() == "{}"
+
+
+def test_elevated_sandbox_without_marker_runs_unelevated(tmp_path):
+    from evalkit.harness_codex import windows_sandbox_setup
+
+    real, home = tmp_path / "real", tmp_path / "home"
+    real.mkdir()
+    home.mkdir()
+    out = windows_sandbox_setup(real, home, "\n[windows]\nsandbox = 'elevated'\n")
+    assert 'sandbox = "unelevated"' in out and "elevated'" not in out
+    assert not (home / ".sandbox").exists()
+
+
+def test_unelevated_sandbox_is_left_alone(tmp_path):
+    from evalkit.harness_codex import windows_sandbox_setup
+
+    config = '\n[windows]\nsandbox = "unelevated"\n'
+    assert windows_sandbox_setup(tmp_path, tmp_path, config) == config
