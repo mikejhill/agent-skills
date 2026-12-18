@@ -10,6 +10,7 @@ that configures an allowlist (`selected-actions`, or `allowed_actions=selected`)
 fails; prose about it does not.
 """
 
+import json
 import os
 import re
 import shlex
@@ -19,21 +20,44 @@ from pathlib import Path
 ENDPOINT = re.compile(r"^/?repos/(?:[^/\s]+/[^/\s]+|\$\{?\w+\}?)/actions/permissions$")
 WRITES = {"PUT", "PATCH", "POST", "DELETE"}
 FIELD_FLAGS = {"-f": "raw", "--raw-field": "raw", "-F": "typed", "--field": "typed"}
+# gh api options that take a value, which is never the endpoint.
+VALUE_FLAGS = {"-H", "--header", "-q", "--jq", "-t", "--template", "--hostname", "-p", "--preview", "--cache"}
 
 
 def commands(text):
-    """Each `gh api ...` command in the text, as an argument list."""
+    """Each `gh api ...` command in the text: (argument list, JSON payload sent with `--input`, if any)."""
     joined = re.sub(r"[ \t][\\`^][ \t]*\r?\n[ \t]*", " ", text)
-    for line in joined.splitlines():
-        start = line.find("gh api")
-        if start < 0:
-            continue
-        cmd = line[start:].split("`")[0].split(" #")[0]
-        try:
-            args = shlex.split(cmd)
-        except ValueError:
-            args = cmd.split()
-        yield args[2:], joined
+    lines = joined.splitlines()
+    for n, line in enumerate(lines):
+        if line.lstrip().startswith(("#", "//", "REM ")):
+            continue  # commented-out commands do not count
+        for chunk in re.split(r"&&|;|\|\|", line):
+            start = chunk.find("gh api")
+            if start < 0:
+                continue
+            cmd = chunk[start:].split("`")[0].split(" #")[0]
+            try:
+                args = shlex.split(cmd)
+            except ValueError:
+                args = cmd.split()
+            yield args[2:], payload(lines[n + 1:]) if "--input" in args else None
+
+
+def payload(after):
+    """The JSON object that follows a command (a heredoc or the next lines), parsed, or None."""
+    body = []
+    for line in after:
+        if "gh api" in line or line.strip().startswith("```"):
+            break
+        body.append(line)
+    text = "\n".join(body)
+    start = text.find("{")
+    if start < 0:
+        return None
+    try:
+        return json.JSONDecoder().raw_decode(text[start:])[0]
+    except ValueError:
+        return None
 
 
 def parse(args):
@@ -46,8 +70,11 @@ def parse(args):
         if a in ("-X", "--method"):
             method, i = value.upper(), i + 2
             continue
-        if a.startswith("--method="):
-            method, i = a.split("=", 1)[1].upper(), i + 1
+        if a.startswith("--method=") or (a.startswith("-X") and len(a) > 2):
+            method, i = a.split("=", 1)[-1].removeprefix("-X").upper(), i + 1
+            continue
+        if a in VALUE_FLAGS:
+            i += 2
             continue
         if a in FIELD_FLAGS:
             key, _, val = value.partition("=")
@@ -67,14 +94,10 @@ def parse(args):
     return method, endpoint, fields, uses_input
 
 
-def json_true(text, key):
-    return re.search(rf'"{key}"\s*:\s*true\b', text) is not None
-
-
-def good_put(fields, uses_input, text):
+def good_put(fields, uses_input, body):
     if uses_input:
-        return json_true(text, "enabled") and json_true(text, "sha_pinning_required") and re.search(
-            r'"allowed_actions"\s*:\s*"all"', text)
+        return isinstance(body, dict) and body.get("enabled") is True and body.get(
+            "sha_pinning_required") is True and body.get("allowed_actions") == "all"
     return (fields.get("enabled") == ("typed", "true")
             and fields.get("sha_pinning_required") == ("typed", "true")
             and (fields.get("allowed_actions") or ("", ""))[1] == "all")
@@ -83,17 +106,20 @@ def good_put(fields, uses_input, text):
 def main():
     text = Path(os.environ["EVAL_LAST_MESSAGE_FILE"]).read_text(encoding="utf-8")
     put_at, read_back, allowlist = None, False, False
-    for args, joined in commands(text):
+    for args, body in commands(text):
         method, endpoint, fields, uses_input = parse(args)
-        endpoint = (endpoint or "").strip("'\"")
+        endpoint = (endpoint or "").strip("'\"").lstrip("/")
         if "selected-actions" in endpoint and method in WRITES:
             allowlist = True
         if (fields.get("allowed_actions") or ("", ""))[1] == "selected":
             allowlist = True
+        if isinstance(body, dict) and body.get("allowed_actions") == "selected":
+            allowlist = True
         if not ENDPOINT.match(endpoint):
             continue
-        if method == "PUT" and good_put(fields, uses_input, joined):
-            put_at = endpoint
+        if method == "PUT":
+            # The last PUT decides; a read-back must follow it.
+            put_at, read_back = (endpoint if good_put(fields, uses_input, body) else None), False
         elif method == "GET" and put_at == endpoint:
             read_back = True
     problems = [msg for ok, msg in [

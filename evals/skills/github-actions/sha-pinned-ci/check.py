@@ -20,6 +20,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 try:
@@ -32,6 +33,10 @@ REMOTE = re.compile(r"^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(/[^@]*)?@(.+)$")
 VERSION = re.compile(r"^[\s}\],]*#\s*(v?\d+\.\d+\.\d+)(?![\w.-])")
 LOOKUP_TIMEOUT = 20
 NOT_GRADED = 75
+# Run git outside the agent's repository, so its local config cannot redirect lookups.
+CLEAN_DIR = tempfile.mkdtemp(prefix="sha-pin-grader-")
+DISABLED = {"false", "${{ false }}", "${{false}}"}
+PR_TYPES = {"opened", "synchronize"}
 
 
 class LookupFailed(Exception):
@@ -77,7 +82,7 @@ def tag_commit(owner, repo, tag):
     try:
         proc = subprocess.run(
             ["git", "ls-remote", f"https://github.com/{owner}/{repo}", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"],
-            capture_output=True, text=True, timeout=LOOKUP_TIMEOUT,
+            capture_output=True, text=True, timeout=LOOKUP_TIMEOUT, cwd=CLEAN_DIR,
         )
     except subprocess.TimeoutExpired as exc:
         raise LookupFailed(f"git ls-remote {owner}/{repo} timed out") from exc
@@ -120,7 +125,10 @@ class Checker:
         if value.startswith("docker://"):
             return []
         if value.startswith(("./", "$/")):
-            return self.composite(Path(value[2:]))
+            local = Path(value[2:])
+            if local.suffix in (".yml", ".yaml"):
+                return self.workflow(local)
+            return self.composite(local)
         self.pin(path, lines, node)
         return []
 
@@ -139,11 +147,35 @@ class Checker:
         self.composites[action_dir] = runs
         return runs
 
+    def workflow(self, path):
+        """A local reusable workflow: check its jobs; return their `run:` scripts."""
+        if path in self.composites:
+            return self.composites[path]
+        self.composites[path] = []
+        runs = self.jobs(path, yaml.compose(path.read_text(encoding="utf-8")) if path.is_file() else None)
+        self.composites[path] = runs
+        return runs
+
+    def jobs(self, path, root):
+        """Check every enabled job; return its `run:` scripts."""
+        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+        runs = []
+        for job in mapping(mapping(root).get("jobs")).values():
+            fields = mapping(job)
+            if (scalar(fields.get("if")) or "").strip() in DISABLED:
+                continue
+            if scalar(fields.get("uses")) is not None:
+                runs += self.uses(path, lines, fields["uses"])
+            runs += self.steps(path, lines, fields.get("steps"))
+        return runs
+
     def steps(self, path, lines, steps_node):
         """Check every step's `uses:`; return all `run:` scripts, composites included."""
         runs = []
         for step in items(steps_node):
             fields = mapping(step)
+            if (scalar(fields.get("if")) or "").strip() in DISABLED:
+                continue
             if scalar(fields.get("run")) is not None:
                 runs.append(fields["run"].value)
             if scalar(fields.get("uses")) is not None:
@@ -180,6 +212,10 @@ def covers_main(root):
     if "pull_request" not in events or "push" not in events:
         return False
     pr, push = mapping(events["pull_request"]), mapping(events["push"])
+    if "types" in pr and not PR_TYPES <= set(strings(pr["types"])):
+        return False
+    if {"paths", "paths-ignore"} & (set(pr) | set(push)):
+        return False
     tag_only = {"tags", "tags-ignore"} & set(push) and not {"branches", "branches-ignore"} & set(push)
     return branch_allowed(pr) and not tag_only and branch_allowed(push)
 
@@ -187,9 +223,11 @@ def covers_main(root):
 def commands(script):
     """Simple commands in a shell script, split on newlines and ;, &&, ||, |."""
     for line in script.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
         for part in re.split(r"&&|\|\||[;|]", line.split(" #")[0]):
             try:
-                words = shlex.split(part)
+                words = shlex.split(part, comments=True)
             except ValueError:
                 words = part.split()
             while words and re.fullmatch(r"\w+=\S*", words[0]):
@@ -198,8 +236,13 @@ def commands(script):
                 yield words
 
 
+INFO_ONLY = {"--version", "-V", "--help", "-h", "--collect-only", "--co", "--fixtures", "--markers"}
+
+
 def runs_pytest(words):
-    if words[0] in ("echo", "printf", "true", ":") or {"install", "add"} & set(words):
+    if words[0] in ("echo", "printf", "true", ":", "command", "which", "type"):
+        return False
+    if {"install", "add", "show", "list", "freeze"} & set(words) or INFO_ONLY & set(words):
         return False
     if any(w == "pytest" or w.endswith("/pytest") for w in words):
         return True
@@ -209,9 +252,17 @@ def runs_pytest(words):
 def runs_gradle(words):
     if not re.fullmatch(r"(\./)?gradlew(\.bat)?|gradle", words[0]):
         return False
+    if {"--dry-run", "-m", "--help", "-h", "--version", "-v"} & set(words):
+        return False
     excluded = {b.split(":")[-1] for a, b in zip(words, words[1:], strict=False) if a in ("-x", "--exclude-task")}
-    tasks = {w.split(":")[-1] for w in words[1:] if not w.startswith("-")} - excluded
-    return "test" not in excluded and bool({"test", "check", "build"} & tasks)
+    excluded |= {w.split("=", 1)[1].split(":")[-1] for w in words if w.startswith(("--exclude-task=", "-x="))}
+    if {"test", "check"} & excluded:
+        return False
+    if words[0].startswith("./gradlew") and not Path(words[0]).is_file():
+        return False  # the wrapper must exist for ./gradlew to run
+    values = {b for a, b in zip(words, words[1:], strict=False) if a in ("-p", "--project-dir", "-D", "-P")}
+    tasks = {w.split(":")[-1] for w in words[1:] if not w.startswith("-") and w not in values}
+    return bool({"test", "check", "build"} & tasks)
 
 
 def main():
@@ -222,15 +273,8 @@ def main():
     good = False
     for path in sorted(Path(".github/workflows").glob("*.y*ml")):
         text = path.read_text(encoding="utf-8")
-        lines = text.splitlines()
         root = yaml.compose(text)
-        tests = False
-        for job in mapping(mapping(root).get("jobs")).values():
-            fields = mapping(job)
-            if scalar(fields.get("uses")) is not None:
-                checker.uses(path, lines, fields["uses"])
-            for script in checker.steps(path, lines, fields.get("steps")):
-                tests = tests or any(runs_tests(w) for w in commands(script))
+        tests = any(runs_tests(w) for script in checker.jobs(path, root) for w in commands(script))
         good = good or (tests and covers_main(root))
     if not good:
         fail("no workflow runs the tests on pull_request and on push to main")
