@@ -368,6 +368,22 @@ jobs:
   - Values: workflow-level `env` does not reach a called workflow. Pass the client id, identity, and auto-merge switch as declared `inputs`, and keep `RELEASE_IDENTITY`-style settings inside the shared workflow or its inputs.
   - Permissions: a called workflow cannot raise the caller's `GITHUB_TOKEN`. The calling job grants every permission the shared jobs request (with an App token doing the writes, `contents: read` and `pull-requests: read`); a write the caller does not grant fails validation.
   - Keep the tag run's build and publish jobs in each repository: registry trusted publishing (PyPI, npm) binds to the calling workflow file and environment, and build steps differ per ecosystem.
+  - Each repository's caller job, the whole contract in one place:
+
+    ```yaml
+    release-please:
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: OWNER/workflows/.github/workflows/release-please.yml@<full commit SHA> # vX.Y.Z
+      permissions:
+        contents: read
+        pull-requests: read
+      with:
+        app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+        auto-merge: ${{ vars.RELEASE_AUTO_MERGE == 'true' }}
+      secrets:
+        RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    ```
+
 - Choose the release identity before setting up publishing: the tag-creation rule must let exactly that identity through (see Tag Protection).
 - Build once, from the tag commit, and publish those exact files. Never rebuild per registry. A rebuild never replaces an attached asset: identical files are skipped and a different digest stops the run.
 - Verify the distributable, not the source tree: install the built artifact in a clean environment and run one essential command.
