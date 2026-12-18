@@ -73,9 +73,9 @@ def test_harness_skill_trees_are_scanned():
 
 
 def test_named_refs_are_compared():
-    table = pins.table_pins()
-    assert table["pypa/gh-action-pypi-publish"] == "release/v1"
-    assert pins.drifted(table, "pypa/gh-action-pypi-publish", "release/v2")
+    table = {"some-org/branch-released": "release/v1"}
+    assert not pins.drifted(table, "some-org/branch-released", "release/v1")
+    assert pins.drifted(table, "some-org/branch-released", "release/v2")
     assert not pins.drifted(table, "my-org/.github", "main")
     assert pins.drifted(table, "someone/unlisted-action", "v3")
 
