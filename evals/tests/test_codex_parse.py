@@ -218,7 +218,10 @@ def test_elevated_sandbox_always_runs_unelevated():
     for key in ("sandbox", '"sandbox"', "'sandbox'"):
         for quote in ('"', "'"):
             out = windows_sandbox_setup(f"\n[windows]\n{key} = {quote}elevated{quote}\n")
-            assert out == f'\n[windows]\n{key} = "unelevated"\n'
+            assert out == '\n[windows]\nsandbox = "unelevated"\n'
+    for value in ('"""elevated"""', "'''elevated'''", '"""\nelevated\n"""', "'''\nelevated\n'''"):
+        out = windows_sandbox_setup(f"\n[windows]\nsandbox = {value}\nother = 1\n")
+        assert out == '\n[windows]\nsandbox = "unelevated"\nother = 1\n', value
 
 
 def test_unelevated_sandbox_is_left_alone():
@@ -226,6 +229,7 @@ def test_unelevated_sandbox_is_left_alone():
 
     config = '\n[windows]\nsandbox = "unelevated"\n'
     assert windows_sandbox_setup(config) == config
+    assert windows_sandbox_setup('model = "x"\n') == 'model = "x"\n'
 
 
 def test_home_needs_no_sandbox_files(tmp_path, monkeypatch):

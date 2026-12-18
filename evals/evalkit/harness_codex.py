@@ -93,8 +93,7 @@ def minimal_config(path: Path) -> str:
     return "\n".join(keep) + "\n" if keep else ""
 
 
-# TOML allows the key bare or quoted.
-_ELEVATED = re.compile(r"""(?m)^(\s*(?:sandbox|"sandbox"|'sandbox')\s*=\s*)["']elevated["']""")
+_SANDBOX_KEY = re.compile(r"""^\s*(?:sandbox|"sandbox"|'sandbox')\s*=\s*(.*)$""")
 
 
 def windows_sandbox_setup(config: str) -> str:
@@ -103,9 +102,25 @@ def windows_sandbox_setup(config: str) -> str:
     The elevated sandbox keys its setup to files in the user's own Codex home (a setup marker
     and the sandbox users' credentials). A fresh home lacks them, so Codex reruns
     codex-windows-sandbox-setup.exe elevated. Copying them would copy credentials, so eval
-    homes always use the unelevated sandbox.
+    homes always use the unelevated sandbox: any `sandbox` assignment in the kept [windows]
+    table is replaced, whatever its quoting, including a multi-line string.
     """
-    return _ELEVATED.sub(r'\g<1>"unelevated"', config)
+    out, closing = [], None
+    for line in config.split("\n"):
+        if closing:
+            if closing in line:
+                closing = None
+            continue
+        match = _SANDBOX_KEY.match(line)
+        if match:
+            value = match.group(1).strip()
+            quote = value[:3] if value[:3] in ('"""', "'''") else None
+            if quote and quote not in value[3:]:
+                closing = quote
+            out.append('sandbox = "unelevated"')
+            continue
+        out.append(line)
+    return "\n".join(out)
 
 
 def _toml_str(s: str) -> str:

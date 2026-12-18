@@ -119,6 +119,43 @@ def _complete_json(data: bytes) -> bool:
         return False
 
 
+_TOKEN_KEYS = {"accessToken", "refreshToken", "access_token", "refresh_token", "id_token", "OPENAI_API_KEY"}
+
+
+def _credentials(data: bytes) -> dict | None:
+    """Map each credential field's path to whether it holds a value; None if not a usable login.
+
+    A logged-out CLI rewrites its file with empty tokens (and Claude with expiresAt 0). That is
+    valid JSON, so it is rejected here rather than saved over the user's real login.
+    """
+    try:
+        doc = json.loads(data.decode("utf-8"))
+    except ValueError:
+        return None
+    found: dict = {}
+
+    def walk(node, path):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in _TOKEN_KEYS:
+                    found[f"{path}/{key}"] = bool(value)
+                elif key == "expiresAt" and not value:
+                    found[f"{path}/{key}"] = False
+                else:
+                    walk(value, f"{path}/{key}")
+
+    walk(doc, "")
+    return found
+
+
+def _usable_refresh(now: bytes, then: bytes) -> bool:
+    """A finished write that keeps every credential the lent login had filled in."""
+    new, old = _credentials(now), _credentials(then) or {}
+    if new is None or any(key.endswith("/expiresAt") for key, ok in new.items() if not ok):
+        return False
+    return all(new.get(key) for key, had in old.items() if had)
+
+
 def _sync_copy(copy: Path, real: Path) -> None:
     """Save a refresh made in `copy` to the real login. Hold _CRED_LOCK.
 
@@ -131,7 +168,7 @@ def _sync_copy(copy: Path, real: Path) -> None:
     if not (copy.is_file() and original.is_file()):
         return
     now, then = copy.read_bytes(), original.read_bytes()
-    if now == then or not now.strip() or not _complete_json(now):
+    if now == then or not now.strip() or not _complete_json(now) or not _usable_refresh(now, then):
         return
     if not (real.is_file() and real.read_bytes() == then):
         return
