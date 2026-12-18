@@ -257,19 +257,25 @@ forbidden_modules = ["package_name.cli", "package_name.__main__"]
 [[tool.importlinter.contracts]]
 name = "Other code reaches billing only through its public surface"
 type = "forbidden"
-source_modules = ["package_name.search", "package_name.cli", "package_name.shared"]
+source_modules = ["package_name.search", "package_name.cli", "package_name.__main__"]
 forbidden_modules = ["package_name.billing.core", "package_name.billing.adapters"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "Other code reaches search only through its public surface"
 type = "forbidden"
-source_modules = ["package_name.billing", "package_name.cli", "package_name.shared"]
+source_modules = ["package_name.billing", "package_name.cli", "package_name.__main__"]
 forbidden_modules = ["package_name.search.core", "package_name.search.adapters"]
 allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Shared code imports no feature, delivery, or composition root"
+type = "forbidden"
+source_modules = ["package_name.shared"]
+forbidden_modules = ["package_name.billing", "package_name.search", "package_name.cli", "package_name.__main__"]
 ```
 
-`allow_indirect_imports` lets `search` import `package_name.billing` (whose `__init__.py` imports billing's internals) while still rejecting a direct import of `package_name.billing.core`. Add one public-surface contract per feature.
+`allow_indirect_imports` lets `search` import `package_name.billing` (whose `__init__.py` imports billing's internals) while still rejecting a direct import of `package_name.billing.core`. Add one public-surface contract per feature, and add each new feature to the `shared` contract.
 
 Every module a contract names must exist. Never delete a broken contract to pass; fix the import or move the code.
 

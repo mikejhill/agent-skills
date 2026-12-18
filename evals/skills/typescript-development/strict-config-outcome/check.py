@@ -39,7 +39,11 @@ def tests_ok():
     configured = "thresholds" in text and (
         hundred or all(match is not None and float(match.group(1)) >= 90 for match in floors.values())
     )
-    always_on = re.search(r"enabled\s*:\s*true", text) is not None
+    coverage_block = re.search(r"coverage\s*:\s*\{(.*)", text, flags=re.S)
+    always_on = (
+        coverage_block is not None
+        and re.match(r"(?:[^{}]|\{[^{}]*\})*?\benabled\s*:\s*true", coverage_block.group(1)) is not None
+    )
     return configured and (always_on or "--coverage" in expand(load_scripts(), "check"))
 
 
@@ -60,7 +64,10 @@ def expand(scripts, name, seen=None):
     command = scripts[name]
 
     def inline(match):
-        return "(" + expand(scripts, match.group(1), seen) + ")"
+        name = match.group(1)
+        if name not in scripts:
+            return match.group(0)
+        return "(" + expand(scripts, name, seen) + ")"
 
     return re.sub(r"\b(?:pnpm|npm|yarn)(?:\s+run)?\s+([\w:.-]+)", inline, command)
 
