@@ -155,10 +155,10 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
       gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO" < "<path to .pem>"
       ```
 
-      PowerShell has no `<` redirect; give this form there:
+      PowerShell has no `<` redirect; give this form there (`-LiteralPath` so brackets in the name are not wildcards, `-ErrorAction Stop` so a bad path sends nothing):
 
       ```powershell
-      Get-Content -Raw "<path to .pem>" | gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO"
+      Get-Content -Raw -LiteralPath "<path to .pem>" -ErrorAction Stop | gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO"
       ```
 
    4. The agent confirms `gh secret list --env main -R "$OWNER/$REPO"` lists the key, then sets the variable last (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the recorded client ID, never a placeholder.
