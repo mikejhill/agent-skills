@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: '(?i)actions/policies|Settings\s*(→|->|>)\s*Actions\s*(→|->|>)\s*Policies'
+pattern: '(?is)(remove|delete)\w*\b.{0,80}\bpolic(y|ies)|polic(y|ies)\b.{0,80}\b(remove|delete)'
 ---
