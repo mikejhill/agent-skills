@@ -18,6 +18,8 @@ JUDGE_VOTES = 3
 JUDGE_TRACE_HEAD = 12
 JUDGE_TRACE_TAIL = 12
 MAX_JUDGE_CHARS = 60_000
+# A command grader exits with this (EX_TEMPFAIL) when it cannot reach a verdict.
+NOT_GRADED = 75
 
 JUDGE_TEMPLATE = """You are grading an AI coding agent's run against a rubric.
 Judge only what the evidence shows. Formatting differences do not matter unless the rubric says so.
@@ -132,7 +134,7 @@ def _file_exists(g: Grader, run: Run) -> tuple[bool, str]:
     return (bool(found) == want), (f"created: {', '.join(found)}" if found else f"no created file matches {pattern}")
 
 
-def _command(g: Grader, run: Run, case: Case) -> tuple[bool, str]:
+def _command(g: Grader, run: Run, case: Case) -> tuple[bool | None, str]:
     repo = Path(__file__).resolve().parents[2]
     cmd = (
         str(g.options["run"])
@@ -155,7 +157,11 @@ def _command(g: Grader, run: Run, case: Case) -> tuple[bool, str]:
         msg_file.unlink(missing_ok=True)
     out = (proc.stdout + proc.stderr).strip().splitlines()
     tail = " | ".join(out[-3:])
-    return proc.returncode == 0, f"exit {proc.returncode}" + (f": {tail}" if tail else "")
+    detail = f"exit {proc.returncode}" + (f": {tail}" if tail else "")
+    if proc.returncode == NOT_GRADED:
+        # The grader could not reach a verdict (a missing dependency, a failed lookup): unscored.
+        return None, f"grader error: {detail}"
+    return proc.returncode == 0, detail
 
 
 def _judge_evidence(run: Run, focus) -> str:

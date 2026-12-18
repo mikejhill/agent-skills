@@ -57,7 +57,7 @@ Mutation testing remains asynchronous on the default branch, outside required me
 
 Allow all actions and require every action to be pinned to a full-length commit SHA (*Settings → Actions → General → Actions permissions*). Workflows pin every action literally (`owner/action@<40-hex SHA> # vX.Y.Z`); the setting makes GitHub reject a tag or branch ref, including inside composite actions and called reusable workflows. It does not check local `./` actions, `docker://` images, or the reusable workflow reference itself, and a workflow lockfile also satisfies it. Do not use an allowlist of actions: pinning covers moved or hijacked tags, and an allowlist makes every new action a settings change in each repository.
 
-1. Before turning it on, list every `uses:` in the repository's workflows and local actions, and pin any tag or branch ref in a PR. A third-party composite action that uses a tag inside fails too; replace it or pin a release whose own steps are pinned.
+1. Before turning it on, list every `uses:` in the repository's workflows and local actions, and pin any tag or branch ref in a PR. A third-party composite action that uses a tag inside fails too; replace it or pin a release whose own steps are pinned. So does a called reusable workflow from another repository: read its jobs at the pinned commit, since the caller's lockfile does not cover them, and pin a revision whose actions are all SHAs.
 2. After that PR merges:
 
    ```bash

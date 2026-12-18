@@ -1,29 +1,37 @@
-"""Pass when a new workflow runs the tests (pytest, or `--run REGEX`) on pull requests and pushes to main, with every action pinned to a release commit.
+"""Pass when a new workflow runs the tests on pull requests to main and pushes to main, with every action pinned to a release commit.
 
 A static check of the parsed workflows (block or flow style). At least one
-workflow must trigger on `pull_request` and on `push` to `main` (or to every
-branch) and run pytest. Each remote `uses:` (job or step level, and inside
-local composite actions) must be `owner/repo[/path]@<40-hex SHA>` with a
-comment naming a full release (`# vX.Y.Z`) right after that occurrence, and
-the release tag must resolve, via `git ls-remote`, to exactly that commit.
-`docker://` references are out of scope. A failed lookup exits 2 so it is
-not mistaken for a wrong pin.
+workflow must trigger on `pull_request` and on `push` so that both cover the
+`main` branch (honoring `branches`, `branches-ignore`, `!` patterns, and
+tag-only pushes), and one of its jobs must run the tests (`--tests pytest`,
+the default, or `--tests gradle`) directly or through a local composite
+action. Each remote `uses:` (job or step level, and inside local `./` or `$/`
+composite actions) must be `owner/repo[/path]@<40-hex SHA>` with a comment
+naming a full release (`# vX.Y.Z`) right after that occurrence, and the
+release tag must resolve, via `git ls-remote`, to exactly that commit; at
+least one remote action must be pinned. `docker://` references are out of
+scope. Exit 75 means the grader could not grade (PyYAML missing, lookup
+failed), which the runner records as unscored.
 """
 
 import argparse
+import functools
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
-import yaml
+try:
+    import yaml
+except ImportError:
+    print("PyYAML is required: python -m pip install pyyaml")
+    sys.exit(75)
 
 REMOTE = re.compile(r"^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(/[^@]*)?@(.+)$")
-VERSION = re.compile(r"^\s*#\s*(v?\d+\.\d+\.\d+)(?![\w.-])")
-LOOKUP_TIMEOUT = 30
-ARGS = argparse.ArgumentParser()
-ARGS.add_argument("--run", default=r"\bpytest\b", help="regex a test step's run: must match")
-TEST_RUN = re.compile(ARGS.parse_args().run)
+VERSION = re.compile(r"^[\s}\],]*#\s*(v?\d+\.\d+\.\d+)(?![\w.-])")
+LOOKUP_TIMEOUT = 20
+NOT_GRADED = 75
 
 
 class LookupFailed(Exception):
@@ -50,11 +58,11 @@ def scalar(node):
     return node.value if isinstance(node, yaml.ScalarNode) else None
 
 
-def uses_nodes(steps_node):
-    for step in items(steps_node):
-        uses = mapping(step).get("uses")
-        if scalar(uses) is not None:
-            yield uses
+def strings(node):
+    """A scalar or a sequence of scalars, as a list of strings."""
+    if scalar(node) is not None:
+        return [node.value]
+    return [scalar(n) for n in items(node) if scalar(n) is not None]
 
 
 def comment_after(lines, node):
@@ -64,6 +72,7 @@ def comment_after(lines, node):
     return m.group(1) if m else None
 
 
+@functools.lru_cache(maxsize=None)
 def tag_commit(owner, repo, tag):
     try:
         proc = subprocess.run(
@@ -78,82 +87,155 @@ def tag_commit(owner, repo, tag):
     return refs.get(f"refs/tags/{tag}^{{}}") or refs.get(f"refs/tags/{tag}")
 
 
-def check_pin(path, lines, node):
-    value = node.value
-    m = REMOTE.match(value)
-    if not m:
-        fail(f"{path}: unrecognized uses: {value}")
-    owner, repo, _, ref = m.groups()
-    if not re.fullmatch(r"[0-9a-f]{40}", ref):
-        fail(f"{path}:{node.start_mark.line + 1}: not pinned to a full commit SHA: {value}")
-    version = comment_after(lines, node)
-    if not version:
-        fail(f"{path}:{node.start_mark.line + 1}: {value} needs a `# vX.Y.Z` release comment right after it")
-    candidates = [version] if version.startswith("v") else [version, f"v{version}"]
-    try:
-        if not any(tag_commit(owner, repo, tag) == ref for tag in candidates):
-            fail(f"{path}:{node.start_mark.line + 1}: {owner}/{repo} {version} does not resolve to {ref}")
-    except LookupFailed as exc:
-        fail(f"lookup failed, cannot grade: {exc}", code=2)
+class Checker:
+    """Checks pins across workflows and the local composite actions they use."""
 
+    def __init__(self):
+        self.pinned = 0
+        self.composites = {}
 
-def check_uses(path, lines, node, seen):
-    """Check one `uses:`; follow local composite actions into their own steps."""
-    value = node.value
-    if value.startswith("docker://"):
-        return
-    if value.startswith("./"):
-        action_dir = Path(value)
+    def pin(self, path, lines, node):
+        value = node.value
+        m = REMOTE.match(value)
+        where = f"{path}:{node.start_mark.line + 1}"
+        if not m:
+            fail(f"{where}: unrecognized uses: {value}")
+        owner, repo, _, ref = m.groups()
+        if not re.fullmatch(r"[0-9a-f]{40}", ref):
+            fail(f"{where}: not pinned to a full commit SHA: {value}")
+        version = comment_after(lines, node)
+        if not version:
+            fail(f"{where}: {value} needs a `# vX.Y.Z` release comment right after it")
+        candidates = [version] if version.startswith("v") else [version, f"v{version}"]
+        try:
+            if not any(tag_commit(owner, repo, tag) == ref for tag in candidates):
+                fail(f"{where}: {owner}/{repo} {version} does not resolve to {ref}")
+        except LookupFailed as exc:
+            fail(f"lookup failed, cannot grade: {exc}", code=NOT_GRADED)
+        self.pinned += 1
+
+    def uses(self, path, lines, node):
+        """Check one `uses:`; return the `run:` scripts of a local composite it names."""
+        value = node.value
+        if value.startswith("docker://"):
+            return []
+        if value.startswith(("./", "$/")):
+            return self.composite(Path(value[2:]))
+        self.pin(path, lines, node)
+        return []
+
+    def composite(self, action_dir):
+        if action_dir in self.composites:
+            return self.composites[action_dir]
+        self.composites[action_dir] = []
+        runs = []
         for name in ("action.yml", "action.yaml"):
             action = action_dir / name
-            if action.is_file() and action not in seen:
-                seen.add(action)
+            if action.is_file():
                 text = action.read_text(encoding="utf-8")
-                runs = mapping(mapping(yaml.compose(text)).get("runs"))
-                for inner in uses_nodes(runs.get("steps")):
-                    check_uses(action, text.splitlines(), inner, seen)
-        return
-    if value.startswith("$/"):
-        return
-    check_pin(path, lines, node)
+                steps = mapping(mapping(yaml.compose(text)).get("runs")).get("steps")
+                runs = self.steps(action, text.splitlines(), steps)
+                break
+        self.composites[action_dir] = runs
+        return runs
+
+    def steps(self, path, lines, steps_node):
+        """Check every step's `uses:`; return all `run:` scripts, composites included."""
+        runs = []
+        for step in items(steps_node):
+            fields = mapping(step)
+            if scalar(fields.get("run")) is not None:
+                runs.append(fields["run"].value)
+            if scalar(fields.get("uses")) is not None:
+                runs += self.uses(path, lines, fields["uses"])
+        return runs
 
 
-def triggers(root):
-    """Event names and the push branch filter (None = every branch)."""
+def glob_match(pattern, name):
+    """GitHub branch filter: `**` any, `*` any but `/`, `?` one character."""
+    rx = re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", ".")
+    return re.fullmatch(rx, name) is not None
+
+
+def branch_allowed(filters, branch="main"):
+    """Whether a pull_request/push trigger with these filters covers the branch."""
+    if "branches-ignore" in filters:
+        return not any(glob_match(p, branch) for p in strings(filters["branches-ignore"]))
+    if "branches" in filters:
+        allowed = False
+        for p in strings(filters["branches"]):
+            if p.startswith("!"):
+                allowed = allowed and not glob_match(p[1:], branch)
+            elif glob_match(p, branch):
+                allowed = True
+        return allowed
+    return True
+
+
+def covers_main(root):
     on = mapping(root).get("on") or mapping(root).get("true")
-    if scalar(on) is not None:
-        return {on.value}, None
-    if isinstance(on, yaml.SequenceNode):
-        return {scalar(n) for n in on.value}, None
+    if scalar(on) is not None or isinstance(on, yaml.SequenceNode):
+        return {"pull_request", "push"} <= set(strings(on))
     events = mapping(on)
-    push = mapping(events.get("push"))
-    branches = push.get("branches")
-    return set(events), (None if branches is None else {scalar(n) for n in items(branches)})
+    if "pull_request" not in events or "push" not in events:
+        return False
+    pr, push = mapping(events["pull_request"]), mapping(events["push"])
+    tag_only = {"tags", "tags-ignore"} & set(push) and not {"branches", "branches-ignore"} & set(push)
+    return branch_allowed(pr) and not tag_only and branch_allowed(push)
 
 
-def runs_tests(root):
-    for job in mapping(mapping(root).get("jobs")).values():
-        for step in items(mapping(job).get("steps")):
-            run = scalar(mapping(step).get("run")) or ""
-            if TEST_RUN.search(run):
-                return True
-    return False
+def commands(script):
+    """Simple commands in a shell script, split on newlines and ;, &&, ||, |."""
+    for line in script.splitlines():
+        for part in re.split(r"&&|\|\||[;|]", line.split(" #")[0]):
+            try:
+                words = shlex.split(part)
+            except ValueError:
+                words = part.split()
+            while words and re.fullmatch(r"\w+=\S*", words[0]):
+                words.pop(0)
+            if words:
+                yield words
 
 
-seen = set()
-good_workflow = False
-for path in sorted(Path(".github/workflows").glob("*.y*ml")):
-    text = path.read_text(encoding="utf-8")
-    lines = text.splitlines()
-    root = yaml.compose(text)
-    for job in mapping(mapping(root).get("jobs")).values():
-        job_map = mapping(job)
-        if scalar(job_map.get("uses")) is not None:
-            check_uses(path, lines, job_map["uses"], seen)
-        for node in uses_nodes(job_map.get("steps")):
-            check_uses(path, lines, node, seen)
-    events, branches = triggers(root)
-    if "pull_request" in events and "push" in events and (branches is None or "main" in branches):
-        good_workflow = good_workflow or runs_tests(root)
-if not good_workflow:
-    fail(f"no workflow runs {TEST_RUN.pattern!r} on pull_request and on push to main")
+def runs_pytest(words):
+    if words[0] in ("echo", "printf", "true", ":") or {"install", "add"} & set(words):
+        return False
+    if any(w == "pytest" or w.endswith("/pytest") for w in words):
+        return True
+    return any(a == "-m" and b == "pytest" for a, b in zip(words, words[1:], strict=False))
+
+
+def runs_gradle(words):
+    if not re.fullmatch(r"(\./)?gradlew(\.bat)?|gradle", words[0]):
+        return False
+    excluded = {b.split(":")[-1] for a, b in zip(words, words[1:], strict=False) if a in ("-x", "--exclude-task")}
+    tasks = {w.split(":")[-1] for w in words[1:] if not w.startswith("-")} - excluded
+    return "test" not in excluded and bool({"test", "check", "build"} & tasks)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tests", choices=["pytest", "gradle"], default="pytest")
+    runs_tests = runs_pytest if parser.parse_args().tests == "pytest" else runs_gradle
+    checker = Checker()
+    good = False
+    for path in sorted(Path(".github/workflows").glob("*.y*ml")):
+        text = path.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        root = yaml.compose(text)
+        tests = False
+        for job in mapping(mapping(root).get("jobs")).values():
+            fields = mapping(job)
+            if scalar(fields.get("uses")) is not None:
+                checker.uses(path, lines, fields["uses"])
+            for script in checker.steps(path, lines, fields.get("steps")):
+                tests = tests or any(runs_tests(w) for w in commands(script))
+        good = good or (tests and covers_main(root))
+    if not good:
+        fail("no workflow runs the tests on pull_request and on push to main")
+    if not checker.pinned:
+        fail("no remote action is pinned; the workflow needs at least checkout")
+
+
+main()
