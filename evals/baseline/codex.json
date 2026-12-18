@@ -329,6 +329,142 @@
         }
       }
     },
+    "gpt-6.2-sol": {
+      "cases": {
+        "java-development/gradle-cli-setup-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 57618,
+            "uncached": 11586,
+            "runs": 3
+          }
+        },
+        "java-development/strict-build-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 214527,
+            "uncached": 16476,
+            "runs": 3,
+            "delta": 0.666,
+            "tokens_without": 80829
+          }
+        },
+        "java-development/typescript-snippet-no-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 14942,
+            "uncached": 3074,
+            "runs": 3
+          }
+        },
+        "project-setup/lint-gates-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 49657,
+            "uncached": 5832,
+            "runs": 3
+          }
+        },
+        "project-setup/regex-no-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 14817,
+            "uncached": 3069,
+            "runs": 3
+          }
+        },
+        "python-development/boundaries-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 99403,
+            "uncached": 11189,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 95089
+          }
+        },
+        "python-development/cli-package-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 59442,
+            "uncached": 15072,
+            "runs": 3
+          }
+        },
+        "python-development/vitest-no-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 78624,
+            "uncached": 4834,
+            "runs": 3
+          }
+        },
+        "software-architecture/feature-vs-role-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 31728,
+            "uncached": 4917,
+            "runs": 3
+          }
+        },
+        "software-architecture/rename-variable-no-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 45353,
+            "uncached": 3702,
+            "runs": 3
+          }
+        },
+        "test-design/required-gates-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 49348,
+            "uncached": 6088,
+            "runs": 3
+          }
+        },
+        "test-design/write-readme-no-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 75524,
+            "uncached": 3776,
+            "runs": 3
+          }
+        },
+        "typescript-development/node-cli-setup-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 56267,
+            "uncached": 12034,
+            "runs": 3
+          }
+        },
+        "typescript-development/python-script-no-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 79808,
+            "uncached": 5520,
+            "runs": 3
+          }
+        }
+      },
+      "cli_version": "0.177.4",
+      "updated": "2026-12-17"
+    },
     "gpt-6.3-astra": {
       "cases": {
         "cross-harness/codex-second-opinion": {
