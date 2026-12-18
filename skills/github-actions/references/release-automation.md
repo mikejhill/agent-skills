@@ -426,7 +426,7 @@ These replace the `INSERT` placeholders. Each build stages only the release deli
         with:
           name: release-files
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
 ```
 
 ### Node.js (npm)
@@ -492,7 +492,9 @@ Run the binary for the runner's platform with `--version` and compare it with `V
 ### Rust (crates.io)
 
 ```yaml
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release
       - run: cargo package

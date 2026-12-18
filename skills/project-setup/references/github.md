@@ -53,6 +53,23 @@ Mutation testing remains asynchronous on the default branch, outside required me
 - Use reviewed, pinned actions and supported publisher versions. Keep privileged jobs isolated from untrusted PR code, artifacts, and inputs; never run untrusted checkout code with sensitive tokens merely to obtain a check result.
 - This profile does not authorize publishing, changing a trusted publisher, adding credentials, changing repository permissions, or using an owner exception. Those actions still require task-specific authorization.
 
+## Actions policy
+
+Allow all actions and require every action to be pinned to a full-length commit SHA (*Settings → Actions → General → Actions permissions*). Workflows pin every action literally (`owner/action@<40-hex SHA> # vX.Y.Z`); the setting makes GitHub reject a tag or branch ref, including inside composite actions and called reusable workflows. It does not check local `./` actions, `docker://` images, or the reusable workflow reference itself, and a workflow lockfile also satisfies it. Do not use an allowlist of actions: pinning covers moved or hijacked tags, and an allowlist makes every new action a settings change in each repository.
+
+1. Before turning it on, list every `uses:` in the repository's workflows and local actions, and pin any tag or branch ref in a PR. A third-party composite action that uses a tag inside fails too; replace it or pin a release whose own steps are pinned. So does a called reusable workflow from another repository: read its jobs at the pinned commit, since the caller's lockfile does not cover them, and pin a revision whose actions are all SHAs.
+2. After that PR merges:
+
+   ```bash
+   gh api "repos/$OWNER/$REPO/actions/permissions"   # inspect first
+   gh api -X PUT "repos/$OWNER/$REPO/actions/permissions" \
+     -F enabled=true -f allowed_actions=all -F sha_pinning_required=true
+   gh api "repos/$OWNER/$REPO/actions/permissions" \
+     -q '{enabled, allowed_actions, sha_pinning_required}'   # must read true, "all", true
+   ```
+
+3. An organization or enterprise policy can override the repository setting. If the read-back differs, report the governing policy instead of claiming the profile.
+
 ## Workflows that open pull requests
 
 Release Please, dependency bumpers, and similar bots open PRs from Actions. GitHub blocks this by default, so a new repository fails with `GitHub Actions is not permitted to create or approve pull requests`. Configure it during setup instead of opening those PRs by hand.
@@ -169,7 +186,7 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
    - Each run mints a token for the current repository only (`create-github-app-token`'s default). Never pass broader `owner` or `repositories` inputs, and request only the permissions the step needs (`permission-*` inputs).
    - The `.pem` never enters a repository or an agent's working folder, and never appears in a command line. The user keeps the master copy in their password manager and passes the file to `gh` by redirect (step 3); a copy exported only for that step is deleted afterwards.
    - Give the App no ruleset bypass unless a specific rule requires it, and then only for that rule, such as a tag creation rule that only the release identity may pass.
-   - Pin actions in release jobs to full commit SHAs (`uses: owner/action@<40-hex SHA> # vX.Y.Z`), resolving each tag shown in these examples to its commit; keep the job minimal, and keep the workflow clean under a workflow linter such as zizmor.
+   - Pin every action to a full commit SHA (`uses: owner/action@<40-hex SHA> # vX.Y.Z`), resolving each tag shown in these examples to its commit ([Actions policy](#actions-policy)); keep the job minimal, and keep the workflow clean under a workflow linter such as zizmor.
    - The key does not expire, and there is no scheduled rotation. If a key is exposed: revoke it in the App settings, generate a new one, and store it again in every repository's `main` environment.
 
    **Fine-grained PAT for other owners.** Creating one is a browser step for the user; no API exists. Ask them to:

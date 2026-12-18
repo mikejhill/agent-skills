@@ -59,6 +59,13 @@ def test_command_grader(tmp_path):
     assert sys.executable
 
 
+def test_command_grader_not_graded_is_unscored(tmp_path):
+    case = make_case(tmp_path, {"c": "---\ntype: command\nrun: '{python} -c \"import sys; sys.exit(75)\"'\n---\n"})
+    score, res = graders.grade(case, make_run(tmp_path), "with", False, None, False)
+    assert res[0].passed is None and not res[0].scored
+    assert res[0].detail.startswith("grader error:")
+
+
 def test_llm_majority_and_skip(tmp_path):
     case = make_case(tmp_path, {"j": "---\ntype: llm\n---\nIt says done.\n"})
     replies = iter(['{"pass": true, "reason": "ok"}', 'garbage', '{"pass": true, "reason": "ok"}'])
