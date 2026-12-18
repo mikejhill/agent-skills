@@ -96,8 +96,8 @@ jobs:
   pinning setting does not enforce this for reusable workflows.
 - Use `secrets: inherit` only when the caller trusts the reusable
   workflow completely. Prefer explicit secret passing otherwise.
-- Reusable workflows count toward the 20-workflow nesting limit and
-  the 4-level depth limit.
+- A workflow can call at most 50 unique reusable workflows, nested at
+  most ten levels deep.
 
 ## Composite Actions
 

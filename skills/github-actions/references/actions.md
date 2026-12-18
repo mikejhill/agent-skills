@@ -2,7 +2,7 @@
 
 This table is the single source for pins: every example in this skill uses the same ref. Pins were current when written; check each with `gh api repos/<owner>/<repo>/releases/latest --jq .tag_name` before use.
 
-Pin every action to the full commit SHA of a release and keep the version as a comment (`uses: owner/action@<40-hex SHA> # v3.4.0`), in every job; the repository setting that requires SHA pinning fails any other ref at job setup. Examples in this skill show tags, except those using a commit pin from the table below; resolve every ref before use: `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag> "refs/tags/<tag>^{}"` (take the `^{}` commit when the tag is annotated). Pin the exact release that commit belongs to, not a floating major tag, so the comment names a real version and Dependabot can update both. The table lists each action's current major (or branch); pin the newest release in that series. A few publishers release from a branch (`dtolnay/rust-toolchain@stable`, `pypa/gh-action-pypi-publish@release/v1`): resolve `refs/heads/<branch>` and keep the branch as the comment (`# stable`); Dependabot does not update those, so refresh them by hand. Some publishers stop moving major tags (`astral-sh/setup-uv` has none after `v7`); confirm the tag exists with `git ls-remote --tags https://github.com/<owner>/<repo> <tag>`.
+Pin every action to the full commit SHA of a release and keep the version as a comment (`uses: owner/action@<40-hex SHA> # v3.4.0`), in every job; the repository setting that requires SHA pinning fails any other ref at job setup, unless a workflow lockfile covers it. Examples in this skill show tags, except those using a commit pin from the table below; resolve every ref before use: `git ls-remote https://github.com/<owner>/<repo> refs/tags/<tag> "refs/tags/<tag>^{}"` (take the `^{}` commit when the tag is annotated). Pin the exact release that commit belongs to, not a floating major tag, so the comment names a real version and Dependabot can update both. The table lists each action's current major; pin the newest release in that series. Never pin a branch head: `dtolnay/rust-toolchain` keeps its `stable` branch commits outside `master`, and its publisher warns they are eventually garbage-collected, so pin the `master` commit its `v1` tag points to (`# v1`) and select the toolchain with `with: toolchain: stable`. `pypa/gh-action-pypi-publish` releases tags under its `release/v1` branch; pin the newest `v1.x.y` tag. Some publishers stop moving major tags (`astral-sh/setup-uv` has none after `v7`); confirm the tag exists with `git ls-remote --tags https://github.com/<owner>/<repo> <tag>`.
 
 ## Selection Criteria
 
@@ -30,7 +30,7 @@ Only use actions that meet ALL of these requirements:
 | .NET             | `actions/setup-dotnet@v6`                       |
 | Gradle           | `gradle/actions/setup-gradle@v6`                |
 | UV (Python)      | `astral-sh/setup-uv@v10.4.0` (exact; no major tag) |
-| Rust toolchain   | `dtolnay/rust-toolchain@stable`                 |
+| Rust toolchain   | `dtolnay/rust-toolchain@v1` (`toolchain: stable`) |
 | Rust cache       | `Swatinem/rust-cache@v2`                        |
 | Path filter      | `dorny/paths-filter@v4`                         |
 | Retry            | `nick-fields/retry@v4`                          |
@@ -39,7 +39,7 @@ Only use actions that meet ALL of these requirements:
 | Docker buildx    | `docker/setup-buildx-action@v4`                 |
 | Docker build     | `docker/build-push-action@v7`                   |
 | Docker login     | `docker/login-action@v4`                        |
-| PyPI publish     | `pypa/gh-action-pypi-publish@release/v1`        |
+| PyPI publish     | `pypa/gh-action-pypi-publish@v1.14.3` (exact; no major tag) |
 | Test reporter    | `dorny/test-reporter@v3`                        |
 | JUnit reporter   | `mikepenz/action-junit-report@v6`               |
 | PR title lint    | `amannn/action-semantic-pull-request@v6`        |

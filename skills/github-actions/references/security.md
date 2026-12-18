@@ -66,12 +66,17 @@ A tag or branch can be moved to new code; a commit cannot. Look up the
 commit with `git ls-remote` (see [Action Version Currency](#action-version-currency)).
 Dependabot updates the SHA and the comment together.
 
-Also turn on the repository setting that requires full-length commit SHA
-pins (*Settings → Actions → General*). GitHub then rejects a tag or
+Check whether the repository requires full-length commit SHA pins
+(*Settings → Actions → General*) and report it when it does not;
+changing it belongs to repository setup, after every workflow is
+pinned, because turning it on first fails each unpinned job at setup.
+With it on, GitHub rejects a tag or
 branch ref at job setup, including one inside a third-party composite
 action or a called reusable workflow, but not a local `./` action, a
 `docker://` image, or the reusable workflow reference itself. A
-workflow lockfile also satisfies it; these skills still pin literal SHAs.
+workflow lockfile also satisfies it, though a caller's lockfile does not
+cover the actions inside a reusable workflow it calls; these skills
+still pin literal SHAs.
 
 Configure Dependabot to keep action versions current. See
 [Release Automation Reference](release-automation.md) for
@@ -136,6 +141,7 @@ are SHA-pinned: the repository setting rejects a tag there too.
   `open-pull-requests-limit` that allows batched updates.
 - Treat the resulting bump PRs as routine maintenance. Merge them after
   CI passes; they should rarely require manual intervention.
-- During reviews, reject workflow changes that introduce `@v4` or older
-  of any action with a newer major available, unless there is a
-  documented, time-bounded blocker in a code comment.
+- During reviews, reject workflow changes that pin a release from an
+  older major series when a newer major is available (for example a
+  SHA commented `# v4.2.0` when `v5` exists), unless a code comment
+  documents a time-bounded blocker. The pin is still a full SHA.
