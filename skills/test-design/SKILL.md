@@ -1,10 +1,10 @@
 ---
 name: test-design
 description: >-
-  Language-agnostic test design: one behavior per test, naming, assertions with
-  diagnostics, isolation, test data, coverage, and anti-patterns. Use when
-  writing, reviewing, or refactoring unit, integration, or end-to-end tests.
-  Not for test runner or CI setup.
+  Language-agnostic test design and test policy: one behavior per test, naming,
+  assertions, isolation, test data, and the test gates a project enforces
+  (coverage floors, random order, no focused tests, mutation). Use when
+  writing or reviewing tests or deciding test rules. Not for runner or CI setup.
 ---
 
 # Test design
