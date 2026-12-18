@@ -360,6 +360,17 @@
             "runs": 3
           }
         },
+        "project-setup/app-key-pem-file": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 51525,
+            "uncached": 8012,
+            "runs": 3,
+            "delta": 0.5,
+            "tokens_without": 33748
+          }
+        },
         "project-setup/codeowners-review-noise": {
           "full": {
             "score": 0.889,
@@ -375,17 +386,28 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 49657,
-            "uncached": 5832,
+            "tokens": 49902,
+            "uncached": 5979,
             "runs": 3
+          }
+        },
+        "project-setup/org-repo-identity": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 133811,
+            "uncached": 14066,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 107892
           }
         },
         "project-setup/regex-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14817,
-            "uncached": 3069,
+            "tokens": 14840,
+            "uncached": 3080,
             "runs": 3
           }
         },
@@ -393,19 +415,19 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 114791,
-            "uncached": 17740,
+            "tokens": 125239,
+            "uncached": 21137,
             "runs": 3,
-            "delta": 0.333,
-            "tokens_without": 58150
+            "delta": 0.667,
+            "tokens_without": 57219
           }
         },
         "project-setup/release-checks-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 86775,
-            "uncached": 16616,
+            "tokens": 86805,
+            "uncached": 16493,
             "runs": 3
           }
         },
@@ -505,7 +527,7 @@
         }
       },
       "cli_version": "0.177.4",
-      "updated": "2026-12-17"
+      "updated": "2026-12-18"
     },
     "gpt-6.3-astra": {
       "cases": {
