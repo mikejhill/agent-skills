@@ -58,7 +58,7 @@ Any failure stops the run. A `workflow_dispatch` run from an existing release ta
 - Never use `pull_request_target` with a checkout of PR code. Use the two-workflow pattern.
 - Grant `id-token: write` and other write scopes per job, only where needed.
 - `GITHUB_TOKEN` events do not trigger other workflows, except `workflow_dispatch` and `repository_dispatch`. Dispatch the target, or use a GitHub App token.
-- Pin actions to the latest major tag, or to a full commit SHA (tag as a comment) in any job that can read a release credential or merge into the default branch: release jobs, the mutation `alert` and `ratchet` jobs, and Dependabot auto-merge. Verify the tag exists, and that a JavaScript action runs on `node24` (Docker and composite actions have no Node runtime). Never set `FORCE_JAVASCRIPT_ACTIONS_TO_NODE*` or `ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION`.
+- Pin every action, in every workflow and composite action, to a full commit SHA with the exact version as a comment (`owner/action@<40-hex SHA> # vX.Y.Z`); never pin a branch head ([actions.md](references/actions.md) covers publishers without release tags). Examples in this skill show tags for readability: resolve each to its commit. Repositories also require SHA pinning (*Settings → Actions → General*; verify and report it, don't change it): GitHub then fails a tag or branch ref at job setup, including one inside a third-party composite action, unless a workflow lockfile covers it; pin literal SHAs regardless, and check a new composite action's own `uses:` lines before adopting it. Pin reusable workflows the same way, although the setting does not enforce it for them ([security.md](references/security.md#action-pinning)). Verify the tag exists, and that a JavaScript action runs on `node24` (Docker and composite actions have no Node runtime). Never set `FORCE_JAVASCRIPT_ACTIONS_TO_NODE*` or `ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION`.
 - Use only trusted, maintained actions ([actions.md](references/actions.md)), and enable Dependabot for `github-actions`, with a 7-day cooldown and the auto-merge workflow.
 - Bot activity must not email the user: workflows label issues instead of assigning or mentioning a person, and bot PRs merge by auto-merge or the release App, not with the user's own credentials.
 
@@ -71,7 +71,7 @@ Manual tags or releases, hand-edited released changelog entries, release pushes 
 ## Checklist
 
 - [ ] `actionlint` passes on every changed workflow.
-- [ ] Each `uses:` is on its latest major, verified with `gh api repos/<owner>/<repo>/releases/latest`; actions without a floating major tag are pinned to the exact release.
+- [ ] Each `uses:` is pinned to the full commit SHA of its latest release, verified with `gh api repos/<owner>/<repo>/releases/latest`, with that version as a comment.
 - [ ] README has CI, Release, and License badges under the title ([presentation.md](references/presentation.md)).
 
 ## References

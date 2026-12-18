@@ -496,12 +496,103 @@
             "tokens_without": 13141
           }
         },
+        "github-actions/dependabot-auto-merge": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.667,
+            "tokens": 176067,
+            "uncached": 11913,
+            "runs": 3,
+            "delta": 0.833,
+            "tokens_without": 68355
+          }
+        },
+        "github-actions/dependabot-auto-merge-majors": {
+          "full": {
+            "score": 0.833,
+            "fired_rate": 1.0,
+            "tokens": 123344,
+            "uncached": 11840,
+            "runs": 3,
+            "delta": 0.833,
+            "tokens_without": 128825
+          }
+        },
+        "github-actions/makefile-no-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 39298,
+            "uncached": 3644,
+            "runs": 3
+          }
+        },
+        "github-actions/pytest-workflow-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 195583,
+            "uncached": 9141,
+            "runs": 3
+          }
+        },
+        "github-actions/registry-env-tag": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 80822,
+            "uncached": 7913,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 54598
+          }
+        },
+        "github-actions/release-app-token": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 230604,
+            "uncached": 10616,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 53931
+          }
+        },
+        "github-actions/sha-pinned-ci": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 185657,
+            "uncached": 9570,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 109239
+          }
+        },
+        "java-development/gradle-ci-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 45696,
+            "uncached": 7824,
+            "runs": 3
+          }
+        },
         "java-development/gradle-cli-setup-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
             "tokens": 28843,
             "uncached": 5188,
+            "runs": 3
+          }
+        },
+        "java-development/python-no-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 39249,
+            "uncached": 3303,
             "runs": 3
           }
         },
@@ -543,12 +634,23 @@
             "runs": 3
           }
         },
+        "project-setup/actions-policy": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 45099,
+            "uncached": 7089,
+            "runs": 3,
+            "delta": 0.933,
+            "tokens_without": 165345
+          }
+        },
         "project-setup/lint-gates-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 43456,
-            "uncached": 5598,
+            "tokens": 43839,
+            "uncached": 5604,
             "runs": 3
           }
         },
@@ -567,8 +669,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 13028,
-            "uncached": 3072,
+            "tokens": 12995,
+            "uncached": 3050,
             "runs": 3
           }
         },
@@ -576,11 +678,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 81661,
-            "uncached": 8393,
+            "tokens": 64928,
+            "uncached": 8634,
             "runs": 3,
-            "delta": 0.333,
-            "tokens_without": 98360
+            "delta": 0.667,
+            "tokens_without": 70277
           }
         },
         "project-setup/release-checks-trigger": {
