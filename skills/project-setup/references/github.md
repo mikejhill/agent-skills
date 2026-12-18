@@ -166,14 +166,25 @@ Release Please, dependency bumpers, and similar bots open PRs from Actions. GitH
 
    1. The user adds it to the installation (*Settings → Applications → Installed GitHub Apps → Configure*).
    2. The agent creates and verifies the `main` environment (step 5).
-   3. The user streams the key from the password manager's CLI straight into the secret, never through a file: `<password-manager read command> | gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO"` (for example `op read "op://<vault>/<item>/private key"`).
+   3. The user stores the key from their `.pem` file. Always give the full command with the file redirect, never the bare `gh secret set` form: its interactive prompt cannot take a multi-line PEM, and pasting the key into a command line exposes it in shell history and the process table. Leave `<path to .pem>` for the user to fill in; never ask for, read, or guess the file's location or content:
+
+      ```sh
+      gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO" < "<path to .pem>"
+      ```
+
+      PowerShell has no `<` redirect; give this form there (`-LiteralPath` so brackets in the name are not wildcards, `-ErrorAction Stop` so a bad path sends nothing):
+
+      ```powershell
+      Get-Content -Raw -LiteralPath "<path to .pem>" -ErrorAction Stop | gh secret set RELEASE_APP_PRIVATE_KEY --env main -R "$OWNER/$REPO"
+      ```
+
    4. The agent confirms `gh secret list --env main -R "$OWNER/$REPO"` lists the key, then sets the variable last (`gh variable set RELEASE_APP_CLIENT_ID -R "$OWNER/$REPO" -b <client ID>`) with the recorded client ID, never a placeholder.
    5. Switch the release workflow to `RELEASE_IDENTITY: app` in a PR, if it was on the temporary `github-token` fallback. Storing the credentials does not change the identity by itself; from then on, a missing variable or key fails the release run.
 
    App rules:
 
    - Each run mints a token for the current repository only (`create-github-app-token`'s default). Never pass broader `owner` or `repositories` inputs, and request only the permissions the step needs (`permission-*` inputs).
-   - The `.pem` never enters a repository, an agent's working folder, or temporary storage. Store it by piping from the password manager; if a download was unavoidable at creation, move it into the password manager and delete the file before doing anything else.
+   - The `.pem` never enters a repository or an agent's working folder, and never appears in a command line. The user keeps the master copy in their password manager and passes the file to `gh` by redirect (step 3); a copy exported only for that step is deleted afterwards.
    - Give the App no ruleset bypass unless a specific rule requires it, and then only for that rule, such as a tag creation rule that only the release identity may pass.
    - Pin every action to a full commit SHA (`uses: owner/action@<40-hex SHA> # vX.Y.Z`), resolving each tag shown in these examples to its commit ([Actions policy](#actions-policy)); keep the job minimal, and keep the workflow clean under a workflow linter such as zizmor.
    - The key does not expire, and there is no scheduled rotation. If a key is exposed: revoke it in the App settings, generate a new one, and store it again in every repository's `main` environment.
