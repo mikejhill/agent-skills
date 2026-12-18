@@ -70,10 +70,10 @@ Allow all actions and require every action to be pinned to a full-length commit 
 
 3. An organization or enterprise policy can override the repository setting. If the read-back differs, report the governing policy instead of claiming the profile.
 4. Add no actor policies (*Settings → Actions → Policies*) that limit who may start workflows. Runs the release App starts can be refused at startup ("Actor is not allowed to trigger Actions workflows") even with the App listed, so every automated release stalls until someone dispatches the workflow by hand. The tag rulesets and the environments' branch and tag policies limit who can release instead. To remove one:
-   1. List the policies (`gh api "repos/$OWNER/$REPO/actions/policies"`), then GET each id and keep only those owned by this repository; an organization or enterprise policy is reported, not changed.
-   2. Verify the replacement controls first: the `v*` tag rulesets (creation limited to the release identity, no update or deletion) and the `main` and registry environment policies in the release identity steps above. If any is missing, set it up or stop: in that repository the actor policy may be the only thing limiting releases.
+   1. List the policies (`gh api "repos/$OWNER/$REPO/actions/policies"`) and GET each id. Act only on a policy this repository owns whose rule restricts actors (`restrict_actions_actors`) and whose workflow paths name only release workflows. If it also covers other workflows (deploys, end-to-end runs), or comes from an organization or enterprise, report it and decide its scope with the user.
+   2. Verify the replacement controls first: the `v*` tag rulesets (creation limited to the release identity, no update or deletion) and the `main` and registry environment policies in the release identity steps below. If any is missing, set it up or stop: in that repository the actor policy may be the only thing limiting releases.
    3. Save each policy's full JSON, show it to the user, and delete it only with their agreement; read the list back.
-   4. Verify with a new run the App starts (the next release PR update or tag push). A rerun of a refused run keeps that run's original actor, so it proves nothing; recover a stalled tag with `gh workflow run release.yml --ref vX.Y.Z`.
+   4. Verify with a release run the App starts: its next default-branch push (a merged release PR) or tag push. A release PR update runs only the PR checks, and a rerun of a refused run keeps that run's original actor, so neither proves it. Recover a stalled release by its state: if the tag is missing, push to the default branch so Release Please runs; if the tag exists, `gh workflow run release.yml --ref vX.Y.Z`.
 
 ## Workflows that open pull requests
 
