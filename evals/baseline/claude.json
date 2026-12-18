@@ -382,12 +382,12 @@
         "project-setup/codeowners-review-noise": {
           "full": {
             "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 75730,
-            "uncached": 10954,
+            "fired_rate": 1.0,
+            "tokens": 122423,
+            "uncached": 25509,
             "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 75293
+            "delta": 0.333,
+            "tokens_without": 76536
           }
         },
         "project-setup/codeowners-unconfirmed": {
