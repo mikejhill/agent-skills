@@ -7,7 +7,7 @@ How to create and configure a FullProject: uv, repository layout, package struct
 ```bash
 uv init --package --build-backend uv --python 3.12 <project-name>
 cd <project-name>
-uv add --dev ruff ty pytest pytest-cov poethepoet import-linter
+uv add --dev ruff ty pytest pytest-cov pytest-randomly poethepoet import-linter
 uv add <runtime-dependency>          # Runtime dependencies, as needed
 ```
 
@@ -75,17 +75,17 @@ Do NOT create `main.py`, `setup.py`, `setup.cfg`, `requirements*.txt`, `Pipfile`
 
 ## Package Structure
 
-Size the structure to the code; never create empty packages.
+The layout stages and the dependency rule follow any architecture standards the user has; this is how they look in Python. Size the structure to the code; never create empty packages.
 
 | Stage | Shape |
 | --- | --- |
-| Small (a few modules) | Flat modules in `src/<package>/`: `models.py`, `exceptions.py`, `config.py`, `core.py`, `cli.py`, `__main__.py` (the [templates](templates.md)) |
-| Growing (several adapters or ~10 modules) | Subpackages `core/` (domain values, use cases, `Protocol` ports, errors), `adapters/` (one module or subpackage per technology), `cli/` or `gui/` (delivery); `__main__.py` is the composition root |
-| Large (several unrelated areas) | Feature subpackages, each with its own `core/`, `adapters/`, and delivery split; or separate distributions in a uv workspace |
+| Flat (a few modules) | Flat modules in `src/<package>/`: `models.py`, `exceptions.py`, `config.py`, `core.py`, `cli.py`, `__main__.py` (the [templates](templates.md)) |
+| Layered (several adapters or ~10 modules) | Subpackages `core/` (domain values, use cases, `Protocol` ports, errors), `adapters/` (one module or subpackage per technology), `cli/` or `gui/` (delivery); `__main__.py` is the composition root |
+| Feature (several unrelated areas) | `src/<package>/<feature>/` subpackages, each with its own `core/`, `adapters/`, and delivery split; other features import only names the feature's `__init__.py` exports; `__main__.py` wires them. Split into uv workspace members when build time or reuse needs it |
 
 - Dependencies point inward: the core imports only the standard library (no I/O modules) and other core modules. Adapters implement core `Protocol`s. Delivery code calls use cases. Only `__main__.py` constructs concrete adapters.
 - Modules are named for one responsibility (`stats_service.py`, `file_text_source.py`); no `utils.py`, `helpers.py`, or `common.py`.
-- import-linter checks the direction on every `uv run poe check`; update the contracts when the structure grows.
+- import-linter checks the direction on every `uv run poe check`; update the contracts when the structure grows, and, for feature subpackages, add a `forbidden` contract per feature that bars the other features from its `core`, `adapters`, and delivery subpackages (use `independence` when features must not depend on each other at all).
 
 ## pyproject.toml
 
@@ -109,6 +109,7 @@ dev = [
     "poethepoet>=0.48",
     "pytest>=8.4",
     "pytest-cov>=7.0",
+    "pytest-randomly>=5.1",
     "ruff>=0.16",
     "ty>=0.0.84",
 ]
@@ -303,7 +304,7 @@ Rules:
 
 | Need | Tool |
 | --- | --- |
-| Unit and integration tests, coverage | pytest, pytest-cov |
+| Unit and integration tests, coverage, random order | pytest, pytest-cov, pytest-randomly |
 | Property-based tests | Hypothesis |
 | Browser end-to-end tests | Playwright for Python |
 | Mutation testing | mutmut (`[tool.mutmut]` in `pyproject.toml`), on a schedule and as an advisory PR diff run, never in `poe check` |

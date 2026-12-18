@@ -22,9 +22,24 @@ Dependencies point inward. The core knows nothing about frameworks, I/O, deliver
 | Composition root | The only place that constructs concrete classes and wires them | Everything |
 
 - Size the structure to the project. A small tool may be one core module, one adapter module, and one entry point. Never create empty layers or placeholder folders.
-- Group by feature once a layer holds several unrelated areas; keep the layer split inside each feature.
 - Adapters never import each other or an interface. Interfaces never import adapters; the composition root passes them in.
 - The domain and application layers never read the clock, environment, file system, or randomness directly. Inject them through ports.
+
+## Package Layout
+
+Code is grouped either by **technical role** (`controllers/`, `services/`, `repositories/`) or by **feature**, a vertical slice of the product (`billing/`, `search/`). Use both, at different levels:
+
+| Stage | When | Shape |
+| --- | --- | --- |
+| Flat | A few modules | One module per responsibility, named for it (`stats_service`, `file_text_source`), in one package |
+| Layered | Several adapters or about ten modules | One folder per layer: `core/` (domain and application), `adapters/`, delivery (`cli/`, `ui/`, `api/`), and the composition root beside them |
+| Feature | Several unrelated areas | Top-level folders by feature, each keeping its own layer split inside; shared domain code in a `shared/` feature only when two features truly need it |
+| Units | Build time, reuse, or enforcement needs it | Each feature or layer becomes a separate package, module, or crate with declared dependencies |
+
+- Move to the next stage when the current one stops fitting, not in advance. Never create empty layers or placeholder folders.
+- Role names map onto the layers: a controller or handler is delivery, a service is an application use case, a repository or gateway is a port in the core with its implementation in an adapter, a model or entity is domain.
+- Features import each other only through a feature's public surface (an index module or package API), never its internals, and never in a cycle.
+- Some ecosystems use "feature" for a UI module (Android `-feature-*`). Say which meaning a project uses.
 
 ## Design Checks
 
@@ -58,7 +73,7 @@ Dependencies point inward. The core knows nothing about frameworks, I/O, deliver
 
 ## Enforcement
 
-Check the dependency rule in CI with the ecosystem's boundary tool, such as import-linter (Python), dependency-cruiser or ESLint boundaries (TypeScript), ArchUnit or Gradle modules (Java and Kotlin), or crates in a Cargo workspace (Rust). Where no tool exists, add a test that scans imports.
+Check the dependency rule in CI with the ecosystem's boundary tool, such as import-linter (Python), dependency-cruiser (TypeScript), ArchUnit or Gradle modules (Java and Kotlin), or crates in a Cargo workspace (Rust). Where no tool exists, add a test that scans imports. The check covers layers, feature-to-feature imports, and cycles, and runs in the project's single check command.
 
 ## Documentation
 
@@ -66,4 +81,4 @@ Record the layer or package table (package, responsibility) and the key decision
 
 ## References
 
-- [language-mapping.md](references/language-mapping.md): read when mapping these layers onto a specific language's packages, modules, or build units.
+- [language-mapping.md](references/language-mapping.md): read when mapping these layers or layout stages onto a specific language's packages, modules, or build units.

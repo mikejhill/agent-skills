@@ -28,6 +28,7 @@ dev = [
     "pytest>=8.4",
     "import-linter>=2.18",
     "pytest-cov>=7.0",
+    "pytest-randomly>=5.1",
     "ruff>=0.16",
     "ty>=0.0.84",
 ]

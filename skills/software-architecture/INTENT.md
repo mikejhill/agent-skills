@@ -19,3 +19,4 @@ Give every language the same structural rules (layers, dependency direction, mod
 ## Log
 
 - 2026-11-28: Created. Distilled from the owner's language standards (ports and adapters, domain core, composition root, in-memory fakes per port, side effects that survive replay) and recent projects (layer table in the philosophy document).
+- 2026-12-18: [operator] "Conceptually, packages are often laid out either by feature or by technical role (e.g., controller, service, repository, etc.). This same principle applies to several languages. Can this be applied centrally, perhaps in the architecture skill?" Added Package Layout: role vs feature, the flat/layered/feature/units stages, role-name-to-layer mapping, feature public surfaces; language-mapping gained a feature-unit column. Language skills now keep only their concrete trees and boundary-tool config.

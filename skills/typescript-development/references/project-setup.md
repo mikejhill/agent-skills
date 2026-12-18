@@ -23,7 +23,7 @@ Then:
 3. Copy the source and test skeletons from [templates.md](templates.md); create other directories only when they are needed.
 4. Run `pnpm install`, then `pnpm fix` and `pnpm check`.
 
-**Versions.** Let `pnpm add -D -E` record exact versions. TypeScript stays on the newest 6.0.x until typescript-eslint supports a newer compiler: its peer range is the limit (`npm view typescript-eslint peerDependencies`). `@types/node` matches the oldest Node major in `engines`, so newer APIs fail the type check; a major-only spec (`@types/node@24`) is saved as a range even with `-E`, so give the exact version (`npm view @types/node@24 version`).
+**Versions.** Let `pnpm add -D -E` record exact versions. TypeScript stays on the newest 6.0.x until typescript-eslint's peer range includes TypeScript 7 (`npm view typescript-eslint peerDependencies`); then upgrade both together. Do not run the TypeScript 7 compiler beside TypeScript 6 for linting: two compilers can disagree on types. `@types/node` matches the oldest Node major in `engines`, so newer APIs fail the type check; a major-only spec (`@types/node@24`) is saved as a range even with `-E`, so give the exact version (`npm view @types/node@24 version`).
 
 ## Runtime and pnpm
 
@@ -82,20 +82,20 @@ Do NOT create `.eslintrc*`, `tslint.json`, `.prettierrc*` with options the proje
 
 ## Package Structure
 
-Size the structure to the code; never create empty folders.
+The layout stages and the dependency rule follow any architecture standards the user has; this is how they look in TypeScript. Size the structure to the code; never create empty folders.
 
 | Stage | Shape |
 | --- | --- |
-| Small (a few modules) | Flat files in `src/`: `models.ts`, `errors.ts`, `<use-case>.ts`, one adapter file, `cli.ts`, `main.ts` |
-| Growing (several adapters or ~10 modules) | `src/core/` (domain values, use cases, ports, errors), `src/adapters/` (one file or folder per technology), `src/cli/` or `src/ui/` (delivery), `src/main.ts` (composition root) |
-| Large (several unrelated areas) | Feature folders, each with its own `core/`, `adapters/`, and delivery split; or pnpm workspace packages ([profiles.md](profiles.md#workspaces)) |
+| Flat (a few modules) | Flat files in `src/`: `models.ts`, `errors.ts`, `<use-case>.ts`, one adapter file, `cli.ts`, `main.ts` |
+| Layered (several adapters or ~10 modules) | `src/core/` (domain values, use cases, ports, errors), `src/adapters/` (one file or folder per technology), `src/cli/` or `src/ui/` (delivery), `src/main.ts` (composition root) |
+| Feature (several unrelated areas) | `src/<feature>/` folders, each with its own `core/`, `adapters/`, and delivery split and an `index.ts` as its only entry for other features; `src/main.ts` wires them. Split into pnpm workspace packages when build time or reuse needs it ([profiles.md](profiles.md#workspaces)) |
 
 - Dependencies point inward: `core/` imports only the language, `node:` built-ins without I/O (such as `node:util`), and other `core/` modules. Adapters implement core ports. Delivery code calls use cases. Only `src/main.ts` constructs concrete adapters.
-- A folder's public surface is the files other folders import; add an `index.ts` to a folder only when it is a package-like unit with a deliberate API. No barrels that re-export everything.
+- Add an `index.ts` only to a feature folder or package-like unit with a deliberate API; other features import only that file. No barrels that re-export everything.
 - File names are kebab-case and name one responsibility: `stats-service.ts`, `file-text-source.ts`. No `utils.ts`, `helpers.ts`, or `types.ts` grab bags.
 - Relative imports use the emitted `.js` extension (`./models.js`); TypeScript resolves them to the source.
 
-dependency-cruiser checks these rules on every `pnpm check`; update the paths in `.dependency-cruiser.mjs` when the structure grows.
+dependency-cruiser checks these rules on every `pnpm check`; update the paths in `.dependency-cruiser.mjs` when the structure grows, and add a rule that forbids imports of another feature's files other than its `index.ts`.
 
 ## package.json
 

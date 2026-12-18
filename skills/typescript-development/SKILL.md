@@ -30,6 +30,7 @@ Default to **FullProject** when ambiguous. Pick the target too: Library, CLI or 
 
 - Node.js: current Active LTS, exact version in `.node-version`. `engines` states the supported range; CI installs from `.node-version`.
 - pnpm for dependencies, locking, and running: exact `packageManager` field, committed `pnpm-lock.yaml`, `pnpm install --frozen-lockfile` to reproduce. Never npm or Yarn lockfiles in a new project, never global installs; tools are local devDependencies run through `pnpm exec` or scripts.
+- TypeScript on the newest version typescript-eslint supports (6.0.x until its peer range includes 7); upgrade the compiler and typescript-eslint together.
 - `tsc` with the strict compiler options in [project-setup.md](references/project-setup.md) for type checking and Node builds; Vite for browser bundles.
 - ESLint flat config with typescript-eslint `strictTypeChecked` + `stylisticTypeChecked`, plus eslint-plugin-jsdoc and @vitest/eslint-plugin; `--max-warnings 0`. Prettier owns formatting.
 - Vitest with v8 coverage for tests; dependency-cruiser for the architecture rules; tsx only to run TypeScript in development.
@@ -40,7 +41,7 @@ Default to **FullProject** when ambiguous. Pick the target too: Library, CLI or 
 
 - All FullProject source lives in `src/`; tests live in `tests/`, mirroring `src/` as `<module>.test.ts`.
 - `src/index.ts` is the deliberate public API of a library; `src/main.ts` is the composition root and the only module with start-up side effects.
-- Grow from flat modules to `core/`, `adapters/`, and `cli/` (or `ui/`) folders, then to feature folders, as in [project-setup.md](references/project-setup.md#package-structure). dependency-cruiser enforces the direction.
+- Grow from flat modules to `core/`, `adapters/`, and `cli/` (or `ui/`) folders, then to feature folders, following any architecture standards the user has, as in [project-setup.md](references/project-setup.md#package-structure). dependency-cruiser enforces the direction.
 
 **Design**
 
@@ -92,7 +93,7 @@ Default to **FullProject** when ambiguous. Pick the target too: Library, CLI or 
 
 **In scope:** TypeScript scripts, CLIs, libraries, Node services, browser apps, refactors, packaging, testing.
 
-**Owned elsewhere:** repository baseline (root files, `docs/` tree, CI, releases), language-agnostic architecture, documentation style, and test design follow any standards the user has for those subjects. This skill supplies the TypeScript tools and mappings for them and stands alone when none exist.
+**Owned elsewhere:** repository baseline (root files, `docs/` tree, CI, releases), quality-gate policy, language-agnostic architecture and package layout, documentation style, and test design and required test gates follow any standards the user has for those subjects. This skill supplies the TypeScript tools and mappings for them and stands alone when none exist.
 
 User requirements override these defaults unless they break a core rule above; when they do, say so and ask.
 

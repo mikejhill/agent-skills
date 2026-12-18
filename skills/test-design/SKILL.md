@@ -64,6 +64,10 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 - Negative tests assert the documented error, not just "no crash".
 - Targets: 90%+ lines for core logic, 70%+ for CLI or UI orchestration. A number alone is not a pass; shallow assertions at 95% are worse than rigorous ones at 80%.
 
+**Required gates**
+
+- The floor, random order, the ban on focused tests, and restoring mocks are enforced by tooling in the project's single check command; diff coverage and mutation run outside it ([required-gates.md](references/required-gates.md)).
+
 **Suites**
 
 - Choose suites by risk and keep each runnable alone ([suites.md](references/suites.md)). Performance budgets and mutation runs stay off the fast path.
@@ -79,6 +83,7 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 
 ## References
 
+- [required-gates.md](references/required-gates.md): read when setting up or reviewing what a project's test tooling must enforce (coverage floor, random order, focused tests, diff coverage, mutation).
 - [anti-patterns.md](references/anti-patterns.md): read when reviewing tests or before declaring new tests done.
 - [coverage.md](references/coverage.md): read when measuring coverage or analyzing gaps across a codebase.
 - [isolation.md](references/isolation.md): read when the code under test imports a framework missing from the test environment.

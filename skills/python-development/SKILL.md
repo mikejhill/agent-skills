@@ -36,7 +36,7 @@ Default to **FullProject** when ambiguous. Details and guardrails: [references/m
 
 - All FullProject source code lives in `src/<package>/` — no flat layouts, no `main.py` at the root.
 - Tests live in `tests/`, mirroring the source modules.
-- Grow from flat modules to `core/`, `adapters/`, and `cli/` subpackages, then to feature subpackages, as in [project-setup.md](references/project-setup.md#package-structure). import-linter enforces the direction.
+- Grow from flat modules to `core/`, `adapters/`, and `cli/` subpackages, then to feature subpackages, following any architecture standards the user has, as in [project-setup.md](references/project-setup.md#package-structure). import-linter enforces the direction.
 
 **Design**
 
@@ -68,7 +68,7 @@ Default to **FullProject** when ambiguous. Details and guardrails: [references/m
 ## Procedure
 
 1. Pick the mode ([modes.md](references/modes.md)).
-2. **FullProject:** scaffold with `uv init --package --build-backend uv <name>`, add dev tools with `uv add --dev ruff ty pytest pytest-cov poethepoet import-linter`, then apply the `pyproject.toml` settings from [project-setup.md](references/project-setup.md).
+2. **FullProject:** scaffold with `uv init --package --build-backend uv <name>`, add dev tools with `uv add --dev ruff ty pytest pytest-cov pytest-randomly poethepoet import-linter`, then apply the `pyproject.toml` settings from [project-setup.md](references/project-setup.md).
 3. **Script:** create the file with `uv init --script <file>.py` and add dependencies with `uv add --script <file>.py <dep>`.
 4. Write code following [code-standards.md](references/code-standards.md); copy file skeletons from [templates.md](references/templates.md).
 5. Write tests following [testing.md](references/testing.md).
@@ -90,7 +90,7 @@ Default to **FullProject** when ambiguous. Details and guardrails: [references/m
 
 **In scope:** Python scripts, CLI tools, libraries, and automation; refactors; packaging; testing.
 
-**Owned elsewhere:** repository baseline (root files, `docs/` tree, CI, releases), language-agnostic architecture, documentation style, and test design follow any standards the user has for those subjects. This skill supplies the Python tools and mappings for them and stands alone when none exist.
+**Owned elsewhere:** repository baseline (root files, `docs/` tree, CI, releases), quality-gate policy, language-agnostic architecture and package layout, documentation style, and test design and required test gates follow any standards the user has for those subjects. This skill supplies the Python tools and mappings for them and stands alone when none exist.
 
 **Out of scope unless requested:** web frameworks (Django, Flask, FastAPI), notebooks, ML pipelines, GUIs, C extensions, Docker or deployment. Async code is in scope only when the task needs concurrency.
 
