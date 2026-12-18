@@ -3,8 +3,9 @@ name: project-setup
 description: >-
   Repository setup and settings: layout, root files, CODEOWNERS and review
   rules, rulesets, environments, secrets, quality and security checks, tests,
-  and releases and their tokens. Use when starting a project, setting up or
-  changing a repository, or fixing its review requests or release credentials.
+  and releases and their tokens. Use when starting a project, setting up a
+  repository or its settings, or fixing review requests or release
+  credentials.
 ---
 
 # Project setup
@@ -20,7 +21,7 @@ Run these phases in order. Each phase follows any standards the user has for its
 3. **Repository.** The baseline below, created with the repository and verified on the host.
 4. **Implementation.** Follow the language standards and any language-agnostic architecture standards the user has.
 5. **Verification.** Lint, type checks, and every relevant test suite (unit, integration, end to end, performance, UX), plus SAST and dependency audit. Mutation testing runs on a schedule.
-6. **Workflows and release.** CI, security analysis, mutation schedule, and automated releases that agents can complete without manual steps, matching the owner's sibling projects. Choose the release identity by the repository's owner (for the user's own repositories, their release GitHub App; otherwise a repository-scoped PAT) and keep its secret in a `main` environment limited to the default branch. Ask the user to create or install the App, or create the PAT, and to store the secret; those are the steps an agent cannot do for them.
+6. **Workflows and release.** CI, security analysis, mutation schedule, and automated releases that agents can complete without manual steps, matching the owner's sibling projects. Choose the release identity by the repository's owner (for the user's own repositories, their release GitHub App; otherwise a repository-scoped PAT) and keep its secret in a `main` environment limited to the default branch. Ask the user to create or install the App, or create the PAT, and to store the secret; those are the steps an agent cannot do for them. A PAT gets an expiry, and the user records that date in the repository so it is renewed in time. Require SHA pinning only after every action reference is pinned and merged: enforcing it first fails CI on every unpinned `uses:`.
 
 Inspect two or three recent sibling projects first when the user has them, and copy their current patterns over older ones.
 
