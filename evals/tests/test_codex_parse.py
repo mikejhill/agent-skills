@@ -211,31 +211,31 @@ def test_one_fire_when_some_reads_lack_output(tmp_path):
     assert len(_fired(parse_jsonl([no_output, full], tmp_path, "demo-skill", body))) == 1
 
 
-def test_elevated_sandbox_copies_setup_marker(tmp_path):
+
+def test_elevated_sandbox_always_runs_unelevated():
     from evalkit.harness_codex import windows_sandbox_setup
 
-    real, home = tmp_path / "real", tmp_path / "home"
-    (real / ".sandbox").mkdir(parents=True)
-    (real / ".sandbox" / "setup_marker.json").write_text("{}")
-    home.mkdir()
-    config = '\n[windows]\nsandbox = "elevated"\n'
-    assert windows_sandbox_setup(real, home, config) == config
-    assert (home / ".sandbox" / "setup_marker.json").read_text() == "{}"
+    for quote in ('"', "'"):
+        out = windows_sandbox_setup(f"\n[windows]\nsandbox = {quote}elevated{quote}\n")
+        assert out == '\n[windows]\nsandbox = "unelevated"\n'
 
 
-def test_elevated_sandbox_without_marker_runs_unelevated(tmp_path):
-    from evalkit.harness_codex import windows_sandbox_setup
-
-    real, home = tmp_path / "real", tmp_path / "home"
-    real.mkdir()
-    home.mkdir()
-    out = windows_sandbox_setup(real, home, "\n[windows]\nsandbox = 'elevated'\n")
-    assert 'sandbox = "unelevated"' in out and "elevated'" not in out
-    assert not (home / ".sandbox").exists()
-
-
-def test_unelevated_sandbox_is_left_alone(tmp_path):
+def test_unelevated_sandbox_is_left_alone():
     from evalkit.harness_codex import windows_sandbox_setup
 
     config = '\n[windows]\nsandbox = "unelevated"\n'
-    assert windows_sandbox_setup(tmp_path, tmp_path, config) == config
+    assert windows_sandbox_setup(config) == config
+
+
+def test_home_needs_no_sandbox_files(tmp_path, monkeypatch):
+    from evalkit import harness_codex
+
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "config.toml").write_text('[windows]\nsandbox = "elevated"\n')
+    monkeypatch.setattr(harness_codex, "real_codex_home", lambda: real)
+    monkeypatch.setattr(harness_codex, "user_skill_files", lambda: [])
+    monkeypatch.setattr(harness_codex.workspace, "resolve_cli", lambda name, cli: "codex")
+    home = harness_codex.CodexHarness()._home(tmp_path / "run")
+    assert 'sandbox = "unelevated"' in (home / "config.toml").read_text()
+    assert not (home / ".sandbox").exists() and not (home / ".sandbox-secrets").exists()

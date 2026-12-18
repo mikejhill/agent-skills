@@ -1,8 +1,8 @@
 """Codex adapter: `codex exec --json` with a temp CODEX_HOME.
 
 Isolation: a fresh CODEX_HOME holds a copy of the user's auth.json, their model, reasoning
-effort, and [windows] settings (nothing else from config.toml), the elevated Windows
-sandbox's setup marker (or the unelevated sandbox without one, so no run asks for UAC), plus
+effort, and [windows] settings (nothing else from config.toml), with an elevated Windows
+sandbox switched to unelevated (so no run asks for UAC), plus
 `[[skills.config]] enabled = false` entries for every skill in the user's skill folders,
 so they do not load. The with-arm places the skill under test in the run's repository at
 .agents/skills/<name>/, which Codex discovers as a repo-scoped skill. Codex preloads only
@@ -96,20 +96,14 @@ def minimal_config(path: Path) -> str:
 _ELEVATED = re.compile(r"""(?m)^(sandbox\s*=\s*)["']elevated["']""")
 
 
-def windows_sandbox_setup(real: Path, home: Path, config: str) -> str:
+def windows_sandbox_setup(config: str) -> str:
     """Never let a temp CODEX_HOME start the elevated Windows sandbox setup (a UAC prompt).
 
-    Codex records a finished elevated setup in `.sandbox/setup_marker.json` under its home.
-    A fresh home without it reruns codex-windows-sandbox-setup.exe elevated on every run, so
-    copy the user's marker; without one, fall back to the unelevated sandbox.
+    The elevated sandbox keys its setup to files in the user's own Codex home (a setup marker
+    and the sandbox users' credentials). A fresh home lacks them, so Codex reruns
+    codex-windows-sandbox-setup.exe elevated. Copying them would copy credentials, so eval
+    homes always use the unelevated sandbox.
     """
-    if not _ELEVATED.search(config):
-        return config
-    marker = real / ".sandbox" / "setup_marker.json"
-    if marker.is_file():
-        (home / ".sandbox").mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(marker, home / ".sandbox" / "setup_marker.json")
-        return config
     return _ELEVATED.sub(r'\g<1>"unelevated"', config)
 
 
@@ -142,7 +136,7 @@ class CodexHarness:
         real = real_codex_home()
         if (real / "auth.json").is_file():
             workspace.lend_credential(real / "auth.json", home / "auth.json")
-        config = windows_sandbox_setup(real, home, minimal_config(real / "config.toml"))
+        config = windows_sandbox_setup(minimal_config(real / "config.toml"))
         blocks = [f"\n[[skills.config]]\npath = {_toml_str(str(p))}\nenabled = false\n" for p in user_skill_files()]
         (home / "config.toml").write_text(config + "".join(blocks), encoding="utf-8")
         return home
