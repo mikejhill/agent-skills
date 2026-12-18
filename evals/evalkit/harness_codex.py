@@ -96,26 +96,20 @@ def _toml_str(s: str) -> str:
     return '"' + s.replace("\\", "/").replace('"', '\\"') + '"'
 
 
+# Latest Terra model (December 2026). Update when Codex ships a newer Terra; baselines are kept per model.
+DEFAULT_MODEL = "gpt-6.1-terra"
+
+
 class CodexHarness:
     name = NAME
 
     def __init__(self, model: str | None = None, judge_model: str | None = None, cli: str | None = None,
                  allow_unsandboxed: bool = False):
         self.cli = workspace.resolve_cli("codex", cli)
-        self.model = model or os.environ.get("EVALS_CODEX_MODEL") or self._configured_model()
-        if not self.model:
-            # Codex does not report its model, so baselines need a pinned id to stay comparable.
-            raise ValueError("no Codex model: pass --codex-model, set EVALS_CODEX_MODEL, or set model in config.toml")
+        # Codex does not report its model, so baselines need a pinned id to stay comparable.
+        self.model = model or os.environ.get("EVALS_CODEX_MODEL") or DEFAULT_MODEL
         self.judge_model = judge_model or self.model
         self.allow_unsandboxed = allow_unsandboxed
-
-    def _configured_model(self) -> str | None:
-        cfg = real_codex_home() / "config.toml"
-        if cfg.is_file():
-            m = re.search(r'^model\s*=\s*"([^"]+)"', cfg.read_text(encoding="utf-8", errors="replace"), re.M)
-            if m:
-                return m.group(1)
-        return None
 
     def version(self) -> str:
         out = subprocess.run([self.cli, "--version"], capture_output=True, text=True, timeout=60)
