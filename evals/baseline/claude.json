@@ -2,8 +2,8 @@
   "schema": 2,
   "models": {
     "claude-sonnet-5-5": {
-      "cli_version": "2.1.337",
-      "updated": "2026-12-17",
+      "cli_version": "2.1.352",
+      "updated": "2026-12-18",
       "cases": {
         "cross-harness/codex-second-opinion": {
           "full": {
@@ -352,30 +352,61 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 111347,
-            "uncached": 30412,
+            "tokens": 91160,
+            "uncached": 25463,
+            "runs": 3,
+            "delta": 0.867,
+            "tokens_without": 60195
+          }
+        },
+        "project-setup/app-key-pem-file": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 60991,
+            "uncached": 24905,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 111295
+            "tokens_without": 14826
+          }
+        },
+        "project-setup/code-change-no-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 44170,
+            "uncached": 10557,
+            "runs": 3
           }
         },
         "project-setup/codeowners-review-noise": {
           "full": {
             "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 78446,
-            "uncached": 15603,
+            "fired_rate": 1.0,
+            "tokens": 122423,
+            "uncached": 25509,
             "runs": 3,
-            "delta": 0.111,
-            "tokens_without": 98727
+            "delta": 0.333,
+            "tokens_without": 76536
+          }
+        },
+        "project-setup/codeowners-unconfirmed": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 92404,
+            "uncached": 25209,
+            "runs": 3,
+            "delta": 0.555,
+            "tokens_without": 76092
           }
         },
         "project-setup/lint-gates-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 65446,
-            "uncached": 19273,
+            "tokens": 50531,
+            "uncached": 14195,
             "runs": 3
           }
         },
@@ -383,19 +414,19 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 135357,
-            "uncached": 31013,
+            "tokens": 94833,
+            "uncached": 25914,
             "runs": 3,
-            "delta": 0.583,
-            "tokens_without": 62529
+            "delta": 1.0,
+            "tokens_without": 60797
           }
         },
         "project-setup/regex-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 19372,
-            "uncached": 15212,
+            "tokens": 14494,
+            "uncached": 10046,
             "runs": 3
           }
         },
@@ -403,19 +434,19 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 78812,
-            "uncached": 30371,
+            "tokens": 62855,
+            "uncached": 25405,
             "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 60257
+            "delta": 0.333,
+            "tokens_without": 44568
           }
         },
         "project-setup/release-checks-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 76415,
-            "uncached": 29545,
+            "tokens": 61892,
+            "uncached": 24845,
             "runs": 3
           }
         },
@@ -550,11 +581,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 125301,
-            "uncached": 36238,
+            "tokens": 103170,
+            "uncached": 30729,
             "runs": 3,
-            "delta": 0.571,
-            "tokens_without": 86041
+            "delta": 0.762,
+            "tokens_without": 64984
           }
         }
       }

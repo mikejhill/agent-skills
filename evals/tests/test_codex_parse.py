@@ -209,3 +209,38 @@ def test_one_fire_when_some_reads_lack_output(tmp_path):
     no_output = _cmd("cat .agents/skills/demo-skill/SKILL.md")
     full = _read("cat .agents/skills/demo-skill/SKILL.md", SKILL_MD)
     assert len(_fired(parse_jsonl([no_output, full], tmp_path, "demo-skill", body))) == 1
+
+
+
+def test_elevated_sandbox_always_runs_unelevated():
+    from evalkit.harness_codex import windows_sandbox_setup
+
+    for key in ("sandbox", '"sandbox"', "'sandbox'"):
+        for quote in ('"', "'"):
+            out = windows_sandbox_setup(f"\n[windows]\n{key} = {quote}elevated{quote}\n")
+            assert out == '\n[windows]\nsandbox = "unelevated"\n'
+    for value in ('"""elevated"""', "'''elevated'''", '"""\nelevated\n"""', "'''\nelevated\n'''"):
+        out = windows_sandbox_setup(f"\n[windows]\nsandbox = {value}\nother = 1\n")
+        assert out == '\n[windows]\nsandbox = "unelevated"\nother = 1\n', value
+
+
+def test_unelevated_sandbox_is_left_alone():
+    from evalkit.harness_codex import windows_sandbox_setup
+
+    config = '\n[windows]\nsandbox = "unelevated"\n'
+    assert windows_sandbox_setup(config) == config
+    assert windows_sandbox_setup('model = "x"\n') == 'model = "x"\n'
+
+
+def test_home_needs_no_sandbox_files(tmp_path, monkeypatch):
+    from evalkit import harness_codex
+
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "config.toml").write_text('[windows]\nsandbox = "elevated"\n')
+    monkeypatch.setattr(harness_codex, "real_codex_home", lambda: real)
+    monkeypatch.setattr(harness_codex, "user_skill_files", lambda: [])
+    monkeypatch.setattr(harness_codex.workspace, "resolve_cli", lambda name, cli: "codex")
+    home = harness_codex.CodexHarness()._home(tmp_path / "run")
+    assert 'sandbox = "unelevated"' in (home / "config.toml").read_text()
+    assert not (home / ".sandbox").exists() and not (home / ".sandbox-secrets").exists()

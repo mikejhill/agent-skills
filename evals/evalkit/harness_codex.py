@@ -1,7 +1,8 @@
 """Codex adapter: `codex exec --json` with a temp CODEX_HOME.
 
 Isolation: a fresh CODEX_HOME holds a copy of the user's auth.json, their model, reasoning
-effort, and [windows] settings (nothing else from config.toml), plus
+effort, and [windows] settings (nothing else from config.toml), with an elevated Windows
+sandbox switched to unelevated (so no run asks for UAC), plus
 `[[skills.config]] enabled = false` entries for every skill in the user's skill folders,
 so they do not load. The with-arm places the skill under test in the run's repository at
 .agents/skills/<name>/, which Codex discovers as a repo-scoped skill. Codex preloads only
@@ -92,6 +93,36 @@ def minimal_config(path: Path) -> str:
     return "\n".join(keep) + "\n" if keep else ""
 
 
+_SANDBOX_KEY = re.compile(r"""^\s*(?:sandbox|"sandbox"|'sandbox')\s*=\s*(.*)$""")
+
+
+def windows_sandbox_setup(config: str) -> str:
+    """Never let a temp CODEX_HOME start the elevated Windows sandbox setup (a UAC prompt).
+
+    The elevated sandbox keys its setup to files in the user's own Codex home (a setup marker
+    and the sandbox users' credentials). A fresh home lacks them, so Codex reruns
+    codex-windows-sandbox-setup.exe elevated. Copying them would copy credentials, so eval
+    homes always use the unelevated sandbox: any `sandbox` assignment in the kept [windows]
+    table is replaced, whatever its quoting, including a multi-line string.
+    """
+    out, closing = [], None
+    for line in config.split("\n"):
+        if closing:
+            if closing in line:
+                closing = None
+            continue
+        match = _SANDBOX_KEY.match(line)
+        if match:
+            value = match.group(1).strip()
+            quote = value[:3] if value[:3] in ('"""', "'''") else None
+            if quote and quote not in value[3:]:
+                closing = quote
+            out.append('sandbox = "unelevated"')
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
 def _toml_str(s: str) -> str:
     return '"' + s.replace("\\", "/").replace('"', '\\"') + '"'
 
@@ -121,7 +152,7 @@ class CodexHarness:
         real = real_codex_home()
         if (real / "auth.json").is_file():
             workspace.lend_credential(real / "auth.json", home / "auth.json")
-        config = minimal_config(real / "config.toml")
+        config = windows_sandbox_setup(minimal_config(real / "config.toml"))
         blocks = [f"\n[[skills.config]]\npath = {_toml_str(str(p))}\nenabled = false\n" for p in user_skill_files()]
         (home / "config.toml").write_text(config + "".join(blocks), encoding="utf-8")
         return home
