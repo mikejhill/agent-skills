@@ -1,10 +1,11 @@
 ---
 name: project-setup
 description: >-
-  Foundations for a repository: layout, root files, review and integration
-  rules, quality and security checks, tests, and automated releases, with a
-  GitHub profile and a new-project sequence. Use when starting a project,
-  setting up a repository, or designing or reviewing its policies.
+  Repository setup and settings: layout, root files, CODEOWNERS and review
+  rules, rulesets, environments, secrets, quality and security checks, tests,
+  and release automation and its tokens. Use when starting a project, setting
+  up or changing a repository, or fixing its review requests or release
+  credentials.
 ---
 
 # Project setup
