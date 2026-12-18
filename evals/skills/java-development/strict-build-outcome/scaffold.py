@@ -4,7 +4,7 @@ from pathlib import Path
 
 FILES = {
     "settings.gradle.kts": 'rootProject.name = "slugs"\n',
-    "build.gradle.kts": 'plugins {\n    `java-library`\n}\n\nrepositories { mavenCentral() }\n',
+    "build.gradle.kts": "plugins {\n    `java-library`\n}\n\nrepositories { mavenCentral() }\n",
     "src/main/java/com/example/slugs/Slugs.java": """package com.example.slugs;
 
 import java.util.Locale;

@@ -27,7 +27,7 @@ Rules for writing and reviewing Java. Tooling enforces most of them; the rest ar
 
 ### Dependency direction
 
-- `core` uses its feature's root types, `shared`, and the JDK without I/O. It never imports `adapters`, another feature's internals, frameworks, `java.io`, `java.nio.file`, or `java.net`.
+- `core` uses its own feature, `shared`, JSpecify, and the JDK packages `java.lang`, `java.math`, `java.text`, `java.time`, and `java.util`. It never imports `adapters`, another feature, frameworks, third-party libraries, `java.io`, `java.nio`, `java.net`, or `java.sql`.
 - `adapters` implement ports and translate technology errors into the feature's errors.
 - The feature's root package exposes the public types and a factory; `Main` wires features and adapters together.
 - ArchUnit enforces this ([templates.md](templates.md#architecturetestjava)).

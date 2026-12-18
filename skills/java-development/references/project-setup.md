@@ -77,7 +77,7 @@ Divide by feature, never by technical role at the top level; the stages and the 
 | Units | A feature becomes its own Gradle module (`<root>-stats`), built with convention plugins ([profiles.md](profiles.md#multi-module-builds)), when build time, reuse, or enforcement needs it |
 
 - Never add top-level `controller`, `service`, `repository`, `model`, `dto`, `util`, or `common` packages.
-- Inside a feature, dependencies point inward: `core` uses only its feature's root types, `shared`, and the JDK without I/O (`java.io`, `java.nio.file`, `java.net` are adapter territory). Adapters implement ports. Only the feature's factory and `Main` construct adapters.
+- Inside a feature, dependencies point inward: `core` uses only its own feature (never its adapters), `shared`, JSpecify, and the JDK packages `java.lang`, `java.math`, `java.text`, `java.time`, and `java.util`; files, network, SQL, frameworks, and other features are adapter or composition-root territory. Adapters implement ports. Only the feature's factory and `Main` construct adapters.
 - Other features, the delivery shell, and `Main` use a feature only through its root package. `shared` uses no feature. Nothing depends on `Main`. Features never form a cycle.
 - Class names are nouns naming one responsibility (`FileTextSource`, `SummarizeText`); no `Utils`, `Helper`, or `Manager` classes.
 
@@ -249,6 +249,9 @@ tasks.test {
     // Random order with a reported seed; reproduce a failure with -PtestSeed=<seed>.
     val requestedSeed = providers.gradleProperty("testSeed")
     inputs.property("testSeed", requestedSeed.orElse("random"))
+    // Without a requested seed, every run is a new order: never up to date, never from the cache.
+    outputs.upToDateWhen { requestedSeed.isPresent }
+    outputs.cacheIf { requestedSeed.isPresent }
     doFirst {
         val seed = requestedSeed.getOrElse(kotlin.random.Random.nextLong().toString())
         (this as Test).systemProperty("junit.jupiter.execution.order.random.seed", seed)
@@ -315,7 +318,7 @@ Notes:
 - **NullAway** checks only `@NullMarked` code (`OnlyNullMarked`), so every `package-info.java` carries `@NullMarked`.
 - **doclint** (`-Xdoclint:all,-missing`) rejects malformed Javadoc at compile time; Checkstyle owns missing Javadoc, including private members; `javadoc -Xwerror` fails on anything the generator warns about, such as an undocumented default constructor.
 - **Coverage**: JaCoCo line and branch at 90%, excluding only the composition root. Mostly-UI or orchestration code may set a lower floor (not below 70%) with the reason beside it.
-- **Random order**: `junit-platform.properties` randomizes class and method order; Gradle prints the seed, and `-PtestSeed=<seed>` replays an order (the seed is a task input, so a new seed reruns the tests).
+- **Random order**: `junit-platform.properties` randomizes class and method order; Gradle prints the seed, and `-PtestSeed=<seed>` replays an order (without `-PtestSeed`, tests never come from the up-to-date check or the build cache, so every run tries a new order).
 - **Mutation**: `./gradlew pitest` writes `build/reports/pitest/`; it never runs in `check`.
 
 ## config/checkstyle/checkstyle.xml

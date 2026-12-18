@@ -429,6 +429,7 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -446,6 +447,16 @@ class ArchitectureTest {
   /** Fewer classes than this means the scan missed the code base; raise it as the code grows. */
   private static final int MINIMUM_CLASSES = 3;
 
+  /** JDK and annotation packages core code may use: no file, network, or SQL access. */
+  private static final List<String> PURE_PACKAGES =
+      List.of(
+          "java.lang",
+          "java.math",
+          "java.text",
+          "java.time",
+          "java.util",
+          "org.jspecify.annotations");
+
   private static final Pattern INTERNAL =
       Pattern.compile(Pattern.quote(ROOT) + "\\.([a-z0-9]+)\\.(core|adapters)(\\..*)?");
 
@@ -458,13 +469,11 @@ class ArchitectureTest {
       classes().should(onlyBeUsedFromTheirOwnFeature()).allowEmptyShould(true);
 
   @ArchTest
-  final ArchRule coreIsFreeOfAdaptersAndIo =
-      noClasses()
+  final ArchRule coreUsesOnlyItsFeatureSharedAndPureJdk =
+      classes()
           .that()
           .resideInAPackage(ROOT + ".*.core..")
-          .should()
-          .dependOnClassesThat()
-          .resideInAnyPackage(ROOT + ".*.adapters..", "java.io..", "java.nio.file..", "java.net..")
+          .should(dependOnlyOnTheirFeatureSharedAndPureJdk())
           .allowEmptyShould(true);
 
   @ArchTest
@@ -484,6 +493,45 @@ class ArchitectureTest {
   @ArchTest
   void scanFoundTheCodeBase(JavaClasses classes) {
     assertThat(classes.size()).isGreaterThanOrEqualTo(MINIMUM_CLASSES);
+  }
+
+  /**
+   * A core class may use its own feature, {@code shared}, JSpecify, and JDK packages without I/O.
+   *
+   * @return the condition
+   */
+  private static ArchCondition<JavaClass> dependOnlyOnTheirFeatureSharedAndPureJdk() {
+    return new ArchCondition<>("depend only on their feature, shared, and pure JDK packages") {
+      @Override
+      public void check(JavaClass origin, ConditionEvents events) {
+        Matcher core = INTERNAL.matcher(origin.getPackageName());
+        if (!core.matches()) {
+          return;
+        }
+        String feature = ROOT + "." + core.group(1);
+        for (Dependency dependency : origin.getDirectDependenciesFromSelf()) {
+          String target = dependency.getTargetClass().getPackageName();
+          boolean allowed =
+              (isInside(target, feature) && !isInside(target, feature + ".adapters"))
+                  || isInside(target, ROOT + ".shared")
+                  || PURE_PACKAGES.stream().anyMatch(prefix -> isInside(target, prefix));
+          if (!allowed) {
+            events.add(SimpleConditionEvent.violated(dependency, dependency.getDescription()));
+          }
+        }
+      }
+    };
+  }
+
+  /**
+   * Tells whether a package is the given package or one of its subpackages.
+   *
+   * @param name the package to test
+   * @param parent the enclosing package
+   * @return whether {@code name} is inside {@code parent}
+   */
+  private static boolean isInside(String name, String parent) {
+    return name.equals(parent) || name.startsWith(parent + ".");
   }
 
   /**
