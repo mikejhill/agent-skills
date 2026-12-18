@@ -2,7 +2,7 @@
   "schema": 2,
   "models": {
     "claude-sonnet-5-5": {
-      "cli_version": "2.1.352",
+      "cli_version": "2.1.337",
       "updated": "2026-12-18",
       "cases": {
         "cross-harness/codex-second-opinion": {
@@ -138,6 +138,17 @@
             "runs": 3,
             "delta": 0.0,
             "tokens_without": 62144
+          }
+        },
+        "github-actions/release-shared-workflow": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 113139,
+            "uncached": 32262,
+            "runs": 3,
+            "delta": 0.25,
+            "tokens_without": 21917
           }
         },
         "github-actions/release-tag-trigger": {
@@ -439,6 +450,17 @@
             "runs": 3,
             "delta": 0.333,
             "tokens_without": 44568
+          }
+        },
+        "project-setup/release-actor-policy": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 78545,
+            "uncached": 31217,
+            "runs": 3,
+            "delta": 0.75,
+            "tokens_without": 118461
           }
         },
         "project-setup/release-checks-trigger": {

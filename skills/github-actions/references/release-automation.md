@@ -320,10 +320,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.build.outputs.tag }}
         run: |
-          assets=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets')
+          # The tag endpoint hides drafts; read the release by id for asset ids and states.
+          id=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
+          assets=$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq '.assets')
           for f in release-files/*; do
             name=$(basename "$f")
-            have=$(jq -r --arg n "$name" '.[] | select(.name == $n) | .digest // empty' <<< "$assets")
+            # Remove an empty placeholder left by a failed upload, then upload again.
+            for asset in $(jq -r --arg n "$name" '.[] | select(.name == $n and .state != "uploaded") | .id' <<< "$assets"); do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset"
+            done
+            have=$(jq -r --arg n "$name" '.[] | select(.name == $n and .state == "uploaded") | .digest // empty' <<< "$assets")
             want="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
             if [ -z "$have" ]; then
               gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY"
@@ -337,8 +343,12 @@ jobs:
           TAG: ${{ needs.build.outputs.tag }}
         run: |
           pre=false; [[ "$TAG" == *-* ]] && pre=true   # v1.2.3-rc.1 is a prerelease
-          if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ]; then
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease="$pre" --draft=false
+          read -r draft id < <(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json isDraft,databaseId --jq '"\(.isDraft) \(.databaseId)"')
+          if [ "$draft" = true ]; then
+            # make_latest=legacy: a late recovery of an older tag does not become Latest.
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
+              -F draft=false -F prerelease="$pre" -f make_latest=legacy > /dev/null
           fi
 
   # INSERT: one publish job per registry, each with
@@ -350,9 +360,30 @@ jobs:
 ### Notes
 
 - Only tag runs build and publish. The tag push starts them on exactly the tagged commit, so the workflow ref, commit, and provenance all name the tag, whatever else lands on the default branch meanwhile. A recovery dispatch on the tag (`--ref vX.Y.Z`) is the same run. Never dispatch recovery from a branch with the tag as an input.
-- The tag run's actor is the release identity (the App's bot, or the PAT's user; with `github-token`, `github-actions[bot]`, through the dispatch). An Actions policy that limits who may start `release.yml` must allow it.
+- The tag run's actor is the release identity (the App's bot, or the PAT's user; with `github-token`, `github-actions[bot]`, through the dispatch). Don't limit who may start `release.yml` with an Actions actor policy: GitHub can refuse the App's runs at startup even when the App is listed.
 - A tag run loads `release.yml` from the tagged commit, so its own checks protect nothing on their own: the tag rulesets below are what limit tag runs to tags the release identity created. `build`'s check that the tag is on the default branch, and the artifact version check, only catch mistakes.
 - Migrating from a workflow that built in the default-branch run: the first release tagged on a commit whose `release.yml` lacks `push: tags` starts no tag run. Merge the new workflow before the next release PR. Otherwise dispatch that release on its tag (`gh workflow run release.yml --ref vX.Y.Z`) only if the tagged workflow accepts `workflow_dispatch` and builds on tag refs; if not, ship a new patch release.
+- An owner with several repositories can move the default-branch job (App token, Release Please, release PR upkeep, auto-merge) into one shared reusable workflow that each repository calls, pinned by SHA like an action. Its contract:
+  - Secrets: the caller passes the App key by name (`RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}`), never `secrets: inherit`; the shared workflow declares it under `on.workflow_call.secrets`. A calling job cannot declare `environment:`, so the shared workflow's token job also declares `environment: main`, and the key stored there is the value it reads. Do all three: `environment: main` on the shared job does not replace the by-name mapping and the `workflow_call.secrets` declaration, which make the secret part of the workflow's contract and let it fail fast when a caller forgets it.
+  - Values: workflow-level `env` does not reach a called workflow. Pass the client id, identity, and auto-merge switch as declared `inputs`, and keep `RELEASE_IDENTITY`-style settings inside the shared workflow or its inputs.
+  - Permissions: a called workflow cannot raise the caller's `GITHUB_TOKEN`. The calling job grants every permission the shared jobs request (with an App token doing the writes, `contents: read` and `pull-requests: read`); a write the caller does not grant fails validation.
+  - Keep the tag run's build and publish jobs in each repository: registry trusted publishing (PyPI, npm) binds to the calling workflow file and environment, and build steps differ per ecosystem.
+  - Each repository's caller job, the whole contract in one place:
+
+    ```yaml
+    release-please:
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: OWNER/workflows/.github/workflows/release-please.yml@<full commit SHA> # vX.Y.Z
+      permissions:
+        contents: read
+        pull-requests: read
+      with:
+        app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+        auto-merge: ${{ vars.RELEASE_AUTO_MERGE == 'true' }}
+      secrets:
+        RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    ```
+
 - Choose the release identity before setting up publishing: the tag-creation rule must let exactly that identity through (see Tag Protection).
 - Build once, from the tag commit, and publish those exact files. Never rebuild per registry. A rebuild never replaces an attached asset: identical files are skipped and a different digest stops the run.
 - Verify the distributable, not the source tree: install the built artifact in a clean environment and run one essential command.
