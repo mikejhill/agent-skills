@@ -266,3 +266,21 @@ def test_codex_refresh_with_unset_api_key_is_saved(tmp_path):
     copy.write_text(json.dumps(refreshed))
     workspace.release_credential(copy, real)
     assert json.loads(real.read_text()) == refreshed
+
+
+def test_unrelated_zero_expiry_does_not_block_a_refresh(tmp_path):
+    import json
+
+    from evalkit import workspace
+
+    real = tmp_path / "real.json"
+    copy = tmp_path / "run" / ".credentials.json"
+    copy.parent.mkdir()
+    mcp = {"server": {"accessToken": "", "expiresAt": 0}}
+    real.write_text(json.dumps({"claudeAiOauth": {"accessToken": "a", "refreshToken": "r", "expiresAt": 5},
+                                "mcpOAuth": mcp}))
+    workspace.lend_credential(real, copy)
+    refreshed = {"claudeAiOauth": {"accessToken": "a2", "refreshToken": "r2", "expiresAt": 9}, "mcpOAuth": mcp}
+    copy.write_text(json.dumps(refreshed))
+    workspace.release_credential(copy, real)
+    assert json.loads(real.read_text()) == refreshed

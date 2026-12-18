@@ -119,39 +119,41 @@ def _complete_json(data: bytes) -> bool:
         return False
 
 
-_TOKEN_KEYS = {"accessToken", "refreshToken", "access_token", "refresh_token", "id_token", "OPENAI_API_KEY"}
-
-
 def _credentials(data: bytes) -> dict | None:
-    """Map each credential field's path to whether it holds a value; None if not a usable login.
+    """Map each field of the active login to whether it holds a value; None if not JSON.
 
-    A logged-out CLI rewrites its file with empty tokens (and Claude with expiresAt 0). That is
-    valid JSON, so it is rejected here rather than saved over the user's real login.
+    Only the CLI's own login is checked: Claude's `claudeAiOauth`, Codex's `tokens` and
+    `OPENAI_API_KEY`. Other entries (such as MCP OAuth tokens) do not decide whether a refresh
+    is saved. A logged-out CLI rewrites its login with empty tokens (Claude also with
+    expiresAt 0). That is valid JSON, so it is rejected here rather than saved over the
+    user's real login.
     """
     try:
         doc = json.loads(data.decode("utf-8"))
     except ValueError:
         return None
+    if not isinstance(doc, dict):
+        return {}
     found: dict = {}
-
-    def walk(node, path):
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if key in _TOKEN_KEYS:
-                    found[f"{path}/{key}"] = bool(value)
-                elif key == "expiresAt" and not value:
-                    found[f"{path}/{key}"] = False
-                else:
-                    walk(value, f"{path}/{key}")
-
-    walk(doc, "")
+    claude = doc.get("claudeAiOauth")
+    if "claudeAiOauth" in doc:
+        claude = claude if isinstance(claude, dict) else {}
+        for key in ("accessToken", "refreshToken", "expiresAt"):
+            found[f"claudeAiOauth/{key}"] = bool(claude.get(key))
+    tokens = doc.get("tokens")
+    if "tokens" in doc:
+        tokens = tokens if isinstance(tokens, dict) else {}
+        for key in ("access_token", "refresh_token"):
+            found[f"tokens/{key}"] = bool(tokens.get(key))
+    if "OPENAI_API_KEY" in doc:
+        found["OPENAI_API_KEY"] = bool(doc.get("OPENAI_API_KEY"))
     return found
 
 
 def _usable_refresh(now: bytes, then: bytes) -> bool:
     """A finished write that keeps every credential the lent login had filled in."""
     new, old = _credentials(now), _credentials(then) or {}
-    if new is None or any(key.endswith("/expiresAt") for key, ok in new.items() if not ok):
+    if new is None:
         return False
     return all(new.get(key) for key, had in old.items() if had)
 

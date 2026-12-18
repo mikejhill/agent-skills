@@ -2,7 +2,7 @@
   "schema": 2,
   "models": {
     "claude-sonnet-5-5": {
-      "cli_version": "2.1.337",
+      "cli_version": "2.1.352",
       "updated": "2026-12-17",
       "cases": {
         "cross-harness/codex-second-opinion": {
@@ -363,11 +363,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 78446,
-            "uncached": 15603,
+            "tokens": 75730,
+            "uncached": 10954,
             "runs": 3,
-            "delta": 0.111,
-            "tokens_without": 98727
+            "delta": 0.0,
+            "tokens_without": 75293
           }
         },
         "project-setup/lint-gates-trigger": {
@@ -403,19 +403,19 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 78812,
-            "uncached": 30371,
+            "tokens": 63548,
+            "uncached": 25566,
             "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 60257
+            "delta": 0.333,
+            "tokens_without": 44444
           }
         },
         "project-setup/release-checks-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 76415,
-            "uncached": 29545,
+            "tokens": 61664,
+            "uncached": 24736,
             "runs": 3
           }
         },
@@ -550,11 +550,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 125301,
-            "uncached": 36238,
+            "tokens": 103170,
+            "uncached": 30729,
             "runs": 3,
-            "delta": 0.571,
-            "tokens_without": 86041
+            "delta": 0.762,
+            "tokens_without": 64984
           }
         }
       }

@@ -360,6 +360,17 @@
             "runs": 3
           }
         },
+        "project-setup/codeowners-review-noise": {
+          "full": {
+            "score": 0.889,
+            "fired_rate": 0.667,
+            "tokens": 85377,
+            "uncached": 6223,
+            "runs": 3,
+            "delta": 0.222,
+            "tokens_without": 75965
+          }
+        },
         "project-setup/lint-gates-trigger": {
           "full": {
             "score": 1.0,
@@ -375,6 +386,26 @@
             "fired_rate": 0.0,
             "tokens": 14817,
             "uncached": 3069,
+            "runs": 3
+          }
+        },
+        "project-setup/registry-env-setup": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 114791,
+            "uncached": 17740,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 58150
+          }
+        },
+        "project-setup/release-checks-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 86775,
+            "uncached": 16616,
             "runs": 3
           }
         },
@@ -459,6 +490,17 @@
             "tokens": 79808,
             "uncached": 5520,
             "runs": 3
+          }
+        },
+        "typescript-development/strict-config-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 82096,
+            "uncached": 13392,
+            "runs": 3,
+            "delta": 0.857,
+            "tokens_without": 61648
           }
         }
       },
