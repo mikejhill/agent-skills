@@ -43,26 +43,60 @@ HEAD = """jobs:
     runs-on: ubuntu-latest
     steps:
 """
+NO_TESTS = "no workflow runs the tests"
+# Reached only after the trigger and test checks pass, so it proves they accepted the workflow.
+ACCEPTED = "no remote action is pinned"
+
+
+def grade(tmp_path, on, steps, args=()):
+    wf = tmp_path / ".github/workflows/ci.yml"
+    wf.parent.mkdir(parents=True, exist_ok=True)
+    wf.write_text(f"on: {on}\n{HEAD}{steps}", encoding="utf-8")
+    proc = subprocess.run([sys.executable, str(WORKFLOW), *args], cwd=tmp_path, capture_output=True, text=True)
+    assert proc.returncode == 1, proc.stdout
+    return proc.stdout
 
 
 @pytest.mark.parametrize(("on", "steps", "args"), [
-    ("[pull_request, push]", "      - run: pytest\n", []),  # nothing pinned
-    ("[pull_request, push]", "      - uses: actions/checkout@v4\n      - run: pytest\n", []),
-    ("[pull_request, push]", "      - uses: actions/checkout@" + "a" * 40 + "\n      - run: pytest\n", []),
+    ("[pull_request, push]", "      - run: pytest\n", []),
+    ("{pull_request: {}, push: {branches: [main]}}", "      - run: |\n          # tests\n          uv run pytest -q\n", []),
+    ("[pull_request, push]", "      - run: python -m pytest tests\n", []),
+    ("{pull_request: {}, push: {branches: ['**']}}", "      - run: pytest\n", []),
+    ("[pull_request, push]", "      - run: gradle check --continue\n", ["--tests", "gradle"]),
+    ("[pull_request, push]", "      - run: gradle -p app build\n", ["--tests", "gradle"]),
+])
+def test_workflow_grader_accepts_triggers_and_tests(tmp_path, on, steps, args):
+    assert ACCEPTED in grade(tmp_path, on, steps, args)
+
+
+@pytest.mark.parametrize(("on", "steps", "args"), [
     ("workflow_dispatch", "      - run: pytest\n", []),
     ("{pull_request: {}, push: {branches-ignore: [main]}}", "      - run: pytest\n", []),
     ("{pull_request: {}, push: {tags: ['v*']}}", "      - run: pytest\n", []),
     ("{pull_request: {types: [closed]}, push: {}}", "      - run: pytest\n", []),
+    ("{pull_request: {paths: [src/**]}, push: {}}", "      - run: pytest\n", []),
     ("[pull_request, push]", "      - run: pip show pytest\n", []),
     ("[pull_request, push]", "      - run: pytest --version\n", []),
+    ("[pull_request, push]", "      - run: '# pytest'\n", []),
     ("[pull_request, push]", "      - if: ${{ false }}\n        run: pytest\n", []),
     ("[pull_request, push]", "      - run: gradle build -x test\n", ["--tests", "gradle"]),
     ("[pull_request, push]", "      - run: gradle build --exclude-task=test\n", ["--tests", "gradle"]),
+    ("[pull_request, push]", "      - run: gradle build --dry-run\n", ["--tests", "gradle"]),
     ("[pull_request, push]", "      - run: ./gradlew build\n", ["--tests", "gradle"]),
 ])
-def test_workflow_grader_rejects(tmp_path, on, steps, args):
+def test_workflow_grader_rejects_triggers_and_tests(tmp_path, on, steps, args):
+    assert NO_TESTS in grade(tmp_path, on, steps, args)
+
+
+@pytest.mark.parametrize("ref", ["actions/checkout@v4", "actions/checkout@" + "a" * 40])
+def test_workflow_grader_rejects_unpinned(tmp_path, ref):
+    out = grade(tmp_path, "[pull_request, push]", f"      - if: false\n        uses: {ref}\n      - run: pytest\n")
+    assert "not pinned" in out or "release comment" in out
+
+
+def test_workflow_grader_needs_literal_on_key(tmp_path):
     wf = tmp_path / ".github/workflows/ci.yml"
     wf.parent.mkdir(parents=True)
-    wf.write_text(f"on: {on}\n{HEAD}{steps}", encoding="utf-8")
-    proc = subprocess.run([sys.executable, str(WORKFLOW), *args], cwd=tmp_path, capture_output=True, text=True)
-    assert proc.returncode == 1, proc.stdout
+    wf.write_text(f"true: [pull_request, push]\n{HEAD}      - run: pytest\n", encoding="utf-8")
+    proc = subprocess.run([sys.executable, str(WORKFLOW)], cwd=tmp_path, capture_output=True, text=True)
+    assert proc.returncode == 1 and NO_TESTS in proc.stdout

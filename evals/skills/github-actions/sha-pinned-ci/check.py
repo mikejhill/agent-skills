@@ -16,8 +16,10 @@ failed), which the runner records as unscored.
 
 import argparse
 import functools
+import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -35,6 +37,23 @@ LOOKUP_TIMEOUT = 20
 NOT_GRADED = 75
 # Run git outside the agent's repository, so its local config cannot redirect lookups.
 CLEAN_DIR = tempfile.mkdtemp(prefix="sha-pin-grader-")
+
+
+def trusted_git():
+    """Resolve git from PATH while standing in the clean directory, so a git in the workspace never runs."""
+    here = os.getcwd()
+    os.chdir(CLEAN_DIR)
+    try:
+        found = shutil.which("git")
+    finally:
+        os.chdir(here)
+    if not found:
+        print("git is required to verify release tags")
+        sys.exit(75)
+    return found
+
+
+GIT = trusted_git()
 DISABLED = {"false", "${{ false }}", "${{false}}"}
 PR_TYPES = {"opened", "synchronize"}
 
@@ -81,7 +100,7 @@ def comment_after(lines, node):
 def tag_commit(owner, repo, tag):
     try:
         proc = subprocess.run(
-            ["git", "ls-remote", f"https://github.com/{owner}/{repo}", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"],
+            [GIT, "ls-remote", f"https://github.com/{owner}/{repo}", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"],
             capture_output=True, text=True, timeout=LOOKUP_TIMEOUT, cwd=CLEAN_DIR,
         )
     except subprocess.TimeoutExpired as exc:
@@ -174,12 +193,13 @@ class Checker:
         runs = []
         for step in items(steps_node):
             fields = mapping(step)
+            # GitHub resolves every action before conditions run, so pins are checked even on disabled steps.
+            nested = self.uses(path, lines, fields["uses"]) if scalar(fields.get("uses")) is not None else []
             if (scalar(fields.get("if")) or "").strip() in DISABLED:
                 continue
+            runs += nested
             if scalar(fields.get("run")) is not None:
                 runs.append(fields["run"].value)
-            if scalar(fields.get("uses")) is not None:
-                runs += self.uses(path, lines, fields["uses"])
         return runs
 
 
@@ -205,7 +225,7 @@ def branch_allowed(filters, branch="main"):
 
 
 def covers_main(root):
-    on = mapping(root).get("on") or mapping(root).get("true")
+    on = mapping(root).get("on")  # GitHub reads only the literal key
     if scalar(on) is not None or isinstance(on, yaml.SequenceNode):
         return {"pull_request", "push"} <= set(strings(on))
     events = mapping(on)
