@@ -21,6 +21,9 @@ Codify Python development standards — from one-off snippets to packaged CLI to
 - Strict typing: annotate everything, no `Any`, no bare `type: ignore`; convert untyped boundaries to typed dataclasses.
 - Specific exceptions under one `AppError` hierarchy; logging to stderr, program output to stdout.
 - pytest tests with a coverage gate; `uv run poe check` passes before delivery.
+- Package structure guidance (flat, layered `core/`/`adapters/`/`cli/`, feature subpackages) enforced by import-linter contracts in `pyproject.toml`.
+- A named tool per test suite (Hypothesis, Playwright, mutmut, pip-audit) so projects don't improvise.
+- Generic principles (repository baseline, architecture, documentation, test design) come from the user's language-agnostic standards when they exist, referred to by capability; the skill stays complete on its own.
 - Templates are copy-paste ready and pass `uv run poe check` unmodified.
 
 ## Log
@@ -44,3 +47,4 @@ Codify Python development standards — from one-off snippets to packaged CLI to
 - 2026-11-22: [agent] Migrated to the `skill-development` standard: shorter description, README added, and a Requirements section reconstructed from the goals and log above. No rule changes.
 - 2026-11-28: [agent] Absorbed the last two rules of the removed path-scoped Python setup instruction (hand-made venvs forbidden, `uv tool install` for global CLIs). Operator: the instruction's path conditions were flaky across harnesses and its content isn't needed on every prompt; this skill already covered the rest.
 - 2026-11-28: [agent] Codex review: description now also triggers on Python project setup and configuration; `Pipfile` added to the forbidden files.
+- 2026-12-18: [agent] Operator asked that Python and TypeScript project definitions share one maturity level: "projects should use a predefined set of tools, include guidance for module layouts and package structures, and include strict linting and testing practices. These should also rely on central skills for guiding principles instead when possible, such as project-setup, software-architecture, technical-documentation, and test-design." Added Package Structure (growth stages), import-linter contracts and the `boundaries` poe task (templates verified with import-linter 2.18), a tools-by-suite table, suites beyond unit tests, and deferral of root files, docs, and test design to the user's general standards.

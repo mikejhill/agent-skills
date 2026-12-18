@@ -1,6 +1,6 @@
 # Testing
 
-pytest standards for FullProject (and for Scripts that grow tests — at which point promote them to a FullProject).
+pytest standards for FullProject (and for Scripts that grow tests — at which point promote them to a FullProject). Test design (one behaviour per test, naming, boundaries, test data, anti-patterns) follows any standards the user has for designing tests; this file covers how to apply them with pytest. Where none exist, the rules below stand alone.
 
 ## Layout
 
@@ -91,5 +91,17 @@ class TestProcessor:
 
         assert len(result) == count
 ```
+
+## Beyond Unit Tests
+
+| Suite | How |
+| --- | --- |
+| Adapters against real technology | `tmp_path`, local servers, or containers; separate directory (`tests/integration/`) and a registered marker |
+| Property-based | Hypothesis `@given(...)` on a test method |
+| Browser end to end | Playwright for Python, in `tests/e2e/` |
+| Installed package | Build with `uv build`, install the wheel in a fresh environment (`uv run --isolated --with dist/<wheel> <command>`), and run the entry point |
+| Mutation | mutmut on a schedule and as an advisory PR diff run, never in `poe check` ([project-setup.md](project-setup.md#tools-by-suite)) |
+
+Keep slower suites runnable on their own, by directory and marker.
 
 Complete test files: [templates.md](templates.md).
