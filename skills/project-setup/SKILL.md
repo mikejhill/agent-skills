@@ -3,9 +3,8 @@ name: project-setup
 description: >-
   Repository setup and settings: layout, root files, CODEOWNERS and review
   rules, rulesets, environments, secrets, quality and security checks, tests,
-  and release automation and its tokens. Use when starting a project, setting
-  up or changing a repository, or fixing its review requests or release
-  credentials.
+  and releases and their tokens. Use when starting a project, setting up or
+  changing a repository, or fixing its review requests or release credentials.
 ---
 
 # Project setup
