@@ -73,6 +73,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix="browser-smoke-")
     web, cdp = free_port(), free_port()
     env = dict(os.environ, BROWSER_CONTROL_HOME=os.path.join(tmp, "state"))
+    chrome_log = open(os.path.join(tmp, "chrome.log"), "w")  # shown if the browser never comes up
     procs = [subprocess.Popen([sys.executable, os.path.join(HERE, "fixture_server.py"), str(web)]),
              subprocess.Popen([chrome, "--headless=new", "--remote-debugging-port=%d" % cdp,
                                "--user-data-dir=" + os.path.join(tmp, "profile"), "--no-first-run",
@@ -82,21 +83,29 @@ def main():
                                "--disable-sync", "--disable-extensions", "--disable-features=msImplicitSignin"]
                              + (["--no-sandbox"] if getattr(os, "geteuid", lambda: 1)() == 0 else [])  # root (CI containers)
                              + ["about:blank"],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)]
+                              stdout=subprocess.DEVNULL, stderr=chrome_log)]
     r = Runner(cdp, env)
     try:
         # Wait for both the browser's debug port and the fixture server: on a slow machine the
-        # first page otherwise loads before the fixture server listens.
-        for url, what in (("http://127.0.0.1:%d/json/version" % cdp, "browser did not open its debug port: %s" % chrome),
-                          ("http://127.0.0.1:%d/" % web, "fixture server did not start")):
-            end = time.time() + 20
+        # first page otherwise loads before the fixture server listens. The first launch of the
+        # browser on a fresh CI runner reads its binaries from a cold disk: the port listens at
+        # once but answers HTTP only after 5-15 s (20 s was not enough), so allow 90 s. A launcher
+        # exit proves nothing: msedge.exe hands off to the real browser process and exits.
+        for url, budget, what in (("http://127.0.0.1:%d/json/version" % cdp, 90, "browser did not open its debug port: %s" % chrome),
+                                  ("http://127.0.0.1:%d/" % web, 20, "fixture server did not start")):
+            end = time.time() + budget
             while True:
                 try:
-                    urllib.request.urlopen(url, timeout=1).close()
+                    urllib.request.urlopen(url, timeout=2).close()
                     break
                 except OSError:
                     if time.time() > end:
-                        sys.exit(what)
+                        if "/json/version" not in url:
+                            sys.exit(what)
+                        chrome_log.flush()
+                        with open(chrome_log.name, encoding="utf-8", errors="replace") as f:
+                            sys.exit("%s\nbrowser exit code: %s\nbrowser stderr tail:\n%s"
+                                     % (what, procs[1].poll(), f.read()[-3000:]))
                     time.sleep(0.2)
         print("browser:", chrome)
         code, o, e = r.cli("start", "--idle", "120")
@@ -298,6 +307,7 @@ def main():
                 p.wait(10)
             except subprocess.TimeoutExpired:
                 p.kill()
+        chrome_log.close()
         for _ in range(10):  # Windows releases profile files a moment after the processes exit
             shutil.rmtree(tmp, ignore_errors=True)
             if not os.path.exists(tmp):
