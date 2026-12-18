@@ -1,81 +1,111 @@
 ---
 name: java-development
 description: >-
-  Conventions for JVM projects (Java, Kotlin, Android) built with Gradle:
-  module and package naming, ports-and-adapters architecture, convention
-  plugins, strict linting, the full test pyramid, quality gates, and CI. Use
-  when creating, restructuring, or reviewing a JVM codebase or its build.
+  Java and JVM standards for snippets, single-file programs, and Gradle
+  projects: JDK LTS, Error Prone with NullAway, google-java-format,
+  Checkstyle, JUnit 6, ArchUnit, JaCoCo, feature-first packages, Kotlin and
+  Android. Use when writing, reviewing, or setting up Java, Kotlin, Gradle, or
+  Android code.
 ---
 
-# Java development
+# Java Development
 
-Structure JVM projects so names reveal location, business rules test without frameworks, and CI proves every change. Where Java and Kotlin differ, both tools are named.
+Produce Java in one of three modes. This file holds the rules that always apply; load the references only when the task needs them. Kotlin and Android map the same rules onto their tools ([profiles.md](references/profiles.md), [android.md](references/android.md)).
 
-## Module and package naming
+## Modes
 
-- Prefix every module with the root project name: `spam-sweep-core-domain`, `spam-sweep-app`, `spam-sweep-build-logic`.
-- Directories are flat and equal the module name (`spam-sweep-core-domain/`, not `core/domain/`).
-- Each module owns one top-level package derived from its name: group reverse domain + root name without hyphens + remaining segments. `spam-sweep-core-domain` → `io.github.<owner>.spamsweep.core.domain`.
-- No module's package contains another's. The app module gets `….app`, never the bare root package. Android `namespace` equals the package; `applicationId` may differ.
-- Group by layer in the name: `-core-*`, `-data-*`, `-platform-*`, `-feature-*`, `-app`, `-tools-*`, `-architecture-tests`.
-- Enforce naming with an architecture test (Konsist or ArchUnit) that maps each file's path to its module, checks the package, checks no prefix overlap, and fails if it scanned suspiciously few files.
+| Mode | Use when | Output |
+| --- | --- | --- |
+| **OneOff** | Snippet, expression, quick inline answer | A few typed lines, no file |
+| **Script** | One self-contained file with no dependencies beyond the JDK | One `.java` file run with `java Name.java` |
+| **FullProject** | Library, CLI, service, app, or anything with dependencies or tests | Gradle project with `src/main/java` and `src/test/java` |
 
-## Architecture
+Default to **FullProject** when ambiguous. Pick the target too: Library, CLI, Service, or Android app. Details: [references/modes.md](references/modes.md).
 
-Ports and adapters around a pure domain ([architecture.md](references/architecture.md)):
+**Existing repositories:** inspect the build tool (Gradle or Maven), wrapper, toolchain, version catalog, and lint and test configuration first. Keep a working build tool, formatter, linter, and test framework; a narrow edit does not authorize a toolchain migration. Propose a migration separately with its impact.
 
-- `-core-domain`: pure language. Valid-by-construction value objects, aggregates that change only through checked transitions, pure state machines.
-- `-core-application`: use cases and the ports they need. Inject a `Clock`; never read system time.
-- `-data-*`, `-platform-*`: one technology per adapter, named for it. Adapters never depend on each other or on UI.
-- `-feature-*`: UI and view models, depending only on the application layer.
-- `-app`: the composition root, with manual constructor injection until the graph is large.
-- `-core-testing`: in-memory fakes for every port, used instead of mocking frameworks.
-- Side effects survive process death and replays: persist intent before acting, store waits as data, make inputs idempotent.
-- Record decisions and rejected alternatives in `docs/architecture.md`.
+## Core Rules (Script and FullProject)
 
-## Build and quality
+**Toolchain**
 
-Details in [build.md](references/build.md).
+- JDK: the current LTS release (25 until the next LTS), set once as the Gradle toolchain in the version catalog; `options.release` matches it. Scripts run on the same JDK.
+- Gradle wrapper, Kotlin DSL, every version in `gradle/libs.versions.toml`, `dependencyLocking` with committed lockfiles, and `repositoriesMode = FAIL_ON_PROJECT_REPOS`. Never Maven or Groovy DSL in a new project, never a globally installed Gradle.
+- javac with `-Xlint:all -Werror`, plus Error Prone with NullAway in JSpecify mode and the extra checks in [project-setup.md](references/project-setup.md#buildgradlekts): every finding fails the build.
+- google-java-format through Spotless owns layout; Checkstyle checks documentation, complexity, and naming only; ArchUnit enforces the architecture.
+- JUnit 6 with AssertJ, jqwik for properties, JaCoCo for coverage, PIT for advisory mutation runs.
+- Gradle tasks are the task runner: `./gradlew check` (never mutates, exactly what CI runs) and `./gradlew fix` must exist, and `check` must pass before delivery.
+- Tool configuration lives in one conventional file per tool (`build.gradle.kts`, `config/checkstyle/checkstyle.xml`, `junit-platform.properties`); no duplicate or legacy configs.
 
-- Gradle Kotlin DSL with the wrapper. Every version in `gradle/libs.versions.toml`, at the latest stable release, checked to exist before pinning.
-- All build policy in convention plugins in an included `<root>-build-logic` build. Module build files declare only what is unique.
-- Warnings are errors. Kotlin: explicit API mode in libraries. Java: `-Werror -Xlint:all`.
-- Linters fail `check`. Kotlin: ktlint (Compose rules) and detekt. Java: Spotless (Palantir or Google format), Checkstyle, Error Prone with NullAway. Android: Lint with `warningsAsErrors`.
-- One tool per concern. Every suppression carries a reason.
-- Document public API (KDoc or Javadoc); library modules enforce it.
-- One aggregate task, `verifyAll`, runs everything except device tests.
+**Layout**
 
-## Testing
+- One top-level package per application, `<reverse-domain>.<app>` (`com.example.wordstats`); never the default package.
+- Tests mirror the main package tree in `src/test/java`; shared fakes live in `src/testFixtures/java`.
+- Divide by feature, never by technical role: one package for one feature, then a package per feature whose public types are its surface, then `core` and `adapters` subpackages inside a feature that grows, following any architecture standards the user has, as in [project-setup.md](references/project-setup.md#package-structure). ArchUnit enforces the direction.
+- Every package has a `package-info.java` stating its purpose and annotated `@NullMarked`.
 
-Details in [testing.md](references/testing.md).
+**Design**
 
-- Cover each layer with its kind of test: unit, use case against fakes, integration with real storage and migrations, adapter (Robolectric), UI with accessibility checks, UX journey, end-to-end on an emulator, architecture, performance (budget test plus JMH), and mutation (PIT).
-- Gates fail the build: per-module line coverage (core ≥ 95%) and mutation score (domain ≥ 85%). A lower threshold needs a written reason.
-- Classification logic gets a shared, anonymised corpus with one expectation per sample.
-- Device and destructive tests never touch a personal device. Target emulators explicitly with `ANDROID_SERIAL`, and refuse to run settings-changing tests on real hardware.
+- Classes for services, use cases, adapters, and the application boundary; collaborators through the constructor into `private final` fields. Records for values, validated in the compact constructor. Interfaces for ports.
+- Classes are `final` unless designed for extension; members are as private as possible; utility classes have a private constructor.
+- No mutable static state and no work in static initializers. Only the composition root (`Main`) builds concrete adapters, reads the environment, and owns `System.out`, `System.err`, and `System.exit`.
+- Guard clauses first; at most 3 levels of nesting and cyclomatic complexity 10 (enforced).
 
-## CI
+**Typing and nulls**
 
-Details in [ci.md](references/ci.md).
+- Everything is non-null by default (`@NullMarked`); mark the exceptions `@Nullable` and let NullAway prove the rest.
+- No raw types, unchecked casts without a proof comment, or `Object` parameters standing in for a type. Prefer sealed interfaces with records and exhaustive `switch` over flags and `instanceof` chains.
+- Return empty collections, never `null`; `Optional` only as a return type.
+- Decode external input (arguments, JSON, environment, files) into validated records at the boundary.
 
-- Run every suite as a parallel job, including mutation, performance, the emulator matrix (minSdk, mid, targetSdk), and installer tests. One aggregate `CI passed` job is the required check.
-- Every job leaves evidence: JUnit checks, SARIF in code scanning, coverage and mutation tables in the job summary, reports and checksummed binaries as artifacts.
-- Cache with setup-gradle (build cache, encrypted configuration cache, AVD snapshots); only the default branch writes the cache.
-- Build Scans publish only from CI, only after the owner opts in through a repository variable, with identifying data obfuscated.
-- Never accept third-party terms, publish, or push for the user. Put each such choice behind a variable the user sets.
-- Lint workflows with actionlint. Document every variable and secret in `docs/ci.md`.
+**Documentation and comments**
 
-## Repository hygiene
+- Every class, record, interface, constructor, and method has a Javadoc comment, private ones included (enforced): one sentence by default; `@param`, `@return`, `@throws` as doclint requires.
+- Short comments as logical headers for blocks; inline comments only for surprising behaviour, workarounds, and deliberate rule exceptions.
 
-- Ignore build outputs, `local.properties`, keystores, and JVM crash dumps (`hs_err_pid*.log`, `replay_pid*.log`), which leak local paths. Purge committed dumps from unpushed history.
-- `.gitattributes`: LF for `*.sh`, `*.bats`, `*.py`, `gradlew`, and extensionless launchers; CRLF for `*.bat` and `*.cmd`. Commit scripts executable.
-- Keep docs generic and anonymise real data ([docs-and-tooling.md](references/docs-and-tooling.md)).
-- Commit in reviewable conventional-commit steps. Never push or publish without the user's go-ahead.
+**Errors and output**
+
+- Expected failures extend one checked `AppException` base; programming errors stay unchecked (`IllegalArgumentException`, `IllegalStateException`). Wrap with the cause; never catch `Exception` or `Throwable` outside the entry point, never swallow.
+- Program output goes to an injected `PrintWriter`; diagnostics go to stderr or a logger. No `System.out` outside the composition root (enforced).
+
+## Procedure
+
+1. Pick the mode and target ([modes.md](references/modes.md)); for an existing repository, read its build first.
+2. **FullProject:** scaffold with the files in [project-setup.md](references/project-setup.md), then `./gradlew dependencies --write-locks`.
+3. **Script:** write `Name.java` and run `java Name.java` ([modes.md](references/modes.md#script)).
+4. Write code following [code-standards.md](references/code-standards.md); copy file skeletons from [templates.md](references/templates.md).
+5. Write tests following [testing.md](references/testing.md).
+6. Verify: `./gradlew fix`, then `./gradlew check`. Fix every finding; never weaken a config to pass. For applications, also run the installed distribution ([cli.md](references/cli.md#verification)).
 
 ## References
 
-- [architecture.md](references/architecture.md): read when designing modules, ports, or side-effect handling.
-- [build.md](references/build.md): read when setting up Gradle, convention plugins, compiler flags, or linters.
-- [testing.md](references/testing.md): read when adding tests, quality gates, or device tests.
-- [ci.md](references/ci.md): read when writing or reviewing GitHub Actions workflows.
-- [docs-and-tooling.md](references/docs-and-tooling.md): read when writing `docs/`, generating screenshots, or building an installer script.
+| Read | When |
+| --- | --- |
+| [references/modes.md](references/modes.md) | Choosing a mode or target; writing a OneOff or Script |
+| [references/project-setup.md](references/project-setup.md) | Creating or reconfiguring a Gradle project: toolchain, catalog, layout, package structure, compiler, Error Prone, Spotless, Checkstyle, JUnit, JaCoCo, PIT, ArchUnit, tasks |
+| [references/code-standards.md](references/code-standards.md) | Writing or reviewing code: design, nulls, naming, errors, logging, Javadoc, side effects |
+| [references/cli.md](references/cli.md) | Building a command-line interface or entry point |
+| [references/testing.md](references/testing.md) | Writing or reviewing tests, fakes, suites beyond unit tests, coverage, mutation |
+| [references/templates.md](references/templates.md) | Copy-paste skeletons for every FullProject file |
+| [references/profiles.md](references/profiles.md) | Kotlin, multi-module builds with convention plugins, existing Maven builds |
+| [references/android.md](references/android.md) | Android apps: modules, Lint, Compose, Robolectric, device tests, releases, installers |
+| [references/ci.md](references/ci.md) | GitHub Actions for Gradle and Android: jobs, caching, Build Scans, reports, installer tests |
+
+## Scope
+
+**In scope:** Java single-file programs, CLIs, libraries, services, Gradle builds, Kotlin and Android projects, refactors, packaging, testing.
+
+**Owned elsewhere:** repository baseline (root files, `docs/` tree, CI policy, releases), quality-gate policy, language-agnostic architecture and package layout, documentation style, and test design and required test gates follow any standards the user has for those subjects. This skill supplies the JVM tools and mappings for them and stands alone when none exist.
+
+**Out of scope unless requested:** framework-specific conventions (Spring, Quarkus, Micronaut) beyond keeping them in adapters and the composition root, GraalVM native images, and application servers.
+
+User requirements override these defaults unless they break a core rule above; when they do, say so and ask.
+
+## Trade-offs
+
+When ambiguous, choose the left side:
+
+- Maintainability over brevity
+- Compiler-proven nullness and types over runtime checks
+- Small final classes with constructor injection over inheritance and frameworks
+- Tooling-enforced rules over instruction-only rules
+- Failing loudly over guessing

@@ -1,17 +1,23 @@
 # java-development
 
-Conventions for Gradle-built JVM projects (Java, Kotlin, Android): module and package naming, ports-and-adapters architecture, convention plugins, strict linting, a full test pyramid with coverage and mutation gates, and GitHub Actions CI.
+Java and JVM standards for snippets, single-file programs, libraries, CLIs, services, and Android apps. One predefined toolset on the current JDK LTS and Gradle, packages divided by feature, strict compiler, nullness, documentation, and architecture rules enforced by the build, and one reproducible `./gradlew check`.
 
 ## Use
 
-Loads automatically when the agent creates, restructures, or reviews a JVM project or its build. Examples:
+Loads automatically when the agent writes, refactors, or reviews Java or Kotlin, or sets up a Gradle or Android project. Examples:
 
-- "Start a new Kotlin Android app called spam-sweep."
-- "Add a data module for the SQLite storage."
+- "Create a Java CLI that summarizes log files."
+- "Add a storage adapter to the orders feature."
+
+In existing repositories the agent keeps the current build tool and tooling unless you ask for a migration.
 
 ## Requirements
 
-- A JDK and the Gradle wrapper. Android projects need the Android SDK and an emulator for device tests.
+- A JDK (current LTS) and the project's Gradle wrapper. Every other tool is resolved by Gradle. Android projects need the Android SDK and an emulator for device tests.
+
+## Results
+
+New projects get a Gradle wrapper with a version catalog and lockfiles, feature packages with `package-info.java`, Error Prone with NullAway, google-java-format, Checkstyle documentation and complexity rules, ArchUnit boundaries, JUnit 6 tests in random order with a 90% line and branch coverage floor, and `./gradlew check` covering all of it.
 
 ## Security and side effects
 

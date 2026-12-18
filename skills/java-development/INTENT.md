@@ -1,27 +1,45 @@
 # Intent
 
-Capture how JVM projects are structured and held to account, from building a production Android app end to end, so new Java, Kotlin, and Android projects start with the same conventions.
+Hold Java and JVM projects to the same standard as the Python and TypeScript skills: one predefined toolset, a concrete feature-first layout, strict gates enforced by configuration, and one reproducible check task. Kotlin and Android map the same rules onto their tools.
 
 ## Goals
 
-1. A module or package name tells you where code lives without opening a build file.
-2. Business rules are testable without any framework.
-3. CI runs every suite and leaves evidence, so "done" means proven.
-4. Nothing personal leaks, and nothing is published or accepted on the user's behalf.
+1. Parity with the Python and TypeScript standards: each concept has a JVM adaptation (table below), at the same level of decisiveness.
+2. New work gets strict, reproducible defaults; existing repositories keep their working build tool and tooling.
+3. Every configuration and template is verified in an isolated fixture before it ships.
+4. Generic principles come from the user's language-agnostic standards (repository baseline, quality gates, architecture and package layout, documentation, test design) when they exist; this skill supplies the JVM tools and mappings and stays complete on its own.
+5. Nothing personal leaks, and nothing is published, accepted, or pushed on the user's behalf.
+
+| Concept | Python | TypeScript | Java |
+| --- | --- | --- | --- |
+| Runtime and dependencies | uv, lockfile | `.node-version`, pnpm, lockfile | JDK LTS toolchain, Gradle wrapper, version catalog, dependency locking |
+| Formatter | ruff format | Prettier | google-java-format through Spotless |
+| Linter | ruff | typed ESLint | `-Xlint:all -Werror`, Error Prone with extra checks |
+| Type checker | strict ty | strict tsc | javac plus NullAway in JSpecify mode |
+| Documentation presence | ruff pydocstyle | eslint-plugin-jsdoc | Checkstyle Javadoc checks, doclint, `javadoc -Xwerror` |
+| Boundaries | import-linter | dependency-cruiser | ArchUnit rules generic over features |
+| Task runner | `poe check` / `poe fix` | `pnpm check` / `pnpm fix` | `./gradlew check` / `./gradlew fix` |
+| Tests and coverage | pytest, 90% | Vitest, 90% | JUnit 6, AssertJ, jqwik, JaCoCo line and branch 90% |
+| Random order | pytest-randomly | Vitest shuffle | JUnit random orderers, seed printed by Gradle |
+| Mutation (advisory) | mutmut | StrykerJS | PIT |
+| Script mode | PEP 723 script | `scripts/<name>.ts` | `java Name.java` compact source file |
+| Composition root | `__main__` | `main.ts` | `Main` |
 
 ## Requirements
 
-- Gradle with the Kotlin DSL, version catalog, and convention plugins in an included build.
-- Module and package naming derived from the root project name, flat directories, no overlapping packages, enforced by an architecture test.
-- Layered domain-driven architecture (ports and adapters), with in-memory fakes instead of mocking frameworks.
-- Strict compilers and linters that fail the build.
-- The full test pyramid: unit, integration, UI, end-to-end, architecture, performance, and mutation, with coverage and mutation gates.
-- Comprehensive GitHub Actions CI: caching, Build Scans behind an owner opt-in, SARIF, artifacts, and summaries.
-- Documentation in `docs/`, generated screenshots, and release and install tooling with tested installer scripts in Bash and PowerShell.
-- Device and destructive tests never touch a personal device.
-- Applies to plain Java and Kotlin libraries and services as well as Android.
+- Predefined toolset: JDK LTS, Gradle 9 wrapper with Kotlin DSL, version catalog, dependency locking, foojay toolchain resolver, Spotless with google-java-format, Error Prone, NullAway, JSpecify, Checkstyle, JUnit 6, AssertJ, jqwik, ArchUnit, JaCoCo, PIT, picocli for CLIs.
+- Divide by feature, never by technical role: package per feature, `core` and `adapters` inside a growing feature, Gradle module per feature at the units stage; enforced by ArchUnit and module dependencies.
+- Strict rules enforced by configuration: warnings as errors, nullness, documentation presence including private members, complexity 10, nesting 3, no console output outside the composition root.
+- Coverage floor fails `check`; mutation never gates a merge.
+- Kotlin and Android keep the same slots with their tools; device and destructive tests never touch a personal device.
+- Do not name other skills; refer to repository-baseline, quality-gate, architecture, documentation, and test-design standards by capability.
+
+## Validation record
+
+2026-12-18 fixture (Linux, OpenJDK 25.0.5, Gradle 9.9.4): the `word-stats` CLI in templates.md with every file in project-setup.md passed `./gradlew check` (22 tests, 97% line and 100% branch coverage). Negative probes confirmed failures for `System.out` in a feature, a NullAway violation, a missing Javadoc, a formatting change, an unused variable, the coverage floor, nesting depth, a feature cycle, `shared` importing a feature, `Main` and a second feature reaching into a feature's adapters, and I/O in `core`. `installDist` produced a launcher with exit codes 0, 1, and 2 and the manifest version; `./gradlew pitest` ran (85% mutation score); `java Name.java` ran a compact source file. Kotlin fixture (same JDK and Gradle): Kotlin 2.5.0, detekt 2.0.0-alpha.8, ktlint 1.8.0, Kover 0.9.11 passed `check`; warnings as errors, explicit API, detekt documentation, nesting, and unused-variable rules, ktlint, and the Kover floor each failed on a deliberate violation. Not exercised: Windows and macOS, Android, Maven, multi-module convention plugins, Testcontainers.
 
 ## Log
 
-- 2026-11-10: Imported into the SkillSinc library layout. Requirements above are taken from the existing skill.
-- 2026-11-22: [agent] Migrated to the `skill-development` standard. Description cut from 775 to about 290 characters. Architecture detail and documentation and installer guidance moved from `SKILL.md` to `references/architecture.md` and `references/docs-and-tooling.md`.
+- 2026-11-10: Imported into the SkillSinc library layout from a production Android app's conventions.
+- 2026-11-22: [agent] Migrated to the skill-development standard; detail moved to references.
+- 2026-12-18: [agent] Rebuilt to Python and TypeScript parity: modes, predefined and verified toolset, feature-first package structure (replacing layer-first `-core-*`/`-data-*`/`-feature-*` modules), shared gate policy deferred to central standards, mutation made advisory, Android and Kotlin moved to profiles.
