@@ -85,6 +85,13 @@ def test_target_recorded_at_load_time_is_checked(tmp_path):
     outside = tmp_path / "home" / "CLAUDE.md"
     log = _log(tmp_path / "log", START, _loaded(work / "CLAUDE.md", resolved=outside))
     assert hc.check_instructions(log, work)[0] == [str(work / "CLAUDE.md")]
+    # Recorded paths are not resolved again: a link created after the load changes nothing.
+    outside.parent.mkdir()
+    try:
+        outside.symlink_to(work / "CLAUDE.md")
+    except OSError:
+        return
+    assert hc.check_instructions(log, work)[0] == [str(work / "CLAUDE.md")]
 
 
 def test_workspace_symlink_to_an_outside_file_is_caught(tmp_path):
@@ -102,22 +109,25 @@ def test_workspace_symlink_to_an_outside_file_is_caught(tmp_path):
     assert hc.check_instructions(log, work)[0] == [str(work / "CLAUDE.md")]
 
 
-def _hook(log, payload):
+def _run_hooks(log, *payloads):
+    """Start one hook per payload, feed and close every stdin, then wait: the writes overlap."""
     import os
     import subprocess
     import sys
 
-    if not isinstance(payload, bytes):
-        payload = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
     env = dict(os.environ, EVALS_INSTRUCTIONS_LOG=str(log), PYTHONIOENCODING="cp1252")
-    return subprocess.Popen([sys.executable, str(hc.HOOK_SCRIPT)], stdin=subprocess.PIPE, env=env), payload
-
-
-def _run_hooks(log, *payloads):
-    procs = [_hook(log, p) for p in payloads]  # all started before any finishes
+    procs = []
+    for payload in payloads:
+        if not isinstance(payload, bytes):
+            payload = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+        proc = subprocess.Popen([sys.executable, str(hc.HOOK_SCRIPT)], stdin=subprocess.PIPE, env=env)
+        procs.append((proc, payload))
     for proc, payload in procs:
-        proc.communicate(payload)
-        assert proc.returncode == 0
+        proc.stdin.write(payload)
+    for proc, _ in procs:
+        proc.stdin.close()
+    for proc, _ in procs:
+        assert proc.wait(timeout=60) == 0
 
 
 def test_hook_logs_paths_exactly(tmp_path):

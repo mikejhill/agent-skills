@@ -86,9 +86,11 @@ def write_settings(cfg: Path, workdir: Path) -> None:
 
 
 def _inside(path: str, workdir: Path) -> bool:
-    """Whether `path`, symlinks resolved, is inside the resolved `workdir`."""
-    root, target = Path(os.path.realpath(workdir)), Path(os.path.realpath(path))
-    return target == root or root in target.parents
+    """Whether `path` is inside `workdir`, compared as written (no symlinks resolved now: the
+    hook already recorded the target at load time, and the run may have changed links since)."""
+    target = Path(os.path.abspath(path))
+    roots = {Path(os.path.abspath(workdir)), Path(os.path.realpath(workdir))}
+    return any(target == r or r in target.parents for r in roots)
 
 
 def check_instructions(log_dir: Path, workdir: Path) -> tuple:
@@ -205,16 +207,17 @@ class ClaudeHarness:
         elif code not in (0, None) and not run.trace_has_result:
             stderr = err_path.read_text(encoding="utf-8", errors="replace").strip()
             run.error = f"claude exited {code}: {stderr[-300:]}"
-        problem = instruction_isolation(run_dir / INSTRUCTIONS_LOG, workdir)
-        if problem:
-            run.isolation = problem
-            run.error = run.error or run.isolation
+        instructions = instruction_isolation(run_dir / INSTRUCTIONS_LOG, workdir)
         loaded = run.loaded_skills
         if loaded is not None and skill_dir is not None and skill_dir.name not in loaded:
             run.error = run.error or f"isolation: skill {skill_dir.name} was not loaded in the with-arm"
         if loaded is not None and skill_dir is None and case.skill in loaded:
-            run.isolation = run.isolation or f"isolation: skill {case.skill} leaked into the without-arm"
+            run.isolation = f"isolation: skill {case.skill} leaked into the without-arm"
             run.error = run.error or run.isolation
+        # A confirmed leak (skill or instruction file) outranks missing instruction evidence.
+        if instructions and (not run.isolation or "outside the run" in instructions):
+            run.isolation = instructions
+            run.error = run.error or instructions
         return run
 
     # -- judge -------------------------------------------------------------------------

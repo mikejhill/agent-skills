@@ -418,19 +418,31 @@ def test_outside_instructions_are_labelled_and_block_baseline(tmp_path, monkeypa
 
 
 def test_judge_leak_blocks_baseline(tmp_path, monkeypatch):
+    from evalkit import harness_claude
+
     run = load_runner()
 
     class JudgeLeaks(FakeHarness):
-        def judge_isolation(self, run_dir):
-            return "isolation: instruction files outside the run (judge): /h/.claude/CLAUDE.md"
+        judge_isolation = harness_claude.ClaudeHarness.judge_isolation
+        calls = 0
+
+        def judge(self, prompt, run_dir):
+            JudgeLeaks.calls += 1
+            # A clean-looking vote, but the judge call loaded an outside file.
+            (run_dir / harness_claude.JUDGE_ISOLATION).write_text(
+                "isolation: instruction files outside the run (judge): /h/.claude/CLAUDE.md\n", encoding="utf-8")
+            return super().judge(prompt, run_dir)
 
     monkeypatch.setattr(run, "make_harness", lambda name, args: JudgeLeaks())
+    written = []
+    monkeypatch.setattr(run.results, "update_baseline", lambda *a, **k: written.append(a) or 0)
     out = tmp_path / "out"
-    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
-                     "--tier", "full", "--out", str(out)])
-    assert code == 2
+    code = run.main(["--harness", "claude", "--skill", "cross-harness", "--case", "review-loop-plan",
+                     "--tier", "full", "--runs", "1", "--update-baseline", "--out", str(out)])
+    assert JudgeLeaks.calls > 0
+    assert code == 2 and written == []
     problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
-    assert {p["kind"] for p in problems} == {"instructions"}
+    assert "instructions" in {p["kind"] for p in problems}
 
 
 def test_missing_instruction_evidence_is_unverified(tmp_path, monkeypatch):
