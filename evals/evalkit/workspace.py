@@ -70,9 +70,91 @@ def new_run_dir(label: str) -> Path:
         path = root / f"{safe}-{secrets.token_hex(4)}"
         try:
             path.mkdir()
-            return path
         except FileExistsError:
             continue
+        # Who owns the folder, so a later sweep can tell a live run from one whose runner died.
+        (path / OWNER_FILE).write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+        return path
+
+
+OWNER_FILE = "owner.json"
+KEPT_FILE = "kept"
+# Login copies a run can hold: the lent file, its .orig twin, and a half-written refresh.
+CREDENTIAL_NAMES = (".credentials.json", "auth.json")
+UNOWNED_GRACE_SECONDS = 24 * 3600
+
+
+def _pid_alive(pid: int) -> bool:
+    """Whether a process with this id is running. Unsure counts as alive (never sweep a live run)."""
+    if pid <= 0:
+        return False
+    if IS_WIN:
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5  # access denied: it exists
+        try:
+            code = ctypes.c_ulong()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True  # exists, owned by someone else
+    return True
+
+
+def _abandoned(path: Path, now: float) -> bool:
+    """A run folder whose runner is gone. Folders from runners that predate owner files count
+    once they are a day old."""
+    try:
+        pid = int(json.loads((path / OWNER_FILE).read_text(encoding="utf-8"))["pid"])
+    except FileNotFoundError:
+        try:
+            return now - path.stat().st_mtime > UNOWNED_GRACE_SECONDS
+        except OSError:
+            return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return pid != os.getpid() and not _pid_alive(pid)
+
+
+def _login_copies(path: Path) -> list:
+    return [f for f in path.rglob("*") if f.is_file() and f.name.split(".evals-")[0].removesuffix(".orig")
+            in CREDENTIAL_NAMES]
+
+
+def sweep_abandoned_runs(root: Path | None = None) -> dict:
+    """Remove what killed runs left in the scratch root: a run deletes its login copies in a
+    `finally` block, which a hard kill (closed terminal, sleep, reboot) skips.
+
+    Folders kept with --keep lose only their login copies; other abandoned folders are removed.
+    Folders of live runners, and anything that is not a plain folder, are left alone.
+    """
+    root = root or temp_root()
+    swept = {"folders": 0, "logins": 0}
+    now = time.time()
+    for path in sorted(root.iterdir()):
+        if path.is_symlink() or not path.is_dir() or not _abandoned(path, now):
+            continue
+        copies = _login_copies(path)
+        if (path / KEPT_FILE).exists():
+            for f in copies:
+                f.unlink(missing_ok=True)
+            swept["logins"] += len(copies)
+            continue
+        remove_tree(path)
+        if not path.exists():
+            swept["folders"] += 1
+            swept["logins"] += len(copies)
+    return swept
 
 
 _CRED_LOCK = threading.Lock()

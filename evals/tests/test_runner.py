@@ -461,3 +461,23 @@ def test_missing_instruction_evidence_is_unverified(tmp_path, monkeypatch):
     assert code == 2
     problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
     assert {p["kind"] for p in problems} == {"unverified"}
+
+
+def test_keep_marks_run_folders_and_startup_sweeps(tmp_path, monkeypatch, capsys):
+    from evalkit import workspace
+
+    run = load_runner()
+    root = tmp_path / "root"
+    monkeypatch.setenv("EVALS_WORK_ROOT", str(root))
+    root.mkdir(mode=0o700)
+    stale = root / "run-stale"
+    stale.mkdir()
+    (stale / workspace.OWNER_FILE).write_text(json.dumps({"pid": 0}), encoding="utf-8")
+    (stale / "auth.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(run, "make_harness", lambda name, args: FakeHarness())
+    run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+              "--keep", "--out", str(tmp_path / "out")])
+    assert not stale.exists()
+    assert "swept 1 abandoned run folder(s) and 1 login copy file(s)" in capsys.readouterr().out
+    kept = [p for p in root.iterdir() if p.is_dir()]
+    assert kept and all((p / workspace.KEPT_FILE).exists() for p in kept)

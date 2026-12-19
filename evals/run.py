@@ -177,7 +177,9 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
         record.update(score=None, error=f"runner: {type(exc).__name__}: {exc}", graders=[])
     finally:
         workspace.kill_strays(run_dir)
-        if not keep:
+        if keep:
+            (run_dir / workspace.KEPT_FILE).touch()
+        else:
             workspace.remove_tree(run_dir)
     return record
 
@@ -373,6 +375,14 @@ def main(argv=None) -> int:
     if not names or any(h not in HARNESSES for h in names):
         print(f"error: --harness takes {', '.join(HARNESSES)}", file=sys.stderr)
         return 3
+    try:
+        swept = workspace.sweep_abandoned_runs()
+    except OSError as exc:  # an unusable scratch root fails each run with its own message
+        print(f"warning: could not sweep abandoned run folders: {exc}", file=sys.stderr)
+        swept = {"folders": 0, "logins": 0}
+    if swept["folders"] or swept["logins"]:
+        print(f"swept {swept['folders']} abandoned run folder(s) and {swept['logins']} login copy file(s) "
+              "left by killed runs", flush=True)
     full = args.tier == "full"
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = args.out or EVALS / "results" / stamp
