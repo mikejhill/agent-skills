@@ -395,3 +395,69 @@ def test_slow_cases_run_in_full_tier_only():
     full = argparse.Namespace(**{**vars(smoke), "tier": "full"})
     assert "slow" not in {t for c in run.select(cases, smoke) for t in c.tags}
     assert "slow" in {t for c in run.select(cases, full) for t in c.tags}
+
+
+def test_outside_instructions_are_labelled_and_block_baseline(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Leaks(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.isolation = r.error = "isolation: instruction files outside the run: /h/.claude/CLAUDE.md"
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Leaks())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--out", str(out)])
+    assert code == 2
+    summary = (out / "summary.md").read_text()
+    assert "instruction files from outside its folder" in summary and "/h/.claude" not in summary
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert {p["kind"] for p in problems} == {"instructions"}
+
+
+def test_judge_leak_blocks_baseline(tmp_path, monkeypatch):
+    from evalkit import harness_claude
+
+    run = load_runner()
+
+    class JudgeLeaks(FakeHarness):
+        judge_isolation = harness_claude.ClaudeHarness.judge_isolation
+        calls = 0
+
+        def judge(self, prompt, run_dir):
+            JudgeLeaks.calls += 1
+            # A clean-looking vote, but the judge call loaded an outside file.
+            (run_dir / harness_claude.JUDGE_ISOLATION).write_text(
+                "isolation: instruction files outside the run (judge): /h/.claude/CLAUDE.md\n", encoding="utf-8")
+            return super().judge(prompt, run_dir)
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: JudgeLeaks())
+    written = []
+    monkeypatch.setattr(run.results, "update_baseline", lambda *a, **k: written.append(a) or 0)
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "cross-harness", "--case", "review-loop-plan",
+                     "--tier", "full", "--runs", "1", "--update-baseline", "--out", str(out)])
+    assert JudgeLeaks.calls > 0
+    assert code == 2 and written == []
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert "instructions" in {p["kind"] for p in problems}
+
+
+def test_missing_instruction_evidence_is_unverified(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class NoHook(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.isolation = r.error = "isolation: instruction check unverified: no SessionStart hook event"
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: NoHook())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--out", str(out)])
+    assert code == 2
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert {p["kind"] for p in problems} == {"unverified"}
