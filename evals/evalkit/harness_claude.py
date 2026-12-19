@@ -4,6 +4,13 @@ Isolation: each run gets a fresh CLAUDE_CONFIG_DIR, so the user's skills, plugin
 hooks, settings, and MCP servers do not load. The with-arm copies the skill under test
 into that dir's skills/ folder; the without-arm leaves it empty.
 
+Claude Code also loads CLAUDE.md, CLAUDE.local.md, AGENTS.md, and .claude/rules/ from every
+folder above the working folder. The run folder sits under the user's home on Windows, so
+~/.claude/CLAUDE.md and ~/.claude/rules/ would load as if they belonged to a parent project.
+The temp config's settings.json lists every such file above the working folder in
+claudeMdExcludes, and an InstructionsLoaded hook logs what did load; a file from outside the
+working folder is an isolation error.
+
 Auth: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY if set;
 otherwise the runner copies .credentials.json from the real config dir into the temp dir
 for the run and deletes it after (Linux and Windows; macOS keeps it in the keychain, so
@@ -17,6 +24,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from . import workspace
@@ -26,11 +34,65 @@ NAME = "claude"
 DEFAULT_MODEL = "sonnet"
 DEFAULT_JUDGE_MODEL = "sonnet"
 NETWORK_TOOLS = ("WebFetch", "WebSearch")
+HOOK_SCRIPT = Path(__file__).with_name("instructions_hook.py")
+INSTRUCTIONS_LOG = "instructions.jsonl"
+# Instruction files Claude Code reads from each folder above the working folder.
+ANCESTOR_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude/**")
 API_ERROR = re.compile(r"(API Error|rate.?limit|usage limit|overloaded|authentication|401|429|5\d\d )", re.I)
 
 
 def _real_credentials() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / ".credentials.json"
+
+
+def _glob_literal(path: Path) -> str:
+    """A path as a glob that matches only itself (forward slashes, metacharacters bracketed)."""
+    return "".join(f"[{c}]" if c in "*?[]{}()!+@" else c for c in path.as_posix())
+
+
+def ancestor_excludes(workdir: Path) -> list:
+    """claudeMdExcludes patterns for every instruction file above `workdir` (not inside it)."""
+    out = []
+    # Both spellings of each parent: the CLI may report a resolved path (macOS /var -> /private/var).
+    for path in (os.path.abspath(workdir), os.path.realpath(workdir)):
+        for parent in Path(path).parents:
+            base = _glob_literal(parent).rstrip("/")
+            out.extend(p for p in (f"{base}/{name}" for name in ANCESTOR_FILES) if p not in out)
+    return out
+
+
+def _hook_command() -> str:
+    # Forward slashes and double quotes work in the POSIX shell and on Windows alike.
+    return f'"{Path(sys.executable).as_posix()}" "{HOOK_SCRIPT.as_posix()}"'
+
+
+def write_settings(cfg: Path, workdir: Path) -> None:
+    """User settings for the temp config: ancestor exclusions and the instructions log hook."""
+    settings = {
+        "claudeMdExcludes": ancestor_excludes(workdir),
+        "hooks": {"InstructionsLoaded": [{"hooks": [{"type": "command", "command": _hook_command()}]}]},
+    }
+    (cfg / "settings.json").write_text(json.dumps(settings, indent=2), encoding="utf-8")
+
+
+def outside_instructions(log: Path, workdir: Path) -> list:
+    """Instruction files the session loaded from outside `workdir`, from the hook's log."""
+    if not log.is_file():
+        return []
+    roots = {Path(os.path.abspath(workdir)), Path(os.path.realpath(workdir))}
+    found = []
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            path = json.loads(line).get("file_path")
+        except (ValueError, AttributeError):
+            continue
+        if not path:
+            continue
+        p = Path(os.path.abspath(path))
+        inside = any(r == q or r in q.parents for r in roots for q in (p, Path(os.path.realpath(path))))
+        if not inside and str(p) not in found:
+            found.append(str(p))
+    return found
 
 
 class ClaudeHarness:
@@ -46,9 +108,10 @@ class ClaudeHarness:
         return out.stdout.strip().split(" ")[0] if out.returncode == 0 else "unknown"
 
     # -- config dir --------------------------------------------------------------------
-    def _config_dir(self, run_dir: Path, skill_dir: Path | None) -> Path:
+    def _config_dir(self, run_dir: Path, skill_dir: Path | None, workdir: Path) -> Path:
         cfg = run_dir / "claude-config"
         (cfg / "skills").mkdir(parents=True, exist_ok=True)
+        write_settings(cfg, workdir)
         if skill_dir is not None:
             shutil.copytree(skill_dir, cfg / "skills" / skill_dir.name)
         if not (os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or os.environ.get("ANTHROPIC_API_KEY")):
@@ -59,7 +122,7 @@ class ClaudeHarness:
 
     def _env(self, cfg: Path) -> dict:
         env = dict(workspace.git_env(gitconfig=cfg.parent / "empty.gitconfig"), CLAUDE_CONFIG_DIR=str(cfg),
-                   **workspace.run_temp_env(cfg.parent))
+                   EVALS_INSTRUCTIONS_LOG=str(cfg.parent / INSTRUCTIONS_LOG), **workspace.run_temp_env(cfg.parent))
         env.pop("CLAUDECODE", None)
         return env
 
@@ -71,7 +134,7 @@ class ClaudeHarness:
             workspace.release_credential(run_dir / "claude-config" / ".credentials.json", _real_credentials())
 
     def _run(self, case, workdir: Path, run_dir: Path, skill_dir: Path | None) -> Run:
-        cfg = self._config_dir(run_dir, skill_dir)
+        cfg = self._config_dir(run_dir, skill_dir, workdir)
         tools = list(case.allowed_tools)
         if case.network:
             tools += [t for t in NETWORK_TOOLS if t not in tools]
@@ -107,11 +170,16 @@ class ClaudeHarness:
         elif code not in (0, None) and not run.trace_has_result:
             stderr = err_path.read_text(encoding="utf-8", errors="replace").strip()
             run.error = f"claude exited {code}: {stderr[-300:]}"
+        leaked = outside_instructions(run_dir / INSTRUCTIONS_LOG, workdir)
+        if leaked:
+            run.isolation = (f"isolation: loaded {len(leaked)} instruction file(s) from outside the run: "
+                             + ", ".join(leaked[:5]))
+            run.error = run.error or run.isolation
         loaded = run.loaded_skills
         if loaded is not None and skill_dir is not None and skill_dir.name not in loaded:
             run.error = run.error or f"isolation: skill {skill_dir.name} was not loaded in the with-arm"
         if loaded is not None and skill_dir is None and case.skill in loaded:
-            run.isolation = f"isolation: skill {case.skill} leaked into the without-arm"
+            run.isolation = run.isolation or f"isolation: skill {case.skill} leaked into the without-arm"
             run.error = run.error or run.isolation
         return run
 
@@ -119,7 +187,7 @@ class ClaudeHarness:
     def judge(self, prompt: str, run_dir: Path) -> str:
         jdir = workspace.new_run_dir("judge")
         try:
-            cfg = self._config_dir(jdir, None)
+            cfg = self._config_dir(jdir, None, jdir)
             cmd = [
                 self.cli, "-p", "--output-format", "json", "--model", self.judge_model,
                 "--max-turns", "1", "--tools", "", "--disable-slash-commands",
@@ -129,6 +197,8 @@ class ClaudeHarness:
                 cmd, cwd=jdir, env=self._env(cfg), stdin_text=prompt, timeout=180,
                 stdout_path=jdir / "out.json", stderr_path=jdir / "err.txt",
             )
+            if outside_instructions(jdir / INSTRUCTIONS_LOG, jdir):
+                return ""  # a judge that read the user's own instructions gives no verdict
             try:
                 return str(json.loads((jdir / "out.json").read_text(encoding="utf-8")).get("result", ""))
             except ValueError:

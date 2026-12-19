@@ -248,7 +248,10 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
             if rec.get("isolation"):
                 # Reading your own skill folders is contamination (either arm); the target skill loading
                 # in a without-skill run is a leak.
-                kind = "contaminated" if "own skill folders" in rec["isolation"] or arm == "with" else "leak"
+                if "outside the run" in rec["isolation"]:
+                    kind = "instructions"  # the user's own CLAUDE.md, AGENTS.md, or rules loaded
+                else:
+                    kind = "contaminated" if "own skill folders" in rec["isolation"] or arm == "with" else "leak"
                 problems.append({"case": cid, "kind": kind, "arm": arm, "error": rec["isolation"]})
             elif arm == "without" and not rec.get("error") and not rec.get("note") and rec.get("complete"):
                 verified.add(cid.split("/", 1)[0])

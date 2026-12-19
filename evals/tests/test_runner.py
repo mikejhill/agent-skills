@@ -395,3 +395,23 @@ def test_slow_cases_run_in_full_tier_only():
     full = argparse.Namespace(**{**vars(smoke), "tier": "full"})
     assert "slow" not in {t for c in run.select(cases, smoke) for t in c.tags}
     assert "slow" in {t for c in run.select(cases, full) for t in c.tags}
+
+
+def test_outside_instructions_are_labelled_and_block_baseline(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Leaks(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.isolation = r.error = "isolation: loaded 1 instruction file(s) from outside the run: /h/.claude/CLAUDE.md"
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Leaks())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--out", str(out)])
+    assert code == 2
+    summary = (out / "summary.md").read_text()
+    assert "instruction files from outside its folder" in summary and "/h/.claude" not in summary
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert {p["kind"] for p in problems} == {"instructions"}

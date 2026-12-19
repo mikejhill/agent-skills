@@ -203,7 +203,9 @@ def summary_markdown(report: dict) -> str:
         for prob in h.get("isolation_problems") or []:
             # Fixed wording only: the raw diagnostic (paths, CLI stderr) stays in results.json.
             what = {"leak": "skill leaked into a without-skill run",
-                    "contaminated": "a run read your own skill folders"}.get(prob.get("kind"), "isolation not verified")
+                    "contaminated": "a run read your own skill folders",
+                    "instructions": "a run loaded instruction files from outside its folder (your CLAUDE.md, "
+                                    "AGENTS.md, or rules)"}.get(prob.get("kind"), "isolation not verified")
             lines.append("")
             lines.append(f"**Isolation check FAILED** ({prob['case']}): {what}. "
                          "Treat this harness's results as invalid; --update-baseline skips it.")
