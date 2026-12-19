@@ -112,6 +112,8 @@ def _unlink(path: Path) -> None:
     try:
         path.unlink(missing_ok=True)
     except PermissionError:
+        if not _plain_file(path):
+            raise  # never change a link target's permissions
         os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
         path.unlink(missing_ok=True)
 
@@ -144,7 +146,12 @@ def _pid_alive(pid: int) -> bool:
 
 
 def _owner(path: Path):
-    """The folder's owner record; {} if it has none; None if it is unreadable."""
+    """The folder's owner record; {} if it has none; None if it is unreadable or not a plain file."""
+    record = path / OWNER_FILE
+    if not os.path.lexists(record):
+        return {}
+    if not _plain_file(record):
+        return None
     try:
         owner = json.loads((path / OWNER_FILE).read_text(encoding="utf-8"))
         int(owner["pid"])
@@ -153,6 +160,15 @@ def _owner(path: Path):
         return {}
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def record_child(run: Path, pid: int) -> None:
+    """Note the CLI's process id in the run's owner record: it runs in its own process group
+    and can outlive a killed runner, and the sweep must not pull the folder from under it."""
+    owner = _owner(run)
+    if owner:
+        owner["child"] = pid
+        (run / OWNER_FILE).write_text(json.dumps(owner), encoding="utf-8")
 
 
 def _login_copies(run: Path) -> list:
@@ -188,7 +204,9 @@ def _recover_refresh(copy: Path, real: Path | None) -> bool:
         try:
             if real.is_file() and real.read_bytes() == then:
                 _sync_copy(copy, real)
-            current = real.read_bytes() if real.is_file() else b""
+            if not real.is_file():
+                return False  # nowhere to save it: keep the copy rather than lose the only login
+            current = real.read_bytes()
         except OSError:
             return False
     return current != then  # saved, or superseded by a newer login
@@ -262,6 +280,9 @@ def sweep_abandoned_runs(root: Path | None = None, reals: dict | None = None) ->
             pid = int(owner["pid"])
             if pid == os.getpid() or _pid_alive(pid):
                 continue
+            child = owner.get("child")
+            if isinstance(child, int) and _pid_alive(child):
+                continue  # the runner died but its CLI is still working in the folder
         else:
             try:
                 if now - path.stat().st_mtime <= UNOWNED_GRACE_SECONDS:
@@ -426,9 +447,10 @@ def kill_strays(path: Path) -> None:
 def remove_tree(path: Path) -> None:
     def onerror(func, p, _exc):
         try:
-            os.chmod(p, 0o700)
+            if not os.path.islink(p):
+                os.chmod(p, 0o700)
             func(p)
-        except OSError:
+        except (OSError, TypeError):  # TypeError: os.open needs flags; leave it, the caller checks
             pass
 
     shutil.rmtree(path, onerror=onerror)
@@ -512,6 +534,7 @@ def run_process(cmd: list, *, cwd: Path, env: dict, stdin_text: str | None, time
             cmd, cwd=cwd, env=env, stdout=out, stderr=err,
             stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL, **kwargs,
         )
+        record_child(stdout_path.parent, proc.pid)
         try:
             # communicate() applies the timeout to writing stdin as well as to the wait.
             proc.communicate(input=stdin_text.encode("utf-8") if stdin_text is not None else None, timeout=timeout)

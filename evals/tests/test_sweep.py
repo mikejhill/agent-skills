@@ -234,3 +234,75 @@ def test_a_failure_does_not_stop_the_sweep(tmp_path, monkeypatch):
 def test_live_process_is_alive():
     assert workspace._pid_alive(os.getpid())
     assert not workspace._pid_alive(_dead_pid())
+
+
+def test_missing_real_login_keeps_a_refreshed_copy(tmp_path):
+    run = _run_folder(tmp_path, "run-0000001d", _dead_pid())
+    refreshed = {"claudeAiOauth": {"accessToken": "a2", "refreshToken": "r2", "expiresAt": 2}}
+    (run / "claude-config" / ".credentials.json").write_text(json.dumps(refreshed), encoding="utf-8")
+    swept = workspace.sweep_abandoned_runs(tmp_path, reals={"claude-config/.credentials.json": tmp_path / "none"})
+    assert "could not be saved" in swept["failed"][0] and run.exists()
+
+
+def test_surviving_cli_keeps_the_folder(tmp_path):
+    run = _run_folder(tmp_path, "run-0000001e", _dead_pid())
+    cli = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        workspace.record_child(run, cli.pid)
+        assert workspace.sweep_abandoned_runs(tmp_path)["logins"] == 0 and run.exists()
+    finally:
+        cli.kill()
+        cli.wait()
+    assert workspace.sweep_abandoned_runs(tmp_path)["folders"] == 1
+
+
+def test_run_process_records_the_cli(private_work_root):
+    path = workspace.new_run_dir("run")
+    workspace.run_process([sys.executable, "-c", "pass"], cwd=path, env=dict(os.environ), stdin_text=None,
+                          timeout=60, stdout_path=path / "out", stderr_path=path / "err")
+    assert isinstance(json.loads((path / workspace.OWNER_FILE).read_text())["child"], int)
+
+
+def test_linked_owner_record_is_unreadable(tmp_path):
+    donor = _run_folder(tmp_path, "run-0000001f", _dead_pid())
+    run = _run_folder(tmp_path, "run-00000020", None)
+    try:
+        (run / workspace.OWNER_FILE).symlink_to(donor / workspace.OWNER_FILE)
+    except OSError:
+        return
+    workspace.sweep_abandoned_runs(tmp_path)
+    assert (run / "claude-config" / ".credentials.json").exists()
+
+
+def test_unreadable_subfolder_does_not_stop_the_sweep(tmp_path):
+    if os.name == "nt":
+        return
+    first = _run_folder(tmp_path, "run-00000021", _dead_pid())
+    locked = first / "work" / "locked"
+    locked.mkdir()
+    (locked / "f").write_text("x", encoding="utf-8")
+    locked.chmod(0)
+    second = _run_folder(tmp_path, "run-00000022", _dead_pid())
+    try:
+        workspace.sweep_abandoned_runs(tmp_path)
+        assert not second.exists()
+    finally:
+        if locked.exists():
+            locked.chmod(0o700)
+
+
+def test_permission_fallback_never_follows_links(tmp_path):
+    if os.name == "nt":
+        return
+    outside = tmp_path / "outside.txt"
+    outside.write_text("x", encoding="utf-8")
+    outside.chmod(0o444)
+    run = _run_folder(tmp_path, "run-00000023", _dead_pid(), logins=())
+    (run / "link").symlink_to(outside)
+    run.chmod(0o500)
+    try:
+        workspace.sweep_abandoned_runs(tmp_path)
+    finally:
+        if run.exists():
+            run.chmod(0o700)
+    assert (outside.stat().st_mode & 0o777) == 0o444
