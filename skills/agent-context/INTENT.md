@@ -64,3 +64,4 @@ Teach agents to build and review agent context (skills, instruction files, agent
 - 2026-11-28: [agent] Codex review: the type picker now routes file-pattern rules to skills and reserves instruction files for all work.
 - 2026-12-14: Dropped Python 3.9: scripts and the default script language now need Python 3.10+, which current PyYAML and pytest require.
 - 2026-12-19: [operator] Agents left `.tmp/` and other scratch folders in the projects root. [agent] Workspace scratch (`<workspace>/.tmp/<skill>/`) is now limited to a project's own repository; at the projects root, the home folder, or outside a git repository, skills use system temp.
+- 2026-12-19: [agent] Astra round 3: added the first eval cases (`review-skill` trigger, `skill-scratch-location` outcome, `fix-python-bug` no-trigger).
