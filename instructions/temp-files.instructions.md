@@ -11,7 +11,7 @@ Pick the location by how long the file must last, unless the user or a skill nam
 | Must last | Examples | Location |
 | --- | --- | --- |
 | Current task only | Generated scripts, command output, logs, intermediate analyses, read-only clones and review worktrees, throwaway trials, backups taken before an edit | Task folder under the OS temp directory (below) |
-| Until merged or discarded | Worktrees another agent writes to, which a sandbox may refuse under temp | The user's worktree location, else ask |
+| Until merged or discarded | Worktrees another agent writes to, which a sandbox may refuse under temp | `${XDG_DATA_HOME:-~/.local/share}/agent-worktrees/<repo>--<suffix>/` (Windows `%USERPROFILE%\.local\share\agent-worktrees\`) |
 | Across tasks, still disposable | Experiments or prototypes the user will revisit | The user's location for cross-task scratch, else ask |
 | Kept output | One-off reports, spreadsheets, exports, notes, specs, scripts | The project's own files when it ships with one, else the user's location for generated content, else ask |
 | A new project | A repository the user asked for | A new folder in the projects root |

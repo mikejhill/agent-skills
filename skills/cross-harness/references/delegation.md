@@ -23,7 +23,8 @@ Long briefs go through `--prompt-file brief.md` or stdin, never the command line
 
 Use `--write` only when the user asked for the other agent to change files. Prefer a
 separate git worktree, so its edits stay apart from yours. Put it where the user's
-worktree rules say, never beside the repository in the user's projects folder. On Windows,
+worktree rules say (`<worktree-base>` below), never beside the repository in the user's
+projects folder. On Windows,
 a Codex `--write` worktree must also sit outside `%TEMP%`, and outside `%LOCALAPPDATA%` when
 the calling app is an MSIX package that redirects it, because Codex's sandbox rejects
 writable roots there. With no such rules, ask the user where to put it:
