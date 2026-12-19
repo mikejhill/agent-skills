@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -58,11 +59,13 @@ def temp_root() -> Path:
     return root
 
 
-def new_run_dir(label: str) -> Path:
+def new_run_dir(label: str, keep: bool = False) -> Path:
     """A fresh run directory with inherited permissions.
 
     tempfile.mkdtemp creates 0o700 directories, which Python 3.13+ on Windows enforces with an
     owner-only ACL that Codex's sandbox token cannot open, so plain mkdir is used instead.
+    The folder records its owner (and whether --keep asked to keep it) before anything else
+    goes in, so a sweep after a hard kill knows what it may remove.
     """
     safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in label)[:60]
     root = temp_root()
@@ -70,9 +73,227 @@ def new_run_dir(label: str) -> Path:
         path = root / f"{safe}-{secrets.token_hex(4)}"
         try:
             path.mkdir()
-            return path
         except FileExistsError:
             continue
+        (path / OWNER_FILE).write_text(json.dumps({"pid": os.getpid(), "keep": keep}), encoding="utf-8")
+        return path
+
+
+OWNER_FILE = "owner.json"
+# Where a run holds login copies: <run>/<folder>/<file>, plus its .orig twin and any
+# half-written refresh (<file>.evals-<hex>). Nothing else in a run is treated as a login.
+LOGIN_COPIES = (("claude-config", ".credentials.json"), ("codex-home", "auth.json"))
+# The folders this runner creates (new_run_dir labels); nothing else in the root is swept.
+RUN_DIR_NAME = re.compile(r"^(run|judge|codex-judge)-[0-9a-f]{8}$")
+UNOWNED_GRACE_SECONDS = 24 * 3600
+
+
+def _plain_dir(path: Path) -> bool:
+    """A real directory: not a symlink, junction, or other reparse point."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if not stat.S_ISDIR(st.st_mode):
+        return False
+    return not (getattr(st, "st_file_attributes", 0) & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def _plain_file(path: Path) -> bool:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and not (getattr(st, "st_file_attributes", 0) & 0x400)
+
+
+def _unlink(path: Path) -> None:
+    """Delete a file, clearing a read-only flag if that is what stops it."""
+    try:
+        path.unlink(missing_ok=True)
+    except PermissionError:
+        if not _plain_file(path):
+            raise  # never change a link target's permissions
+        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+        path.unlink(missing_ok=True)
+
+
+def _pid_alive(pid: int) -> bool:
+    """Whether a process with this id is running. Unsure counts as alive (never sweep a live run)."""
+    if pid <= 0:
+        return False
+    if IS_WIN:
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5  # access denied: it exists
+        try:
+            code = ctypes.c_ulong()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True  # exists, owned by someone else
+    return True
+
+
+def _owner(path: Path):
+    """The folder's owner record; {} if it has none; None if it is unreadable or not a plain file."""
+    record = path / OWNER_FILE
+    if not os.path.lexists(record):
+        return {}
+    if not _plain_file(record):
+        return None
+    try:
+        owner = json.loads((path / OWNER_FILE).read_text(encoding="utf-8"))
+        int(owner["pid"])
+        return owner
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def record_child(run: Path, pid: int) -> None:
+    """Note the CLI's process id in the run's owner record: it runs in its own process group
+    and can outlive a killed runner, and the sweep must not pull the folder from under it."""
+    owner = _owner(run)
+    if owner:
+        owner["child"] = pid
+        (run / OWNER_FILE).write_text(json.dumps(owner), encoding="utf-8")
+
+
+def _login_copies(run: Path) -> list:
+    """(copy, real-file key) for every login copy at the known places in a run folder."""
+    found = []
+    for folder, name in LOGIN_COPIES:
+        home = run / folder
+        if not _plain_dir(home):
+            continue
+        for f in home.iterdir():
+            if f.name == name or f.name == name + ".orig" or f.name.startswith(name + ".evals-"):
+                if f.is_file() and not f.is_symlink():
+                    found.append((f, f"{folder}/{name}"))
+    return found
+
+
+def _recover_refresh(copy: Path, real: Path | None) -> bool:
+    """Make sure an abandoned login copy holds nothing that would be lost. False means keep it.
+
+    A copy that differs from what was lent (its .orig) with a usable refresh is saved to the
+    real login when that file still holds what was lent. It is safe to delete once the real
+    file holds the refresh, or holds something newer than what was lent.
+    """
+    original = copy.with_name(copy.name + ".orig")
+    if not (_plain_file(copy) and _plain_file(original)):
+        return True  # nothing to compare against (or a link): never written back
+    now, then = copy.read_bytes(), original.read_bytes()
+    if now == then or not _complete_json(now) or not _usable_refresh(now, then):
+        return True
+    if real is None:
+        return False
+    with _CRED_LOCK:
+        try:
+            if real.is_file() and real.read_bytes() == then:
+                _sync_copy(copy, real)
+            if not real.is_file():
+                return False  # nowhere to save it: keep the copy rather than lose the only login
+            current = real.read_bytes()
+        except OSError:
+            return False
+    return current != then  # saved, or superseded by a newer login
+
+
+def _sweep_one(path: Path, owner: dict, reals: dict, out: dict) -> None:
+    copies = _login_copies(path)
+    for copy, key in copies:
+        if copy.name == key.split("/")[1] and not _recover_refresh(copy, reals.get(key)):
+            out["failed"].append(f"{copy} (holds a token refresh that could not be saved to your login)")
+            return  # keep the pair and the owner record; the next start tries again
+    ok = True
+    for copy, _ in copies:
+        try:
+            _unlink(copy)
+            out["logins"] += 1
+        except OSError:
+            ok = False
+            out["failed"].append(str(copy))
+    if not ok or not owner or owner.get("keep"):
+        return  # a locked copy keeps the whole folder, owner record included, for next time
+    for child in path.iterdir():
+        if child.name == OWNER_FILE:
+            continue
+        if _plain_dir(child):
+            remove_tree(child)
+            continue
+        try:
+            _unlink(child)  # a file or symlink; never followed
+        except OSError:
+            try:
+                os.rmdir(child)  # a Windows junction: removes the link only
+            except OSError:
+                pass
+    if any(c.name != OWNER_FILE for c in path.iterdir()):
+        out["failed"].append(str(path))
+        return
+    record = (path / OWNER_FILE).read_bytes()
+    _unlink(path / OWNER_FILE)
+    try:
+        path.rmdir()
+    except OSError:
+        (path / OWNER_FILE).write_bytes(record)  # still owned, so the next start retries it
+        out["failed"].append(str(path))
+        return
+    out["folders"] += 1
+
+
+def sweep_abandoned_runs(root: Path | None = None, reals: dict | None = None) -> dict:
+    """Clean up after runs whose runner was killed: a run deletes its login copies in a
+    `finally` block, which a hard kill (closed terminal, sleep, reboot) skips.
+
+    Only folders this runner creates (run-, judge-, codex-judge-<8 hex>) count. A folder whose
+    recorded runner is gone loses its login copies, and then the whole folder unless --keep
+    asked to keep it. A folder without an owner record (from an older runner) only loses its
+    login copies, once it is a day old. A copy holding a token refresh is saved to the real
+    login in `reals` ({"claude-config/.credentials.json": path, ...}) first; if that fails the
+    folder is kept for the next start. Every failure is reported and the sweep goes on.
+    """
+    root = root or temp_root()
+    reals = reals or {}
+    out = {"folders": 0, "logins": 0, "failed": []}
+    now = time.time()
+    for path in sorted(root.iterdir()):
+        if not RUN_DIR_NAME.match(path.name) or not _plain_dir(path):
+            continue
+        owner = _owner(path)
+        if owner is None:
+            continue
+        if owner:
+            pid = int(owner["pid"])
+            if pid == os.getpid() or _pid_alive(pid):
+                continue
+            child = owner.get("child")
+            if isinstance(child, int) and _pid_alive(child):
+                continue  # the runner died but its CLI is still working in the folder
+        else:
+            try:
+                if now - path.stat().st_mtime <= UNOWNED_GRACE_SECONDS:
+                    continue
+            except OSError:
+                continue
+        try:
+            _sweep_one(path, owner, reals, out)
+        except OSError as exc:
+            out["failed"].append(f"{path} ({exc.__class__.__name__})")
+    return out
 
 
 _CRED_LOCK = threading.Lock()
@@ -226,9 +447,10 @@ def kill_strays(path: Path) -> None:
 def remove_tree(path: Path) -> None:
     def onerror(func, p, _exc):
         try:
-            os.chmod(p, 0o700)
+            if not os.path.islink(p):
+                os.chmod(p, 0o700)
             func(p)
-        except OSError:
+        except (OSError, TypeError):  # TypeError: os.open needs flags; leave it, the caller checks
             pass
 
     shutil.rmtree(path, onerror=onerror)
@@ -312,6 +534,7 @@ def run_process(cmd: list, *, cwd: Path, env: dict, stdin_text: str | None, time
             cmd, cwd=cwd, env=env, stdout=out, stderr=err,
             stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL, **kwargs,
         )
+        record_child(stdout_path.parent, proc.pid)
         try:
             # communicate() applies the timeout to writing stdin as well as to the wait.
             proc.communicate(input=stdin_text.encode("utf-8") if stdin_text is not None else None, timeout=timeout)
