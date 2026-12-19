@@ -135,7 +135,7 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
         return {"arm": arm, "run": index, "score": None, "graders": [],
                 "error": f"skill {case.skill} is not available for {harness.name}"}
     # Opaque folder name: the agent sees its working path, which must not reveal the skill or arm.
-    run_dir = workspace.new_run_dir("run")
+    run_dir = workspace.new_run_dir("run", keep=keep)
     workdir = run_dir / "work"
     record = {"arm": arm, "run": index, "run_dir": run_dir.name}
     try:
@@ -177,11 +177,30 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
         record.update(score=None, error=f"runner: {type(exc).__name__}: {exc}", graders=[])
     finally:
         workspace.kill_strays(run_dir)
-        if keep:
-            (run_dir / workspace.KEPT_FILE).touch()
-        else:
+        if not keep:
             workspace.remove_tree(run_dir)
     return record
+
+
+def sweep() -> None:
+    """Clean up login copies and run folders that killed runs left behind."""
+    from evalkit import harness_claude, harness_codex
+
+    reals = {"claude-config/.credentials.json": harness_claude._real_credentials(),
+             "codex-home/auth.json": harness_codex.real_codex_home() / "auth.json"}
+    try:
+        swept = workspace.sweep_abandoned_runs(reals=reals)
+    except OSError as exc:  # an unusable scratch root fails each run with its own message
+        print(f"warning: could not sweep abandoned run folders: {exc}", file=sys.stderr)
+        return
+    if swept["folders"] or swept["logins"]:
+        print(f"swept {swept['folders']} abandoned run folder(s) and {swept['logins']} login copy file(s) "
+              "left by killed runs", flush=True)
+    if swept["refreshes_saved"]:
+        print(f"saved {swept['refreshes_saved']} unsynced token refresh(es) from abandoned runs to your logins",
+              flush=True)
+    for item in swept["failed"]:
+        print(f"warning: could not sweep {item} (in use?); will retry next start", file=sys.stderr)
 
 
 def progress(harness_name: str, case, rec: dict, label: str | None = None) -> None:
@@ -375,14 +394,7 @@ def main(argv=None) -> int:
     if not names or any(h not in HARNESSES for h in names):
         print(f"error: --harness takes {', '.join(HARNESSES)}", file=sys.stderr)
         return 3
-    try:
-        swept = workspace.sweep_abandoned_runs()
-    except OSError as exc:  # an unusable scratch root fails each run with its own message
-        print(f"warning: could not sweep abandoned run folders: {exc}", file=sys.stderr)
-        swept = {"folders": 0, "logins": 0}
-    if swept["folders"] or swept["logins"]:
-        print(f"swept {swept['folders']} abandoned run folder(s) and {swept['logins']} login copy file(s) "
-              "left by killed runs", flush=True)
+    sweep()
     full = args.tier == "full"
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = args.out or EVALS / "results" / stamp
