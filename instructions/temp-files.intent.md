@@ -7,7 +7,8 @@ One predictable, OS-cleaned place for files that serve only the current task, so
 1. Task temp files live in OS temp storage: per-user, auto-cleaned.
 2. Each task gets a unique folder (date, time, harness, task) a person can browse.
 3. Distinct from the user's location for generated content: task temp files may vanish any time after the task.
-4. Very concise.
+4. The projects root holds only projects: no clones, worktrees, reviews, experiments, or one-off outputs as new top-level folders.
+5. Very concise.
 
 ## Requirements
 
@@ -28,3 +29,4 @@ One predictable, OS-cleaned place for files that serve only the current task, so
 - 2026-11-28: [operator] "Make sure this remains very concise." [agent] Cut to four rules; dropped code snippets.
 - 2026-11-28: [agent] Codex (gpt-6.2-astra) fixes: verify the Unix root mode on reuse, ignore relative `TMPDIR`, suffix on name clashes, defer to locations the user or a skill names, and treat OS cleanup as possible, not guaranteed.
 - 2026-11-28: [agent] Codex round 2: create the Unix root on first use; Windows `%TEMP%` must be absolute and inside the profile. Skipped a trusted-parent check for `TMPDIR`: threat model is a personal machine, and conciseness wins. Stopped after two rounds.
+- 2026-12-19: [operator] "Claude and Codex have been creating projects in my ~/Projects/ folder too readily over time, including for temporary work which should live under a temp directory of some sort." Example: a top-level folder holding one spreadsheet, made for a simple one-off. [agent] Found review worktrees, empty probe folders, scratch script folders, and one-off reports as top-level folders. Added a rule: new projects-root folders only for a new project or a long-lived checkout the user asked for; one-off deliverables go to the user's generated-content location.

@@ -1,10 +1,10 @@
 ---
 name: meta-workspace
 description: >-
-  Puts generated documents, reports, notes, specs, scripts, and other transient
-  files in a dated, structured _meta/ folder at the projects root. Use when
-  creating any of these that does not belong in a project's own files or a
-  location the user named outside _meta/, or when the user names _meta/.
+  Puts generated documents, reports, spreadsheets, notes, specs, and scripts in
+  a dated _meta/ folder at the projects root. Use when creating such content
+  outside a project's own files and a user-named location, before making a
+  projects-root folder for non-project work, or when the user names _meta/.
 ---
 
 # Meta workspace
@@ -18,6 +18,8 @@ Treat everything here as transient working material. It is dated so the user can
 1. A location the user named.
 2. A clearly more appropriate home, such as a project's own docs, code, or tests when the content ships with that project.
 3. Otherwise `_meta/`, even when the content concerns only one project.
+
+Never create a new folder at the projects root for this content, even for a one-off result that is a single file: the projects root holds only projects. Files that serve only the current task, such as review logs, clones, and worktrees, follow the user's temporary-file rules, not `scratch/`.
 
 Use the projects root you know: the user's instructions, an existing `_meta/`, or the folder that holds the user's project checkouts. A checkout's parent is only a candidate, because worktrees and review clones often sit in temporary folders; never create `_meta/` there. If the root cannot be established, ask once. If it is not reachable from this session, put the file where the session can deliver it and tell the user.
 
@@ -67,4 +69,6 @@ reports/2026-11-25-dependency-audit/
 | Spec a CLI tool that has no project yet | `_meta/specs/2026-11-25-backup-cli/` with its files |
 | Script that pulls every project | `_meta/scripts/2026-11-25-pull-all-projects.ps1` |
 | Try a library API before using it | `_meta/scratch/2026-11-25-httpx-retry-test/` |
+| Spreadsheet totaling a one-off set of expenses | `_meta/reports/2026-11-25-expense-totals.xlsx`, not a new projects-root folder |
+| Log or clone from a code review run | The task's temp folder, not `_meta/` |
 | Add a section to a project's README | The project's README, not `_meta/` |
