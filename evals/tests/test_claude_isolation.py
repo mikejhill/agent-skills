@@ -27,45 +27,64 @@ def test_settings_exclude_parents_and_log_instructions(tmp_path):
     assert f"{tmp_path.as_posix()}/.claude/**" in settings["claudeMdExcludes"]
     command = settings["hooks"]["InstructionsLoaded"][0]["hooks"][0]["command"]
     assert "instructions_hook.py" in command and "\\" not in command
+    if not hc.workspace.IS_WIN:
+        import shlex
+
+        assert shlex.split(command)[1] == hc.HOOK_SCRIPT.as_posix()
     assert settings["hooks"]["SessionStart"] == settings["hooks"]["InstructionsLoaded"]
 
 
-START = json.dumps({"hook_event_name": "SessionStart"})
+START = {"hook_event_name": "SessionStart"}
 
 
-def _loaded(path):
-    return json.dumps({"hook_event_name": "InstructionsLoaded", "file_path": str(path)})
+def _loaded(path, resolved=None):
+    return {"hook_event_name": "InstructionsLoaded", "file_path": str(path), "resolved_path": str(resolved or path)}
 
 
-def test_outside_instructions(tmp_path):
+def _log(folder, *events):
+    folder.mkdir(exist_ok=True)
+    for i, e in enumerate(events):
+        text = e if isinstance(e, str) else json.dumps(e)
+        (folder / f"{len(list(folder.iterdir())):04d}-{i}.json").write_text(text, encoding="utf-8")
+    return folder
+
+
+def test_check_instructions(tmp_path):
     work = tmp_path / "work"
     work.mkdir()
-    log = tmp_path / "log.jsonl"
     rule = tmp_path / ".claude" / "rules" / "x.md"
-    lines = [START, _loaded(work / "CLAUDE.md"), _loaded(rule), _loaded(rule),
-             _loaded(tmp_path / "work-other" / "CLAUDE.md"), ""]
-    log.write_text("\n".join(lines), encoding="utf-8")
-    assert hc.outside_instructions(log, work) == [str(rule), str(tmp_path / "work-other" / "CLAUDE.md")]
+    log = _log(tmp_path / "log", START, _loaded(work / "CLAUDE.md"), _loaded(rule), _loaded(rule),
+               _loaded(tmp_path / "work-other" / "CLAUDE.md"))
+    leaks, gaps = hc.check_instructions(log, work)
+    assert leaks == [str(rule), str(tmp_path / "work-other" / "CLAUDE.md")] and gaps == []
+    assert hc.instruction_isolation(log, work).startswith("isolation: instruction files outside the run: ")
 
 
 def test_clean_log_passes(tmp_path):
     work = tmp_path / "work"
     work.mkdir()
-    log = tmp_path / "log.jsonl"
-    log.write_text(START + "\n", encoding="utf-8")
-    assert hc.outside_instructions(log, work) == []
+    assert hc.instruction_isolation(_log(tmp_path / "log", START, _loaded(work / "CLAUDE.md")), work) is None
 
 
-def test_missing_or_unreadable_evidence_is_a_problem(tmp_path):
+def test_missing_or_unreadable_evidence_is_unverified(tmp_path):
     work = tmp_path / "work"
     work.mkdir()
-    log = tmp_path / "log.jsonl"
-    assert hc.outside_instructions(log, work) == ["no hook events (the instruction check did not run)"]
-    log.write_text(_loaded(work / "CLAUDE.md") + "\n", encoding="utf-8")
-    assert hc.outside_instructions(log, work)[0].startswith("no SessionStart")
-    log.write_text("\n".join([START, "not json", json.dumps({"hook_event_name": "InstructionsLoaded"}),
-                              json.dumps({"unreadable": True})]), encoding="utf-8")
-    assert hc.outside_instructions(log, work) == ["unreadable hook event"]
+    assert hc.instruction_isolation(tmp_path / "none", work) == (
+        "isolation: instruction check unverified: no SessionStart hook event (the hook did not run)")
+    bad = [{"hook_event_name": "InstructionsLoaded"}, {"unreadable": True}, "not json", "[1]",
+           {"hook_event_name": "InstructionsLoaded", "file_path": ["a"], "resolved_path": "a"},
+           {"hook_event_name": "InstructionsLoaded", "file_path": 5}]
+    for i, event in enumerate(bad):
+        log = _log(tmp_path / f"log{i}", START, event)
+        assert hc.check_instructions(log, work) == ([], ["unreadable hook event"]), event
+
+
+def test_target_recorded_at_load_time_is_checked(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    outside = tmp_path / "home" / "CLAUDE.md"
+    log = _log(tmp_path / "log", START, _loaded(work / "CLAUDE.md", resolved=outside))
+    assert hc.check_instructions(log, work)[0] == [str(work / "CLAUDE.md")]
 
 
 def test_workspace_symlink_to_an_outside_file_is_caught(tmp_path):
@@ -78,38 +97,65 @@ def test_workspace_symlink_to_an_outside_file_is_caught(tmp_path):
         (work / "CLAUDE.md").symlink_to(outside)
     except OSError:
         return  # no symlink rights (Windows without developer mode)
-    log = tmp_path / "log.jsonl"
-    log.write_text("\n".join([START, _loaded(work / "CLAUDE.md")]), encoding="utf-8")
-    assert hc.outside_instructions(log, work) == [str(work / "CLAUDE.md")]
+    log = tmp_path / "log"
+    _run_hooks(log, START, {"hook_event_name": "InstructionsLoaded", "file_path": str(work / "CLAUDE.md")})
+    assert hc.check_instructions(log, work)[0] == [str(work / "CLAUDE.md")]
 
 
-def _hook(log, payload: bytes):
+def _hook(log, payload):
     import os
     import subprocess
     import sys
 
+    if not isinstance(payload, bytes):
+        payload = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
     env = dict(os.environ, EVALS_INSTRUCTIONS_LOG=str(log), PYTHONIOENCODING="cp1252")
-    subprocess.run([sys.executable, str(hc.HOOK_SCRIPT)], input=payload, check=True, env=env)
+    return subprocess.Popen([sys.executable, str(hc.HOOK_SCRIPT)], stdin=subprocess.PIPE, env=env), payload
+
+
+def _run_hooks(log, *payloads):
+    procs = [_hook(log, p) for p in payloads]  # all started before any finishes
+    for proc, payload in procs:
+        proc.communicate(payload)
+        assert proc.returncode == 0
 
 
 def test_hook_logs_paths_exactly(tmp_path):
     work = tmp_path / "caf\u00e9  two" / "work"
     work.mkdir(parents=True)
-    log = tmp_path / "log.jsonl"
-    _hook(log, json.dumps({"hook_event_name": "SessionStart"}, indent=2).encode("utf-8"))
-    _hook(log, json.dumps({"hook_event_name": "InstructionsLoaded", "file_path": str(work / "CLAUDE.md")},
-                          ensure_ascii=False, indent=2).encode("utf-8"))
-    _hook(log, b"{not json")
-    lines = log.read_text(encoding="utf-8").splitlines()
-    assert json.loads(lines[1])["file_path"] == str(work / "CLAUDE.md")
-    assert hc.outside_instructions(log, work) == ["unreadable hook event"]
+    log = tmp_path / "log"
+    _run_hooks(log, START, {"hook_event_name": "InstructionsLoaded", "file_path": str(work / "CLAUDE.md")})
+    assert hc.check_instructions(log, work) == ([], [])
+    events = [json.loads(f.read_text(encoding="utf-8")) for f in log.iterdir()]
+    assert str(work / "CLAUDE.md") in [e.get("file_path") for e in events]
+
+
+def test_hook_never_drops_empty_or_bad_input(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    log = tmp_path / "log"
+    _run_hooks(log, START, b"", b"  ", b"{not json")
+    assert len(list(log.iterdir())) == 4
+    assert hc.check_instructions(log, work) == ([], ["unreadable hook event"])
+
+
+def test_concurrent_hooks_keep_every_event(tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    log = tmp_path / "log"
+    events = [START] + [_loaded(work / f"r{i}.md") for i in range(15)] + [_loaded(tmp_path / "outside.md")]
+    _run_hooks(log, *events)
+    assert len(list(log.iterdir())) == len(events)
+    assert hc.check_instructions(log, work) == ([str(tmp_path / "outside.md")], [])
 
 
 def test_judge_leak_is_reported_for_the_run(tmp_path):
     harness = hc.ClaudeHarness.__new__(hc.ClaudeHarness)
     assert harness.judge_isolation(tmp_path) is None
-    (tmp_path / hc.JUDGE_ISOLATION).write_text("/h/.claude/CLAUDE.md\n", encoding="utf-8")
-    assert harness.judge_isolation(tmp_path).startswith("isolation: instruction files outside the run (judge)")
+    (tmp_path / hc.JUDGE_ISOLATION).write_text(
+        "isolation: instruction check unverified (judge): x\nisolation: instruction files outside the run (judge): y\n",
+        encoding="utf-8")
+    assert harness.judge_isolation(tmp_path) == "isolation: instruction files outside the run (judge): y"
 
 
 def test_resolved_spelling_of_the_workdir_counts_as_inside(tmp_path):
@@ -120,8 +166,6 @@ def test_resolved_spelling_of_the_workdir_counts_as_inside(tmp_path):
         link.symlink_to(real, target_is_directory=True)
     except OSError:
         return  # no symlink rights (Windows without developer mode)
-    log = tmp_path / "log.jsonl"
-    log.write_text("\n".join([START, _loaded(real / "work" / "CLAUDE.md"), _loaded(link / "work" / "CLAUDE.md")]),
-                   encoding="utf-8")
-    assert hc.outside_instructions(log, link / "work") == []
+    log = _log(tmp_path / "log", START, _loaded(real / "work" / "CLAUDE.md"), _loaded(link / "work" / "CLAUDE.md"))
+    assert hc.check_instructions(log, link / "work") == ([], [])
     assert f"{real.as_posix()}/CLAUDE.md" in hc.ancestor_excludes(link / "work")

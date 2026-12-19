@@ -255,6 +255,8 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
                 # in a without-skill run is a leak.
                 if "instruction files outside the run" in rec["isolation"]:
                     kind = "instructions"  # the user's own CLAUDE.md, AGENTS.md, or rules loaded
+                elif "instruction check unverified" in rec["isolation"]:
+                    kind = "unverified"
                 else:
                     kind = "contaminated" if "own skill folders" in rec["isolation"] or arm == "with" else "leak"
                 problems.append({"case": cid, "kind": kind, "arm": arm, "error": rec["isolation"]})

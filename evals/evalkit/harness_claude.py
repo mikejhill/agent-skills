@@ -8,9 +8,10 @@ Claude Code also loads CLAUDE.md, CLAUDE.local.md, AGENTS.md, and .claude/rules/
 folder above the working folder. The run folder sits under the user's home on Windows, so
 ~/.claude/CLAUDE.md and ~/.claude/rules/ would load as if they belonged to a parent project.
 The temp config's settings.json lists every such file above the working folder in
-claudeMdExcludes, and a hook logs SessionStart (proof that it ran) and every InstructionsLoaded
-event. A file whose resolved path is outside the working folder, an unreadable event, or a
-missing SessionStart is an isolation error, for agent runs and judge calls alike.
+claudeMdExcludes, and a hook saves SessionStart (proof that it ran) and every InstructionsLoaded
+event, one file each. A file outside the working folder (by its path or its target when it
+loaded) is an isolation error; an unreadable event or a missing SessionStart leaves isolation
+unverified, which also blocks the baseline. Agent runs and judge calls alike.
 
 Auth: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY if set;
 otherwise the runner copies .credentials.json from the real config dir into the temp dir
@@ -23,6 +24,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -36,7 +38,7 @@ DEFAULT_MODEL = "sonnet"
 DEFAULT_JUDGE_MODEL = "sonnet"
 NETWORK_TOOLS = ("WebFetch", "WebSearch")
 HOOK_SCRIPT = Path(__file__).with_name("instructions_hook.py")
-INSTRUCTIONS_LOG = "instructions.jsonl"
+INSTRUCTIONS_LOG = "instructions"  # folder: one file per hook event
 JUDGE_ISOLATION = "judge-isolation.txt"
 # Instruction files Claude Code reads from each folder above the working folder.
 ANCESTOR_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude/**")
@@ -64,8 +66,12 @@ def ancestor_excludes(workdir: Path) -> list:
 
 
 def _hook_command() -> str:
-    # Forward slashes and double quotes work in the POSIX shell and on Windows alike.
-    return f'"{Path(sys.executable).as_posix()}" "{HOOK_SCRIPT.as_posix()}"'
+    parts = [Path(sys.executable).as_posix(), HOOK_SCRIPT.as_posix()]
+    if workspace.IS_WIN:
+        # Forward slashes in double quotes. A path the shell would still expand fails the
+        # SessionStart check, so the run is an isolation error rather than unchecked.
+        return " ".join(f'"{x}"' for x in parts)
+    return " ".join(shlex.quote(x) for x in parts)
 
 
 def write_settings(cfg: Path, workdir: Path) -> None:
@@ -85,35 +91,43 @@ def _inside(path: str, workdir: Path) -> bool:
     return target == root or root in target.parents
 
 
-def outside_instructions(log: Path, workdir: Path) -> list:
-    """Isolation problems in the hook's log: instruction files loaded from outside `workdir`,
-    unreadable events, or no sign that the hook ran at all (then nothing was checked)."""
-    if not log.is_file():
-        return ["no hook events (the instruction check did not run)"]
-    found, started = [], False
-    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
-        if not line.strip():
-            continue
+def check_instructions(log_dir: Path, workdir: Path) -> tuple:
+    """Read the hook's events. Returns (leaks, gaps): instruction files loaded from outside
+    `workdir` (by the path and by its target when loaded), and reasons the evidence is
+    incomplete (the hook never ran, or an event could not be read)."""
+    leaks, gaps, started = [], [], False
+    files = sorted(log_dir.glob("*.json")) if log_dir.is_dir() else []
+    for f in files:
         try:
-            event = json.loads(line)
-            name = event.get("hook_event_name")
-        except (ValueError, AttributeError):
-            event, name = {}, None
+            event = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            event = None
+        name = event.get("hook_event_name") if isinstance(event, dict) else None
         if name == "SessionStart":
             started = True
             continue
-        path = event.get("file_path") if name == "InstructionsLoaded" else None
-        if not path:
-            problem = "unreadable hook event"
-        elif _inside(path, workdir):
+        paths = [event.get(k) for k in ("file_path", "resolved_path")] if name == "InstructionsLoaded" else []
+        if not paths or not all(isinstance(x, str) and x for x in paths):
+            if "unreadable hook event" not in gaps:
+                gaps.append("unreadable hook event")
             continue
-        else:
-            problem = str(Path(os.path.abspath(path)))
-        if problem not in found:
-            found.append(problem)
+        if not all(_inside(x, workdir) for x in paths):
+            shown = str(Path(os.path.abspath(paths[0])))
+            if shown not in leaks:
+                leaks.append(shown)
     if not started:
-        found.insert(0, "no SessionStart hook event (the instruction check did not run)")
-    return found
+        gaps.insert(0, "no SessionStart hook event (the hook did not run)")
+    return leaks, gaps
+
+
+def instruction_isolation(log_dir: Path, workdir: Path, who: str = "") -> str | None:
+    """The isolation error for a run's hook events, or None when they show a clean run."""
+    leaks, gaps = check_instructions(log_dir, workdir)
+    if leaks:
+        return f"isolation: instruction files outside the run{who}: " + "; ".join(leaks[:5])
+    if gaps:
+        return f"isolation: instruction check unverified{who}: " + "; ".join(gaps)
+    return None
 
 
 class ClaudeHarness:
@@ -191,9 +205,9 @@ class ClaudeHarness:
         elif code not in (0, None) and not run.trace_has_result:
             stderr = err_path.read_text(encoding="utf-8", errors="replace").strip()
             run.error = f"claude exited {code}: {stderr[-300:]}"
-        leaked = outside_instructions(run_dir / INSTRUCTIONS_LOG, workdir)
-        if leaked:
-            run.isolation = "isolation: instruction files outside the run: " + "; ".join(leaked[:5])
+        problem = instruction_isolation(run_dir / INSTRUCTIONS_LOG, workdir)
+        if problem:
+            run.isolation = problem
             run.error = run.error or run.isolation
         loaded = run.loaded_skills
         if loaded is not None and skill_dir is not None and skill_dir.name not in loaded:
@@ -209,8 +223,9 @@ class ClaudeHarness:
         marker = run_dir / JUDGE_ISOLATION
         if not marker.is_file():
             return None
-        first = marker.read_text(encoding="utf-8").splitlines()[0]
-        return f"isolation: instruction files outside the run (judge): {first}"
+        lines = marker.read_text(encoding="utf-8").splitlines()
+        # A confirmed leak outranks missing evidence.
+        return next((x for x in lines if "outside the run" in x), lines[0] if lines else "isolation: judge")
 
     def judge(self, prompt: str, run_dir: Path) -> str:
         jdir = workspace.new_run_dir("judge")
@@ -225,11 +240,11 @@ class ClaudeHarness:
                 cmd, cwd=jdir, env=self._env(cfg), stdin_text=prompt, timeout=180,
                 stdout_path=jdir / "out.json", stderr_path=jdir / "err.txt",
             )
-            leaked = outside_instructions(jdir / INSTRUCTIONS_LOG, jdir)
-            if leaked:
-                # No verdict, and the run that asked records the leak (see judge_isolation).
+            problem = instruction_isolation(jdir / INSTRUCTIONS_LOG, jdir, " (judge)")
+            if problem:
+                # No verdict, and the run that asked records the problem (see judge_isolation).
                 with open(run_dir / JUDGE_ISOLATION, "a", encoding="utf-8") as fh:
-                    fh.write("; ".join(leaked[:5]) + "\n")
+                    fh.write(problem + "\n")
                 return ""
             try:
                 return str(json.loads((jdir / "out.json").read_text(encoding="utf-8")).get("result", ""))

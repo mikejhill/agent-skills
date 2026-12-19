@@ -431,3 +431,21 @@ def test_judge_leak_blocks_baseline(tmp_path, monkeypatch):
     assert code == 2
     problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
     assert {p["kind"] for p in problems} == {"instructions"}
+
+
+def test_missing_instruction_evidence_is_unverified(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class NoHook(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.isolation = r.error = "isolation: instruction check unverified: no SessionStart hook event"
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: NoHook())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--out", str(out)])
+    assert code == 2
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert {p["kind"] for p in problems} == {"unverified"}
