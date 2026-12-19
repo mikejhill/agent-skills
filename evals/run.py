@@ -196,9 +196,6 @@ def sweep() -> None:
     if swept["folders"] or swept["logins"]:
         print(f"swept {swept['folders']} abandoned run folder(s) and {swept['logins']} login copy file(s) "
               "left by killed runs", flush=True)
-    if swept["refreshes_saved"]:
-        print(f"saved {swept['refreshes_saved']} unsynced token refresh(es) from abandoned runs to your logins",
-              flush=True)
     for item in swept["failed"]:
         print(f"warning: could not sweep {item} (in use?); will retry next start", file=sys.stderr)
 

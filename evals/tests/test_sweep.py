@@ -40,6 +40,7 @@ def test_new_run_dir_records_owner_and_keep(private_work_root):
 def test_sweep_removes_only_abandoned_runs(tmp_path):
     dead = _dead_pid()
     gone = _run_folder(tmp_path, "run-0000000a", dead)
+    judge = _run_folder(tmp_path, "codex-judge-0000000a", dead)
     mine = _run_folder(tmp_path, "run-0000000b", os.getpid())
     kept = _run_folder(tmp_path, "run-0000000c", dead, keep=True,
                        logins=(".credentials.json", ".credentials.json.orig", ".credentials.json.evals-1a2b"))
@@ -47,8 +48,8 @@ def test_sweep_removes_only_abandoned_runs(tmp_path):
     (kept / "trace.jsonl").write_text("x", encoding="utf-8")
     (tmp_path / "empty.gitconfig").write_text("", encoding="utf-8")
     swept = workspace.sweep_abandoned_runs(tmp_path)
-    assert (swept["folders"], swept["logins"], swept["failed"]) == (1, 5, [])
-    assert not gone.exists()
+    assert (swept["folders"], swept["logins"], swept["failed"]) == (2, 7, [])
+    assert not gone.exists() and not judge.exists()
     assert (mine / "claude-config" / ".credentials.json").exists()
     assert not list((kept / "claude-config").iterdir())
     assert (kept / "trace.jsonl").exists() and (kept / "work" / "auth.json").exists()
@@ -111,8 +112,103 @@ def test_unsynced_refresh_is_saved_before_deletion(tmp_path):
     refreshed = {"claudeAiOauth": {"accessToken": "a2", "refreshToken": "r2", "expiresAt": 2}}
     (run / "claude-config" / ".credentials.json").write_text(json.dumps(refreshed), encoding="utf-8")
     swept = workspace.sweep_abandoned_runs(root, reals={"claude-config/.credentials.json": real})
-    assert swept["refreshes_saved"] == 1 and not run.exists()
+    assert swept["failed"] == [] and not run.exists()
     assert json.loads(real.read_text()) == refreshed
+
+
+def test_unsaved_refresh_keeps_the_folder(tmp_path, monkeypatch):
+    real = tmp_path / "real.json"
+    real.write_text(json.dumps(LOGIN), encoding="utf-8")
+    root = tmp_path / "root"
+    root.mkdir()
+    run = _run_folder(root, "run-00000016", _dead_pid())
+    refreshed = {"claudeAiOauth": {"accessToken": "a2", "refreshToken": "r2", "expiresAt": 2}}
+    (run / "claude-config" / ".credentials.json").write_text(json.dumps(refreshed), encoding="utf-8")
+
+    def locked(*_a, **_k):
+        raise PermissionError("in use")
+
+    original = workspace._write_private
+    monkeypatch.setattr(workspace, "_write_private", locked)
+    swept = workspace.sweep_abandoned_runs(root, reals={"claude-config/.credentials.json": real})
+    assert "could not be saved" in swept["failed"][0]
+    assert (run / "claude-config" / ".credentials.json").exists() and (run / workspace.OWNER_FILE).exists()
+    monkeypatch.setattr(workspace, "_write_private", original)
+    workspace.sweep_abandoned_runs(root, reals={"claude-config/.credentials.json": real})
+    assert not run.exists() and json.loads(real.read_text()) == refreshed
+
+
+def test_newer_real_login_supersedes_the_copy(tmp_path):
+    real = tmp_path / "real.json"
+    newer = {"claudeAiOauth": {"accessToken": "a9", "refreshToken": "r9", "expiresAt": 9}}
+    real.write_text(json.dumps(newer), encoding="utf-8")
+    root = tmp_path / "root"
+    root.mkdir()
+    run = _run_folder(root, "run-00000017", _dead_pid())
+    refreshed = {"claudeAiOauth": {"accessToken": "a2", "refreshToken": "r2", "expiresAt": 2}}
+    (run / "claude-config" / ".credentials.json").write_text(json.dumps(refreshed), encoding="utf-8")
+    assert workspace.sweep_abandoned_runs(root, reals={"claude-config/.credentials.json": real})["failed"] == []
+    assert not run.exists() and json.loads(real.read_text()) == newer
+
+
+def test_linked_original_is_never_written_through(tmp_path):
+    real = tmp_path / "real.json"
+    real.write_text(json.dumps(LOGIN), encoding="utf-8")
+    root = tmp_path / "root"
+    root.mkdir()
+    run = _run_folder(root, "run-00000018", _dead_pid(), logins=(".credentials.json",))
+    (run / "claude-config" / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {
+        "accessToken": "x", "refreshToken": "y", "expiresAt": 3}}), encoding="utf-8")
+    try:
+        (run / "claude-config" / ".credentials.json.orig").symlink_to(real)
+    except OSError:
+        return
+    workspace.sweep_abandoned_runs(root, reals={"claude-config/.credentials.json": real})
+    assert json.loads(real.read_text()) == LOGIN
+
+
+def test_only_runner_folder_names_are_swept(tmp_path):
+    other = _run_folder(tmp_path, "backup-deadbeef", _dead_pid())
+    assert workspace.sweep_abandoned_runs(tmp_path)["logins"] == 0 and other.exists()
+
+
+def test_unreadable_folder_does_not_stop_the_sweep(tmp_path, monkeypatch):
+    dead = _dead_pid()
+    first = _run_folder(tmp_path, "run-00000019", dead)
+    second = _run_folder(tmp_path, "run-0000001a", dead)
+    real_iterdir = type(first).iterdir
+
+    def iterdir(self):
+        if self == first / "claude-config":
+            raise PermissionError("denied")
+        return real_iterdir(self)
+
+    monkeypatch.setattr(type(first), "iterdir", iterdir)
+    swept = workspace.sweep_abandoned_runs(tmp_path)
+    assert swept["failed"] == [f"{first} (PermissionError)"] and not second.exists()
+
+
+def test_owner_record_restored_when_folder_stays(tmp_path, monkeypatch):
+    run = _run_folder(tmp_path, "run-0000001b", _dead_pid())
+    real_rmdir = type(run).rmdir
+
+    def rmdir(self):
+        if self == run:
+            raise PermissionError("in use")
+        return real_rmdir(self)
+
+    monkeypatch.setattr(type(run), "rmdir", rmdir)
+    assert workspace.sweep_abandoned_runs(tmp_path)["failed"] == [str(run)]
+    assert (run / workspace.OWNER_FILE).exists()
+
+
+def test_read_only_login_copy_is_removed(tmp_path):
+    import stat
+
+    run = _run_folder(tmp_path, "run-0000001c", _dead_pid())
+    os.chmod(run / "claude-config" / ".credentials.json", stat.S_IREAD)
+    assert workspace.sweep_abandoned_runs(tmp_path)["failed"] == []
+    assert not run.exists()
 
 
 def test_a_failure_does_not_stop_the_sweep(tmp_path, monkeypatch):

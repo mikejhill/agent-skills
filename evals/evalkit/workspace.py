@@ -83,7 +83,8 @@ OWNER_FILE = "owner.json"
 # Where a run holds login copies: <run>/<folder>/<file>, plus its .orig twin and any
 # half-written refresh (<file>.evals-<hex>). Nothing else in a run is treated as a login.
 LOGIN_COPIES = (("claude-config", ".credentials.json"), ("codex-home", "auth.json"))
-RUN_DIR_NAME = re.compile(r"^[A-Za-z0-9_-]{1,60}-[0-9a-f]{8}$")
+# The folders this runner creates (new_run_dir labels); nothing else in the root is swept.
+RUN_DIR_NAME = re.compile(r"^(run|judge|codex-judge)-[0-9a-f]{8}$")
 UNOWNED_GRACE_SECONDS = 24 * 3600
 
 
@@ -96,6 +97,23 @@ def _plain_dir(path: Path) -> bool:
     if not stat.S_ISDIR(st.st_mode):
         return False
     return not (getattr(st, "st_file_attributes", 0) & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def _plain_file(path: Path) -> bool:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and not (getattr(st, "st_file_attributes", 0) & 0x400)
+
+
+def _unlink(path: Path) -> None:
+    """Delete a file, clearing a read-only flag if that is what stops it."""
+    try:
+        path.unlink(missing_ok=True)
+    except PermissionError:
+        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+        path.unlink(missing_ok=True)
 
 
 def _pid_alive(pid: int) -> bool:
@@ -151,20 +169,88 @@ def _login_copies(run: Path) -> list:
     return found
 
 
+def _recover_refresh(copy: Path, real: Path | None) -> bool:
+    """Make sure an abandoned login copy holds nothing that would be lost. False means keep it.
+
+    A copy that differs from what was lent (its .orig) with a usable refresh is saved to the
+    real login when that file still holds what was lent. It is safe to delete once the real
+    file holds the refresh, or holds something newer than what was lent.
+    """
+    original = copy.with_name(copy.name + ".orig")
+    if not (_plain_file(copy) and _plain_file(original)):
+        return True  # nothing to compare against (or a link): never written back
+    now, then = copy.read_bytes(), original.read_bytes()
+    if now == then or not _complete_json(now) or not _usable_refresh(now, then):
+        return True
+    if real is None:
+        return False
+    with _CRED_LOCK:
+        try:
+            if real.is_file() and real.read_bytes() == then:
+                _sync_copy(copy, real)
+            current = real.read_bytes() if real.is_file() else b""
+        except OSError:
+            return False
+    return current != then  # saved, or superseded by a newer login
+
+
+def _sweep_one(path: Path, owner: dict, reals: dict, out: dict) -> None:
+    copies = _login_copies(path)
+    for copy, key in copies:
+        if copy.name == key.split("/")[1] and not _recover_refresh(copy, reals.get(key)):
+            out["failed"].append(f"{copy} (holds a token refresh that could not be saved to your login)")
+            return  # keep the pair and the owner record; the next start tries again
+    ok = True
+    for copy, _ in copies:
+        try:
+            _unlink(copy)
+            out["logins"] += 1
+        except OSError:
+            ok = False
+            out["failed"].append(str(copy))
+    if not ok or not owner or owner.get("keep"):
+        return  # a locked copy keeps the whole folder, owner record included, for next time
+    for child in path.iterdir():
+        if child.name == OWNER_FILE:
+            continue
+        if _plain_dir(child):
+            remove_tree(child)
+            continue
+        try:
+            _unlink(child)  # a file or symlink; never followed
+        except OSError:
+            try:
+                os.rmdir(child)  # a Windows junction: removes the link only
+            except OSError:
+                pass
+    if any(c.name != OWNER_FILE for c in path.iterdir()):
+        out["failed"].append(str(path))
+        return
+    record = (path / OWNER_FILE).read_bytes()
+    _unlink(path / OWNER_FILE)
+    try:
+        path.rmdir()
+    except OSError:
+        (path / OWNER_FILE).write_bytes(record)  # still owned, so the next start retries it
+        out["failed"].append(str(path))
+        return
+    out["folders"] += 1
+
+
 def sweep_abandoned_runs(root: Path | None = None, reals: dict | None = None) -> dict:
     """Clean up after runs whose runner was killed: a run deletes its login copies in a
     `finally` block, which a hard kill (closed terminal, sleep, reboot) skips.
 
-    Only folders named like run folders count. A folder whose recorded runner is gone loses its
-    login copies, and then the whole folder unless --keep asked to keep it. A folder without an
-    owner record (from an older runner) only loses its login copies, once it is a day old. A
-    login copy that holds an unsaved token refresh is first saved to the real login file named
-    in `reals` ({"claude-config/.credentials.json": path, ...}) when that file still holds what
-    was lent. Failures are counted and the sweep goes on.
+    Only folders this runner creates (run-, judge-, codex-judge-<8 hex>) count. A folder whose
+    recorded runner is gone loses its login copies, and then the whole folder unless --keep
+    asked to keep it. A folder without an owner record (from an older runner) only loses its
+    login copies, once it is a day old. A copy holding a token refresh is saved to the real
+    login in `reals` ({"claude-config/.credentials.json": path, ...}) first; if that fails the
+    folder is kept for the next start. Every failure is reported and the sweep goes on.
     """
     root = root or temp_root()
     reals = reals or {}
-    out = {"folders": 0, "logins": 0, "refreshes_saved": 0, "failed": []}
+    out = {"folders": 0, "logins": 0, "failed": []}
     now = time.time()
     for path in sorted(root.iterdir()):
         if not RUN_DIR_NAME.match(path.name) or not _plain_dir(path):
@@ -182,49 +268,10 @@ def sweep_abandoned_runs(root: Path | None = None, reals: dict | None = None) ->
                     continue
             except OSError:
                 continue
-        copies = _login_copies(path)
-        for copy, key in copies:
-            if key in reals and copy.name == key.split("/")[1]:
-                with _CRED_LOCK:
-                    try:
-                        before = reals[key].read_bytes() if reals[key].is_file() else None
-                        _sync_copy(copy, reals[key])
-                        if before is not None and reals[key].read_bytes() != before:
-                            out["refreshes_saved"] += 1
-                    except OSError:
-                        pass
-        ok = True
-        for copy, _ in copies:
-            try:
-                copy.unlink(missing_ok=True)
-                out["logins"] += 1
-            except OSError:
-                ok = False
-                out["failed"].append(str(copy))
-        if not ok or not owner or owner.get("keep"):
-            continue  # a locked copy keeps the whole folder, owner record included, for next time
-        for child in path.iterdir():
-            if child.name != OWNER_FILE:
-                if _plain_dir(child):
-                    remove_tree(child)
-                else:
-                    try:
-                        child.unlink()  # a file or symlink; never followed
-                    except OSError:
-                        try:
-                            os.rmdir(child)  # a Windows junction: removes the link only
-                        except OSError:
-                            pass
-        leftover = [c.name for c in path.iterdir() if c.name != OWNER_FILE]
-        if leftover:
-            out["failed"].append(str(path))
-            continue
         try:
-            (path / OWNER_FILE).unlink()
-            path.rmdir()
-            out["folders"] += 1
-        except OSError:
-            out["failed"].append(str(path))
+            _sweep_one(path, owner, reals, out)
+        except OSError as exc:
+            out["failed"].append(f"{path} ({exc.__class__.__name__})")
     return out
 
 
