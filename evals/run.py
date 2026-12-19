@@ -162,6 +162,11 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
                 record["error"] = f"judge gave no verdict for: {', '.join(unjudged)}"
             else:
                 record["score"] = round(score, 3)
+            judge_leak = getattr(harness, "judge_isolation", lambda _d: None)(run_dir)
+            if judge_leak:
+                record["isolation"] = record.get("isolation") or judge_leak
+                record["error"] = record.get("error") or judge_leak
+                record["score"] = None
         dest = out_dir / harness.name / case.skill / case.name
         dest.mkdir(parents=True, exist_ok=True, mode=0o700)
         retrying = attempt == 1 and record.get("error") and AUTH_ERROR.search(record["error"])
@@ -248,7 +253,7 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
             if rec.get("isolation"):
                 # Reading your own skill folders is contamination (either arm); the target skill loading
                 # in a without-skill run is a leak.
-                if "outside the run" in rec["isolation"]:
+                if "instruction files outside the run" in rec["isolation"]:
                     kind = "instructions"  # the user's own CLAUDE.md, AGENTS.md, or rules loaded
                 else:
                     kind = "contaminated" if "own skill folders" in rec["isolation"] or arm == "with" else "leak"

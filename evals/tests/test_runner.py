@@ -403,7 +403,7 @@ def test_outside_instructions_are_labelled_and_block_baseline(tmp_path, monkeypa
     class Leaks(FakeHarness):
         def run(self, case, workdir, run_dir, skill_dir):
             r = super().run(case, workdir, run_dir, skill_dir)
-            r.isolation = r.error = "isolation: loaded 1 instruction file(s) from outside the run: /h/.claude/CLAUDE.md"
+            r.isolation = r.error = "isolation: instruction files outside the run: /h/.claude/CLAUDE.md"
             return r
 
     monkeypatch.setattr(run, "make_harness", lambda name, args: Leaks())
@@ -413,5 +413,21 @@ def test_outside_instructions_are_labelled_and_block_baseline(tmp_path, monkeypa
     assert code == 2
     summary = (out / "summary.md").read_text()
     assert "instruction files from outside its folder" in summary and "/h/.claude" not in summary
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert {p["kind"] for p in problems} == {"instructions"}
+
+
+def test_judge_leak_blocks_baseline(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class JudgeLeaks(FakeHarness):
+        def judge_isolation(self, run_dir):
+            return "isolation: instruction files outside the run (judge): /h/.claude/CLAUDE.md"
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: JudgeLeaks())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--out", str(out)])
+    assert code == 2
     problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
     assert {p["kind"] for p in problems} == {"instructions"}
