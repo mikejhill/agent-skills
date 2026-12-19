@@ -6,7 +6,7 @@ Keeps every `.gitignore` in one predictable layout: a shared base template, unmo
 
 Loads automatically for any `.gitignore` work. Example: "Add a .gitignore for this Python project."
 
-The base template is `assets/base.gitignore`. It ignores `.tmp/` (agent scratch space), `.env` files, OS and editor files, and common build outputs.
+The base template is `assets/base.gitignore`. It ignores `.tmp/` (stray scratch folders), `.env` files, OS and editor files, and common build outputs.
 
 ## Requirements
 

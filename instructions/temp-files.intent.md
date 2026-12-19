@@ -8,7 +8,7 @@ One codified location per persistence level for files agents create outside a pr
 2. Each task gets a unique folder (date, time, harness, task) a person can browse.
 3. Distinct from the user's location for generated content: task temp files may vanish any time after the task.
 4. The projects root holds only projects: no clones, worktrees, reviews, experiments, or one-off outputs as new top-level folders.
-5. Each persistence level has one location: task-only (OS temp), cross-task disposable (`_meta/scratch/`), kept output (project or `_meta/`), new project (projects root).
+5. Each persistence level has one location: task-only (OS temp), cross-task disposable and kept output (wherever the user's own rules say, else ask), new project (projects root). The instruction names no skill and no skill-defined folder.
 6. Very concise.
 
 ## Requirements
@@ -34,3 +34,4 @@ One codified location per persistence level for files agents create outside a pr
 - 2026-12-19: [agent] Astra round 1: the user's generated-content folder is exempt from the projects-root rule.
 - 2026-12-19: [operator] "Ensure our instructions do not suggest using these directories [`_backups/`, `_deleted/`, `temp/`, `.tmp/`]; we should have codified locations for temporary files, including locations for varying expectations of persistence (e.g., the _meta/scratch/ directory vs. the OS temp directory)." [agent] Renamed the instruction to Agent File Locations (file name kept so synced copies update in place) and replaced the prose with a persistence table; backups taken before an edit go to the task folder; named catch-all folders are banned at the projects root.
 - 2026-12-19: [agent] Astra round 3: worktrees another agent writes to get their own row (user's worktree location), because Codex's Windows sandbox refuses writable roots under `%TEMP%`. Stopped after three rounds.
+- 2026-12-19: [operator] PR review: the table named `_meta/` and `_meta/scratch/`, coupling it to a skill: "This is coupled to the `meta-workspace` skill, which violates my principles on skill and instruction coupling." [agent] Those rows now point to the user's own locations for cross-task scratch and generated content, else ask; the projects-root ban defers to folders the user's own rules place there.
