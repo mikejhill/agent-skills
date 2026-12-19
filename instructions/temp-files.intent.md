@@ -1,6 +1,6 @@
 # Intent
 
-One predictable, OS-cleaned place for files that serve only the current task, so agents never write them into the user's profile or project folders.
+One codified location per persistence level for files agents create outside a project's own content, so agents never write them into the user's profile or projects root.
 
 ## Goals
 
@@ -8,7 +8,8 @@ One predictable, OS-cleaned place for files that serve only the current task, so
 2. Each task gets a unique folder (date, time, harness, task) a person can browse.
 3. Distinct from the user's location for generated content: task temp files may vanish any time after the task.
 4. The projects root holds only projects: no clones, worktrees, reviews, experiments, or one-off outputs as new top-level folders.
-5. Very concise.
+5. Each persistence level has one location: task-only (OS temp), cross-task disposable (`_meta/scratch/`), kept output (project or `_meta/`), new project (projects root).
+6. Very concise.
 
 ## Requirements
 
@@ -31,3 +32,4 @@ One predictable, OS-cleaned place for files that serve only the current task, so
 - 2026-11-28: [agent] Codex round 2: create the Unix root on first use; Windows `%TEMP%` must be absolute and inside the profile. Skipped a trusted-parent check for `TMPDIR`: threat model is a personal machine, and conciseness wins. Stopped after two rounds.
 - 2026-12-19: [operator] "Claude and Codex have been creating projects in my ~/Projects/ folder too readily over time, including for temporary work which should live under a temp directory of some sort." Example: a top-level folder holding one spreadsheet, made for a simple one-off. [agent] Found review worktrees, empty probe folders, scratch script folders, and one-off reports as top-level folders. Added a rule: new projects-root folders only for a new project or a long-lived checkout the user asked for; one-off deliverables go to the user's generated-content location.
 - 2026-12-19: [agent] Astra round 1: the user's generated-content folder is exempt from the projects-root rule.
+- 2026-12-19: [operator] "Ensure our instructions do not suggest using these directories [`_backups/`, `_deleted/`, `temp/`, `.tmp/`]; we should have codified locations for temporary files, including locations for varying expectations of persistence (e.g., the _meta/scratch/ directory vs. the OS temp directory)." [agent] Renamed the instruction to Agent File Locations (file name kept so synced copies update in place) and replaced the prose with a persistence table; backups taken before an edit go to the task folder; named catch-all folders are banned at the projects root.
