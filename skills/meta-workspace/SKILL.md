@@ -1,10 +1,10 @@
 ---
 name: meta-workspace
 description: >-
-  Dated _meta/ folder at the projects root for generated files that belong to no
-  project: one-off reports, spreadsheets, exports, notes, specs, scripts. Use
-  when saving one with no location named, before creating a projects-root folder
-  for it, or when the user names _meta/. Not for a project's own files.
+  Dated _meta/ folder at the projects root for generated files of no project:
+  one-off reports, spreadsheets, exports, notes, specs, scripts. Use when saving
+  one with no location named, before making a projects-root folder for it, or
+  when the user names _meta/. Not for a project's own files.
 ---
 
 # Meta workspace
