@@ -16,6 +16,7 @@ Make `<projects-root>/_meta/` the primary home for generated documents, reports,
 - Content uses the current ISO-8601 date as a prefix, such as `2026-11-25-<label>`. Labels are concise but meaningful.
 - Encourage subdirectories under the top-level directories where useful. They follow the same dating and labeling conventions.
 - Not a hidden dot-directory; not scattered at the projects root.
+- One-off output never becomes a new projects-root folder; task-only files (review logs, clones, worktrees) go to temp storage, not `scratch/`.
 
 ## Log
 
@@ -27,3 +28,5 @@ Make `<projects-root>/_meta/` the primary home for generated documents, reports,
 - 2026-11-25: [agent] Codex review (gpt-6.2-astra) fixes: the projects root comes from the main checkout, never a worktree folder; tool-required file names (such as `pyproject.toml`) are kept inside dated folders; an existing `_meta/README.md` gains rows for missing standard folders.
 - 2026-11-25: [agent] Codex round 2: the projects root must be known (user instructions, an existing `_meta/`, or the folder of project checkouts), not inferred from a checkout parent, which may be a temp review clone; tool-required directory paths are kept too.
 - 2026-11-25: [agent] Codex round 4 (final): the skill also loads when the user names `_meta/`; new files are created exclusively; scratch is deletable only once finished. Stopped after four rounds, as with earlier PRs.
+- 2026-12-19: [operator] "Claude and Codex have been creating projects in my ~/Projects/ folder too readily over time, including for temporary work which should live under a temp directory of some sort." Example: a projects-root folder holding one spreadsheet for a simple one-off. [agent] The skill never said not to create projects-root folders, and its description did not cover spreadsheets or the moment an agent is about to make such a folder, so it did not load. `scratch/` had also collected dozens of code-review logs that belong in temp storage. Added the rule, widened the description, and added two examples.
+- 2026-12-19: [agent] Astra round 1 (gpt-6.3-astra; 3 P2, all fixed): `_meta/` itself is exempt from the projects-root ban; `scratch/` is for experiments the user revisits, throwaway trials go to temp; the description keeps a catch-all for other generated files and excludes a project's own files, after Codex loaded the skill for a README edit and missed a one-off spreadsheet.

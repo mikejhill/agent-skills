@@ -21,3 +21,4 @@ Keep `.gitignore` files consistent and easy to update across projects, by separa
 
 - 2026-11-10: Imported into the SkillSinc library layout. Requirements above are taken from the existing skill.
 - 2026-11-22: [agent] Migrated to the `skill-development` standard. Moved the base template from `references/` to `assets/base.gitignore`, because it is a file to copy, not reading. Replaced MUST rules with plain imperatives, and added fetching the current upstream text and a `git status --ignored` check.
+- 2026-12-19: [operator] PR review: "Remove `.tmp/`." [agent] Removed `.tmp/` from the base template and README: agent scratch now goes to system temp, never a workspace `.tmp/` folder.

@@ -1,10 +1,10 @@
 ---
 name: meta-workspace
 description: >-
-  Puts generated documents, reports, notes, specs, scripts, and other transient
-  files in a dated, structured _meta/ folder at the projects root. Use when
-  creating any of these that does not belong in a project's own files or a
-  location the user named outside _meta/, or when the user names _meta/.
+  Dated _meta/ folder at the projects root for generated files of no project:
+  one-off reports, spreadsheets, exports, notes, specs, scripts. Use when saving
+  one with no location named, before making a projects-root folder for it, or
+  when the user names _meta/. Not for a project's own files.
 ---
 
 # Meta workspace
@@ -19,6 +19,8 @@ Treat everything here as transient working material. It is dated so the user can
 2. A clearly more appropriate home, such as a project's own docs, code, or tests when the content ships with that project.
 3. Otherwise `_meta/`, even when the content concerns only one project.
 
+Never create a folder at the projects root for this content other than `_meta/` itself, even for a one-off result that is a single file: the projects root holds only projects and `_meta/`. Files that serve only the current task, such as review logs, clones, worktrees, and throwaway trials, follow the user's temporary-file rules, not `scratch/`.
+
 Use the projects root you know: the user's instructions, an existing `_meta/`, or the folder that holds the user's project checkouts. A checkout's parent is only a candidate, because worktrees and review clones often sit in temporary folders; never create `_meta/` there. If the root cannot be established, ask once. If it is not reachable from this session, put the file where the session can deliver it and tell the user.
 
 ## Structure
@@ -29,7 +31,7 @@ Use the projects root you know: the user's instructions, an existing `_meta/`, o
 ├── files/      # supporting material: downloads, exports, data, images, attachments
 ├── notes/      # informal working notes: plans, ideas, findings, research, meeting notes
 ├── reports/    # finished output for reading: status reports, reviews, audits, analyses, comparisons
-├── scratch/    # disposable experiments and intermediate output, deletable once finished
+├── scratch/    # experiments the user wants to revisit across tasks, deletable once finished
 ├── scripts/    # runnable automation and one-off scripts, often across projects
 └── specs/      # designs, requirements, and proposals for work not yet in a project
 ```
@@ -66,5 +68,7 @@ reports/2026-11-25-dependency-audit/
 | Plan migrating all projects to uv | `_meta/notes/2026-11-25-uv-migration-plan.md` |
 | Spec a CLI tool that has no project yet | `_meta/specs/2026-11-25-backup-cli/` with its files |
 | Script that pulls every project | `_meta/scripts/2026-11-25-pull-all-projects.ps1` |
-| Try a library API before using it | `_meta/scratch/2026-11-25-httpx-retry-test/` |
+| Prototype a library API the user wants to revisit | `_meta/scratch/2026-11-25-httpx-retry-test/` |
+| Spreadsheet totaling a one-off set of expenses | `_meta/reports/2026-11-25-expense-totals.xlsx`, not a new projects-root folder |
+| Log, clone, or throwaway trial for the current task only | The task's temp folder, not `_meta/` |
 | Add a section to a project's README | The project's README, not `_meta/` |

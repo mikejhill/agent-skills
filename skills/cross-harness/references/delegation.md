@@ -22,11 +22,16 @@ Long briefs go through `--prompt-file brief.md` or stdin, never the command line
 | `--sandbox inherit` | your `config.toml` decides | no permission flags |
 
 Use `--write` only when the user asked for the other agent to change files. Prefer a
-separate git worktree, so its edits stay apart from yours:
+separate git worktree, so its edits stay apart from yours. Put it where the user's
+worktree rules say (`<worktree-base>` below), never beside the repository in the user's
+projects folder. On Windows,
+a Codex `--write` worktree must also sit outside `%TEMP%`, and outside `%LOCALAPPDATA%` when
+the calling app is an MSIX package that redirects it, because Codex's sandbox rejects
+writable roots there. With no such rules, ask the user where to put it:
 
 ```text
-git worktree add ../repo-codex-task -b codex/task-name
-xh.py task -t codex --write --cwd ../repo-codex-task --prompt-file brief.md
+git worktree add <worktree-base>/repo--codex-task -b codex/task-name
+xh.py task -t codex --write --cwd <worktree-base>/repo--codex-task --prompt-file brief.md
 ```
 
 Review the diff in that worktree before merging anything back. Remove the worktree
