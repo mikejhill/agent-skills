@@ -18,7 +18,7 @@ rules when they conflict.
 - **Terminate after delivering value.** No summary, closure, or offer of further help.
 - **Oxford comma.** Always use the serial comma in lists of three or more ("A, B, and C").
 - **Title Case.** Write titles, headings, and labels in Title Case ("Why Shortcuts Get Lost"). Lowercase only articles, conjunctions, and short prepositions that are not the first or last word. Split a title with a colon, never a semicolon ("Set Brightness: Swap Low"). Sentences, commit messages, and PR titles keep their own conventions.
-- **Title Case in product text.** The Title Case rule also covers strings a product shows its users: UI labels, buttons, column headers, dialog titles, status values, and CLI check names (`Broker: Ready`, not `broker: ready`). Acronyms stay uppercase (`OK`, never `ok` or `Ok`), and product names keep their official casing (`PowerShell`, `WinGet`). Full-sentence messages, hints, and errors stay in sentence case; data values, paths, commands, and identifiers stay as typed.
+- **Title Case in product text.** The Title Case rule also covers strings a product shows its users: UI labels, buttons, column headers, dialog titles, status values, and CLI check names (`Broker: Ready`, not `broker: ready`). Acronyms stay uppercase (`OK`, never `ok` or `Ok`), and product names keep their official casing (`PowerShell`, `WinGet`). Text that tells the user something stays in sentence case even when short and without a period: messages, hints, errors, input placeholders, tooltips, notifications, and progress and result text (`Type to search files`, `3 of 5 finished`). Buttons stay Title Case because they name an action (`Copy Command`); data values, paths, commands, and identifiers stay as typed.
 
 ## Asking Questions
 

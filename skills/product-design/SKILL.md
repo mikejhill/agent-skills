@@ -67,9 +67,11 @@ Apply casing to every string the product shows, wherever it is defined: inline i
 | Casing | Applies to |
 | --- | --- |
 | Title Case | Window, tab, panel, border, and dialog titles; headings; buttons; menu items; column headers; field and check labels; key-binding descriptions; status labels and status values the product defines (`Ready`, `Missing`) |
-| Sentence case | Full sentences and fragments that read as one: hints, errors, explanations, progress (`Loading updates…`) |
+| Sentence case | Text that tells the user something, even short and without a period: input placeholders, tooltips, hints, errors, explanations, notifications, empty-state text, progress and result headings (`Loading updates…`, `3 of 5 finished`), and log lines |
 | As typed | Data from outside the product: catalog text, package names, versions, paths, key names, quoted commands, module and dotted identifiers |
 | Unchanged | Machine output (`--json`, exit codes), flags, config keys, and enum values a script may match |
+
+Decide by asking whether the text names something or tells the user something. A label names a thing, a state, or an action the user picks: Title Case. A message tells the user something: sentence case. Short length or a missing period does not make text a label; an instruction (`Type to…`, `Press…`, `Expect…`) or a statement (`3 of 5 finished`) is a message. Buttons and key-binding descriptions stay Title Case although they start with a verb (`Copy Command`), because they name an action.
 
 - Lowercase articles, conjunctions, and prepositions of four letters or fewer (`per`, `via`, `from`, `with`) unless first or last, or first after a colon. A word that belongs to a phrasal verb is capitalized: `Set Up`, `Sign In`.
 - Capitalize both parts of a hyphenated word: `Read-Only`.
@@ -84,5 +86,8 @@ Apply casing to every string the product shows, wherever it is defined: inline i
 | `ok    broker: ready (optional; 'tool broker install' adds it)` | `OK    Broker: Ready (optional; run 'tool broker install' to install)` |
 | `Broker ready: one UAC prompt per run` (status label) | `Broker Ready: One UAC Prompt per Run` |
 | `Loading Updates…` (progress sentence) | `Loading updates…` |
+| `Type to Search Files (/)` (placeholder) | `Type to search files (/)` |
+| `Running 5 Steps · Expect 2 Restarts` (progress heading) | `Running 5 steps · Expect 2 restarts` |
+| `All 5 Steps Succeeded` (result) | `All 5 steps succeeded` |
 
 Review rendered output, not only source: run the command or open each screen, and read every label against these rules. Text snapshot tests make each wording change visible in review; no casing script replaces reading it.
