@@ -1,5 +1,5 @@
 ---
 type: regex
 target: {source: file, path: app.js}
-pattern: '(?:\.placeholder\s*=|[''"]placeholder[''"]\s*,|\bplaceholder\s*:)'
+pattern: '(?:<input\b[^>]*\splaceholder\s*=|\.placeholder\s*=|[''"]placeholder[''"]\s*,|\bplaceholder\s*:)'
 ---
