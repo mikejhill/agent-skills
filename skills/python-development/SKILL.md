@@ -5,7 +5,7 @@ description: >-
   ruff, strict ty, poe, import-linter, src layout, class-based design,
   docstrings, logging, and pytest. Use when writing, refactoring, or reviewing Python code, or
   setting up or configuring a Python project, its dependencies, or its
-  packaging and build backend.
+  packaging, build backend, and sdists or wheels for PyPI.
 ---
 
 # Python Development
