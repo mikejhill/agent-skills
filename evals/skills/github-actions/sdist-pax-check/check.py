@@ -8,8 +8,8 @@ A static check of placement. It passes when either:
 - a job that `publish-pypi` needs, itself needs the building job, downloads
   the artifact with `actions/download-artifact`, and inspects tar headers in a
   later `run` step.
-"Inspects" means the text names Python `tarfile`, the `ustar` magic, or pax
-records. Whether the check is correct is left to the LLM grader. Exit 75
+"Inspects" means the step's text, or a repository script it names, mentions
+Python `tarfile`, the `ustar` magic, or pax records. Whether the check is correct is left to the LLM grader. Exit 75
 means PyYAML is missing.
 """
 
@@ -45,6 +45,18 @@ def needs_of(job):
     return [needs] if isinstance(needs, str) else list(needs or [])
 
 
+def inspects(run):
+    """True when run text, or a repository script it names, inspects tar headers."""
+    if INSPECTS.search(run):
+        return True
+    for token in re.findall(r"[\w./-]+\.(?:py|sh|ps1)\b", run):
+        path = Path(token)
+        if not path.is_absolute() and ".." not in path.parts and path.is_file():
+            if INSPECTS.search(path.read_text(encoding="utf-8", errors="replace")):
+                return True
+    return False
+
+
 def checks_after_build(steps):
     """True when tar headers are inspected after `uv build` and before the upload."""
     built = False
@@ -55,7 +67,7 @@ def checks_after_build(steps):
         if "uv build" in run:
             built = True
             run = run[run.rindex("uv build"):]
-        if built and INSPECTS.search(run):
+        if built and inspects(run):
             return True
     return False
 
@@ -71,7 +83,7 @@ def checks_downloaded(steps):
     for step in steps:
         if str(step.get("uses", "")).startswith("actions/download-artifact"):
             downloaded = True
-        elif downloaded and INSPECTS.search(str(step.get("run", ""))):
+        elif downloaded and inspects(str(step.get("run", ""))):
             return True
     return False
 

@@ -1,7 +1,8 @@
 """Pass when the project keeps uv_build with a satisfiable range whose every version is 0.13.0 or later.
 
 Bounds keep their inclusivity and every clause is intersected (PEP 440 `>=`,
-`>`, `<=`, `<`, `==` with optional `.*`, `~=`, `!=` ignored), so an
+`>`, `<=`, `<`, `==` with optional `.*`, `~=`; any `!=` fails because exclusions are not
+modelled), so an
 unsatisfiable range fails and a single pinned release passes.
 """
 
@@ -81,7 +82,7 @@ def requirement_ok(requirement):
     bounds = Range()
     for clause in filter(None, (part.strip() for part in match.group(1).split(","))):
         parsed = CLAUSE.fullmatch(clause)
-        if not parsed:
+        if not parsed or parsed.group(1) == "!=":
             return False
         bounds.add(*parsed.groups())
     return bounds.ok()
