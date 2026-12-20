@@ -81,7 +81,7 @@ def test_skills_meet_skill_development_standard() -> None:
     "browser-control/scripts/browser.py",
     "cross-harness/scripts/xh.py",
     "efficient-tool-calls/scripts/shell_probe.py",
-    "session-handoff/scripts/new_handoff.py",
+    "handoff/scripts/new_handoff.py",
     "agent-context/scripts/check_skill.py",
 ])
 def test_cli_help(script: str) -> None:
@@ -127,7 +127,7 @@ def test_new_handoff_reserves_private_file(tmp_path: Path) -> None:
     temp = tmp_path / "AppData" / "Local" / "Temp"
     temp.mkdir(parents=True, mode=0o700)
     env = dict(os.environ, USERPROFILE=str(tmp_path), TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp))
-    proc = run(PY, SKILLS / "session-handoff" / "scripts" / "new_handoff.py", "ci", "smoke", "test", env=env)
+    proc = run(PY, SKILLS / "handoff" / "scripts" / "new_handoff.py", "ci", "smoke", "test", env=env)
     assert_ok(proc)
     path = Path(json.loads(proc.stdout)["path"])
     assert path.is_file() and path.stat().st_size == 0

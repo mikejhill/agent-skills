@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 IS_WINDOWS = os.name == "nt"
-SKILL = "session-handoff"
+SKILL = "handoff"
 
 
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
@@ -83,8 +83,8 @@ def _check_root(value: str) -> Path:
 def _handoff_dir(root: Path) -> Path:
     """Create or verify the private handoff directory inside a checked root.
 
-    Windows: <root>\\agent-skills\\session-handoff. Unix:
-    <root>/agent-skills-<uid>/session-handoff, both levels 0700 and owned by us.
+    Windows: <root>\\agent-skills\\handoff. Unix:
+    <root>/agent-skills-<uid>/handoff, both levels 0700 and owned by us.
     Raises Unusable when the root denies creation (try the next root) and
     SystemExit when an existing entry fails a privacy check (fail closed).
     """
