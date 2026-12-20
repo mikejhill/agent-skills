@@ -2,8 +2,8 @@
   "schema": 2,
   "models": {
     "claude-sonnet-5-5": {
-      "cli_version": "2.1.337",
-      "updated": "2026-12-19",
+      "cli_version": "2.1.353",
+      "updated": "2026-12-20",
       "cases": {
         "cross-harness/codex-second-opinion": {
           "full": {
@@ -202,6 +202,51 @@
             "fired_rate": 1.0,
             "tokens": 56825,
             "uncached": 10826,
+            "runs": 3
+          }
+        },
+        "handoff/another-agent-continues": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 53717,
+            "uncached": 15605,
+            "runs": 3
+          }
+        },
+        "handoff/colleague-takes-over": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 74198,
+            "uncached": 16085,
+            "runs": 3
+          }
+        },
+        "handoff/pause-same-chat": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 14789,
+            "uncached": 10543,
+            "runs": 3
+          }
+        },
+        "handoff/status-report-for-manager": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 63319,
+            "uncached": 11624,
+            "runs": 3
+          }
+        },
+        "handoff/stopping-for-today": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 53728,
+            "uncached": 15524,
             "runs": 3
           }
         },
@@ -487,42 +532,6 @@
             "fired_rate": 0.0,
             "tokens": 41791,
             "uncached": 9515,
-            "runs": 3
-          }
-        },
-        "handoff/another-agent-continues": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 30704,
-            "uncached": 13012,
-            "runs": 3
-          }
-        },
-        "handoff/pause-same-chat": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 13252,
-            "uncached": 9095,
-            "runs": 3
-          }
-        },
-        "handoff/status-report-for-manager": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 43133,
-            "uncached": 10202,
-            "runs": 3
-          }
-        },
-        "handoff/stopping-for-today": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 48325,
-            "uncached": 13592,
             "runs": 3
           }
         },
