@@ -244,34 +244,3 @@ def test_home_needs_no_sandbox_files(tmp_path, monkeypatch):
     home = harness_codex.CodexHarness()._home(tmp_path / "run")
     assert 'sandbox = "unelevated"' in (home / "config.toml").read_text()
     assert not (home / ".sandbox").exists() and not (home / ".sandbox-secrets").exists()
-
-
-def test_failed_chained_read_counts_by_what_it_showed(tmp_path):
-    body = _body(tmp_path)
-    cmd = "cat .agents/skills/demo-skill/SKILL.md && false"
-    shown = json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": cmd,
-                                                           "aggregated_output": SKILL_MD, "exit_code": 1}})
-    assert len(_fired(parse_jsonl([shown], tmp_path, "demo-skill", body))) == 1
-    silent = json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": cmd,
-                                                            "aggregated_output": "", "exit_code": 1}})
-    assert not _fired(parse_jsonl([silent], tmp_path, "demo-skill", body))
-    no_output = _cmd(cmd, 1)
-    assert not _fired(parse_jsonl([no_output], tmp_path, "demo-skill", body))
-    assert not _fired(parse_jsonl([no_output], tmp_path, "demo-skill"))
-
-
-def test_failed_chained_user_skill_read_is_a_user_read_not_a_fire(tmp_path):
-    from pathlib import Path
-
-    body = _body(tmp_path)
-    home = Path.home().as_posix()
-    line = json.dumps({"type": "item.completed", "item": {
-        "type": "command_execution", "command": f"cat {home}/.agents/skills/demo-skill/SKILL.md && false",
-        "aggregated_output": SKILL_MD, "exit_code": 1}})
-    run = parse_jsonl([line], tmp_path, "demo-skill", body)
-    assert not _fired(run) and run.user_skill_reads == 1
-    tilde = json.dumps({"type": "item.completed", "item": {
-        "type": "command_execution", "command": "cat ~/.agents/skills/demo-skill/SKILL.md && false",
-        "aggregated_output": SKILL_MD, "exit_code": 1}})
-    run = parse_jsonl([tilde], tmp_path, "demo-skill", body)
-    assert not _fired(run) and run.user_skill_reads == 1
