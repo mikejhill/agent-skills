@@ -19,7 +19,7 @@ dependencies = []
 package-name = "package_name.__main__:Application.main"
 
 [build-system]
-requires = ["uv_build>=0.14.0,<0.15.0"]  # uv init's range; lower bound at least 0.13.0
+requires = ["uv_build>=0.14.0,<0.15.0"]  # uv init's range; lower bound at least 0.14.0 (pax sdists)
 build-backend = "uv_build"
 
 [dependency-groups]

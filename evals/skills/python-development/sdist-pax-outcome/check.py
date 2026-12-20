@@ -1,4 +1,4 @@
-"""Pass when the project keeps uv_build with a satisfiable range whose every version is 0.13.0 or later.
+"""Pass when the project keeps uv_build with a satisfiable range whose every version is 0.14.0 or later.
 
 Bounds keep their inclusivity and every clause is intersected (PEP 440 `>=`,
 `>`, `<=`, `<`, `==` with optional `.*`, `~=`; any `!=` fails because exclusions are not
@@ -11,7 +11,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-PAX_FLOOR = (0, 13, 0)
+PAX_FLOOR = (0, 14, 0)
 CLAUSE = re.compile(r"(~=|==|!=|>=|<=|>|<)\s*([0-9]+(?:\.[0-9]+)*)(\.\*)?")
 
 
