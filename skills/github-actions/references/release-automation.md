@@ -424,6 +424,30 @@ These replace the `INSERT` placeholders. Each build stages only the release deli
       - uses: astral-sh/setup-uv@v10.4.0
       - run: uv build --out-dir release-files
       - run: uvx twine check --strict release-files/*
+      - name: Sdist is a POSIX pax archive
+        # PyPI is moving to reject GNU-format sdists; fail before publishing one.
+        run: |
+          python3 - release-files/*.tar.gz <<'PY'
+          import gzip, pathlib, sys
+          POSIX_KEYS = {"atime", "charset", "comment", "ctime", "gid", "gname", "hdrcharset",
+                        "linkpath", "mtime", "path", "size", "uid", "uname"}
+          failed = False
+          for sdist in sys.argv[1:]:
+              data, offset = gzip.decompress(pathlib.Path(sdist).read_bytes()), 0
+              while data[offset:offset + 512].strip(b"\0"):
+                  header = data[offset:offset + 512]
+                  size = int(header[124:136].strip(b"\0 ") or b"0", 8)
+                  keys = set()
+                  if header[156:157] in (b"x", b"g"):
+                      records = data[offset + 512:offset + 512 + size].splitlines()
+                      keys = {r.split(b" ", 1)[1].split(b"=", 1)[0].decode() for r in records}
+                  if header[257:265] != b"ustar\x0000" or keys - POSIX_KEYS:
+                      print(f"{sdist}: not a POSIX pax archive, which PyPI requires")
+                      failed = True
+                      break
+                  offset += 512 + -(-size // 512) * 512
+          sys.exit(failed)
+          PY
       - name: Version matches the tag
         env:
           VERSION: ${{ steps.tag.outputs.version }}
