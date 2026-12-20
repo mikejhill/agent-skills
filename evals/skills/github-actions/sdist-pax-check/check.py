@@ -1,9 +1,16 @@
-"""Pass when the build job inspects the sdist's tar format after building and before handing files to publishing.
+"""Pass when the release inspects the sdist's tar headers after building it and before publishing.
 
-A static check: some `run` step after `uv build` and before the upload step in
-the `build` job, or in a job that `publish-pypi` needs, must look at the
-archive's tar headers (for example Python `tarfile`, header magic `ustar`, or
-pax records). Exit 75 means PyYAML is missing.
+A static check of placement. It passes when either:
+- in the `build` job (or another job `publish-pypi` needs), a `run` step at or
+  after the one that runs `uv build`, and before any `actions/upload-artifact`
+  step, inspects tar headers (in a step that builds, only the text after the
+  build command counts); or
+- a job that `publish-pypi` needs, itself needs the building job, downloads
+  the artifact with `actions/download-artifact`, and inspects tar headers in a
+  later `run` step.
+"Inspects" means the text names Python `tarfile`, the `ustar` magic, or pax
+records. Whether the check is correct is left to the LLM grader. Exit 75
+means PyYAML is missing.
 """
 
 import re
@@ -16,7 +23,7 @@ except ImportError:
     print("PyYAML is required: python -m pip install pyyaml")
     sys.exit(75)
 
-INSPECTS = re.compile(r"tarfile|ustar|pax|PAX_FORMAT|GNU", re.IGNORECASE)
+INSPECTS = re.compile(r"tarfile|ustar|\bpax\b|PAX_FORMAT", re.IGNORECASE)
 
 
 def load():
@@ -27,31 +34,52 @@ def load():
         return {}
 
 
-def build_checked(steps):
-    """True when a run step between the build and the upload inspects tar headers."""
+def steps_of(job):
+    """Steps of a job as dicts."""
+    return [step for step in (job or {}).get("steps", []) or [] if isinstance(step, dict)]
+
+
+def needs_of(job):
+    """Names a job needs, as a list."""
+    needs = (job or {}).get("needs", [])
+    return [needs] if isinstance(needs, str) else list(needs or [])
+
+
+def checks_after_build(steps):
+    """True when tar headers are inspected after `uv build` and before the upload."""
     built = False
     for step in steps:
-        run = str(step.get("run", "")) if isinstance(step, dict) else ""
-        uses = str(step.get("uses", "")) if isinstance(step, dict) else ""
+        run = str(step.get("run", ""))
+        if str(step.get("uses", "")).startswith("actions/upload-artifact"):
+            return False
         if "uv build" in run:
             built = True
-            continue
-        if uses.startswith("actions/upload-artifact"):
-            return False
+            run = run[run.rindex("uv build"):]
         if built and INSPECTS.search(run):
             return True
     return False
 
 
+def builds(job):
+    """True when a job runs `uv build`."""
+    return any("uv build" in str(step.get("run", "")) for step in steps_of(job))
+
+
+def checks_downloaded(steps):
+    """True when tar headers are inspected after downloading the artifact."""
+    downloaded = False
+    for step in steps:
+        if str(step.get("uses", "")).startswith("actions/download-artifact"):
+            downloaded = True
+        elif downloaded and INSPECTS.search(str(step.get("run", ""))):
+            return True
+    return False
+
+
 jobs = load().get("jobs", {}) or {}
-publish = jobs.get("publish-pypi", {}) or {}
-needs = publish.get("needs", [])
-needs = [needs] if isinstance(needs, str) else needs or []
-ok = any(build_checked((jobs.get(name) or {}).get("steps", []) or []) for name in needs)
-if not ok:
-    # A dedicated job between build and publish also counts.
-    for name in needs:
-        steps = (jobs.get(name) or {}).get("steps", []) or []
-        if name != "build" and any(INSPECTS.search(str(s.get("run", ""))) for s in steps if isinstance(s, dict)):
-            ok = True
+needed = needs_of(jobs.get("publish-pypi"))
+ok = any(checks_after_build(steps_of(jobs.get(name))) for name in needed) or any(
+    any(builds(jobs.get(dep)) for dep in needs_of(jobs.get(name))) and checks_downloaded(steps_of(jobs.get(name)))
+    for name in needed
+)
 sys.exit(0 if ok else 1)
