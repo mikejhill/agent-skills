@@ -26,6 +26,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "skills"
+EVAL_SYNC_PANEL_APP = REPO / "evals/skills/product-design/sync-panel-messages/workspace/app.js"
 PY = sys.executable
 IN_CI = os.environ.get("CI") == "true"
 
@@ -142,6 +143,11 @@ def test_mermaid_export_parses() -> None:
     assert_ok(run("node", "--check", SKILLS / "mermaid-diagrams" / "scripts" / "mermaid-export.mjs"))
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
+def test_eval_sync_panel_fixture_parses() -> None:
+    assert_ok(run("node", "--check", EVAL_SYNC_PANEL_APP))
+
+
 def test_tracked_json_parses() -> None:
     files = tracked("*.json")
     assert files, "expected at least one tracked JSON file"
@@ -164,6 +170,7 @@ COVERED_SHEBANG = re.compile(r"^#!.*\b(ba|da|k)?sh\b")
 # Single files covered by a dedicated check instead of a language-wide job.
 COVERED_FILES = {
     "skills/mermaid-diagrams/scripts/mermaid-export.mjs": "test_mermaid_export_parses",
+    "evals/skills/product-design/sync-panel-messages/workspace/app.js": "test_eval_sync_panel_fixture_parses",
 }
 # Outside skills/, source-code suffixes are flagged wherever they appear (compared
 # lowercased), since a script run as `deno run x.ts` needs no shebang. Inside a skill every
