@@ -392,8 +392,11 @@ def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None
                 command = item.get("command") or ""
                 calls.append({"tool": "Bash", "input": {"command": command, "exit_code": item.get("exit_code")}})
                 ok = item.get("exit_code") == 0
-                if ok and reads_file(str(command), user_rx):
-                    user_reads += 1
+                if reads_file(str(command), user_rx):
+                    # A user-folder read never credits the skill. A failed line still counts when it
+                    # showed skill content, so a chained failure cannot hide a leak.
+                    if ok or (body and shown_lines(item, body)):
+                        user_reads += 1
                 elif rx and reads_file(str(command), rx, folder_rx):
                     if not body:
                         if ok:

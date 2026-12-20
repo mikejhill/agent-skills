@@ -258,3 +258,20 @@ def test_failed_chained_read_counts_by_what_it_showed(tmp_path):
     no_output = _cmd(cmd, 1)
     assert not _fired(parse_jsonl([no_output], tmp_path, "demo-skill", body))
     assert not _fired(parse_jsonl([no_output], tmp_path, "demo-skill"))
+
+
+def test_failed_chained_user_skill_read_is_a_user_read_not_a_fire(tmp_path):
+    from pathlib import Path
+
+    body = _body(tmp_path)
+    home = Path.home().as_posix()
+    line = json.dumps({"type": "item.completed", "item": {
+        "type": "command_execution", "command": f"cat {home}/.agents/skills/demo-skill/SKILL.md && false",
+        "aggregated_output": SKILL_MD, "exit_code": 1}})
+    run = parse_jsonl([line], tmp_path, "demo-skill", body)
+    assert not _fired(run) and run.user_skill_reads == 1
+    tilde = json.dumps({"type": "item.completed", "item": {
+        "type": "command_execution", "command": "cat ~/.agents/skills/demo-skill/SKILL.md && false",
+        "aggregated_output": SKILL_MD, "exit_code": 1}})
+    run = parse_jsonl([tilde], tmp_path, "demo-skill", body)
+    assert not _fired(run) and run.user_skill_reads == 1
