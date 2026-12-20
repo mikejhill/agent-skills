@@ -331,15 +331,110 @@
     },
     "gpt-6.2-sol": {
       "cases": {
-        "github-actions/release-shared-workflow": {
+        "github-actions/dependabot-auto-merge": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 176281,
+            "uncached": 14694,
+            "runs": 3,
+            "delta": 0.833,
+            "tokens_without": 79489
+          }
+        },
+        "github-actions/dependabot-auto-merge-majors": {
           "full": {
             "score": 0.833,
             "fired_rate": 1.0,
-            "tokens": 77835,
-            "uncached": 14112,
+            "tokens": 139390,
+            "uncached": 11112,
             "runs": 3,
-            "delta": 0.083,
-            "tokens_without": 56912
+            "delta": 0.833,
+            "tokens_without": 96393
+          }
+        },
+        "github-actions/makefile-no-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 60645,
+            "uncached": 4024,
+            "runs": 3
+          }
+        },
+        "github-actions/pytest-workflow-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 293527,
+            "uncached": 19854,
+            "runs": 3
+          }
+        },
+        "github-actions/registry-env-tag": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 106614,
+            "uncached": 13779,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 33965
+          }
+        },
+        "github-actions/release-app-token": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 301360,
+            "uncached": 26699,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 93474
+          }
+        },
+        "github-actions/release-shared-workflow": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 80673,
+            "uncached": 12839,
+            "runs": 3,
+            "delta": 0.25,
+            "tokens_without": 57053
+          }
+        },
+        "github-actions/release-tag-trigger": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 58105,
+            "uncached": 13577,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 56842
+          }
+        },
+        "github-actions/sdist-pax-check": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 117261,
+            "uncached": 10617,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 94384
+          }
+        },
+        "github-actions/sha-pinned-ci": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 226218,
+            "uncached": 15883,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 126331
           }
         },
         "handoff/another-agent-continues": {
@@ -502,28 +597,39 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 99403,
-            "uncached": 11189,
+            "tokens": 102184,
+            "uncached": 12045,
             "runs": 3,
             "delta": 0.0,
-            "tokens_without": 95089
+            "tokens_without": 78417
           }
         },
         "python-development/cli-package-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 59442,
-            "uncached": 15072,
+            "tokens": 59965,
+            "uncached": 14344,
             "runs": 3
+          }
+        },
+        "python-development/sdist-pax-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 119856,
+            "uncached": 11748,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 230439
           }
         },
         "python-development/vitest-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 78624,
-            "uncached": 4834,
+            "tokens": 78375,
+            "uncached": 4907,
             "runs": 3
           }
         },

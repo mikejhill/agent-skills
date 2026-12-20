@@ -4,7 +4,8 @@ description: >-
   Python standards for snippets, PEP 723 scripts, and packaged projects: uv,
   ruff, strict ty, poe, import-linter, src layout, class-based design,
   docstrings, logging, and pytest. Use when writing, refactoring, or reviewing Python code, or
-  setting up or configuring a Python project or its dependencies.
+  setting up or configuring a Python project, its dependencies, or its
+  packaging, build backend, and sdists or wheels for PyPI.
 ---
 
 # Python Development
