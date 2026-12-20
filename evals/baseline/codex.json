@@ -283,7 +283,7 @@
             "runs": 3
           }
         },
-        "session-handoff/another-agent-continues": {
+        "handoff/another-agent-continues": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
@@ -294,7 +294,7 @@
             "tokens_without": 182094
           }
         },
-        "session-handoff/pause-same-chat": {
+        "handoff/pause-same-chat": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
@@ -305,7 +305,7 @@
             "tokens_without": 16893
           }
         },
-        "session-handoff/status-report-for-manager": {
+        "handoff/status-report-for-manager": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
@@ -316,7 +316,7 @@
             "tokens_without": 87590
           }
         },
-        "session-handoff/stopping-for-today": {
+        "handoff/stopping-for-today": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
@@ -340,6 +340,51 @@
             "runs": 3,
             "delta": 0.083,
             "tokens_without": 56912
+          }
+        },
+        "handoff/another-agent-continues": {
+          "full": {
+            "score": 0.667,
+            "fired_rate": 0.667,
+            "tokens": 72083,
+            "uncached": 8175,
+            "runs": 3
+          }
+        },
+        "handoff/colleague-takes-over": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 185798,
+            "uncached": 17563,
+            "runs": 3
+          }
+        },
+        "handoff/pause-same-chat": {
+          "full": {
+            "score": 0.0,
+            "fired_rate": 1.0,
+            "tokens": 32947,
+            "uncached": 6616,
+            "runs": 3
+          }
+        },
+        "handoff/status-report-for-manager": {
+          "full": {
+            "score": 0.667,
+            "fired_rate": 0.333,
+            "tokens": 76836,
+            "uncached": 4216,
+            "runs": 3
+          }
+        },
+        "handoff/stopping-for-today": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 90627,
+            "uncached": 8221,
+            "runs": 3
           }
         },
         "java-development/gradle-cli-setup-trigger": {
@@ -549,7 +594,7 @@
         }
       },
       "cli_version": "0.177.4",
-      "updated": "2026-12-18"
+      "updated": "2026-12-20"
     },
     "gpt-6.3-astra": {
       "cases": {

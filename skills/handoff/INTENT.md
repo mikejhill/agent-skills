@@ -1,19 +1,19 @@
 # Intent
 
-Let the user end a session and start a fresh one without losing its goals, context, progress, or next steps, by writing one handoff document when the work must move to another session or agent.
+Let the user pass the current session's work to any recipient without this conversation (a fresh session, another agent, or a person) without losing its goals, context, progress, or next steps, by writing one handoff document.
 
 ## Goals
 
-1. A new session can resume from the document alone, without re-asking anything the previous session settled.
-2. Runs when the user asks for a handoff, or when unfinished work must pass to another session or agent; not merely because a session is long.
+1. The recipient can resume from the document alone, without re-asking anything the previous session settled.
+2. Runs when the user asks for a handoff, or when unfinished work must pass to another session, agent, or person; not merely because a session is long.
 3. Covers the session goals, key paths and URLs, critical context, steps taken, artifacts, blockers, and next steps.
-4. Accepts an optional next-session focus that shapes the document.
+4. Accepts an optional description of the recipient and focus that shapes the document; the default recipient is a fresh agent session.
 5. Writes to the user's temp directory on Windows, macOS, and Linux, and returns a link to the file.
 6. Efficient: compact enough to read in one pass, with no padding.
 
 ## Requirements
 
-- Invocable by the user and the model, with an optional next-session focus argument.
+- Invocable by the user and the model, with an optional recipient and focus argument.
 - Output goes to the platform temp directory, and the reply links to the file.
 - Covers session goals, key paths and URLs, critical context, steps taken, artifacts, blockers, and next steps.
 - Compact enough to read in one pass.
@@ -34,3 +34,5 @@ Let the user end a session and start a fresh one without losing its goals, conte
 - 2026-12-07: [agent] Codex round 2 fixes: only a takeover of the work triggers it, not a delegated subtask this session still owns; added the `pause-same-chat` no-trigger eval; eval runs now point TMPDIR, TEMP, and TMP at the disposable run folder so test handoffs never land in the user's temp directory.
 - 2026-12-07: [agent] Codex round 3: the eval temp folder inherits the run directory's ACL on Windows (a `0700` folder locked out Codex's sandbox, so no handoff file was written). Documented that Windows eval roots must stay inside the user profile instead of adding a runtime check.
 - 2026-12-07: [agent] Codex round 4: an implicit handoff no longer replaces the answer to the user's other request; recorded full-tier baselines for the four cases (all pass; 6 of 6 Codex trigger runs wrote their file in the run folder). Declined: a README note on removing the old Codex sidecar when overlaying a manual copy (installs go through SkillSinc, not manual copies). Review rounds stopped here.
+- 2026-12-20: Renamed `session-handoff` to `handoff` (user request) and generalized the recipient: any target without this conversation, such as a fresh session, another agent, or a person, named in an optional description alongside the focus. Default stays a fresh agent session. A takeover by a person now triggers it; a status report for someone not taking over still does not. The temp folder moved to `agent-skills/handoff`; older handoffs stay in the old folder. Added the `colleague-takes-over` trigger eval. The `session-handoff` eval baselines were renamed, not re-recorded.
+- 2026-12-20: [agent] Codex review (gpt-6.3-astra) fix: local paths in a cross-machine handoff name the environment they are on, not always the user's machine. Evals on gpt-6.2-sol: `pause-same-chat` and `status-report-for-manager` also fail on `main` (Codex reads SKILL.md, decides it does not apply, writes no handoff); two trigger failures were a runner miscount (a SKILL.md read chained with a failing command is not credited), left for a separate runner change.

@@ -231,12 +231,12 @@ def test_each_skill_gets_its_own_leak_check(tmp_path, monkeypatch):
     harness = CountingHarness()
     monkeypatch.setattr(run, "make_harness", lambda name, args: harness)
     out = tmp_path / "out"
-    run.main(["--harness", "claude", "--skill", "gitignore-standards", "--skill", "session-handoff",
+    run.main(["--harness", "claude", "--skill", "gitignore-standards", "--skill", "handoff",
               "--case", "*python-layout", "--case", "*pause-same-chat", "--case", "*stopping-for-today",
               "--tier", "full", "--runs", "1", "--out", str(out)])
     report = json.loads((out / "results.json").read_text())
-    # gitignore-standards is covered by its outcome case; session-handoff needs its own check.
-    assert [c["case"] for c in report["harnesses"][0]["leak_checks"]] == ["session-handoff/stopping-for-today"]
+    # gitignore-standards is covered by its outcome case; handoff needs its own check.
+    assert [c["case"] for c in report["harnesses"][0]["leak_checks"]] == ["handoff/stopping-for-today"]
 
 
 def test_rejected_skill_call_in_leak_check_is_not_a_leak(tmp_path, monkeypatch):
