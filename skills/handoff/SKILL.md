@@ -167,7 +167,7 @@ Omit a section only when it would be empty; never pad. Keep the headings so a re
 ## Writing Rules
 
 - Write for a reader with zero context. Expand acronyms and internal names on first use. Never write "as discussed", "the earlier approach", or "the file above".
-- Be specific. Use absolute paths, full URLs, exact branch names, exact error messages, exact commands. A vague pointer costs the recipient a search. When the recipient works on another machine, prefer shareable locations (repository URL, branch, PR, issue) and mark local paths as on the user's machine.
+- Be specific. Use absolute paths, full URLs, exact branch names, exact error messages, exact commands. A vague pointer costs the recipient a search. When the recipient works on another machine, prefer shareable locations (repository URL, branch, PR, issue) and label each local path with the machine or environment it is on (the user's machine, or the cloud container, devcontainer, or SSH host this session runs in, as in [Remote sessions](#remote-sessions)).
 - Keep it short. Target under 150 lines. Prefer bullets and tables over prose. Summarize logs and long outputs; quote only the decisive lines.
 - Separate fact from guess. Mark anything unverified or inferred with "(unverified)" or "(hypothesis)".
 - Record why, not only what, for every decision and rejected approach.
