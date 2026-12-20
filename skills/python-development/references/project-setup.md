@@ -19,7 +19,7 @@ Then:
 4. Create the remaining directories from the layout as they become needed — don't add empty ones.
 5. Run `uv sync`, then `uv run poe fix` and `uv run poe check`.
 
-Keep the `[build-system]` block that `uv init` writes; it pins `uv_build` to the installed uv's version range. That range's lower bound must be at least `0.13.0`: earlier `uv_build` releases write sdists with GNU tar headers, and [PyPI is moving to reject anything but POSIX pax sdists](https://blog.pypi.org/posts/2026-11-18-stricter-checks-for-uploaded-sdists/). If it is lower, run `uv self update` and regenerate the range, or raise it by hand. In an existing project, raise the same bound, then confirm with `uv build --sdist` that the archive is pax.
+Keep the `[build-system]` block that `uv init` writes; it pins `uv_build` to the installed uv's version range. That range's lower bound must be at least `0.13.0`: earlier `uv_build` releases write sdists with GNU tar headers, and [PyPI is moving to reject anything but POSIX pax sdists](https://blog.pypi.org/posts/2026-11-18-stricter-checks-for-uploaded-sdists/). If it is lower, run `uv self update` and regenerate the range, or replace both bounds with the current release series (for example `uv_build>=0.14.0,<0.15.0`); raising only the lower bound can leave an unsatisfiable range. Fix existing projects the same way, then confirm with `uv build --sdist` that the archive is pax.
 
 ## Repository Layout
 

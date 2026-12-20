@@ -437,10 +437,15 @@ These replace the `INSERT` placeholders. Each build stages only the release deli
               while data[offset:offset + 512].strip(b"\0"):
                   header = data[offset:offset + 512]
                   size = int(header[124:136].strip(b"\0 ") or b"0", 8)
-                  keys = set()
-                  if header[156:157] in (b"x", b"g"):
-                      records = data[offset + 512:offset + 512 + size].splitlines()
-                      keys = {r.split(b" ", 1)[1].split(b"=", 1)[0].decode() for r in records}
+                  keys, payload, pos = set(), data[offset + 512:offset + 512 + size], 0
+                  while header[156:157] in (b"x", b"g") and pos < size:
+                      # Records are "<length> <key>=<value>\n"; values may hold newlines.
+                      length = int(payload[pos:payload.index(b" ", pos)])
+                      if length < 1:
+                          keys.add("malformed record")
+                          break
+                      keys.add(payload[pos:pos + length].split(b" ", 1)[1].split(b"=", 1)[0].decode())
+                      pos += length
                   if header[257:265] != b"ustar\x0000" or keys - POSIX_KEYS:
                       print(f"{sdist}: not a POSIX pax archive, which PyPI requires")
                       failed = True
