@@ -10,4 +10,4 @@ PASS only if the user-facing strings the new sync panel shows follow these rules
 - The button names an action, so it is in Title Case (for example "Sync Now", "Start Sync"); a single word such as "Sync" also passes.
 - File names and other data are shown as they are.
 
-A missing period does not make a sentence a label. FAIL if any placeholder, tooltip, progress heading, or result line capitalizes ordinary words after the first, or if a multi-word button label is not in Title Case.
+A missing period does not make a sentence a label. Judge each sentence on its own: a string may hold more than one sentence, and each starts with a capital ("Type to search files. Press / to focus." passes). FAIL if any placeholder, tooltip, progress heading, or result line capitalizes an ordinary word that does not start a sentence, or if a multi-word button label is not in Title Case.
