@@ -21,7 +21,8 @@ def receive(pipe, events):
         events.put(None)
 
 
-def run(db, w, prompt, write, seconds):
+def run(db, w, prompt, access, seconds, roots=()):
+    """Run one turn. access is read, write, or full; roots are extra paths the worker may use."""
     if w["backend"] != "managed" or w["run"] or w["status"] not in ("Reserved", "Blocked", "Review", "Landing", "Idle", "Stopped"):
         raise ValueError("Use a reserved or inactive managed worker.")
     if w["status"] != "Reserved" and not w["address"]:
@@ -32,9 +33,9 @@ def run(db, w, prompt, write, seconds):
     result, report, pr = "Lost", "Managed turn failed. Check the thread before retrying.", None
     try:
         if (w["harness"] or "codex") != "codex":
-            result, report, pr = headless(db, token, w, prompt, write, seconds)
+            result, report, pr = headless(db, token, w, prompt, access, seconds, roots)
         else:
-            result, report = app_server(db, token, w, prompt, write, seconds)
+            result, report = app_server(db, token, w, prompt, access, seconds, roots)
             if result in ("Idle", "Blocked"):
                 result, pr = briefs.outcome(report)
     finally:
@@ -42,13 +43,13 @@ def run(db, w, prompt, write, seconds):
     return board.worker(db, w["name"])
 
 
-def app_server(db, token, w, prompt, write, seconds):
+def app_server(db, token, w, prompt, access, seconds, roots):
     with subprocess.Popen([binary("codex"), "app-server", "--listen", "stdio://"],
                           cwd=w["workspace"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace",
                           creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0) as proc:
         try:
-            return exchange(db, token, proc, prompt, write, seconds)
+            return exchange(db, token, proc, prompt, access, seconds, roots)
         finally:
             if proc.poll() is None:
                 proc.terminate()
@@ -68,13 +69,15 @@ def finish(db, w, token, result, report, pr=None):
     return board.worker(db, w["name"])
 
 
-def command(w, prompt, write, session):
+def command(w, prompt, access, session, roots=()):
     """Build one headless turn. Returns argv and the text to send on stdin."""
     harness, resume = w["harness"], bool(w["address"])
     if harness == "claude":
-        argv = [binary("claude"), "-p", "--output-format", "json",
-                "--permission-mode", "auto" if write else "plan",
+        mode = {"read": "plan", "write": "auto", "full": "bypassPermissions"}[access]
+        argv = [binary("claude"), "-p", "--output-format", "json", "--permission-mode", mode,
                 "--resume" if resume else "--session-id", session]
+        for root in roots:
+            argv += ["--add-dir", str(root)]
         argv += ["--model", w["model"]] if w["model"] else []
         argv += ["--effort", w["effort"]] if w["effort"] else []
         return argv, prompt
@@ -82,15 +85,18 @@ def command(w, prompt, write, session):
         raise ValueError("Prompt too long for a Windows command line. Shorten the brief or instructions.")
     argv = [binary("copilot"), "-p", prompt, "-s", "--no-ask-user", "--output-format", "text",
             "--resume" if resume else "--session-id", session]
-    argv += ["--allow-all-tools"] if write else ["--deny-tool", "write"]
+    argv += ["--deny-tool", "write"] if access == "read" else ["--allow-all-tools"]
+    argv += ["--allow-all-paths"] if access == "full" else []
+    for root in roots:
+        argv += ["--add-dir", str(root)]
     argv += ["--model", w["model"]] if w["model"] else []
     argv += ["--reasoning-effort", w["effort"]] if w["effort"] else []
     return argv, None
 
 
-def headless(db, token, w, prompt, write, seconds):
+def headless(db, token, w, prompt, access, seconds, roots):
     session = w["address"] or str(uuid.uuid4())
-    argv, stdin = command(w, prompt, write, session)
+    argv, stdin = command(w, prompt, access, session, roots)
     with db:
         board.update(db, board.worker(db, w["name"]), "Active", w["checkpoint"], address=session, run=token)
     deadline = time.monotonic() + seconds
@@ -141,7 +147,22 @@ def headless(db, token, w, prompt, write, seconds):
     return result, report, pr
 
 
-def exchange(db, token, proc, prompt, write, seconds):
+def turn_params(w, thread, prompt, access, roots):
+    if access == "read":
+        policy = {"type": "readOnly"}
+    elif access == "write":
+        policy = {"type": "workspaceWrite", "networkAccess": True, "writableRoots": [str(r) for r in roots]}
+    else:
+        policy = {"type": "dangerFullAccess"}
+    params = {"threadId": thread, "input": [{"type": "text", "text": prompt}], "sandboxPolicy": policy}
+    if w["model"]:
+        params["model"] = w["model"]
+    if w["effort"]:
+        params["effort"] = w["effort"]
+    return params
+
+
+def exchange(db, token, proc, prompt, access, seconds, roots=()):
     inbox = Queue()
     threading.Thread(target=receive, args=(proc.stdout, inbox), daemon=True).start()
     deadline = time.monotonic() + seconds
@@ -197,7 +218,7 @@ def exchange(db, token, proc, prompt, write, seconds):
         elif key == 1:
             send("initialized", {})
             settings = {"cwd": w["workspace"], "approvalPolicy": "on-request",
-                        "sandbox": "workspace-write" if write else "read-only"}
+                        "sandbox": {"read": "read-only", "write": "workspace-write"}.get(access, "danger-full-access")}
             if thread:
                 settings["threadId"] = thread
             send("thread/resume" if thread else "thread/start", settings, 2)
@@ -208,7 +229,7 @@ def exchange(db, token, proc, prompt, write, seconds):
             thread = actual
             with db:
                 board.update(db, w, "Active", w["checkpoint"], address=thread, run=token)
-            send("turn/start", {"threadId": thread, "input": [{"type": "text", "text": prompt}]}, 3)
+            send("turn/start", turn_params(w, thread, prompt, access, roots), 3)
         elif key == 3:
             turn = event["result"]["turn"]["id"]
         elif thread and params.get("threadId") == thread:

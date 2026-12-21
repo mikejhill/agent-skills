@@ -33,7 +33,7 @@ To steer a worker yourself, open it with the command the probe lists under `atta
 
 ## Results and Side Effects
 
-Each project keeps a SQLite board, `INSTRUCTIONS.md`, a `MEMORY.md` index with subject files in `memory/`, and deliverables in `files/`. They live in the user state directory under `agent-skills/project-coordinator/<slug>/`: `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS, and `${XDG_STATE_HOME:-~/.local/state}` on Linux. The helper reports the exact directory and moves a project from the older cache location on first use.
+Each project keeps a SQLite board, `INSTRUCTIONS.md`, a `MEMORY.md` index with subject files in `memory/`, and deliverables in `files/`. They live in the user state directory under `agent-skills/project-coordinator/<slug>/`: `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS, and `${XDG_STATE_HOME:-~/.local/state}` on Linux. The helper reports the exact directory and adopts a project's board from the older cache location on first use; when several repositories had boards under one slug, it asks which to adopt.
 
 Worker worktrees go under `${XDG_DATA_HOME:-~/.local/share}/agent-worktrees/<slug>/<repository>/<worker>` unless `config --worktree-root` names another absolute path. The coordinator removes each one after its pull request merges.
 

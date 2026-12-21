@@ -12,14 +12,18 @@ Use the same slug and owner on every command. Reserve the worker with backend `m
 | Stop | `stop <worker>` during a live turn. Await the original command and verify release. For an idle worker the process already exited. |
 | Retire | Once the command has exited, record Retired with the final evidence. Preserve the session. |
 
-| Worker CLI | Turn | Permissions |
-| --- | --- | --- |
-| Codex | Local app server over stdio; steerable | Read-only sandbox, or workspace-write with `--write` |
-| Claude Code | One headless print-mode run per turn, created with a fixed session ID and resumed by it | Plan mode, or auto mode with `--write` |
-| Copilot | One headless prompt-mode run per turn, created with a fixed session ID and resumed by it | File writes denied, or all tools allowed with `--write`; unapproved tools are denied, never prompted |
+| Worker CLI | Turn | Read-only (default) | `--write` |
+| --- | --- | --- | --- |
+| Codex | Local app server over stdio; steerable | Read-only sandbox | Workspace-write sandbox with network, plus the project directory and the worktree's Git directory as writable roots |
+| Claude Code | One headless print-mode run per turn, created with a fixed session ID and resumed by it | Plan mode | Auto mode |
+| Copilot | One headless prompt-mode run per turn, created with a fixed session ID and resumed by it | File writes denied | All tools allowed; unapproved paths and URLs are still denied, never prompted |
+
+Every turn can read the project directory, so workers can read memory and save deliverables. Model and effort set at `reserve` or with `config` apply to every turn.
+
+`--full-access` turns the sandbox off for one turn (Codex full access, Claude bypass mode, Copilot all paths). Use it only when the user approves it for that worker, for example when a sandbox still blocks a commit or push. Otherwise route delivery to a worker whose CLI can complete it.
 
 - Default to read-only. Add `--write` to each authorized editing turn only when the parent permits workspace writes. Use a separate worktree per concurrent editor. Keep the same working directory on reuse.
-- Workers report through their final message, which starts with `DONE`, `BLOCKED`, or `REVIEW <url>`. The helper records Idle, Blocked, or Review with the pull request. Resume a blocked worker with the answer as its next turn. Inspect reports at natural checkpoints and await outstanding command handles before declaring completion. No idle parent wake-up is assumed.
+- Workers report through their final message, which starts with `DONE`, `BLOCKED`, or `REVIEW <url>`. The helper records Idle, Blocked, or Review, and records any pull request URL the report names. Resume a blocked worker with the answer as its next turn. Inspect reports at natural checkpoints and await outstanding command handles before declaring completion. No idle parent wake-up is assumed.
 - Queued means stored. Accepted means the worker process acknowledged the request. Check the resulting work. A rejected or unconfirmed redirect needs reconciliation. No message carries into another turn automatically.
 - A turn times out after 1,800 seconds. Use `--timeout <seconds>` for a different bound. An approval request, disconnect, timeout, nonzero exit, or missing final report fails closed. Inspect partial changes and the session before retrying. Never bypass a permission decision.
 - The user can open a managed worker between turns with the probe's `attach` command. Ask the worker for a fresh checkpoint afterwards.

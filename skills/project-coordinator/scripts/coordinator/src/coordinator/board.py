@@ -1,6 +1,5 @@
 """Local project board for Windows, Linux, and macOS. Only the coordinator assigns work."""
 from datetime import datetime, timezone
-import hashlib
 import os
 from pathlib import Path
 import re
@@ -9,7 +8,7 @@ import sys
 
 HARNESSES = ("claude", "codex", "copilot")
 STATUSES = ("Active", "Blocked", "Review", "Landing", "Idle", "Stopped", "Retired", "Lost")
-LIVE = ("Reserved", "Active", "Blocked", "Review", "Landing")
+RUNNING = ("Reserved", "Active")
 SETTINGS = {"max_workers": r"[1-9][0-9]?", "worker_model": r"[\w.:/-]{1,80}",
             "worker_effort": r"[a-z]{1,12}", "worktree_root": r".{1,400}"}
 GROUPS = (("waiting_on_you", ("Blocked", "Lost")), ("ready_for_review", ("Review",)),
@@ -48,16 +47,32 @@ def worktree_home():
     return env_root("XDG_DATA_HOME", Path.home() / ".local" / "share") / "agent-worktrees"
 
 
-def project(name, root=None, migrate=False):
+def legacy(name):
+    """Boards the cache layout kept per slug and root, before projects were keyed by slug alone."""
+    base = legacy_home()
+    if not base.is_dir():
+        return []
+    pattern = re.compile(re.escape(name) + r"-[0-9a-f]{20}")
+    return sorted(str(p) for p in base.iterdir()
+                  if pattern.fullmatch(p.name) and p.is_dir() and not p.is_symlink())
+
+
+def project(name, migrate=False, source=None):
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", name):
         raise ValueError("Use a lowercase project slug of at most 48 characters.")
     directory = home() / name
-    if migrate and root and not directory.exists():
-        digest = hashlib.sha256(os.path.normcase(str(root.resolve(strict=True))).encode()).hexdigest()[:20]
-        old = legacy_home() / f"{name}-{digest}"
-        if old.is_dir() and not old.is_symlink():
-            directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            old.rename(directory)
+    if not migrate or directory.exists():
+        return directory
+    found = legacy(name)
+    if source:
+        if str(Path(source)) not in found:
+            raise ValueError("That legacy board is not one of this slug's. Check status for candidates.")
+        found = [str(Path(source))]
+    if len(found) > 1:
+        raise ValueError("Several legacy boards share this slug. Pass --legacy with one of: " + "; ".join(found))
+    if found:
+        directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        Path(found[0]).rename(directory)
     return directory
 
 
@@ -96,7 +111,7 @@ def connect(directory, create=False):
             CREATE UNIQUE INDEX IF NOT EXISTS address_idx ON workers(backend,address) WHERE address IS NOT NULL;
         """)
         columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
-        for column in ("harness", "model", "effort", "pr"):
+        for column in ("harness", "model", "effort", "pr", "feedback"):
             if column not in columns:
                 db.execute(f"ALTER TABLE workers ADD COLUMN {column} TEXT")
         db.commit()
@@ -155,11 +170,7 @@ def reserve(db, args, harness):
         raise ValueError("Use a unique lowercase worker slug.")
     if not args.workspace.is_dir():
         raise ValueError("Worker directory does not exist.")
-    limit = settings(db).get("max_workers")
-    live = db.execute(f"SELECT count(*) FROM workers WHERE status IN ({','.join('?' * len(LIVE))})",
-                      LIVE).fetchone()[0]
-    if limit and live >= int(limit):
-        raise ValueError(f"The user capped concurrent workers at {limit}. Finish, idle, or stop one first.")
+    capacity(db)
     preset = settings(db)
     db.execute("""INSERT INTO workers(name,role,backend,harness,model,effort,workspace,status,checkpoint,revision)
                VALUES(?,?,?,?,?,?,?,?,?,1)""",
@@ -167,17 +178,27 @@ def reserve(db, args, harness):
                 args.effort or preset.get("worker_effort"), str(args.workspace.resolve()), "Reserved", args.note))
 
 
-def update(db, w, status, note, address=None, run=None, pr=None):
+def capacity(db, joining=None):
+    limit = settings(db).get("max_workers")
+    live = db.execute(f"SELECT count(*) FROM workers WHERE status IN ({','.join('?' * len(RUNNING))}) AND name IS NOT ?",
+                      (*RUNNING, joining)).fetchone()[0]
+    if limit and live >= int(limit):
+        raise ValueError(f"The user capped concurrent workers at {limit}. Finish, idle, or stop one first.")
+
+
+def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
     if w["status"] == "Retired":
         raise ValueError("Retired workers cannot receive work.")
+    if status in RUNNING and w["status"] not in RUNNING:
+        capacity(db, w["name"])
     if not (address or w["address"]) and status not in ("Reserved", "Lost", "Retired"):
         raise ValueError("Supply a verified session address.")
     if status in ("Review", "Landing") and not (pr or w["pr"]):
         raise ValueError("Record the pull request URL with --pr.")
     result = db.execute("""UPDATE workers SET status=?, checkpoint=?, address=coalesce(?,address), run=?,
-                         pr=coalesce(?,pr), updated=CURRENT_TIMESTAMP, revision=revision+1
-                         WHERE name=? AND revision=?""",
-                        (status, note, address, run, pr, w["name"], w["revision"]))
+                         pr=coalesce(?,pr), feedback=coalesce(?,feedback), updated=CURRENT_TIMESTAMP,
+                         revision=revision+1 WHERE name=? AND revision=?""",
+                        (status, note, address, run, pr, feedback, w["name"], w["revision"]))
     if not result.rowcount:
         raise ValueError("Worker changed. Read status again.")
 
@@ -217,6 +238,9 @@ def snapshot(db, directory, name=None, summary=False):
     owner = db.execute("SELECT * FROM owner").fetchone()
     result = {"directory": str(directory), "owner": dict(owner) if owner else None,
               "settings": settings(db), "roots": [r["path"] for r in db.execute("SELECT path FROM roots")]}
+    stranded = legacy(directory.name)
+    if stranded:
+        result["legacy_boards"] = stranded
     if summary:
         return {**result, "digest": digest(db)}
     if name:

@@ -21,11 +21,31 @@ def default_base(repo):
         return "HEAD"
 
 
-def create(root, repo, worker, project, branch=None, base=None):
+def common_dir(workspace):
+    """The Git directory a worktree commits into, which sandboxes must also allow writing."""
+    try:
+        return Path(git(workspace, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+    except (ValueError, OSError):
+        return None
+
+
+def inside(path, parent):
+    try:
+        path.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def create(root, repo, worker, project, branch=None, base=None, roots=()):
     top = Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
     if not re.fullmatch("[a-z][a-z0-9-]{0,47}", worker):
         raise ValueError("Use the worker slug.")
-    path = root / project / top.name / worker
+    path = (root / project / top.name / worker).resolve()
+    repos = [Path(r).resolve() for r in roots if (Path(r) / ".git").exists()]
+    for parent in (top, *repos):
+        if inside(path, parent):
+            raise ValueError(f"Worktrees must live outside every repository, not under {parent}.")
     if path.exists():
         raise ValueError("Worktree path already exists. Reuse it or pick another worker slug.")
     branch = branch or f"{project}/{worker}"

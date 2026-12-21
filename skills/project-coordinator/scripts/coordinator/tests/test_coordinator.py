@@ -193,7 +193,7 @@ def test_project_spans_roots_and_migrates_legacy_cache(call, tmp_path, monkeypat
     assert sorted(state["roots"]) == sorted([str(call.root.resolve()), str(other.resolve())])
     legacy = tmp_path / "cache"
     monkeypatch.setattr(board, "legacy_home", lambda: legacy)
-    digest = board.hashlib.sha256(board.os.path.normcase(str(other.resolve())).encode()).hexdigest()[:20]
+    digest = "d" * 20
     old = legacy / f"moved-{digest}"
     old.mkdir(parents=True, mode=0o700)
     (old / "MEMORY.md").write_text("Old decisions", encoding="utf-8")
@@ -345,3 +345,76 @@ def test_doctor_copilot(monkeypatch):
                         else "--session-id --resume --no-ask-user")
     result = adapters.doctor("copilot")
     assert result["managed"] and "send_session_message" in result["required"]
+
+
+def test_legacy_boards_found_by_slug(call, tmp_path, monkeypatch):
+    legacy = tmp_path / "cache"
+    monkeypatch.setattr(board, "legacy_home", lambda: legacy)
+    for digest in ("a" * 20, "b" * 20):
+        (legacy / f"shared-{digest}").mkdir(parents=True, mode=0o700)
+    with pytest.raises(ValueError, match="--legacy"):
+        call("init", "codex", project="shared")
+    chosen = str(legacy / f"shared-{'b' * 20}")
+    state = call("init", "codex", "--legacy", chosen, project="shared")
+    assert state["legacy_boards"] == [str(legacy / f"shared-{'a' * 20}")]
+    (legacy / f"solo-{'c' * 20}").mkdir(mode=0o700)
+    assert Path(call("init", "codex", project="solo")["directory"]).name == "solo"
+
+
+def test_cap_applies_on_reactivation(call):
+    call("config", "--max-workers", "1")
+    call("reserve", "one", "codex", "A", "n")
+    call("record", "one", "1", "Idle", "Waiting", "--address", "x-1")
+    call("reserve", "two", "codex", "B", "n")
+    call("record", "two", "1", "Review", "PR open", "--address", "x-2", "--pr", "https://github.com/o/r/pull/2")
+    call("record", "one", "2", "Active", "Back to work")
+    with pytest.raises(ValueError, match="capped"):
+        call("record", "two", "2", "Active", "Fix CI")
+
+
+def test_outcome_keeps_pr_on_any_report():
+    url = "https://github.com/o/r/pull/12"
+    assert briefs.outcome(f"BLOCKED: checks fail on {url}") == ("Blocked", url)
+    assert briefs.outcome(f"DONE. Opened {url}; checks pending.") == ("Idle", url)
+
+
+def test_codex_turn_applies_model_effort_and_roots():
+    w = {"model": "small", "effort": "low"}
+    params = server.turn_params(w, "t", "go", "write", ["/state", "/repo/.git"])
+    assert params["model"] == "small" and params["effort"] == "low"
+    assert params["sandboxPolicy"] == {"type": "workspaceWrite", "networkAccess": True,
+                                       "writableRoots": ["/state", "/repo/.git"]}
+    assert server.turn_params({"model": None, "effort": None}, "t", "go", "read", [])["sandboxPolicy"] == {
+        "type": "readOnly"}
+
+
+def test_headless_grants_project_directory(monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    for harness in ("claude", "copilot"):
+        w = {"harness": harness, "address": None, "model": None, "effort": None}
+        argv, _ = server.command(w, "go", "read", "s-1", ["/state"])
+        assert argv[argv.index("--add-dir") + 1] == "/state"
+
+
+def test_pull_states_and_feedback():
+    base = {"state": "OPEN", "statusCheckRollup": [{"conclusion": "SUCCESS"}]}
+    assert pulls.assess({**base, "autoMergeRequest": {}, "reviewDecision": "REVIEW_REQUIRED"})[0] == "awaiting_review"
+    assert pulls.assess({**base, "mergeStateStatus": "DIRTY"})[0] == "conflict"
+    data = {**base, "reviews": [{"submittedAt": "2026-12-02T00:00:00Z", "state": "COMMENTED", "body": "Rename it",
+                                 "author": {"login": "r"}}], "comments": []}
+    inline = [{"created_at": "2026-12-03T00:00:00Z", "user": {"login": "r"}, "path": "a.py", "body": "Typo"}]
+    fresh = pulls.feedback(data, inline, "2026-12-01T00:00:00Z")
+    assert [f["text"] for f in fresh] == ["Rename it", "a.py: Typo"]
+    assert pulls.assess(data, fresh)[0] == "feedback"
+    assert not pulls.feedback(data, inline, "2026-12-03T00:00:00Z")
+
+
+def test_worktree_rejects_paths_inside_repository(call, tmp_path):
+    repo = tmp_path / "repo2"
+    repo.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                "commit", "-q", "--allow-empty", "-m", "init"]):
+        server.subprocess.run(["git", "-C", str(repo), *args], check=True)
+    call("config", "--worktree-root", str(repo / "trees"))
+    with pytest.raises(ValueError, match="outside"):
+        call("worktree", "fix", str(repo))

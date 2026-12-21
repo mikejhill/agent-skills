@@ -23,6 +23,7 @@ def parser():
         cmd.add_argument("harness", choices=board.HARNESSES)
         if name == "init":
             cmd.add_argument("--replace", help="Previous owner ID after checking it is inactive")
+            cmd.add_argument("--legacy", help="Legacy board directory to adopt when several share the slug")
     cmd = sub.add_parser("status")
     cmd.add_argument("worker", nargs="?")
     cmd.add_argument("--digest", action="store_true", help="Group workers by what needs the user")
@@ -56,12 +57,16 @@ def parser():
     cmd.add_argument("note")
     cmd.add_argument("--address")
     cmd.add_argument("--pr", help="Pull request URL the worker owns")
+    cmd.add_argument("--feedback", help="Timestamp of the newest pull request feedback already routed")
     cmd.add_argument("--abandoned-run", help="Exact run ID after verifying its process has exited")
     sub.add_parser("prs", help="Check every worker pull request and suggest the next step")
     cmd = sub.add_parser("run", help="Run one managed local turn, resuming the recorded session if present")
     cmd.add_argument("worker")
     cmd.add_argument("prompt")
-    cmd.add_argument("--write", action="store_true", help="Allow workspace writes for this turn")
+    access = cmd.add_mutually_exclusive_group()
+    access.add_argument("--write", action="store_true", help="Allow workspace, Git, and network access")
+    access.add_argument("--full-access", action="store_true",
+                        help="Disable the sandbox for this turn; only with the user's approval")
     cmd.add_argument("--timeout", type=int, default=1800)
     for name in ("steer", "stop"):
         cmd = sub.add_parser(name)
@@ -74,7 +79,7 @@ def parser():
 def execute(a):
     if a.action == "doctor":
         return adapters.doctor(a.harness)
-    directory = board.project(a.project, a.root, migrate=a.action == "init")
+    directory = board.project(a.project, migrate=a.action == "init", source=getattr(a, "legacy", None))
     if a.action != "status" and not a.owner:
         raise ValueError("Pass --owner with your coordinator session ID before the command.")
     with closing(board.connect(directory, a.action == "init")) as db:
@@ -90,7 +95,8 @@ def execute(a):
             return {"pulls": pulls.inspect(db)}
         if a.action == "worktree":
             root = Path(board.settings(db).get("worktree_root") or board.worktree_home())
-            return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base)
+            known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+            return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base, known)
         if a.action == "brief":
             return briefs.compose(directory, board.worker(db, a.worker), a.project, a.assignment, a.reply)
         with db:
@@ -120,13 +126,17 @@ def execute(a):
                     raise ValueError("Managed worker still owns this turn.")
                 if a.address and w["address"] and a.address != w["address"]:
                     raise ValueError("New identity requires a new worker record.")
-                board.update(db, w, a.status, a.note, a.address, pr=a.pr)
+                board.update(db, w, a.status, a.note, a.address, pr=a.pr, feedback=a.feedback)
                 return board.worker(db, a.worker)
             if a.action in ("steer", "stop"):
                 return board.control(db, w, a.action, getattr(a, "message", ""))
             if not 1 <= a.timeout <= 86400:
                 raise ValueError("Specify a timeout from 1 to 86400 seconds.")
-            return server.run(db, w, a.prompt, a.write, a.timeout)
+            access = "full" if a.full_access else "write" if a.write else "read"
+            roots = [directory]
+            git_dir = worktrees.common_dir(w["workspace"]) if access != "read" else None
+            roots += [git_dir] if git_dir else []
+            return server.run(db, w, a.prompt, access, a.timeout, roots)
 
 
 def main():
