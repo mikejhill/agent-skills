@@ -257,9 +257,7 @@ READ_RX = re.compile(
 SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]")
 CD_RX = re.compile(r"(?<![\w-])(cd|Set-Location|pushd|sl)(?![\w-])", re.I)
 BARE_SKILL_MD = re.compile(r"(?<![\\/\w])SKILL\.md", re.I)
-# A SKILL.md path with no root: `SKILL.md`, `./SKILL.md`, `demo/SKILL.md`, not `/x/SKILL.md`.
-RELATIVE_SKILL_MD = re.compile(r"(?:^|[\s'\"=])(?![\\/~$%]|[A-Za-z]:)[^\s'\"]*SKILL\.md", re.I)
-ABSOLUTE_CD = re.compile(r"(?<![\w-])(?:cd|Set-Location|pushd|sl)\s+(?:-\S+\s+)?['\"]?(?:[\\/~$%]|[A-Za-z]:)", re.I)
+ANY_SKILL_MD = re.compile(r"SKILL\.md", re.I)
 # The start of any SKILL.md in a read's output, with or without line numbers.
 SKILL_HEADER = re.compile(r"^\s*(?:\d+[:\s]\s*)?name:[^\n]*\n\s*(?:\d+[:\s]\s*)?description:", re.M)
 
@@ -269,51 +267,36 @@ def _skill_rx(skill: str):
     return re.compile(r"[\\/]" + re.escape(skill) + r"[\\/]+SKILL\.md", re.I) if skill else None
 
 
-def _user_depth(path: str, depth: int = 0) -> int:
-    """Folder depth under the user's skills root after following `path`; -1 once it left."""
-    for part in re.split(r"[\\/]+", path.strip("'\" ")):
-        if depth >= 0 and part not in ("", "."):
-            depth += -1 if part == ".." else 1
-    return depth
-
-
-def skill_reads(command: str, path_rx, folder_rx, user_rx) -> list:
-    """The reads in a command, in order: "repo" for the run's own copy of the skill's SKILL.md,
-    "user" for a file in the user's skill folders.
-
-    A relative path counts for the folder an earlier segment changed into, so
-    `cd ~/.agents/skills/x && cat SKILL.md` is a user read, not a use of the skill.
-    """
-    reads = []
-    user_depth = -1  # 0 or more while the shell is inside a user skills folder
-    in_repo = False  # after a cd into the run's copy of the skill
+def reads_file(command: str, path_rx, folder_rx=None) -> bool:
+    """Whether one shell segment reads a file matching path_rx, or reads a bare SKILL.md
+    after an earlier segment changed into a folder matching folder_rx."""
+    in_folder = False
     for seg in SEGMENT_SPLIT.split(command):
-        cd = CD_RX.search(seg)
-        if cd:
-            user_path = user_rx.search(seg)
-            if user_path:
-                user_depth, in_repo = _user_depth(user_path.group("rest")), False
-            elif user_depth >= 0 and not ABSOLUTE_CD.search(seg):
-                user_depth = _user_depth(seg[cd.end():], user_depth)
-            else:
-                user_depth = -1
-                in_repo = bool(folder_rx is not None and folder_rx.search(seg)) or (
-                    in_repo and not ABSOLUTE_CD.search(seg) and ".." not in seg)
+        if folder_rx is not None and CD_RX.search(seg) and folder_rx.search(seg):
+            in_folder = True
             continue
         if not READ_RX.search(seg):
             continue
-        found = [(m.start(), "user") for m in user_rx.finditer(seg)]
-        # Look for other paths in what is left once user-folder paths are blanked out.
-        rest = user_rx.sub(lambda m: " " * len(m.group()), seg)
-        relative = RELATIVE_SKILL_MD.search(rest)
-        if user_depth >= 0 and relative:
-            found.append((relative.start(), "user"))
-        else:
-            repo = (path_rx is not None and path_rx.search(rest)) or (in_repo and BARE_SKILL_MD.search(rest))
-            if repo:
-                found.append((repo.start(), "repo"))
-        reads += [kind for _, kind in sorted(found)]
-    return reads
+        if path_rx.search(seg) or (in_folder and BARE_SKILL_MD.search(seg)):
+            return True
+    return False
+
+
+def reads_user_skills(command: str, user_rx) -> bool:
+    """Whether a command may read from the user's own skill folders: a segment reads a path
+    there, or any SKILL.md is read after a segment changed into one.
+
+    This does not follow the shell (later cd, popd, ||, skipped segments). A command that goes
+    into the user's folders and then reads a SKILL.md somewhere else counts too: a false
+    isolation error is visible and rerun, while a missed leak would score the wrong skill.
+    """
+    entered = False
+    for seg in SEGMENT_SPLIT.split(command):
+        reads = READ_RX.search(seg)
+        if reads and (user_rx.search(seg) or (entered and ANY_SKILL_MD.search(seg))):
+            return True
+        entered = entered or bool(CD_RX.search(seg) and user_rx.search(seg))
+    return False
 
 
 # Body lines shorter than this (fences, "- Yes.") could appear in output for other reasons.
@@ -366,7 +349,7 @@ def _user_skill_rx():
     home_forms = r"(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE|%USERPROFILE%)"
     alts.append(home_forms + r"[\\/]+\.agents[\\/]+skills")
     alts.append(home_forms + r"[\\/]+\.codex[\\/]+skills")
-    return re.compile("(?:" + "|".join(alts) + r")(?![\w-])(?P<rest>[^\s'\";|&]*)", re.I)
+    return re.compile("(" + "|".join(alts) + ")", re.I)
 
 
 def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None) -> Run:
@@ -429,29 +412,22 @@ def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None
             elif itype == "command_execution":
                 command = item.get("command") or ""
                 calls.append({"tool": "Bash", "input": {"command": command, "exit_code": item.get("exit_code")}})
-                reads = skill_reads(str(command), rx, folder_rx, user_rx)
-                repo, user = reads.count("repo"), reads.count("user")
+                failed = item.get("exit_code") != 0
                 shown = shown_lines(item, body) if body else None
-                if item.get("exit_code") != 0:
-                    # The exit code is the chain's, not the read's, so go by the output. The run's
-                    # own copy always exists and the user's may not, so output that a leading read
-                    # of the run's copy explains is credited to it. When a user read comes first,
-                    # a later one may have been skipped: assume the output is the user's.
-                    headers = len(SKILL_HEADER.findall(str(item.get("aggregated_output") or "")))
-                    if reads[:1] == ["repo"]:
-                        user = user if headers > repo else 0
-                    elif not headers and not shown:
-                        user = 0
-                    if not shown:
-                        repo = 0
-                if user:
-                    user_reads += 1
-                elif repo and not fired:
-                    # A read with no output counts in full, as before.
-                    seen |= shown or set()
-                    if shown is None or len(seen) >= MIN_COVERAGE * len(body):
-                        fired = bool(body)
+                if reads_user_skills(str(command), user_rx):
+                    # The exit code is the chain's, not the read's: after a failure, go by whether
+                    # the output shows a skill. It cannot say whose, so it counts as the user's.
+                    if not failed or shown or SKILL_HEADER.search(str(item.get("aggregated_output") or "")):
+                        user_reads += 1
+                elif rx and reads_file(str(command), rx, folder_rx) and (shown or not failed):
+                    if not body:
                         calls.append({"tool": "Skill", "input": {"skill": skill}})
+                    elif not fired:
+                        # A read with no output counts in full, as before.
+                        seen |= shown or set()
+                        if shown is None or len(seen) >= MIN_COVERAGE * len(body):
+                            fired = True
+                            calls.append({"tool": "Skill", "input": {"skill": skill}})
             elif itype == "file_change":
                 if item.get("status") == "failed":
                     continue

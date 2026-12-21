@@ -286,29 +286,24 @@ def test_user_folder_reads_never_fire(tmp_path):
             assert not _fired(run) and run.user_skill_reads == 1, (command, code)
 
 
-def test_leaving_the_user_folder_ends_user_reads(tmp_path):
-    run = parse_jsonl([_chain(f"cd ~/.agents/skills && ls; cd {tmp_path.as_posix()} && {REPO_READ}", SKILL_MD, 0)],
-                      tmp_path, "demo-skill", _body(tmp_path))
-    assert _fired(run) and run.user_skill_reads == 0
-
-
-def test_absolute_run_path_read_from_the_user_folder(tmp_path):
-    command = f"cd ~/.agents/skills && cat {tmp_path.as_posix()}/.agents/skills/demo-skill/SKILL.md"
-    run = parse_jsonl([_chain(command, SKILL_MD, 0)], tmp_path, "demo-skill", _body(tmp_path))
-    assert _fired(run) and run.user_skill_reads == 0
-    out = "cd ~/.agents/skills; cd ../..; cat ./.agents/skills/demo-skill/SKILL.md"
-    assert _fired(parse_jsonl([_chain(out, SKILL_MD, 0)], tmp_path, "demo-skill", _body(tmp_path)))
-
-
-def test_mixed_repo_and_user_paths(tmp_path):
+def test_mixed_reads_count_as_the_users(tmp_path):
+    """Output cannot say whose copy it shows, so a mixed command is never a use of the skill."""
     body = _body(tmp_path)
-    missing = "cat: ~/.agents/skills/other/SKILL.md: No such file or directory\n"
-    for command in (f"{REPO_READ}; cat ~/.agents/skills/other/SKILL.md",
-                    "cat .agents/skills/demo-skill/SKILL.md ~/.agents/skills/other/SKILL.md",
-                    f"{REPO_READ}; ls ~/.agents/skills/none"):
-        run = parse_jsonl([_chain(command, SKILL_MD + missing)], tmp_path, "demo-skill", body)
-        assert _fired(run) and run.user_skill_reads == 0, command
-    # Both files were shown: a leak, even though a later command failed.
-    both = parse_jsonl([_chain(f"{REPO_READ}; cat ~/.agents/skills/other/SKILL.md; false", SKILL_MD + OTHER_MD)],
-                       tmp_path, "demo-skill", body)
-    assert both.user_skill_reads == 1
+    user_read = "cat ~/.agents/skills/demo-skill/SKILL.md"
+    for command in (f"{REPO_READ}; {user_read}; false", f"{user_read} && false && {REPO_READ}",
+                    f"head -n 1 .agents/skills/demo-skill/SKILL.md; {user_read}; false",
+                    "rg -n -e 'cd' -e 'name:' ~/.agents/skills/demo-skill/SKILL.md"):
+        run = parse_jsonl([_chain(command, SKILL_MD)], tmp_path, "demo-skill", body)
+        assert not _fired(run) and run.user_skill_reads == 1, command
+    other = parse_jsonl([_chain("cat ~/.agents/skills/other/SKILL.md; false", OTHER_MD)], tmp_path, "demo-skill", body)
+    assert other.user_skill_reads == 1
+
+
+def test_listing_the_user_folder_is_not_a_read(tmp_path):
+    body = _body(tmp_path)
+    for command in (f"{REPO_READ}; ls ~/.agents/skills/none", f"ls ~/.agents/skills | head; {REPO_READ}"):
+        for code in (0, 1):
+            run = parse_jsonl([_chain(command, SKILL_MD, code)], tmp_path, "demo-skill", body)
+            assert _fired(run) and run.user_skill_reads == 0, (command, code)
+    assert parse_jsonl([_chain("cd ~/.agents/skills && ls | head", "demo-skill\n", 0)],
+                       tmp_path, "demo-skill", body).user_skill_reads == 0
