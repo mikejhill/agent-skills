@@ -1,10 +1,10 @@
 ---
 name: architecture-decisions
 description: >-
-  Create, review, and refine Architecture Decision Records (ADRs) through
-  independent research, drafting, and critique, with real alternatives,
-  falsifiable drivers, and concrete trade-offs. Use when the user wants an ADR
-  written, reviewed, superseded, or reconstructed for a past decision.
+  Architecture Decision Records (ADRs): write, review, supersede, or
+  reconstruct the record of why a technical choice was made, with real
+  alternatives and trade-offs. Use for any ADR or decision record, or when the
+  user wants the reasons for a technology or design choice written down.
 argument-hint: "[decision topic or problem statement]"
 ---
 
@@ -21,24 +21,25 @@ Record why a decision was made: the forces, the real alternatives, and the trade
 - Every rejected option has a reason tied to a driver. The outcome traces back to the drivers.
 - Consequences name at least one good and one bad effect, each with a mechanism or metric. No "improves maintainability".
 - Post-hoc ADRs reconstruct the real reasoning from history. If no formal evaluation happened, say so. Never invent rationale or list people who were not involved.
-- Metadata uses the frontmatter in [adr-template.md](references/adr-template.md), adjusted to any documentation metadata standard the user has: decision statuses, evidence-based review, and no timestamp fields. Keep historical dates as sourced text in Context, and preserve existing records.
-- Accepted content is immutable. Only lifecycle metadata (`status`, `superseded_by`) changes; a changed decision gets a new superseding ADR.
-- Use the template in [adr-template.md](references/adr-template.md): the full one by default, the minimal one for low-impact decisions.
+- Every number and system claim has a source: the code, a document, a measurement, or the user. Label estimates. Leave a gap marked as unknown instead of filling it.
+- Accepted content is immutable. Only lifecycle metadata changes, and a changed decision gets a new ADR that supersedes the old one.
+- Follow the format of the project's existing ADRs. Otherwise use [adr-template.md](references/adr-template.md): the full template by default, the minimal one for a low-impact decision. Adjust its metadata to any documentation standard the user has.
 
-## Workflow
+## Write an ADR
 
-To review an existing ADR, run step 3 for facts when the system's code is at hand (otherwise omit the critique prompt's facts section and say the system claims are unverified), then step 6 with that ADR as the draft. Return the findings and stop. Revise only when the user asks; an accepted ADR changes only through a superseding ADR.
+1. **Read the existing ADRs** (`docs/decisions/`, `docs/adr/`, or `NNNN-*.md` files) for format, the next free number, and conflicts. If there are none, use `docs/decisions/`.
+2. **Research** the code, configuration, history, and any RFC or design doc the user names. For a decision across components, or one that is expensive to reverse, give this to an independent subagent with the research prompt in [prompts.md](references/prompts.md). It gets the topic, never your preferred option. For a small decision, research it yourself.
+3. **Frame it**: one sentence, two to four options, and the forces that separate them. Ask the user only for what would change the record and cannot be found: an unstated choice between viable options, or a request that hides several decisions. When the user already gave the choice and the reasons, go on without asking.
+4. **Draft** Context first and the outcome last, with status `proposed`. Write each option's pros and cons on its own terms.
+5. **Critique** the draft against the content rules. Where step 2 used a subagent, use a second one with the critique prompt, which gets the research facts and not your preference. Fix each point or tell the user why it does not apply. Critique again after a substantial change, three cycles at most.
+6. **Write the file** `NNNN-title-with-dashes.md`, and add it to the folder's index if there is one. A proposed ADR is a draft for review, so writing it needs no separate approval.
+7. **Report** the path, the recommended or recorded choice, assumptions made, critique points you did not accept, and what only the user can supply, such as the decision-makers.
 
-1. **Find existing ADRs** (`docs/decisions/`, `docs/adr/`, or `NNNN-*.md` files) and read them for history, numbering, and conflicts. If none exist, propose `docs/decisions/` and offer an ADR-0000 recording the adoption of ADRs.
-2. **Ask for related artifacts** such as an RFC or design doc, and read them.
-3. **Research** with an independent subagent using the research prompt in [prompts.md](references/prompts.md). It gets the topic only, not your opinion. For a post-hoc ADR, ask it for the historical context around the decision date.
-4. **Frame the decision**: one sentence, 2-4 genuine options, and the forces that separate them. If the request hides several decisions, propose splitting. Present this to the user and get confirmation before drafting.
-5. **Draft**: next free number, file `NNNN-title-with-dashes.md`, status `proposed`. Write Context first and the outcome last. Write each option's pros and cons independently. Consequences are commitments in this system, not a repeat of the pros and cons.
-6. **Critique** with a second independent subagent using the critique prompt. It gets the facts from research, not your preferred option. Fix every point, or tell the user why one does not apply. Re-critique after substantial changes, three cycles at most in total.
-7. **Review with the user**: the draft, the critique points addressed, and open questions. If the user rejects a critique point without a reason, raise it once more, then defer.
-8. **Write the file**, and advise on next steps ([adr-guide.md](references/adr-guide.md)): who to consult, linking implementing PRs, updating superseded ADRs in the same PR, and options for a deadlocked team.
+Mark an ADR `accepted` only after the user confirms the decision-makers, the status, and the scope.
 
-Confirm decision-makers, status, and scope with the user before marking an ADR `accepted`.
+## Review an ADR
+
+Check its claims against the code when the code is at hand. Otherwise say that they are unverified. Then critique it (step 5) and return the findings, most serious first, each with the quoted text and a fix. Do not edit the file unless the user asks. If it is already accepted, propose a superseding ADR instead of a content change.
 
 ## Checklist
 
@@ -46,11 +47,12 @@ Confirm decision-makers, status, and scope with the user before marking an ADR `
 - [ ] Drivers falsifiable (full template); consequences specific, good and bad.
 - [ ] One decision; scope stated; outcome traces to drivers.
 - [ ] Number unused; filename lowercase and hyphenated; status `proposed` unless the user said otherwise.
-- [ ] Metadata valid with no timestamps; only real participants listed.
+- [ ] Only real participants listed; no date fields unless the project's own format has them.
+- [ ] Every number and claim about the system has a source.
 
 ## References
 
-- [adr-template.md](references/adr-template.md): read when drafting. Full and minimal templates with field guidance.
+- [adr-template.md](references/adr-template.md): read when drafting. Templates, frontmatter, and weak versus strong drivers.
 - [prompts.md](references/prompts.md): read before launching the research or critique subagent.
-- [adr-guide.md](references/adr-guide.md): read when advising on when to write an ADR, scoping, lifecycle, post-hoc ADRs, or team process.
-- [examples.md](references/examples.md): read for annotated full, minimal, and post-hoc examples.
+- [adr-guide.md](references/adr-guide.md): read when superseding or reconstructing a decision, or advising on when to write an ADR, scope, or team process.
+- [examples.md](references/examples.md): read when you want a complete full or post-hoc ADR to compare against.

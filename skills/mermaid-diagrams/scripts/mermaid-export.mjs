@@ -26,7 +26,6 @@
  *   --scale <number>     Pixel scale factor for PNG output (default: 2)
  *   --config <path>      Path to a Mermaid JSON config file
  *   --puppeteer <path>   Path to a Puppeteer config JSON file
- *   --width <pixels>     Viewport width in pixels (default: 800)
  *   --quiet              Suppress informational output
  *   --help               Show this help message
  *
@@ -38,14 +37,14 @@
  *
  * Dependencies:
  *   - Node.js >= 18.19
- *   - @mermaid-js/mermaid-cli (installed automatically on first run via npx)
+ *   - @mermaid-js/mermaid-cli: a global mmdc, or fetched by npx on first use (version 12 on
+ *     Node.js 22.13 or later, version 11 on older ones)
  */
 
-import { execFileSync, execSync } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync, existsSync, unlinkSync } from "node:fs";
-import { resolve, extname, basename, join, dirname } from "node:path";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, existsSync, rmSync } from "node:fs";
+import { resolve, extname, basename, delimiter, join, dirname } from "node:path";
 import { tmpdir } from "node:os";
-import { randomBytes } from "node:crypto";
 
 // ---------------------------------------------------------------------------
 // Argument parsing
@@ -72,7 +71,6 @@ function parseArgs(argv) {
     scale: 2,
     config: null,
     puppeteer: null,
-    width: 800,
     quiet: false,
   };
 
@@ -96,8 +94,6 @@ function parseArgs(argv) {
       opts.config = resolve(argv[++i]);
     } else if (arg === "--puppeteer" && i + 1 < argv.length) {
       opts.puppeteer = resolve(argv[++i]);
-    } else if (arg === "--width" && i + 1 < argv.length) {
-      opts.width = Number(argv[++i]);
     } else if (!arg.startsWith("-")) {
       positional.push(arg);
     } else {
@@ -120,13 +116,37 @@ function parseArgs(argv) {
 // Mermaid block extraction from Markdown
 // ---------------------------------------------------------------------------
 
+/**
+ * Return the source of every mermaid fence. Follows the CommonMark rules that matter here: a
+ * fence is three or more backticks or tildes, it closes on a fence of the same character that is
+ * at least as long, and a fence inside another one (a documentation example) is only text.
+ */
 function extractMermaidBlocks(markdownContent) {
   const blocks = [];
-  const regex = /```mermaid\s*\n([\s\S]*?)```/g;
-  let match;
-  while ((match = regex.exec(markdownContent)) !== null) {
-    blocks.push(match[1].trim());
+  let open = null;
+  for (const line of markdownContent.split(/\r?\n/)) {
+    // Allow indentation and block quotes, since fences also sit in list items and quotes.
+    const fence = /^([\s>]*)(`{3,}|~{3,})\s*(.*?)\s*$/.exec(line);
+    if (!open) {
+      if (fence && !(fence[2][0] === "`" && fence[3].includes("`"))) {
+        open = {
+          char: fence[2][0],
+          length: fence[2].length,
+          prefix: fence[1].length,
+          mermaid: /^mermaid(\s|$)/i.test(fence[3]),
+          lines: [],
+        };
+      }
+    } else if (fence && fence[3] === "" && fence[2][0] === open.char && fence[2].length >= open.length) {
+      if (open.mermaid) blocks.push(open.lines.join("\n"));
+      open = null;
+    } else {
+      // Drop the fence's own indentation, keeping any deeper indentation (mindmaps need it).
+      const lead = /^[\s>]*/.exec(line)[0].length;
+      open.lines.push(line.slice(Math.min(lead, open.prefix)));
+    }
   }
+  if (open?.mermaid) blocks.push(open.lines.join("\n")); // an unclosed fence runs to the end
   return blocks;
 }
 
@@ -134,14 +154,37 @@ function extractMermaidBlocks(markdownContent) {
 // mmdc invocation
 // ---------------------------------------------------------------------------
 
-function resolveNpxPath() {
-  // Prefer global mmdc if available; fall back to npx
-  try {
-    execFileSync("mmdc", ["--version"], { stdio: "pipe" });
-    return "mmdc";
-  } catch {
-    return null; // will use npx
+// Pinned to a major version, since a new one can drop options (12 removed -w) or raise the Node.js floor.
+const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
+const MERMAID_CLI = `@mermaid-js/mermaid-cli@${nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 13) ? 12 : 11}`;
+
+/**
+ * Find how to start mermaid-cli, as [command, ...leading arguments].
+ *
+ * On Windows, npm installs `mmdc` and `npx` as .cmd files, which Node refuses to start without a
+ * shell (CVE-2024-27980), and a shell would reinterpret paths and colors in the arguments. So
+ * Windows runs the JavaScript entry points behind them with this Node instead.
+ */
+function resolveMmdc() {
+  if (process.platform !== "win32") {
+    try {
+      execFileSync("mmdc", ["--version"], { stdio: "pipe" });
+      return ["mmdc"];
+    } catch {
+      return ["npx", "--yes", MERMAID_CLI];
+    }
   }
+  const pathDirs = (process.env.Path ?? process.env.PATH ?? "").split(delimiter).filter(Boolean);
+  for (const dir of pathDirs) {
+    const cli = join(dir, "node_modules", "@mermaid-js", "mermaid-cli", "src", "cli.js");
+    if (existsSync(join(dir, "mmdc.cmd")) && existsSync(cli)) return [process.execPath, cli];
+  }
+  for (const dir of [dirname(process.execPath), ...pathDirs]) {
+    const npx = join(dir, "node_modules", "npm", "bin", "npx-cli.js");
+    if (existsSync(npx)) return [process.execPath, npx, "--yes", MERMAID_CLI];
+  }
+  console.error("Error: mermaid-cli and npx were not found. Install Node.js with npm, or run: npm install -g @mermaid-js/mermaid-cli");
+  process.exit(1);
 }
 
 function runMmdc(inputPath, outputPath, opts) {
@@ -151,7 +194,6 @@ function runMmdc(inputPath, outputPath, opts) {
     "-t", opts.theme,
     "-b", opts.background,
     "--scale", String(opts.scale),
-    "-w", String(opts.width),
   ];
 
   if (opts.config) {
@@ -161,34 +203,18 @@ function runMmdc(inputPath, outputPath, opts) {
     args.push("-p", opts.puppeteer);
   }
 
-  const mmdcBin = resolveNpxPath();
-
-  if (mmdcBin) {
-    execFileSync(mmdcBin, args, { stdio: opts.quiet ? "pipe" : "inherit" });
-  } else {
-    // Use npx to auto-install and run mmdc
-    const npxArgs = ["--yes", "@mermaid-js/mermaid-cli", ...args];
-    const npxCmd = process.platform === "win32" ? "npx.cmd" : "npx";
-    execFileSync(npxCmd, npxArgs, { stdio: opts.quiet ? "pipe" : "inherit" });
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Temp file helpers
-// ---------------------------------------------------------------------------
-
-function tempFile(ext) {
-  // diagram-<YYYYMMDD-HHMMSS>-<random>.<ext>, local time; deleted after export.
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, "0");
-  const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-  const id = randomBytes(4).toString("hex");
-  return join(tmpdir(), `diagram-${stamp}-${id}${ext}`);
+  const [command, ...leading] = opts.mmdc;
+  execFileSync(command, [...leading, ...args], { stdio: opts.quiet ? "pipe" : "inherit" });
 }
 
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
+
+function reportFailure(what, error) {
+  const details = error.stderr ? `\n${String(error.stderr).trim()}` : "";
+  console.error(`Error: could not export ${what}.${details}`);
+}
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
@@ -203,14 +229,20 @@ function main() {
 
   // Determine export format
   const outputExt = extname(opts.output).toLowerCase();
-  const format = opts.format || (outputExt ? outputExt.slice(1) : "png");
+  const isMarkdown = inputExt === ".md" || inputExt === ".markdown";
+  const format = opts.format || (outputExt && !isMarkdown ? outputExt.slice(1) : "png");
   const validFormats = ["png", "svg", "pdf"];
   if (!validFormats.includes(format)) {
     console.error(`Error: Unsupported format "${format}". Use: ${validFormats.join(", ")}`);
     process.exit(1);
   }
 
-  if (inputExt === ".md" || inputExt === ".markdown") {
+  if (!isMarkdown && outputExt && outputExt.slice(1) !== format) {
+    console.error(`Error: --format ${format} does not match the output file ${basename(opts.output)}`);
+    process.exit(1);
+  }
+
+  if (isMarkdown) {
     // Markdown mode: extract all mermaid blocks
     const blocks = extractMermaidBlocks(content);
     if (blocks.length === 0) {
@@ -222,28 +254,42 @@ function main() {
     const outDir = opts.output;
     mkdirSync(outDir, { recursive: true });
 
+    opts.mmdc = resolveMmdc();
     if (!opts.quiet) {
       console.log(`Found ${blocks.length} diagram(s) in ${basename(opts.input)}`);
     }
 
-    for (let i = 0; i < blocks.length; i++) {
-      const tmpInput = tempFile(".mmd");
-      const outFile = join(outDir, `diagram-${i + 1}.${format}`);
-      try {
+    // A private directory with a random name, deleted after the export.
+    const workDir = mkdtempSync(join(tmpdir(), "mermaid-export-"));
+    let failed = 0;
+    try {
+      for (let i = 0; i < blocks.length; i++) {
+        const tmpInput = join(workDir, `diagram-${i + 1}.mmd`);
+        const outFile = join(outDir, `diagram-${i + 1}.${format}`);
         writeFileSync(tmpInput, blocks[i], "utf8");
-        runMmdc(tmpInput, outFile, { ...opts, format });
-        if (!opts.quiet) {
-          console.log(`  ✓ ${basename(outFile)}`);
+        try {
+          runMmdc(tmpInput, outFile, opts);
+          if (!opts.quiet) console.log(`  ✓ ${basename(outFile)}`);
+        } catch (error) {
+          failed++;
+          reportFailure(`diagram ${i + 1} of ${blocks.length}`, error);
         }
-      } finally {
-        if (existsSync(tmpInput)) unlinkSync(tmpInput);
       }
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
     }
+    if (failed) process.exit(1);
   } else {
     // Single .mmd file mode
     const outFile = outputExt ? opts.output : `${opts.output}.${format}`;
     mkdirSync(dirname(outFile), { recursive: true });
-    runMmdc(opts.input, outFile, { ...opts, format });
+    opts.mmdc = resolveMmdc();
+    try {
+      runMmdc(opts.input, outFile, opts);
+    } catch (error) {
+      reportFailure(basename(opts.input), error);
+      process.exit(1);
+    }
     if (!opts.quiet) {
       console.log(`✓ ${basename(outFile)}`);
     }

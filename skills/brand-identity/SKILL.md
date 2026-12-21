@@ -1,53 +1,63 @@
 ---
 name: brand-identity
 description: >-
-  Project naming and brand assets: name selection and availability checks, SVG
-  icon master, light and dark wordmarks, raster and platform icon exports, and
-  a theme-aware README header. Use when naming a project or creating,
-  regenerating, or reviewing its logo, icons, or brand folder.
+  Project names and logos: choose a name and check that it is free, then make an
+  SVG icon, light and dark wordmarks, app icons, and a README header that
+  follows the reader's theme. Use when naming or renaming a project, or
+  creating, changing, or reviewing its logo, icon, favicon, or banner.
 ---
 
-# Brand Identity
+# Brand identity
 
-A name that says what the project does, and one editable icon master from which every other asset is generated.
+A name that says what the project does, and one editable icon from which every other asset is generated.
 
 ## Name
 
-1. List the project's purpose and its strongest principle in a few words.
-2. Generate ten or more candidates: real words, metaphors for the core action, and short compounds. Prefer two syllables, easy to spell after hearing it once.
-3. Reject names that are generic, misleading about scope, hard to search, or close to an existing product or trademark in the same space.
-4. Check availability for the shortlist: the GitHub repository name, the package registry for the language, and an obvious domain or handle. Search for same-space products with the name.
-5. Pick one and record the choice, the criteria, and the rejected finalists in a decision record. Use the name in lowercase for packages and commands, and in title case in prose.
+1. Write the purpose and the strongest principle in a few words. Read the README and code for them before asking.
+2. Generate ten or more candidates: real words, metaphors for the core action, short compounds. Prefer two syllables that a listener can spell.
+3. Reject names that are generic, mislead about scope, are hard to search, or are close to a product in the same space.
+4. Check each finalist, and show the results:
 
-Rename early if needed, with a decision record; renames get expensive after the first release.
+   | Where | Check |
+   | --- | --- |
+   | PyPI | `https://pypi.org/pypi/<name>/json`: 404 means nothing is published under it. PyPI treats `-`, `_`, `.`, and case as the same, and can still refuse a name that is too similar to another |
+   | npm | `https://registry.npmjs.org/<name>`: 404 means nothing is published under it. A scoped name (`@owner/name`) avoids most clashes |
+   | GitHub | The owner's repositories, and a repository search for the name |
+   | Web | A search for the name plus the product category |
+
+   Never call a name available without a check you ran. Say which checks could not run. A free name is not trademark clearance.
+5. Recommend one, with two runners-up and why they lost. The user picks. Record the choice where the project keeps its decisions.
+
+Use one written form in prose and the lowercase form for packages and commands. Before renaming a published project, list what breaks: package installs, import paths, links, and configuration folders.
 
 ## Assets
 
-Keep brand files in `docs/brand/`:
+Keep brand files in `docs/brand/`, unless the project already has a place. Make the first group for every project, and the rest only when the project uses them.
 
 | File | Use |
 | --- | --- |
-| `icon.svg` | Square master on a transparent background; the source of every other file |
-| `wordmark-light.svg`, `wordmark-dark.svg` | Icon plus name, text converted to outlines, for light and dark surfaces |
-| `icon-<size>.png` | Transparent exports: 16, 24, 32, 48, 64, 128, 256, 512 |
-| `wordmark-light.png`, `wordmark-dark.png` | 2x raster wordmarks for places that reject SVG |
-| `<name>.ico` / `<name>.icns` | Platform icons for desktop apps |
-| `social-preview.png` | 1280x640 repository social image |
-| `README.md` | Name meaning, assets table, design rules, regeneration command |
+| `icon.svg` | Square, transparent master. The source of every other file |
+| `wordmark-light.svg`, `wordmark-dark.svg` | Icon plus name. `-light` goes on light backgrounds, `-dark` on dark ones |
+| `icon-<size>.png` | Transparent exports. 512 for general use, plus the sizes a target needs |
+| `README.md` | What the name means, the assets table, colors, and the regeneration command |
+| `<name>.ico` | Windows apps: 16, 24, 32, 48, and 256 px in one file |
+| `<name>.icns` | macOS apps: 16 to 1024 px |
+| `favicon.svg`, `favicon.ico`, `apple-touch-icon.png` | Websites. The touch icon is 180 px with an opaque background |
+| `wordmark-light.png`, `wordmark-dark.png` | 2x copies for places that reject SVG |
+| `social-preview.png` | 1280x640 px and under 1 MB, for the GitHub repository |
 
-Copy runtime icons the application loads into its package resources, and list those copies in the brand README.
+Copy icons the application loads into its package resources, and list those copies in the brand README.
 
-## Design Rules
+## Design rules
 
-- A simple, geometric mark that reads at 16 px and in one color. No text or fine detail in the icon.
-- Two or three colors at most, taken from the product's accent. Check contrast on both white and near-black backgrounds.
-- Dark variants change only what must change (text and outline color), so both read as the same brand.
-- Outline wordmark text, or embed a font with a redistribution license kept beside it.
-- Generate every raster from the master with a script or documented command. Never edit exports by hand.
+- A simple geometric mark that reads at 16 px and in one color. No text, hairlines, or fine detail in the icon.
+- At most three colors, taken from the product's accent if it has one.
+- The dark variant changes only what must change, usually the text color. Both must read as one brand.
+- No live `<text>` in a wordmark: README images cannot load fonts, so each reader sees a different fallback. Convert text to paths with Inkscape (`--export-text-to-path`) or fontTools, from a font whose license allows it. Without those tools, draw simple geometric letters as paths.
+- No external references in an SVG. Set a `viewBox`, and add a `<title>`.
+- Generate every raster from the master with a script or documented command. Never edit an export.
 
-## README Header
-
-Show the wordmark with a theme switch, then the badges and one-line purpose:
+## README header
 
 ```html
 <picture>
@@ -56,4 +66,10 @@ Show the wordmark with a theme switch, then the badges and one-line purpose:
 </picture>
 ```
 
-Uploading the social preview is a repository setting; report it as a manual step when it cannot be set automatically.
+Package pages do not have the repository's files, so relative paths break there. If PyPI or another registry shows the same README, use absolute `https://raw.githubusercontent.com/...` URLs.
+
+## Check
+
+Render the icon at 16, 32, and 512 px, and each wordmark on a white and a near-black background, and look at the images. Fix anything that blurs, clips, or disappears. If nothing here can render SVG, say that the assets were not seen.
+
+Then tell the user what is left for them: GitHub's social preview has to be uploaded in the repository settings.

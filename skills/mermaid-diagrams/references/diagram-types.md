@@ -1,6 +1,6 @@
 # Diagram Type Reference
 
-Annotated syntax examples for each Mermaid diagram type. For diagram selection guidance, see [SKILL.md](../SKILL.md).
+One example per type, checked against Mermaid 11.4 and 12.4, with the syntax agents most often get wrong.
 
 ## Flowchart
 
@@ -16,9 +16,10 @@ flowchart LR
 
 Key syntax:
 
-- Direction after `flowchart`: `LR`, `TD`, `BT`, `RL`
-- Edge labels: `-->|label|`
-- Node shapes: `[]` rectangle, `{}` diamond, `([])` stadium, `(())` circle
+- Direction: `LR` for pipelines and data flows, `TD` for hierarchies. `RL` and `BT` also work.
+- Shapes: `A[Rectangle]`, `A(Rounded)`, `A([Stadium])`, `A[[Subroutine]]`, `A[(Database)]`, `A((Circle))`, `A{Decision}`, `A{{Hexagon}}`, `A[/Parallelogram/]`.
+- Edges: `-->` arrow, `---` line, `-.->` dotted, `==>` thick, `-->|label|` labeled.
+- `direction LR` inside a subgraph is ignored when one of its nodes links outside the subgraph. Link to the subgraph's ID instead.
 
 ## Sequence Diagram
 
@@ -232,10 +233,10 @@ quadrantChart
     title Task Priority
     x-axis Low Effort --> High Effort
     y-axis Low Impact --> High Impact
-    quadrant-1 Do First
-    quadrant-2 Schedule
-    quadrant-3 Delegate
-    quadrant-4 Eliminate
+    quadrant-1 Plan
+    quadrant-2 Do First
+    quadrant-3 Fill In
+    quadrant-4 Drop
     Task A: [0.8, 0.9]
     Task B: [0.2, 0.3]
     Task C: [0.7, 0.2]
@@ -244,7 +245,7 @@ quadrantChart
 Key syntax:
 
 - Coordinates are `[x, y]` in the range `[0, 1]`.
-- `quadrant-1` is top-right, numbering goes counter-clockwise.
+- `quadrant-1` is top-right, then counter-clockwise: 2 top-left, 3 bottom-left, 4 bottom-right. Match the names to the axes: with effort on x and impact on y, the quick wins are in quadrant 2.
 
 ## XY Chart (Beta)
 
@@ -325,3 +326,73 @@ Key syntax:
 - `group name(icon)[Label]` for grouping.
 - `service name(icon)[Label] in group` for placing services.
 - Edge direction uses compass points: `T` top, `B` bottom, `L` left, `R` right.
+
+## Requirement Diagram
+
+Requirements and what satisfies or verifies them.
+
+```mermaid
+requirementDiagram
+    requirement login_speed {
+        id: 1
+        text: "Login completes in one second"
+        risk: high
+        verifymethod: test
+    }
+    element auth_service {
+        type: service
+    }
+    auth_service - satisfies -> login_speed
+```
+
+Key syntax:
+
+- `risk` is `low`, `medium`, or `high`. `verifymethod` is `analysis`, `inspection`, `test`, or `demonstration`.
+- Relations: `contains`, `copies`, `derives`, `satisfies`, `verifies`, `refines`, `traces`.
+
+## Kanban
+
+A task board.
+
+```mermaid
+kanban
+    todo[To Do]
+        docs[Write Docs]
+    done[Done]
+        ship[Ship Release]@{ priority: "High" }
+```
+
+Key syntax:
+
+- Columns are the outer level, and tasks are indented under them. Both take `id[Label]`.
+
+## User Journey
+
+Steps in an experience, with a satisfaction score.
+
+```mermaid
+journey
+    title First Purchase
+    section Browse
+        Find Product: 4: Customer
+    section Pay
+        Enter Card: 2: Customer, Support
+```
+
+Key syntax:
+
+- `Step: score: actors`, with a score from 1 (bad) to 5 (good).
+
+## Packet Diagram (Beta)
+
+Binary layouts and protocol headers.
+
+```text
+packet-beta
+    0-15: "Source Port"
+    16-31: "Destination Port"
+```
+
+Key syntax:
+
+- Bit ranges must be contiguous and start at 0.

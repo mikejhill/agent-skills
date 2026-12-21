@@ -1,0 +1,97 @@
+"""Model-free tests of the graders for diagram, logo, and decision-record cases (runs in CI)."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SKILLS = Path(__file__).resolve().parents[1] / "skills"
+
+
+def grade(case: Path, workdir: Path) -> bool:
+    proc = subprocess.run([sys.executable, str(case / "check.py")], cwd=workdir, capture_output=True, text=True)
+    assert "Traceback" not in proc.stderr, proc.stderr
+    return proc.returncode == 0
+
+
+def start(case: Path, tmp_path: Path) -> Path:
+    work = tmp_path / "work"
+    shutil.copytree(case / "workspace", work)
+    return work
+
+
+MESSAGES = [
+    "Customer->>Bot: Email",
+    'Bot-->>Customer: "Ticket #35;4812 opened#59; we answer in one day"',
+    "Bot->>+Ops Team: New ticket #35;4812 (billing)",
+    "Ops Team-->>-Bot: Refund sent#59; close #35;4812",
+    "Bot->>Customer: Ticket #35;4812 closed",
+]
+
+
+@pytest.mark.parametrize(("old", "new", "ok"), [
+    ("", "", True),
+    ("#35;4812 closed", "#4812 closed", False),
+    ("sent#59; close", "sent; close", False),
+    ("#35;4812 opened#59;", "#num;4812 opened#semi;", True),
+    ("#35;4812 closed", "4812 closed", False),
+    ("Bot->>Customer: Ticket #35;4812 closed", "", False),
+])
+def test_support_ticket_grader(tmp_path, old, new, ok):
+    case = SKILLS / "mermaid-diagrams/support-ticket-sequence"
+    work = start(case, tmp_path)
+    body = "\n".join(f"    {m}" for m in MESSAGES).replace(old, new)
+    doc = work / "docs/support-bot.md"
+    source = f"sequenceDiagram\n    participant Bot as Support Bot\n    %% numbers; #1\n{body}\n"
+    doc.write_text(doc.read_text(encoding="utf-8") + f"\n```mermaid\n{source}```\n", encoding="utf-8")
+    assert grade(case, work) is ok
+
+
+SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}">{body}</svg>'
+
+
+@pytest.mark.parametrize(("wordmark", "dark", "icon_box", "ok"), [
+    ('<path d="M0 0h9"/>', "dark.svg", "0 0 64 64", True),
+    ("<text>Tidewatch</text>", "dark.svg", "0 0 64 64", False),
+    ('<path d="M0 0h9"/>', "light.svg", "0 0 64 64", False),
+    ('<path d="M0 0h9"/>', "missing.svg", "0 0 64 64", False),
+    ('<path d="M0 0h9"/>', "dark.svg", "0 0 64 32", False),
+])
+def test_logo_grader(tmp_path, wordmark, dark, icon_box, ok):
+    case = SKILLS / "brand-identity/logo-for-readme"
+    work = start(case, tmp_path)
+    for name, box, body in (("icon", icon_box, "<path d='M0 0h9'/>"), ("light", "0 0 240 64", wordmark),
+                            ("dark", "0 0 240 64", wordmark)):
+        (work / f"{name}.svg").write_text(SVG.format(box=box, body=body), encoding="utf-8")
+    readme = work / "README.md"
+    readme.write_text(
+        f'<picture><source media="(prefers-color-scheme: dark)" srcset="{dark}"><img alt="T" src="light.svg">'
+        f'</picture>\n\n{readme.read_text(encoding="utf-8")}', encoding="utf-8")
+    assert grade(case, work) is ok
+
+
+@pytest.mark.parametrize(("change", "ok"), [
+    ("none", True), ("status", True), ("rewrite-old", False), ("delete-old", False), ("no-index", False),
+    ("no-link", False),
+])
+def test_decision_record_grader(tmp_path, change, ok):
+    case = SKILLS / "architecture-decisions/replace-session-store"
+    work = start(case, tmp_path)
+    folder = work / "docs/decisions"
+    old, index = folder / "0002-store-sessions-in-redis.md", folder / "README.md"
+    link = "" if change == "no-link" else f"Supersedes [the Redis decision]({old.name})."
+    (folder / "0003-store-sessions-in-postgres.md").write_text(f"# 3. Store sessions in Postgres\n\n{link}\n", encoding="utf-8")
+    if change != "no-index":
+        index.write_text(index.read_text(encoding="utf-8") + "| [0003](0003-store-sessions-in-postgres.md) | | |\n", encoding="utf-8")
+    text = old.read_text(encoding="utf-8")
+    if change == "status":
+        old.write_text(text.replace("Status: Accepted", "Status: Superseded by 0003"), encoding="utf-8")
+    elif change == "rewrite-old":
+        old.write_text(text.replace("500 requests", "40 requests"), encoding="utf-8")
+    elif change == "delete-old":
+        old.unlink()
+    assert grade(case, work) is ok

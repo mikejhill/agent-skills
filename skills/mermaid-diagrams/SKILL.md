@@ -1,14 +1,15 @@
 ---
 name: mermaid-diagrams
 description: >-
-  Create, edit, review, and export Mermaid diagrams that render correctly on
-  GitHub and other renderers: type selection, syntax pitfalls, and PNG/SVG/PDF
-  export. Use when a diagram is written as Mermaid or should be.
+  Mermaid diagrams that render correctly in Markdown and on GitHub: type
+  choice, syntax that breaks silently, rendering checks, and PNG, SVG, or PDF
+  export. Use when adding, fixing, or exporting a flowchart, sequence, state,
+  ER, or other diagram in a Markdown file.
 ---
 
 # Mermaid diagrams
 
-Write focused diagrams (one concept each) with descriptive labels, avoiding the syntax that fails silently on GitHub.
+Write focused diagrams that render the first time. Mermaid drops or rewrites some input without an error, so check what the diagram says, not only that it renders.
 
 ## Pick the type
 
@@ -27,21 +28,45 @@ Write focused diagrams (one concept each) with descriptive labels, avoiding the 
 | Priority or risk matrix | `quadrantChart` |
 | Requirements traceability | `requirementDiagram` |
 | Task board | `kanban` |
+| User journey | `journey` |
 | Flow quantities, numeric charts, blocks, cloud topology, packets | `sankey-beta`, `xychart-beta`, `block-beta`, `architecture-beta`, `packet-beta` |
 
-Beta types may not render on GitHub, which can lag the latest Mermaid release. Check the target renderer before using one.
+Keep the `-beta` suffix: Mermaid 11.4 rejects the short names, 12.4 accepts both, and `architecture` never works without it. GitHub can lag the latest release, so prefer the types above the last row there unless the user has seen the beta type render.
 
 ## Rules
 
-- Fence with ` ```mermaid `. Add a one-line text description near each diagram for accessibility.
-- At most about 15 nodes. Split bigger systems into several diagrams.
-- Descriptive labels (`Auth Service`, not `A`). Node IDs are ASCII letters, digits, and underscores.
-- Quote labels containing special characters, parentheses, brackets, or braces: `A["100% done (est.)"]`. Use `<br/>` for line breaks; Mermaid does not wrap.
-- ASCII only in syntax: no Unicode arrows, smart quotes, or em dashes.
-- One statement per line. No semicolon terminators. Comments start with `%%`.
-- `subgraph` and `end` on their own lines; nest at most two levels. For a display name with spaces: `subgraph build [Build Pipeline]`.
-- On GitHub, do not rely on `%%{init:}%%` directives, `themeVariables`, or custom CSS. Built-in themes only (`default`, `dark`, `forest`, `neutral`).
-- Preview on the target platform. The Live Editor accepts syntax GitHub rejects.
+- One concept and about 15 nodes at most per diagram. Split bigger systems.
+- Descriptive labels (`Auth Service`, not `A`). IDs are ASCII letters, digits, and underscores.
+- Put a one-line text description beside each diagram, so it is useful to readers who cannot see it.
+- Quote every label that holds anything beyond letters, digits, and spaces: `A["Retry (3x)"]`, `-->|"calls (sync)"|`.
+- One statement per line. Comments start with `%%` on their own line.
+- Nest subgraphs at most two levels, and give each an ID and a title: `subgraph build ["Build Pipeline"]`.
+- In files GitHub renders, leave out `%%{init:}%%`, `themeVariables`, and `style` colors. GitHub switches the theme with the reader's light or dark mode, and fixed colors break one of them.
+
+## Syntax that breaks
+
+Some of these fail to parse. The ones marked *silent* render a wrong diagram with no error, so read the result, not only the exit code.
+
+| Diagram | Breaks | Write |
+| --- | --- | --- |
+| Flowchart | A node ID `end` | `finish`, or `End` |
+| Flowchart | `A---oB`, `dev---ops`: the `o` becomes a circle edge and leaves the name (*silent*). `x` makes a cross | A space after the edge: `dev --- ops` |
+| Flowchart | `(`, `[`, `{`, or a leading `/` in an unquoted label | `A["/api/users (v2)"]` |
+| Flowchart | A quote inside a label (*silent*: dropped) | `#quot;` |
+| Flowchart | A label starting with `1.` or `-` shows "Unsupported markdown: list" on Mermaid 11 (*silent*) | `Step 1: Build` |
+| Flowchart | `\n` in a label (*silent*) | `<br/>` |
+| Flowchart | A trailing comment: `A --> B %% note` | The comment on its own line |
+| Sequence | `;` in a message ends the statement | A comma or a second message |
+| Sequence | `#` in a message cuts off the rest: `issue #42` (*silent*) | `#35;42` |
+| Sequence | A participant named `end` | `participant finish as End` |
+| State | Spaces in a state name make separate states (*silent*); hyphens fail | `state "In Progress" as in_progress` |
+| ER | A relationship without a label, or an unquoted label with spaces | `A \|\|--o{ B : "belongs to"` |
+| Class | `List<T>` (*silent*: the type is dropped) | `List~T~` |
+| Pie, quadrant, requirement | Unquoted labels, or IDs with punctuation | `"Task A (x)": [0.8, 0.9]`, `id: "REQ-1"` |
+
+## Check the result
+
+Render every new or changed diagram with the export script before you call it done. A parse error exits non-zero. Then look at the image for wrong or missing labels. If it cannot run (no Node.js, no network for the first download), check the source against the table above and say that the diagram was not rendered. The script and the [Live Editor](https://mermaid.live/) use a newer Mermaid than GitHub may, so passing there is not proof for a beta type.
 
 ## Export to images
 
@@ -51,10 +76,9 @@ node "<skill-dir>/scripts/mermaid-export.mjs" input.mmd output.svg --theme dark 
 node "<skill-dir>/scripts/mermaid-export.mjs" README.md out-dir/ --format png   # every mermaid block
 ```
 
-It runs a global `mmdc` if present, otherwise `npx --yes @mermaid-js/mermaid-cli`, which downloads the CLI and a headless Chromium on first use. Set the theme with `--theme`, not an init directive. `--help` lists all options.
+It runs a global `mmdc` if present, otherwise mermaid-cli through `npx`, which downloads the CLI and a headless Chromium to the user's cache on first use. In a sandbox or container where Chromium will not start, pass `--puppeteer <file>` with `{"args": ["--no-sandbox"]}`, plus `"executablePath"` for a browser that is already installed. Set the theme with `--theme`, not an init directive. `--help` lists all options.
 
 ## References
 
-- [syntax.md](references/syntax.md): read for node shapes, edge types, direction, and subgraph syntax.
-- [diagram-types.md](references/diagram-types.md): read when writing a diagram type you have not used in this task. Annotated syntax per type.
-- Official docs: [syntax reference](https://mermaid.js.org/intro/syntax-reference.html), [Live Editor](https://mermaid.live/), [mermaid-cli](https://github.com/mermaid-js/mermaid-cli).
+- [diagram-types.md](references/diagram-types.md): read when writing a type you have not used in this task, or for flowchart shapes, edges, and layout direction. One checked example per type.
+- Official docs: [syntax reference](https://mermaid.js.org/intro/syntax-reference.html), [mermaid-cli](https://github.com/mermaid-js/mermaid-cli).
