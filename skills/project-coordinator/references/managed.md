@@ -14,11 +14,11 @@ Use the same slug and owner on every command. Reserve the worker with backend `m
 
 | Worker CLI | Turn | Read-only (default) | `--write` |
 | --- | --- | --- | --- |
-| Codex | Local app server over stdio; steerable | Read-only sandbox | Workspace-write sandbox with network, plus the project directory and the worktree's Git directory as writable roots |
+| Codex | Local app server over stdio; steerable | Read-only sandbox | Workspace-write sandbox with network, plus `files/` and the worktree's Git directory as writable roots |
 | Claude Code | One headless print-mode run per turn, created with a fixed session ID and resumed by it | Plan mode | Auto mode |
 | Copilot | One headless prompt-mode run per turn, created with a fixed session ID and resumed by it | File writes, shell, memory, and built-in MCP servers denied; deny rules override saved approvals. MCP servers you added yourself stay available | All tools allowed; unapproved paths and URLs are still denied, never prompted |
 
-Every turn can read the project directory, so workers can read memory and save deliverables. Model and effort set at `reserve` or with `config` apply to every turn.
+Workers get project context inline in the brief. Write turns can also write the project's `files/` directory for deliverables, never the board, instructions, or memory. Model and effort set at `reserve` or with `config` apply to every turn.
 
 `--full-access` turns the sandbox off for one turn (Codex full access, Claude bypass mode, Copilot all paths). Use it only when the user approves it for that worker, for example when a sandbox still blocks a commit or push. Otherwise route delivery to a worker whose CLI can complete it.
 

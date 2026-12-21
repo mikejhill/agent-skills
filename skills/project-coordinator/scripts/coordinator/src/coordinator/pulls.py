@@ -9,7 +9,7 @@ FIELDS = ("state,isDraft,reviewDecision,mergeStateStatus,autoMergeRequest,status
           "reviews,comments")
 FAILED = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}
 PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "WAITING", "REQUESTED"}
-URL = re.compile(r"https://[^/\s]+/([^/\s]+)/([^/\s]+)/pull/(\d+)")
+URL = re.compile(r"https://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 
 
 def checks(rollup):
@@ -62,6 +62,11 @@ def assess(data, fresh=(), seen=None):
         return "draft", "Ask the owning worker to mark it ready once its own checks pass."
     if data.get("reviewDecision") == "REVIEW_REQUIRED":
         return "awaiting_review", "Record Review and tell the user the pull request needs their review."
+    if data.get("mergeStateStatus") == "BEHIND":
+        return "behind", "Start a follow-up turn on the owning worker to update the branch from its base."
+    if data.get("mergeStateStatus") == "BLOCKED":
+        return "merge_blocked", ("Find the unmet requirement, such as an unresolved conversation or a required "
+                                 "check, then route it to the owning worker or tell the user.")
     if data.get("autoMergeRequest") or data.get("mergeStateStatus") == "QUEUED":
         return "landing", "Record Landing. Check again later."
     return "ready", "Record Review and tell the user the pull request is ready."
@@ -75,10 +80,10 @@ def gh(*args):
     return json.loads(result.stdout)
 
 
-def pages(path, limit=50):
+def pages(path, host="github.com", limit=50):
     items = []
     for page in range(1, limit + 1):
-        batch = gh("api", f"{path}?per_page=100&page={page}")
+        batch = gh("api", "--hostname", host, f"{path}?per_page=100&page={page}")
         items += batch
         if len(batch) < 100:
             return items
@@ -94,7 +99,8 @@ def inspect(db):
         try:
             data = gh("pr", "view", row["pr"], "--json", FIELDS)
             match = URL.match(row["pr"])
-            inline = pages(f"repos/{match.group(1)}/{match.group(2)}/pulls/{match.group(3)}/comments") if match else []
+            inline = pages(f"repos/{match.group(2)}/{match.group(3)}/pulls/{match.group(4)}/comments",
+                           match.group(1)) if match else []
             fresh = feedback(data, inline, row["feedback"])
             state, action = assess(data, fresh, row["feedback"])
             entry.update(state=state, action=action)

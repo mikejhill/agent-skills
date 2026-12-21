@@ -17,8 +17,10 @@ def call(tmp_path, monkeypatch):
     root = tmp_path / "with spaces"
     root.mkdir()
 
-    def invoke(*args, owner="primary", project="default", at=root):
+    def invoke(*args, owner="primary", project="default", at=root, legacy=None):
         argv = ["--root", str(at), "--owner", owner, "--project", project, *args]
+        if legacy:
+            argv = ["--legacy-board", legacy, *argv]
         return cli.execute(cli.parser().parse_args(argv))
 
     invoke("init", "codex")
@@ -225,8 +227,9 @@ def test_brief_and_outcomes(call):
     call("reserve", "docs", "managed", "Write the guide", "Pending")
     directory = Path(call("status")["directory"])
     (directory / "INSTRUCTIONS.md").write_text("Branch from main.", encoding="utf-8")
-    brief = call("brief", "docs", "Document the export flag", "--reply", "coord-1")["brief"]
-    for text in ("Branch from main.", "Document the export flag", "coord-1", "MEMORY.md", "REVIEW <pull"):
+    (directory / "memory" / "decisions.md").write_text("Use UTC everywhere.", encoding="utf-8")
+    brief = call("brief", "docs", "Document the export flag", "--reply", "coord-1", "--memory", "decisions")["brief"]
+    for text in ("Branch from main.", "Document the export flag", "coord-1", "## Index", "Use UTC", "REVIEW <pull"):
         assert text in brief
     (directory / "INSTRUCTIONS.md").write_text("x" * 16001, encoding="utf-8")
     with pytest.raises(ValueError, match="16000"):
@@ -280,6 +283,7 @@ class Headless:
 @pytest.mark.parametrize("harness", ["claude", "copilot"])
 def test_headless_turns(call, monkeypatch, harness):
     monkeypatch.setattr(server, "binary", lambda name: name)
+    monkeypatch.setattr(cli.worktrees, "common_dir", lambda workspace: None)
     call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", harness, "--effort", "high")
     seen = []
 
@@ -474,7 +478,8 @@ def test_routed_changes_wait_for_rereview(monkeypatch):
     assert pulls.assess(data, (), "2026-12-02T00:00:00Z")[0] == "awaiting_rereview"
     calls = []
     monkeypatch.setattr(pulls, "gh", lambda *args: calls.append(args) or ([{}] * (100 if len(calls) < 3 else 7)))
-    assert len(pulls.pages("repos/o/r/pulls/1/comments")) == 207 and "page=3" in calls[-1][1]
+    assert len(pulls.pages("repos/o/r/pulls/1/comments", "ghe.example.com")) == 207
+    assert calls[-1][1:3] == ("--hostname", "ghe.example.com") and "page=3" in calls[-1][3]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
@@ -491,3 +496,65 @@ def test_stop_tree_ends_children(tmp_path):
     server.time.sleep(0.2)
     state = server.subprocess.run(["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True)
     assert state.stdout.strip() in ("", "Z") or state.stdout.strip().startswith("Z")
+
+
+def test_round_three_guards(call, tmp_path, monkeypatch):
+    call("reserve", "x", "codex", "R", "n")
+    with pytest.raises(ValueError, match="No memory subject"):
+        call("brief", "x", "A", "--memory", "missing")
+    call("reserve", "pr", "codex", "R", "n")
+    call("record", "pr", "1", "Review", "Open", "--address", "p-1", "--pr", "https://github.com/o/r/pull/1")
+    call("record", "pr", "2", "Review", "Routed", "--feedback", "2026-12-05T00:00:00Z")
+    switched = call("record", "pr", "3", "Review", "New PR", "--pr", "https://github.com/o/r/pull/2")
+    assert switched["feedback"] is None
+    long = "DONE " + "x" * 5000 + "\nPR: https://github.com/o/r/pull/9"
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    monkeypatch.setattr(cli.worktrees, "common_dir", lambda workspace: None)
+    call("reserve", "big", "managed", "R", "n", "--harness", "copilot")
+    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Headless(argv, long))
+    big = call("run", "big", "Brief", "--write")
+    assert big["pr"] == "https://github.com/o/r/pull/9" and len(big["checkpoint"]) < 4100
+    base = {"state": "OPEN", "statusCheckRollup": [{"conclusion": "SUCCESS"}]}
+    assert pulls.assess({**base, "mergeStateStatus": "BLOCKED", "autoMergeRequest": {}})[0] == "merge_blocked"
+    assert pulls.assess({**base, "mergeStateStatus": "BEHIND"})[0] == "behind"
+
+
+def test_write_turns_get_only_files_dir(call, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(server, "run", lambda db, w, prompt, access, seconds, roots: seen.update(
+        access=access, roots=roots) or w)
+    call("reserve", "w", "managed", "R", "n", "--harness", "claude")
+    call("run", "w", "Go", "--write")
+    directory = Path(call("status")["directory"])
+    assert seen["access"] == "write" and seen["roots"] == [directory / "files"]
+
+
+def test_legacy_board_reconciled_before_adoption(call, tmp_path):
+    old = tmp_path / "legacy-cache" / f"stuck-{'f' * 20}"
+    old.mkdir(parents=True, mode=0o700)
+    db = board.connect(old, create=True)
+    db.execute("INSERT INTO owner VALUES(1,'gone','codex')")
+    db.execute("""INSERT INTO workers(name,role,backend,workspace,status,checkpoint,revision,run,address)
+               VALUES('w','R','managed','/tmp','Active','x',1,'run-1','t-1')""")
+    db.commit()
+    db.close()
+    with pytest.raises(ValueError, match="running"):
+        call("init", "codex", "--replace", "gone", project="stuck")
+    seen = call("status", "w", project="stuck", owner="gone", legacy=str(old))
+    assert seen["workers"][0]["run"] == "run-1"
+    call("record", "w", "1", "Lost", "Process gone", "--abandoned-run", "run-1", project="stuck", owner="gone",
+         legacy=str(old))
+    assert Path(call("init", "codex", "--replace", "gone", project="stuck")["directory"]).name == "stuck"
+
+
+def test_worktree_fetch_failure_is_reported(call, tmp_path):
+    repo = tmp_path / "repo3"
+    repo.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                "commit", "-q", "--allow-empty", "-m", "init"],
+                 ["remote", "add", "origin", str(tmp_path / "missing")], ["update-ref", "refs/remotes/origin/main", "HEAD"]):
+        server.subprocess.run(["git", "-C", str(repo), *args], check=True)
+    call("config", "--worktree-root", str(tmp_path / "trees3"))
+    with pytest.raises(ValueError, match="--cached-base"):
+        call("worktree", "a", str(repo), "--base", "origin/main")
+    assert call("worktree", "a", str(repo), "--base", "origin/main", "--cached-base")["branch"] == "default/a"

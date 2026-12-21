@@ -229,12 +229,14 @@ def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
         capacity(db, w["name"])
     if not (address or w["address"]) and status not in ("Reserved", "Lost", "Retired"):
         raise ValueError("Supply a verified session address.")
+    switched = pr and w["pr"] and pr != w["pr"]
+    cursor = feedback if feedback is not None else None if switched else w["feedback"]
     if status in ("Review", "Landing") and not (pr or w["pr"]):
         raise ValueError("Record the pull request URL with --pr.")
     result = db.execute("""UPDATE workers SET status=?, checkpoint=?, address=coalesce(?,address), run=?,
-                         pr=coalesce(?,pr), feedback=coalesce(?,feedback), updated=CURRENT_TIMESTAMP,
+                         pr=coalesce(?,pr), feedback=?, updated=CURRENT_TIMESTAMP,
                          revision=revision+1 WHERE name=? AND revision=?""",
-                        (status, note, address, run, pr, feedback, w["name"], w["revision"]))
+                        (status, note, address, run, pr, cursor, w["name"], w["revision"]))
     if not result.rowcount:
         raise ValueError("Worker changed. Read status again.")
 

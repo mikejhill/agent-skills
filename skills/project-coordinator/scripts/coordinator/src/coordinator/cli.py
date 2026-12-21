@@ -17,6 +17,7 @@ def parser():
     p.add_argument("--root", type=Path, default=Path.cwd())
     p.add_argument("--project", default="default")
     p.add_argument("--owner", help="Stable coordinator session ID")
+    p.add_argument("--legacy-board", help="Operate status or record on a legacy board before adopting it")
     sub = p.add_subparsers(dest="action", required=True)
     for name in ("doctor", "init"):
         cmd = sub.add_parser(name)
@@ -46,10 +47,12 @@ def parser():
     cmd.add_argument("repository", type=Path)
     cmd.add_argument("--branch")
     cmd.add_argument("--base")
+    cmd.add_argument("--cached-base", action="store_true", help="Use the local base when fetching it fails")
     cmd = sub.add_parser("brief", help="Compose the worker's full brief")
     cmd.add_argument("worker")
     cmd.add_argument("assignment")
     cmd.add_argument("--reply", help="Coordinator reply address for native messaging")
+    cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files to include, by stem")
     cmd = sub.add_parser("record")
     cmd.add_argument("worker")
     cmd.add_argument("revision", type=int)
@@ -80,6 +83,10 @@ def execute(a):
     if a.action == "doctor":
         return adapters.doctor(a.harness)
     directory = board.project(a.project)
+    if a.legacy_board:
+        if a.action not in ("status", "record") or str(Path(a.legacy_board)) not in board.legacy(a.project):
+            raise ValueError("Use --legacy-board only with status or record, on one of this slug's legacy boards.")
+        directory = Path(a.legacy_board)
     if a.action != "status" and not a.owner:
         raise ValueError("Pass --owner with your coordinator session ID before the command.")
     if a.action == "init":
@@ -97,9 +104,10 @@ def execute(a):
             return {"pulls": pulls.inspect(db)}
         if a.action == "worktree":
             root = Path(board.settings(db).get("worktree_root") or board.worktree_home())
-            return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base)
+            return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base, a.cached_base)
         if a.action == "brief":
-            return briefs.compose(directory, board.worker(db, a.worker), a.project, a.assignment, a.reply)
+            return briefs.compose(directory, board.worker(db, a.worker), a.project, a.assignment, a.reply,
+                                  a.memory)
         with db:
             db.execute("BEGIN IMMEDIATE")
             owner = db.execute("SELECT * FROM owner").fetchone()
@@ -134,7 +142,7 @@ def execute(a):
             if not 1 <= a.timeout <= 86400:
                 raise ValueError("Specify a timeout from 1 to 86400 seconds.")
             access = "full" if a.full_access else "write" if a.write else "read"
-            roots = [directory]
+            roots = [directory / "files"] if access != "read" else []
             git_dir = worktrees.common_dir(w["workspace"]) if access != "read" else None
             roots += [git_dir] if git_dir else []
             return server.run(db, w, a.prompt, access, a.timeout, roots)

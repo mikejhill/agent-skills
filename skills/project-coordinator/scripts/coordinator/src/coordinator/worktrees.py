@@ -49,7 +49,7 @@ def in_repository(path):
         return False
 
 
-def create(root, repo, worker, project, branch=None, base=None):
+def create(root, repo, worker, project, branch=None, base=None, cached=False):
     top = Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
     if not re.fullmatch("[a-z][a-z0-9-]{0,47}", worker):
         raise ValueError("Use the worker slug.")
@@ -65,8 +65,10 @@ def create(root, repo, worker, project, branch=None, base=None):
     if base.startswith("origin/"):
         try:
             git(top, "fetch", "--quiet", "origin", base.split("/", 1)[1])
-        except ValueError:
-            pass
+        except ValueError as exc:
+            if not cached:
+                raise ValueError(f"Could not fetch {base}: {exc}. Fix access, or pass --cached-base to branch "
+                                 "from the local copy.") from None
     path.parent.mkdir(parents=True, exist_ok=True)
     git(top, "worktree", "add", "-b", branch, str(path), base)
     return {"workspace": str(path), "branch": branch, "base": base, "repository": str(top),

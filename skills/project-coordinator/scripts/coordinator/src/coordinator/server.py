@@ -95,6 +95,8 @@ def finish(db, w, token, result, report, pr=None):
         db.execute("BEGIN IMMEDIATE")
         current = board.worker(db, w["name"])
         if current["run"] == token:
+            if len(report) > 4000:
+                report = report[:3960] + " [Truncated. Check the session.]"
             if pr and current["pr"] and pr != current["pr"]:
                 report += f"\n[Coordinator: report named {pr}; ownership stays {current['pr']}. Use record --pr to switch.]"
                 pr = None
@@ -175,8 +177,6 @@ def headless(db, token, w, prompt, access, seconds, roots):
         report = str(data.get("result") or "").strip()
     if not report:
         raise ValueError("Turn ended with no report. Check the session.")
-    if len(report) > 4000:
-        report = report[:3960] + " [Truncated. Check the session.]"
     result, pr = briefs.outcome(report)
     return result, report, pr
 
@@ -269,10 +269,10 @@ def exchange(db, token, proc, prompt, access, seconds, roots=()):
         elif thread and params.get("threadId") == thread:
             item = params.get("item", {})
             if method == "item/completed" and item.get("type") == "agentMessage" and params.get("turnId") == turn:
-                text = item["text"]
-                latest = text if len(text) <= 4000 else text[:3960] + " [Truncated. Check thread.]"
+                latest = item["text"]
+                brief = latest if len(latest) <= 4000 else latest[:3960] + " [Truncated. Check thread.]"
                 with db:
-                    db.execute("UPDATE workers SET checkpoint=? WHERE run=?", (latest, token))
+                    db.execute("UPDATE workers SET checkpoint=? WHERE run=?", (brief, token))
             if method == "turn/completed" and params["turn"]["id"] == turn:
                 status = params["turn"]["status"]
                 if status == "completed" and latest:
