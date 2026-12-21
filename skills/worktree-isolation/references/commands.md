@@ -4,7 +4,7 @@
 
 ```bash
 purpose="agent-alpha"
-repo_root="$(git rev-parse --show-toplevel)"
+repo_root="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"   # the main tree, even from a linked one
 repo_name="$(basename "$repo_root")"
 suffix="${purpose}-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 branch="worktree/${suffix}"
@@ -19,7 +19,7 @@ git worktree list
 
 ```powershell
 $Purpose  = 'agent-alpha'
-$RepoRoot = git rev-parse --show-toplevel
+$RepoRoot = (git worktree list --porcelain | Select-Object -First 1) -replace '^worktree ', ''
 $RepoName = Split-Path $RepoRoot -Leaf
 $Hex      = -join ((1..6) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
 $Suffix   = "$Purpose-$Hex"
@@ -35,6 +35,7 @@ git worktree list
 ## Commit
 
 ```bash
+git -C "$wt_path" status --short     # only the task's files; no build output or secrets
 git -C "$wt_path" add -A
 git -C "$wt_path" commit -m "<type>(<scope>): <summary>"
 ```
@@ -49,18 +50,19 @@ For a PR or review:
 git push -u origin "$branch"
 ```
 
-For a direct local merge:
+For a local merge the user asked for:
 
 ```bash
-git -C "$repo_root" merge --no-ff "$branch" -m "merge: <description>"
+git -C "$repo_root" status --short   # must be empty; otherwise report the branch instead
+git -C "$repo_root" merge --no-ff "$branch"   # or --ff-only after a rebase, where history is linear
 ```
 
 ## Clean up
 
 ```bash
-git worktree remove "$wt_path"     # add --force only for discarded work with uncommitted changes
-git worktree prune
-git branch -d "$branch"            # merged; use -D only for work the user discarded
+git -C "$repo_root" worktree remove "$wt_path"   # run from outside the worktree; add --force only for discarded work with uncommitted changes
+git -C "$repo_root" worktree prune
+git -C "$repo_root" branch -d "$branch"   # merged; use -D only for squash-merged or discarded work
 ```
 
 On Windows, a process still running inside the worktree (an editor, a language server, a build daemon) locks the folder and makes `remove` fail. Stop it, then retry.

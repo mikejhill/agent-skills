@@ -13,7 +13,7 @@ Give each isolated task its own git worktree and branch, with a fixed lifecycle:
 
 ## When to use
 
-Use it when parallel agents may touch overlapping files, when a subagent must not disturb the user's staged or uncommitted changes, when the user keeps editing while an agent works, or when changes are speculative and should be easy to discard. Skip it for a single-file change with no conflict risk, when the user asks for in-place changes, or outside a git repository.
+Use it when parallel agents may touch overlapping files, when a subagent must not disturb the user's staged or uncommitted changes, when the user keeps editing while an agent works, or when changes are speculative and should be easy to discard. Skip it for a single-file change with no conflict risk, when the user asks for in-place changes, or outside a git repository. If the harness already placed this task in its own worktree (`git rev-parse --git-dir` and `--git-common-dir` differ), work there and do not create another.
 
 ## Placement and naming
 
@@ -21,6 +21,7 @@ Use it when parallel agents may touch overlapping files, when a subagent must no
 - Worktree path: `<base>/<repo-name>--<branch-suffix>/`, where `<repo-name>` is the basename of the repository root.
 - Branch: `worktree/<purpose>-<6 hex chars>`, such as `worktree/agent-alpha-a3f1b2` or `worktree/refactor-auth-d8e4c1`. The random suffix is mandatory, because leftover branches from earlier runs collide. Keep names under 100 characters.
 - Always create a new branch from the current `HEAD`. Never check out an existing branch into a worktree.
+- A worktree holds only committed files. Uncommitted changes, untracked files, and ignored files (`.env`, installed dependencies) stay behind. If the task depends on uncommitted changes, ask the user to commit them first, or say that the work starts from the last commit. Install dependencies in the worktree; never link it to the main tree's.
 
 Commands for Bash and PowerShell are in [commands.md](references/commands.md).
 
@@ -28,9 +29,9 @@ Commands for Bash and PowerShell are in [commands.md](references/commands.md).
 
 1. **Create** the worktree and confirm it with `git worktree list`.
 2. **Execute** with the agent's working directory set to the worktree. Every file operation and command uses the worktree path, never the main tree. When dispatching a subagent, tell it the worktree path, the branch name, and that it must not read or write under the main repository path.
-3. **Commit** all changes on the worktree branch, following the repository's commit conventions. Parallel agents put their identity in the scope: `feat(alpha): ...`. A subagent commits its own work before reporting; the orchestrator checks the commit exists.
+3. **Commit** the task's changes on the worktree branch, following the repository's commit conventions. Check `git status --short` first, so build output and secrets stay out. A subagent commits its own work before reporting; the orchestrator checks the commit exists.
 4. **Apply** with the first matching strategy in the table below.
-5. **Clean up**: `git worktree remove <path>`, then `git worktree prune`. Delete the branch only if it is merged or the user discarded it (`git branch -d`, or `-D` for discarded work). Never delete a branch with an open PR or unmerged, undiscarded changes. Remove the worktree directory even when keeping the branch.
+5. **Clean up**: `git worktree remove <path>`, then `git worktree prune`. Delete the branch only if it is merged or the user discarded it (`git branch -d`, or `-D` for discarded work). Never delete a branch with an open PR or unmerged, undiscarded changes. After a squash or rebase merge, `-d` refuses although the work is merged; confirm the PR is merged, then use `-D`. Remove the worktree directory even when keeping the branch.
 
 | Condition | Strategy |
 | --- | --- |
@@ -38,15 +39,12 @@ Commands for Bash and PowerShell are in [commands.md](references/commands.md).
 | The user asked for a PR | Push the branch and open a PR |
 | Changes need human review first | Push and report the branch name |
 | Several branches touch overlapping files | Merge one at a time; stop on conflict and report the files and branches |
-| Independent, low-risk changes | `git merge --no-ff <branch>` from the main tree |
+| The user asked for the result in their branch | Merge from the main tree, using the repository's merge style, only while `git status --short` there is empty; otherwise report the branch name |
+| Anything else | Report the branch name; the user decides how to integrate |
 
-Never auto-resolve merge conflicts; the user decides. After a merge, check `git status --short`. Run any further verification in a new worktree, not the main tree.
+Never auto-resolve merge conflicts; the user decides. After a merge, check `git status --short`. Run tests in the worktree before applying, not in the main tree.
 
-| Context | Cleans up |
-| --- | --- |
-| Orchestrated subagents or parallel agents | The orchestrator, after all merges |
-| Single agent with no orchestrator | That agent |
-| Branch pushed or shared for review | The user |
+The orchestrator removes the worktrees of the agents it started, after the last branch is applied; a single agent removes its own. A branch pushed or left for review belongs to the user, who deletes it.
 
 ## References
 

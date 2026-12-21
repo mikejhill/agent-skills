@@ -2,6 +2,8 @@
 
 | Problem | Fix |
 | --- | --- |
+| `fatal: invalid upstream '<hash>~1'` | The target is the root commit. Use `--root` instead of `<hash>~1`. |
+| Merge commits vanished after a rebase | `git reset --hard <old>`, then repeat with `--rebase-merges`. |
 | Conflict during a rebase | `git status`, resolve the files, `git add <files>`, `git rebase --continue`. To give up, `git rebase --abort`. |
 | Fixup points at the wrong commit, not yet squashed | `git reset --soft HEAD~1`, then `git commit --fixup=<correct-hash>`. |
 | Fixup already squashed into the wrong commit | `git reflog`, find the pre-rebase `HEAD`, `git reset --hard <that-sha>` after confirming no other work would be lost, then redo. |
