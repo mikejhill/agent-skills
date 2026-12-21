@@ -79,27 +79,45 @@ Put documents and other deliverables that are not code in `{directory / 'files'}
 keep them in your workspace and name their paths in your report.
 
 {PROTOCOL}"""
-    return {"worker": w["name"], "brief": text}
+    return text
+
+
+def save(directory, w, text):
+    """Keep the brief in a file, so no shell quotes it and the coordinator never has to repeat it."""
+    folder = directory / "briefs"
+    path = folder / f"{w['name']}.md"
+    if folder.is_symlink() or path.is_symlink():
+        raise ValueError("Refusing a linked brief.")
+    folder.mkdir(mode=0o700, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return {"worker": w["name"], "path": str(path), "characters": len(text),
+            "message": f"Read {path} completely, then carry out the assignment in it."}
 
 
 PULL = r"https://[^\s/]+/[^\s/]+/[^\s/]+/pull/\d+"
 
 
+# Models often decorate the marker with Markdown, as in "**DONE**" or "## BLOCKED".
+MARK = r"[ \t>*_`#]*"
+MARKER = re.compile(rf"(?m)^{MARK}(?:(DONE|BLOCKED)\b|REVIEW\b[\s*_`:<(]*({PULL}))")
+OWNED = re.compile(rf"(?m)^{MARK}PR:[\s*_`<(]*({PULL})")
+UNMARKED = "[Coordinator: report lacked DONE, BLOCKED, or REVIEW <url>; check it.]\n"
+
+
 def outcome(text):
-    """Map a worker's final report to a board status and the pull request it marks as its own."""
-    head = text.lstrip()
-    review = re.match(rf"REVIEW\s+({PULL})", head)
-    owned = re.search(rf"(?m)^\s*PR:\s*({PULL})", head)
-    pr = review.group(1) if review else owned.group(1) if owned else None
-    if head.startswith("BLOCKED"):
-        return "Blocked", pr
-    if review:
-        return "Review", pr
-    if head.startswith("DONE"):
-        return "Idle", pr
-    return "Blocked", pr
+    """Map a turn's output to a board status, the worker's own pull request, and the report itself.
 
-
-def malformed(text):
-    head = text.lstrip()
-    return not (head.startswith(("DONE", "BLOCKED")) or re.match(rf"REVIEW\s+{PULL}", head))
+    A marker opening the text wins. Otherwise the last marked line does, because some CLIs print
+    the worker's running narration before its final message.
+    """
+    text = text.strip()
+    marks = list(MARKER.finditer(text))
+    owned = OWNED.findall(text)
+    pr = owned[-1] if owned else None
+    if not marks:
+        return "Blocked", pr, UNMARKED + text
+    mark = marks[0] if marks[0].start() == 0 else marks[-1]
+    report = text[mark.start():]
+    if mark.group(2):
+        return "Review", mark.group(2), report
+    return ("Idle" if mark.group(1) == "DONE" else "Blocked"), pr, report

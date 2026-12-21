@@ -31,7 +31,8 @@ def doctor(name):
             session=os.getenv("CLAUDE_CODE_SESSION_ID"),
             required=["ListAgents", "SendMessage"],
             verify="Check /list-agents or /status for a working peer address. Check inbound delivery both ways.",
-            create='claude --bg --name <unique-name> "<brief with coordinator reply address>"',
+            create=("From the worker's workspace: claude --bg --name <unique-name> [--model <id>] [--effort <level>] "
+                    '"<message returned by brief>"'),
             discover="claude agents --json (match name, cwd, short id and sessionId before controlling a worker)",
             message="ListAgents then SendMessage to the unique local peer. Request notify_when_idle each turn.",
             stop="claude stop <short-id> then verify via claude agents --json --all",
@@ -49,12 +50,12 @@ def doctor(name):
             verify=("Native mode only if this session exposes all four tools (settings: "
                     "sessionManagementTools.enabled). Confirm a message round trip and that an idle worker "
                     "starts a turn on a new message before relying on it. Otherwise use managed mode."),
-            create="create_session with the brief, the worker's working directory, and an explicit name",
+            create="create_session with the message returned by brief, the worker's working directory, and an explicit name",
             discover="list_sessions (match name, directory, and session ID before controlling a worker)",
             message="send_session_message to the worker; it replies to the coordinator the same way",
             stop="close_session, then confirm with list_sessions",
             resume="copilot --resume <session-id> -p \"<follow-up>\"",
-            missing="Use managed mode, which runs one headless copilot -p turn per assignment step.",
+            missing="Use managed mode, which runs one headless copilot turn per assignment step.",
             managed="--session-id" in flags and "--resume" in flags and "--no-ask-user" in flags,
             attach="copilot --resume <session-id> between turns",
         )
@@ -66,7 +67,7 @@ def doctor(name):
             default_v2=flag.group(1) if flag else "Unknown",
             required=["spawn_agent", "list_agents", "send_message", "followup_task", "wait_agent", "stop_agent"],
             verify="Inspect actual tools in this session. A launch override can differ from the CLI default.",
-            create="spawn_agent with a new task_name and fork_turns=none. Record the returned agent ID.",
+            create="spawn_agent with a new task_name, fork_turns=none, and the message returned by brief. Record the returned agent ID.",
             message="send_message to active workers or parent, followup_task to start an idle worker turn.",
             discover="list_agents, then wait_agent with a bounded timeout. Inspect via /subagents.",
             stop="stop_agent and verify release. interrupt_agent alone ends a turn and leaves a reusable worker.",

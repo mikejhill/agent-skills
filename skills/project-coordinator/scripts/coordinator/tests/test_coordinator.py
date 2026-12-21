@@ -1,4 +1,5 @@
 """Exercise coordinator ownership, recovery, and targeted local session controls."""
+import io
 import json
 from pathlib import Path
 import sqlite3
@@ -228,15 +229,16 @@ def test_brief_and_outcomes(call):
     directory = Path(call("status")["directory"])
     (directory / "INSTRUCTIONS.md").write_text("Branch from main.", encoding="utf-8")
     (directory / "memory" / "decisions.md").write_text("Use UTC everywhere.", encoding="utf-8")
-    brief = call("brief", "docs", "Document the export flag", "--reply", "coord-1", "--memory", "decisions")["brief"]
+    brief = call("brief", "docs", "Document the export flag", "--reply", "coord-1", "--memory", "decisions")
+    brief = Path(brief["path"]).read_text(encoding="utf-8")
     for text in ("Branch from main.", "Document the export flag", "coord-1", "## Index", "Use UTC", "REVIEW <pull"):
         assert text in brief
     (directory / "INSTRUCTIONS.md").write_text("x" * 16001, encoding="utf-8")
     with pytest.raises(ValueError, match="16000"):
         call("brief", "docs", "Again")
-    assert briefs.outcome("BLOCKED: need a token") == ("Blocked", None)
-    assert briefs.outcome("REVIEW https://github.com/o/r/pull/7.\nDone") == ("Review", "https://github.com/o/r/pull/7")
-    assert briefs.outcome("DONE") == ("Idle", None)
+    assert briefs.outcome("BLOCKED: need a token")[:2] == ("Blocked", None)
+    assert briefs.outcome("REVIEW https://github.com/o/r/pull/7.\nDone")[:2] == ("Review", "https://github.com/o/r/pull/7")
+    assert briefs.outcome("DONE")[:2] == ("Idle", None)
 
 
 def test_review_needs_pr_and_digest(call):
@@ -258,7 +260,7 @@ def test_review_needs_pr_and_digest(call):
 class Headless:
     def __init__(self, argv, out, stop=None, **kwargs):
         self.argv, self.out, self.stop, self.returncode, self.calls = argv, out, stop, None, 0
-        self.kwargs, self.stdin, self.pid = kwargs, None, 0
+        self.kwargs, self.stdin, self.pid = kwargs, None, 99999999
 
     def wait(self, timeout=None):
         self.calls += 1
@@ -378,9 +380,9 @@ def test_cap_applies_on_reactivation(call):
 
 def test_outcome_keeps_pr_on_any_report():
     url = "https://github.com/o/r/pull/12"
-    assert briefs.outcome(f"BLOCKED: checks fail\nPR: {url}") == ("Blocked", url)
-    assert briefs.outcome(f"DONE. Checks pending.\nPR: {url}") == ("Idle", url)
-    assert briefs.outcome(f"DONE. Compared with {url}.") == ("Idle", None)
+    assert briefs.outcome(f"BLOCKED: checks fail\nPR: {url}")[:2] == ("Blocked", url)
+    assert briefs.outcome(f"DONE. Checks pending.\nPR: {url}")[:2] == ("Idle", url)
+    assert briefs.outcome(f"DONE. Compared with {url}.")[:2] == ("Idle", None)
 
 
 def test_codex_turn_applies_model_effort_and_roots():
@@ -620,10 +622,16 @@ def test_worktree_rejects_plain_project_root(call, tmp_path):
 
 
 def test_malformed_report_is_blocked_and_flagged():
-    assert briefs.outcome("All good, finished.") == ("Blocked", None)
-    assert briefs.outcome("DONE\nPR: https://github.com/o/r/pull/3") == ("Idle", "https://github.com/o/r/pull/3")
-    assert briefs.malformed("All good") and not briefs.malformed("DONE ok")
-    assert not briefs.malformed("REVIEW https://github.com/o/r/pull/3")
+    assert briefs.outcome("All good, finished.")[:2] == ("Blocked", None)
+    assert briefs.outcome("DONE\nPR: https://github.com/o/r/pull/3")[:2] == ("Idle", "https://github.com/o/r/pull/3")
+    assert briefs.outcome("All good.")[2].startswith("[Coordinator:")
+    url = "https://github.com/o/r/pull/3"
+    assert briefs.outcome(f"**REVIEW** {url}\n") == ("Review", url, f"**REVIEW** {url}")
+    assert briefs.outcome(f"## DONE\n**PR:** <{url}>")[:2] == ("Idle", url)
+    # Narration printed before the final message is dropped; a leading marker outranks later lines.
+    assert briefs.outcome("I'll look first.\nDONE halfway\n\nBLOCKED: no token") == ("Blocked", None, "BLOCKED: no token")
+    assert briefs.outcome("BLOCKED: no token\nDONE so far: tests")[0] == "Blocked"
+    assert briefs.outcome("DONEness checked")[2].startswith("[Coordinator:")
 
 
 def test_slug_cannot_shadow_legacy_board():
@@ -640,3 +648,58 @@ def test_run_rejects_workspace_holding_state(call, monkeypatch):
     db.close()
     with pytest.raises(ValueError, match="project state"):
         call("run", "w", "Go", "--write")
+
+
+def test_first_turn_gets_brief_and_followup_does_not(call, monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    monkeypatch.setattr(cli.worktrees, "common_dir", lambda path: None)
+    prompts = []
+
+    def launch(argv, **kwargs):
+        prompts.append(kwargs["stdin"].read().decode())
+        return Headless(argv, json.dumps({"result": "DONE ok"}), **kwargs)
+
+    monkeypatch.setattr(server.subprocess, "Popen", launch)
+    Path(call("status")["directory"], "memory", "api.md").write_text("Use v2.", encoding="utf-8")
+    call("reserve", "w", "managed", "R", "n", "--harness", "claude")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO("Fix `x` for $5 \u2713".encode())))
+    call("run", "w", "-", "--memory", "api")
+    assert "Fix `x` for $5 \u2713" in prompts[0] and "Use v2." in prompts[0] and "## How to work" in prompts[0]
+    call("run", "w", "Now the docs")
+    assert prompts[1] == "Now the docs"
+    with pytest.raises(ValueError, match="first turn"):
+        call("run", "w", "More", "--memory", "api")
+    with pytest.raises(ValueError, match="empty"):
+        call("run", "w", " ")
+
+
+def test_failure_reason_is_recorded(call, monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    call("reserve", "w", "managed", "R", "n", "--harness", "claude")
+    out = json.dumps({"is_error": True, "result": "Usage limit reached"})
+    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Headless(argv, out, **kw))
+    with pytest.raises(ValueError, match="Usage limit"):
+        call("run", "w", "Go")
+    saved = call("status", "w")["workers"][0]
+    assert saved["status"] == "Lost" and "Usage limit reached" in saved["checkpoint"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX sessions")
+def test_app_server_exit_ignores_escaped_pipe_holder(tmp_path, monkeypatch):
+    """A descendant outside the process group that holds stdout must not hang the coordinator."""
+    holder = "import os,time; os.setsid(); time.sleep(8)"
+    fake = tmp_path / "codex"
+    fake.write_text(f"#!{sys.executable}\nimport subprocess, sys, time\n"
+                    f"subprocess.Popen([sys.executable, '-c', {holder!r}])\ntime.sleep(1)\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setattr(server, "binary", lambda name: str(fake))
+
+    def exchange(db, token, proc, *args):
+        server.threading.Thread(target=server.receive, args=(proc.stdout, server.Queue()), daemon=True).start()
+        server.time.sleep(0.5)
+        return "Idle", "DONE"
+
+    monkeypatch.setattr(server, "exchange", exchange)
+    began = server.time.monotonic()
+    assert server.app_server(None, "t", {"workspace": str(tmp_path)}, "", "read", 5, ()) == ("Idle", "DONE")
+    assert server.time.monotonic() - began < 6

@@ -1,18 +1,17 @@
 """One local process per managed turn: a Codex stdio server, or a headless Claude Code or Copilot run."""
 import json
 import os
-import signal
-import tempfile
 from queue import Empty, Queue
+import signal
+import sqlite3
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
 
 from . import board, briefs
 from .adapters import binary
-
-WINDOWS_ARGUMENT_LIMIT = 30000
 
 
 def receive(pipe, events):
@@ -39,20 +38,24 @@ def run(db, w, prompt, access, seconds, roots=()):
         else:
             result, report = app_server(db, token, w, prompt, access, seconds, roots)
             if result in ("Idle", "Blocked"):
-                result, pr = briefs.outcome(report)
+                result, pr, report = briefs.outcome(report)
+    except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, KeyError) as exc:
+        report = f"Managed turn failed: {exc} Check the session before retrying."
+        raise
     finally:
         finish(db, w, token, result, report, pr)
     return board.worker(db, w["name"])
 
 
 def app_server(db, token, w, prompt, access, seconds, roots):
-    with subprocess.Popen([binary("codex"), "app-server", "--listen", "stdio://"],
-                          cwd=w["workspace"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace", **isolated()) as proc:
-        try:
-            return exchange(db, token, proc, prompt, access, seconds, roots)
-        finally:
-            stop_tree(proc, grace=5)
+    # No context manager: its exit closes stdout, which blocks while a descendant holds the pipe open.
+    proc = subprocess.Popen([binary("codex"), "app-server", "--listen", "stdio://"],
+                            cwd=w["workspace"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace", **isolated())
+    try:
+        return exchange(db, token, proc, prompt, access, seconds, roots)
+    finally:
+        stop_tree(proc, grace=5)
 
 
 def isolated():
@@ -70,12 +73,12 @@ def stop_tree(proc, grace=10):
         for sig in (signal.SIGTERM, signal.SIGKILL):
             try:
                 os.killpg(proc.pid, sig)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):  # macOS reports a group of zombies as EPERM.
                 break
             try:
                 proc.wait(timeout=grace)
                 os.killpg(proc.pid, 0)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 break
             except subprocess.TimeoutExpired:
                 continue
@@ -95,8 +98,6 @@ def finish(db, w, token, result, report, pr=None):
         db.execute("BEGIN IMMEDIATE")
         current = board.worker(db, w["name"])
         if current["run"] == token:
-            if result in ("Blocked", "Idle", "Review") and briefs.malformed(report):
-                report = "[Coordinator: report lacked DONE, BLOCKED, or REVIEW <url>; check it.]\n" + report
             if len(report) > 4000:
                 report = report[:3960] + " [Truncated. Check the session.]"
             if pr and current["pr"] and pr != current["pr"]:
@@ -109,7 +110,7 @@ def finish(db, w, token, result, report, pr=None):
 
 
 def command(w, prompt, access, session, roots=()):
-    """Build one headless turn. Returns argv and the text to send on stdin."""
+    """Build one headless turn. Returns argv and the prompt, which both CLIs read from stdin."""
     harness, resume = w["harness"], bool(w["address"])
     if harness == "claude":
         mode = {"read": "plan", "write": "auto", "full": "bypassPermissions"}[access]
@@ -120,9 +121,8 @@ def command(w, prompt, access, session, roots=()):
         argv += ["--model", w["model"]] if w["model"] else []
         argv += ["--effort", w["effort"]] if w["effort"] else []
         return argv, prompt
-    if os.name == "nt" and len(prompt) > WINDOWS_ARGUMENT_LIMIT:
-        raise ValueError("Prompt too long for a Windows command line. Shorten the brief or instructions.")
-    argv = [binary("copilot"), "-p", prompt, "-s", "--no-ask-user", "--output-format", "text",
+    # Piped input is the prompt when -p is absent; no command-line length or quoting limits apply.
+    argv = [binary("copilot"), "-s", "--no-ask-user", "--output-format", "text",
             "--resume" if resume else "--session-id", session]
     if access == "read":
         # Deny rules beat saved and session approvals; built-in MCP servers can act on GitHub.
@@ -134,7 +134,7 @@ def command(w, prompt, access, session, roots=()):
         argv += ["--add-dir", str(root)]
     argv += ["--model", w["model"]] if w["model"] else []
     argv += ["--reasoning-effort", w["effort"]] if w["effort"] else []
-    return argv, None
+    return argv, prompt
 
 
 def headless(db, token, w, prompt, access, seconds, roots):
@@ -145,10 +145,9 @@ def headless(db, token, w, prompt, access, seconds, roots):
     deadline = time.monotonic() + seconds
     # Files, not pipes: a descendant that keeps an output handle open cannot hang the coordinator.
     with tempfile.TemporaryFile() as feed, tempfile.TemporaryFile() as sink, tempfile.TemporaryFile() as errors:
-        if stdin:
-            feed.write(stdin.encode("utf-8"))
-            feed.seek(0)
-        proc = subprocess.Popen(argv, cwd=w["workspace"], stdin=feed if stdin else subprocess.DEVNULL,
+        feed.write(stdin.encode("utf-8"))
+        feed.seek(0)
+        proc = subprocess.Popen(argv, cwd=w["workspace"], stdin=feed,
                                 stdout=sink, stderr=errors, **isolated())
         try:
             while True:
@@ -160,16 +159,14 @@ def headless(db, token, w, prompt, access, seconds, roots):
                 stop = db.execute("SELECT id FROM messages WHERE run=? AND kind='stop' AND status='Queued'",
                                   (token,)).fetchone()
                 if stop:
-                    stop_tree(proc)
                     with db:
                         db.execute("UPDATE messages SET status='Accepted' WHERE id=?", (stop["id"],))
                     return "Stopped", "Stopped by the coordinator. Inspect partial work before resuming.", None
                 if time.monotonic() > deadline:
                     raise ValueError("Worker timed out. Verify partial work before retrying.")
-        except BaseException:
-            # Interrupts, timeouts, and errors must not leave a worker running after the lock is released.
+        finally:
+            # However the turn ends, nothing it started may keep running after the lock is released.
             stop_tree(proc)
-            raise
         sink.seek(0)
         errors.seek(0)
         out = sink.read().decode("utf-8", "replace")
@@ -191,7 +188,7 @@ def headless(db, token, w, prompt, access, seconds, roots):
         report = str(data.get("result") or "").strip()
     if not report:
         raise ValueError("Turn ended with no report. Check the session.")
-    result, pr = briefs.outcome(report)
+    result, pr, report = briefs.outcome(report)
     return result, report, pr
 
 

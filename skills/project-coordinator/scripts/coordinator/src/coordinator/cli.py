@@ -48,9 +48,9 @@ def parser():
     cmd.add_argument("--branch")
     cmd.add_argument("--base")
     cmd.add_argument("--cached-base", action="store_true", help="Use the local base when fetching it fails")
-    cmd = sub.add_parser("brief", help="Compose the worker's full brief")
+    cmd = sub.add_parser("brief", help="Write a native worker's full brief to a file")
     cmd.add_argument("worker")
-    cmd.add_argument("assignment")
+    cmd.add_argument("assignment", help="Text, or - to read it from stdin")
     cmd.add_argument("--reply", help="Coordinator reply address for native messaging")
     cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files to include, by stem")
     cmd = sub.add_parser("record")
@@ -65,7 +65,8 @@ def parser():
     sub.add_parser("prs", help="Check every worker pull request and suggest the next step")
     cmd = sub.add_parser("run", help="Run one managed local turn, resuming the recorded session if present")
     cmd.add_argument("worker")
-    cmd.add_argument("prompt")
+    cmd.add_argument("prompt", help="Assignment on the first turn, follow-up later; - reads it from stdin")
+    cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files for the first turn, by stem")
     access = cmd.add_mutually_exclusive_group()
     access.add_argument("--write", action="store_true", help="Allow workspace, Git, and network access")
     access.add_argument("--full-access", action="store_true",
@@ -75,13 +76,25 @@ def parser():
         cmd = sub.add_parser(name)
         cmd.add_argument("worker")
         if name == "steer":
-            cmd.add_argument("message")
+            cmd.add_argument("message", help="Text, or - to read it from stdin")
     return p
+
+
+def text(value):
+    """Take long text from stdin on request: shells expand backticks and $ inside quoted arguments."""
+    if value == "-":
+        value = sys.stdin.buffer.read().decode("utf-8-sig", "replace")
+    if not value.strip():
+        raise ValueError("The message is empty.")
+    return value
 
 
 def execute(a):
     if a.action == "doctor":
         return adapters.doctor(a.harness)
+    for field in ("assignment", "prompt", "message"):
+        if hasattr(a, field):
+            setattr(a, field, text(getattr(a, field)))
     directory = board.project(a.project)
     if a.legacy_board:
         if a.action not in ("status", "record") or str(Path(a.legacy_board)) not in board.legacy(a.project):
@@ -108,8 +121,9 @@ def execute(a):
             return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base, a.cached_base,
                                     known)
         if a.action == "brief":
-            return briefs.compose(directory, board.worker(db, a.worker), a.project, a.assignment, a.reply,
-                                  a.memory)
+            w = board.worker(db, a.worker)
+            return briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment, a.reply,
+                                                            a.memory))
         with db:
             db.execute("BEGIN IMMEDIATE")
             owner = db.execute("SELECT * FROM owner").fetchone()
@@ -146,6 +160,10 @@ def execute(a):
             access = "full" if a.full_access else "write" if a.write else "read"
             if access != "read" and worktrees.inside(directory.resolve(), Path(w["workspace"]).resolve()):
                 raise ValueError("The worker's workspace contains project state. Use a narrower workspace.")
+            if w["address"] and a.memory:
+                raise ValueError("--memory applies to the first turn. Put later context in the follow-up.")
+            if not w["address"]:
+                a.prompt = briefs.compose(directory, w, a.project, a.prompt, memory=a.memory)
             roots = [directory / "files"] if access != "read" else []
             git_dir = worktrees.common_dir(w["workspace"]) if access != "read" else None
             roots += [git_dir] if git_dir else []

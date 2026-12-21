@@ -54,8 +54,8 @@ def assess(data, fresh=(), seen=None):
     if ci == "failing":
         return "ci_failing", "Start a follow-up turn on the owning worker to fix CI."
     if fresh:
-        return "feedback", ("Route actionable feedback to the owning worker, then record --feedback with the "
-                            "routed item IDs, comma-separated.")
+        return "feedback", ("Route actionable items to the owning worker. Then record --feedback with every "
+                            "listed ID, comma-separated, including those that need no action.")
     if data.get("reviewDecision") == "CHANGES_REQUESTED":
         if routed_changes(data, seen):
             return "awaiting_rereview", "Changes were routed. Tell the user the reviewer needs to re-review."

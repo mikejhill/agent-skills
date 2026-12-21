@@ -28,7 +28,7 @@ To steer a worker yourself, open it with the command the probe lists under `atta
 - Python 3.10+ with SQLite, Git, and a signed-in local CLI with permission to run the helper and write user state. Pull request tracking needs a signed-in GitHub CLI.
 - Claude Code native workers need background sessions in a trusted directory and local cross-session messaging. Keep all sessions on the same side of the Windows and WSL boundary.
 - Codex native workers need its multi-agent tools: launch `codex --enable multi_agent_v2` if needed. Codex managed workers need local App Server support and concurrent shell commands.
-- Copilot uses managed workers: one headless `copilot -p` turn per step, resumed by session ID. Its session management tools work as native workers only when enabled in its settings and verified.
+- Copilot uses managed workers: one headless turn per step, resumed by session ID. Its session management tools work as native workers only when enabled in its settings and verified.
 - Managed workers can use any installed CLI, so a coordinator on one harness can run workers on another.
 
 ## Results and Side Effects

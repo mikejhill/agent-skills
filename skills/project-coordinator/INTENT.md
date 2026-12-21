@@ -21,6 +21,7 @@ Keep one local coordinator conversation responsible for a stream of work while t
 - Every worker starts from the same project instructions and memory index. User preferences about how to run the project are saved on their own.
 - Project state is durable user state, keyed by slug, so one project spans repositories.
 - Workers own their pull requests through merge, as Projects threads do.
+- The coordinator never repeats standing context itself: the helper composes each brief and hands it over by file or stdin, so nothing is paraphrased, mangled by a shell, or paid for twice.
 - Worker worktrees live under the user's agent-worktrees data directory, never inside a project root, so every harness uses the same layout.
 
 ## Log
