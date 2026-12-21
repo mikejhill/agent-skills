@@ -1,10 +1,10 @@
 ---
 name: agent-context
 description: >-
-  Standards for writing and reviewing agent context: skills (SKILL.md folders),
-  instruction files, agent definitions, prompt files, AGENTS.md, and CLAUDE.md.
-  Use whenever you create, revise, rename, or review any of these, or judge
-  whether one is well built.
+  Standards for reviewing, judging, and writing skills (SKILL.md folders) and
+  other agent context: instruction files, agent definitions, prompt files,
+  AGENTS.md, and CLAUDE.md. Use whenever you review, create, revise, or rename
+  any of these, even if a built-in skill authoring guide is also available.
 ---
 
 # Agent context

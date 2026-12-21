@@ -329,7 +329,15 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
     return entry, exit_code
 
 
+def tolerate_console_encoding() -> None:
+    """Redirected Windows output is often cp1252, which cannot print the summary's delta sign."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
+
 def main(argv=None) -> int:
+    tolerate_console_encoding()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--harness", default="claude,codex", help="comma list of: claude, codex")
     ap.add_argument("--skill", action="append", help="only this skill (repeatable)")
