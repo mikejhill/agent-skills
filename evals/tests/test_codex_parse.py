@@ -276,6 +276,8 @@ def test_user_folder_reads_never_fire(tmp_path):
     for command in ("cat ~/.agents/skills/demo-skill/SKILL.md", "cd ~/.agents/skills/demo-skill && cat SKILL.md",
                     "cd ~/.agents/skills && cat demo-skill/SKILL.md",
                     "cd ~/.agents/skills; cd ./demo-skill; cat ./SKILL.md",
+                    'cat "$HOME"/.agents/skills/demo-skill/SKILL.md',
+                    "cd ~ && cat .agents/skills/demo-skill/SKILL.md",
                     "cd ~/.agents/skills/other; cd ..; cat ./demo-skill/SKILL.md",
                     "cd ~/.agents/skills/demo-skill/references && cd .. && cat SKILL.md",
                     # The run's copy may have been skipped, so the user's copy explains the output.
@@ -292,6 +294,8 @@ def test_mixed_reads_count_as_the_users(tmp_path):
     user_read = "cat ~/.agents/skills/demo-skill/SKILL.md"
     for command in (f"{REPO_READ}; {user_read}; false", f"{user_read} && false && {REPO_READ}",
                     f"head -n 1 .agents/skills/demo-skill/SKILL.md; {user_read}; false",
+                    "head -n 5 .agents/skills/demo-skill/SKILL.md; "
+                    "rg -C 30 'Usage|Reviews' ~/.agents/skills/demo-skill/SKILL.md; false",
                     "rg -n -e 'cd' -e 'name:' ~/.agents/skills/demo-skill/SKILL.md"):
         run = parse_jsonl([_chain(command, SKILL_MD)], tmp_path, "demo-skill", body)
         assert not _fired(run) and run.user_skill_reads == 1, command
@@ -305,5 +309,6 @@ def test_listing_the_user_folder_is_not_a_read(tmp_path):
         for code in (0, 1):
             run = parse_jsonl([_chain(command, SKILL_MD, code)], tmp_path, "demo-skill", body)
             assert _fired(run) and run.user_skill_reads == 0, (command, code)
-    assert parse_jsonl([_chain("cd ~/.agents/skills && ls | head", "demo-skill\n", 0)],
-                       tmp_path, "demo-skill", body).user_skill_reads == 0
+    for command in ("cd ~/.agents/skills && ls | head", "cd ~/.agents/skills && rg --files | grep 'SKILL.md$'"):
+        run = parse_jsonl([_chain(command, "demo-skill/SKILL.md\n", 0)], tmp_path, "demo-skill", body)
+        assert not _fired(run) and run.user_skill_reads == 0, command

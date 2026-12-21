@@ -257,6 +257,10 @@ READ_RX = re.compile(
 SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]")
 CD_RX = re.compile(r"(?<![\w-])(cd|Set-Location|pushd|sl)(?![\w-])", re.I)
 BARE_SKILL_MD = re.compile(r"(?<![\\/\w])SKILL\.md", re.I)
+# As SEGMENT_SPLIT, but keeps an unspaced `|` with its segment: `rg 'a|b' file` is one read.
+USER_SEGMENT_SPLIT = re.compile(r"&&|\|\||[;\n]|\s\|\s")
+HOME = r"(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE|%USERPROFILE%)"
+HOME_CD = re.compile(r"(?<![\w-])(?:cd|Set-Location|pushd|sl)\s+['\"]?" + HOME + r"['\"]?[\\/]?\s*$", re.I)
 ANY_SKILL_MD = re.compile(r"SKILL\.md", re.I)
 # The start of any SKILL.md in a read's output, with or without line numbers.
 SKILL_HEADER = re.compile(r"^\s*(?:\d+[:\s]\s*)?name:[^\n]*\n\s*(?:\d+[:\s]\s*)?description:", re.M)
@@ -282,21 +286,23 @@ def reads_file(command: str, path_rx, folder_rx=None) -> bool:
     return False
 
 
-def reads_user_skills(command: str, user_rx) -> bool:
-    """Whether a command may read from the user's own skill folders: a segment reads a path
-    there, or any SKILL.md is read after a segment changed into one.
+def reads_user_skills(command: str, user_rx) -> str | None:
+    """How a command may read from the user's own skill folders: "path" when a segment reads a
+    path there, "cd" when a SKILL.md is named after a segment changed into one (or into the
+    home folder), else None.
 
     This does not follow the shell (later cd, popd, ||, skipped segments). A command that goes
     into the user's folders and then reads a SKILL.md somewhere else counts too: a false
     isolation error is visible and rerun, while a missed leak would score the wrong skill.
     """
-    entered = False
-    for seg in SEGMENT_SPLIT.split(command):
-        reads = READ_RX.search(seg)
-        if reads and (user_rx.search(seg) or (entered and ANY_SKILL_MD.search(seg))):
-            return True
-        entered = entered or bool(CD_RX.search(seg) and user_rx.search(seg))
-    return False
+    entered = found = False
+    for seg in USER_SEGMENT_SPLIT.split(command):
+        if READ_RX.search(seg):
+            if user_rx.search(seg):
+                return "path"
+            found = found or (entered and bool(ANY_SKILL_MD.search(seg)))
+        entered = entered or bool(HOME_CD.search(seg) or (CD_RX.search(seg) and user_rx.search(seg)))
+    return "cd" if found else None
 
 
 # Body lines shorter than this (fences, "- Yes.") could appear in output for other reasons.
@@ -346,9 +352,8 @@ def _user_skill_rx():
         parts = [re.escape(p) for p in r.as_posix().strip("/").split("/") if p]
         alts.append(r"[\\/]+".join(parts))
     # Commands are logged before the shell expands them.
-    home_forms = r"(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE|%USERPROFILE%)"
-    alts.append(home_forms + r"[\\/]+\.agents[\\/]+skills")
-    alts.append(home_forms + r"[\\/]+\.codex[\\/]+skills")
+    for folder in ("agents", "codex"):
+        alts.append(HOME + r"['\"]?[\\/]+\." + folder + r"[\\/]+skills")
     return re.compile("(" + "|".join(alts) + ")", re.I)
 
 
@@ -414,10 +419,14 @@ def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None
                 calls.append({"tool": "Bash", "input": {"command": command, "exit_code": item.get("exit_code")}})
                 failed = item.get("exit_code") != 0
                 shown = shown_lines(item, body) if body else None
-                if reads_user_skills(str(command), user_rx):
-                    # The exit code is the chain's, not the read's: after a failure, go by whether
-                    # the output shows a skill. It cannot say whose, so it counts as the user's.
-                    if not failed or shown or SKILL_HEADER.search(str(item.get("aggregated_output") or "")):
+                output = item.get("aggregated_output")
+                user_read = reads_user_skills(str(command), user_rx)
+                if user_read:
+                    # The exit code is the chain's, not the read's, and a listing can name SKILL.md
+                    # too, so without a plain successful read go by whether the output shows a
+                    # skill. It cannot say whose, so it counts as the user's.
+                    trusted = not failed and (user_read == "path" or not isinstance(output, str))
+                    if trusted or shown or SKILL_HEADER.search(str(output or "")):
                         user_reads += 1
                 elif rx and reads_file(str(command), rx, folder_rx) and (shown or not failed):
                     if not body:
