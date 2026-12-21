@@ -331,17 +331,6 @@
     },
     "gpt-6.2-sol": {
       "cases": {
-        "agent-context/durable-state-location": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.667,
-            "tokens": 50308,
-            "uncached": 10815,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 37569
-          }
-        },
         "agent-context/fix-python-bug": {
           "full": {
             "score": 1.0,
