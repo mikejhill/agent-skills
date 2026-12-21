@@ -1,4 +1,5 @@
 """Exercise coordinator ownership, recovery, and targeted local session controls."""
+import io
 import json
 from pathlib import Path
 import sqlite3
@@ -7,20 +8,27 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from coordinator import adapters, board, cli, server
+from coordinator import adapters, board, briefs, cli, pulls, server
 
 
 @pytest.fixture
 def call(tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
+    monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
+    # Workers here are fakes with no real process to hold or end.
+    monkeypatch.setattr(server, "contain", lambda proc: None)
+    monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: None)
     root = tmp_path / "with spaces"
     root.mkdir()
 
-    def invoke(*args, owner="primary", project="default"):
-        argv = ["--root", str(root), "--owner", owner, "--project", project, *args]
+    def invoke(*args, owner="primary", project="default", at=root, legacy=None):
+        argv = ["--root", str(at), "--owner", owner, "--project", project, *args]
+        if legacy:
+            argv = ["--legacy-board", legacy, *argv]
         return cli.execute(cli.parser().parse_args(argv))
 
     invoke("init", "codex")
+    invoke.root = root
     return invoke
 
 
@@ -96,7 +104,7 @@ class LocalServer:
         self.stdout.put({"id": request["id"], "result": result})
         if method in ("turn/steer", "turn/interrupt"):
             params = {"threadId": "local-thread", "turnId": "turn"}
-            item = {"type": "agentMessage", "text": "Summarized"}
+            item = {"type": "agentMessage", "text": "DONE Summarized"}
             self.stdout.put({"method": "item/completed", "params": {**params, "item": item}})
             status = "completed" if method == "turn/steer" else "interrupted"
             self.stdout.put({"method": "turn/completed",
@@ -131,6 +139,7 @@ def test_managed_roundtrip(call, monkeypatch):
 
     monkeypatch.setattr(server, "receive", receive)
     monkeypatch.setattr(server, "binary", lambda name: name)
+    monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: proc.terminate())
     call("reserve", "dates", "managed", "Check date boundary", "Pending")
     call("reserve", "other", "managed", "Other assignment", "Independent")
     for action, state in (("steer", "Idle"), ("stop", "Stopped")):
@@ -157,7 +166,7 @@ def test_managed_roundtrip(call, monkeypatch):
             assert proc.received[2]["params"]["threadId"] == "local-thread"
         else:
             assert proc.received[-1]["params"]["expectedTurnId"] == "turn"
-            assert result["checkpoint"] == "Summarized"
+            assert result["checkpoint"] == "DONE Summarized"
 
 
 def test_failed_launch_releases_lock(call, monkeypatch):
@@ -176,10 +185,587 @@ def test_failed_launch_releases_lock(call, monkeypatch):
 def test_memory_survives_and_managed_addresses_are_not_imported(call):
     directory = Path(call("status")["directory"])
     memory = directory / "MEMORY.md"
-    assert "Decisions" in memory.read_text(encoding="utf-8")
+    assert "## Index" in memory.read_text(encoding="utf-8")
     memory.write_text("Keep existing decisions", encoding="utf-8")
     call("init", "codex")
     assert memory.read_text(encoding="utf-8") == "Keep existing decisions"
     call("reserve", "new", "managed", "Check routing", "Pending")
     with pytest.raises(ValueError, match="bind"):
         call("record", "new", "1", "Idle", "Fake", "--address", "unrelated-thread")
+
+
+def test_project_spans_roots_and_migrates_legacy_cache(call, tmp_path, monkeypatch):
+    other = tmp_path / "second repo"
+    other.mkdir()
+    state = call("init", "codex", at=other)
+    assert sorted(state["roots"]) == sorted([str(call.root.resolve()), str(other.resolve())])
+    legacy = tmp_path / "cache"
+    monkeypatch.setattr(board, "legacy_home", lambda: legacy)
+    digest = "d" * 20
+    old = legacy / f"moved-{digest}"
+    old.mkdir(parents=True, mode=0o700)
+    (old / "MEMORY.md").write_text("Old decisions", encoding="utf-8")
+    moved = call("init", "codex", project="moved", at=other)
+    assert Path(moved["directory"]).name == "moved" and not old.exists()
+    assert (Path(moved["directory"]) / "MEMORY.md").read_text(encoding="utf-8") == "Old decisions"
+    assert (Path(moved["directory"]) / "INSTRUCTIONS.md").is_file()
+
+
+def test_settings_cap_and_harness_routing(call):
+    assert call("config", "--max-workers", "1", "--worker-model", "small")["max_workers"] == "1"
+    with pytest.raises(ValueError, match="Invalid"):
+        call("config", "--max-workers", "zero")
+    first = call("reserve", "one", "managed", "Fix", "Pending", "--harness", "copilot")
+    assert (first["harness"], first["model"]) == ("copilot", "small")
+    with pytest.raises(ValueError, match="capped"):
+        call("reserve", "two", "managed", "Fix", "Pending")
+    call("config", "--max-workers", "")
+    with pytest.raises(ValueError, match="Native workers"):
+        call("reserve", "two", "claude", "Fix", "Pending")
+    assert call("reserve", "two", "codex", "Fix", "Pending")["harness"] == "codex"
+    with pytest.raises(ValueError, match="relative|absolute"):
+        call("config", "--worktree-root", "relative")
+
+
+def test_brief_and_outcomes(call):
+    call("reserve", "docs", "managed", "Write the guide", "Pending")
+    directory = Path(call("status")["directory"])
+    (directory / "INSTRUCTIONS.md").write_text("Branch from main.", encoding="utf-8")
+    (directory / "memory" / "decisions.md").write_text("Use UTC everywhere.", encoding="utf-8")
+    brief = call("brief", "docs", "Document the export flag", "--reply", "coord-1", "--memory", "decisions")
+    brief = Path(brief["path"]).read_text(encoding="utf-8")
+    for text in ("Branch from main.", "Document the export flag", "coord-1", "## Index", "Use UTC", "REVIEW <pull"):
+        assert text in brief
+    (directory / "INSTRUCTIONS.md").write_text("x" * 16001, encoding="utf-8")
+    with pytest.raises(ValueError, match="16000"):
+        call("brief", "docs", "Again")
+    assert briefs.outcome("BLOCKED: need a token")[:2] == ("Blocked", None)
+    assert briefs.outcome("REVIEW https://github.com/o/r/pull/7.\nDone")[:2] == ("Review", "https://github.com/o/r/pull/7")
+    assert briefs.outcome("DONE")[:2] == ("Idle", None)
+
+
+def test_review_needs_pr_and_digest(call):
+    call("reserve", "api", "codex", "Fix API", "Pending")
+    call("record", "api", "1", "Active", "Started", "--address", "a-1")
+    with pytest.raises(ValueError, match="--pr"):
+        call("record", "api", "2", "Review", "Opened")
+    call("record", "api", "2", "Review", "Opened", "--pr", "https://github.com/o/r/pull/1")
+    call("reserve", "old", "codex", "Old task", "Pending")
+    call("record", "old", "1", "Idle", "Done", "--address", "a-2")
+    directory = Path(call("status")["directory"])
+    with sqlite3.connect(directory / "board.sqlite3") as db:
+        db.execute("UPDATE workers SET updated='2000-01-01 00:00:00' WHERE name='old'")
+    digest = call("status", "--digest")["digest"]
+    assert [w["name"] for w in digest["ready_for_review"]] == ["api"]
+    assert digest["idle"][0]["stale"] is True
+
+
+class Headless:
+    def __init__(self, argv, out, stop=None, **kwargs):
+        self.argv, self.out, self.stop, self.returncode, self.calls = argv, out, stop, None, 0
+        self.kwargs, self.stdin, self.pid = kwargs, None, 99999999
+
+    def wait(self, timeout=None):
+        self.calls += 1
+        if self.stop and self.calls == 1:
+            self.stop()
+            raise server.subprocess.TimeoutExpired("x", timeout)
+        if self.returncode is None:
+            self.kwargs["stdout"].write(self.out.encode())
+            self.returncode = 0
+        return self.returncode
+
+    def terminate(self):
+        self.returncode = -15
+
+    def kill(self):
+        pass
+
+
+@pytest.mark.parametrize("harness", ["claude", "copilot"])
+def test_headless_turns(call, monkeypatch, harness):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    monkeypatch.setattr(cli.worktrees, "common_dir", lambda workspace: None)
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", harness, "--effort", "high")
+    seen = []
+
+    def launch(argv, **kwargs):
+        session = argv[argv.index("--session-id" if "--session-id" in argv else "--resume") + 1]
+        text = "REVIEW https://github.com/o/r/pull/9" if len(seen) < 2 else "DONE\nPR: https://github.com/o/r/pull/10"
+        out = json.dumps({"result": text, "session_id": session}) if harness == "claude" else text
+        seen.append((argv, kwargs))
+        return Headless(argv, out, **kwargs)
+
+    monkeypatch.setattr(server.subprocess, "Popen", launch)
+    first = call("run", "fix", "Brief", "--write")
+    assert (first["status"], first["pr"]) == ("Review", "https://github.com/o/r/pull/9") and first["address"]
+    argv = seen[0][0]
+    assert argv[0] == harness and "--session-id" in argv and ("auto" in argv or "--allow-all-tools" in argv)
+    assert ("--effort" if harness == "claude" else "--reasoning-effort") in argv
+    second = call("run", "fix", "Fix CI")
+    assert "--resume" in seen[1][0] and seen[1][0][seen[1][0].index("--resume") + 1] == first["address"]
+    assert ("plan" in seen[1][0]) if harness == "claude" else ("write" in seen[1][0])
+    assert second["status"] == "Review"
+
+
+def test_headless_stop_and_no_steer(call, monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: proc.terminate())
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "copilot")
+
+    def launch(argv, **kwargs):
+        def stop():
+            with pytest.raises(ValueError, match="steer"):
+                call("steer", "fix", "Also docs")
+            call("stop", "fix")
+        return Headless(argv, "", stop=stop, **kwargs)
+
+    monkeypatch.setattr(server.subprocess, "Popen", launch)
+    result = call("run", "fix", "Brief")
+    assert result["status"] == "Stopped" and not result["run"]
+
+
+def test_pull_assessment():
+    assert pulls.assess({"state": "MERGED"})[0] == "merged"
+    assert pulls.assess({"state": "OPEN", "statusCheckRollup": [{"conclusion": "FAILURE"}]})[0] == "ci_failing"
+    assert pulls.assess({"state": "OPEN", "reviewDecision": "CHANGES_REQUESTED"})[0] == "changes_requested"
+    assert pulls.assess({"state": "OPEN", "autoMergeRequest": {"x": 1}})[0] == "landing"
+    assert pulls.assess({"state": "OPEN", "statusCheckRollup": [{"status": "IN_PROGRESS"}]})[0] == "ci_pending"
+    assert pulls.assess({"state": "OPEN", "statusCheckRollup": [{"conclusion": "SUCCESS"}]})[0] == "ready"
+
+
+def test_worktree_outside_root(call, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                "commit", "-q", "--allow-empty", "-m", "init"]):
+        server.subprocess.run(["git", "-C", str(repo), *args], check=True)
+    root = tmp_path / "trees"
+    call("config", "--worktree-root", str(root))
+    made = call("worktree", "fix", str(repo))
+    assert Path(made["workspace"]) == root / "default" / "repo" / "fix" and made["branch"] == "default/fix"
+    with pytest.raises(ValueError, match="exists"):
+        call("worktree", "fix", str(repo))
+
+
+def test_doctor_copilot(monkeypatch):
+    monkeypatch.setattr(adapters, "binary", lambda name: name)
+    monkeypatch.setattr(adapters, "probe", lambda *args: "1.0" if args[1] == "--version"
+                        else "--session-id --resume --no-ask-user")
+    result = adapters.doctor("copilot")
+    assert result["managed"] and "send_session_message" in result["required"]
+
+
+def test_legacy_boards_found_by_slug(call, tmp_path, monkeypatch):
+    legacy = tmp_path / "cache"
+    monkeypatch.setattr(board, "legacy_home", lambda: legacy)
+    for digest in ("a" * 20, "b" * 20):
+        (legacy / f"shared-{digest}").mkdir(parents=True, mode=0o700)
+    with pytest.raises(ValueError, match="--legacy"):
+        call("init", "codex", project="shared")
+    chosen = str(legacy / f"shared-{'b' * 20}")
+    state = call("init", "codex", "--legacy", chosen, project="shared")
+    assert state["legacy_boards"] == [str(legacy / f"shared-{'a' * 20}")]
+    (legacy / f"solo-{'c' * 20}").mkdir(mode=0o700)
+    assert Path(call("init", "codex", project="solo")["directory"]).name == "solo"
+
+
+def test_cap_applies_on_reactivation(call):
+    call("config", "--max-workers", "1")
+    call("reserve", "one", "codex", "A", "n")
+    call("record", "one", "1", "Idle", "Waiting", "--address", "x-1")
+    call("reserve", "two", "codex", "B", "n")
+    call("record", "two", "1", "Review", "PR open", "--address", "x-2", "--pr", "https://github.com/o/r/pull/2")
+    call("record", "one", "2", "Active", "Back to work")
+    with pytest.raises(ValueError, match="capped"):
+        call("record", "two", "2", "Active", "Fix CI")
+
+
+def test_outcome_keeps_pr_on_any_report():
+    url = "https://github.com/o/r/pull/12"
+    assert briefs.outcome(f"BLOCKED: checks fail\nPR: {url}")[:2] == ("Blocked", url)
+    assert briefs.outcome(f"DONE. Checks pending.\nPR: {url}")[:2] == ("Idle", url)
+    assert briefs.outcome(f"DONE. Compared with {url}.")[:2] == ("Idle", None)
+
+
+def test_codex_turn_applies_model_effort_and_roots():
+    w = {"model": "small", "effort": "low"}
+    params = server.turn_params(w, "t", "go", "write", ["/state", "/repo/.git"])
+    assert params["model"] == "small" and params["effort"] == "low"
+    assert params["sandboxPolicy"] == {"type": "workspaceWrite", "networkAccess": True,
+                                       "writableRoots": ["/state", "/repo/.git"]}
+    assert server.turn_params({"model": None, "effort": None}, "t", "go", "read", [])["sandboxPolicy"] == {
+        "type": "readOnly"}
+
+
+def test_headless_grants_project_directory(monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    for harness in ("claude", "copilot"):
+        w = {"harness": harness, "address": None, "model": None, "effort": None}
+        argv, _ = server.command(w, "go", "read", "s-1", ["/state"])
+        assert argv[argv.index("--add-dir") + 1] == "/state"
+
+
+def test_pull_states_and_feedback():
+    base = {"state": "OPEN", "statusCheckRollup": [{"conclusion": "SUCCESS"}]}
+    assert pulls.assess({**base, "autoMergeRequest": {}, "reviewDecision": "REVIEW_REQUIRED"})[0] == "awaiting_review"
+    assert pulls.assess({**base, "mergeStateStatus": "DIRTY"})[0] == "conflict"
+    data = {**base, "reviews": [{"id": "R1", "submittedAt": "2026-12-02T00:00:00Z", "state": "COMMENTED",
+                                 "body": "Rename it", "author": {"login": "r"}}], "comments": []}
+    inline = [{"id": 7, "created_at": "2026-12-03T00:00:00Z", "user": {"login": "r"}, "path": "a.py", "body": "Typo"}]
+    fresh = pulls.feedback(data, inline, None)
+    assert [f["text"] for f in fresh] == ["Rename it", "a.py: Typo"]
+    assert pulls.assess(data, fresh)[0] == "feedback"
+    assert not pulls.feedback(data, inline, '["inline-7", "review-R1"]')
+    # An inline comment older than routed feedback but published later is still new.
+    late = inline + [{"id": 8, "created_at": "2026-12-01T00:00:00Z", "user": {"login": "r"}, "path": "b.py",
+                      "body": "Late"}]
+    assert [f["id"] for f in pulls.feedback(data, late, '["inline-7", "review-R1"]')] == ["inline-8"]
+
+
+def test_worktree_rejects_paths_inside_repository(call, tmp_path):
+    repo = tmp_path / "repo2"
+    repo.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                "commit", "-q", "--allow-empty", "-m", "init"]):
+        server.subprocess.run(["git", "-C", str(repo), *args], check=True)
+    call("config", "--worktree-root", str(repo / "trees"))
+    with pytest.raises(ValueError, match="outside"):
+        call("worktree", "fix", str(repo))
+
+
+def test_legacy_adoption_checks_owner_and_runs(call, tmp_path, monkeypatch):
+    legacy = tmp_path / "legacy-cache"
+    old = legacy / f"guarded-{'e' * 20}"
+    old.mkdir(parents=True, mode=0o700)
+    db = board.connect(old, create=True)
+    db.execute("INSERT INTO owner VALUES(1,'someone','claude')")
+    db.commit()
+    db.close()
+    with pytest.raises(ValueError, match="another owner"):
+        call("init", "codex", project="guarded")
+    assert old.exists()
+    real = Path.rename
+
+    def cross_device(self, target):
+        if self == old:
+            raise OSError(board.errno.EXDEV, "cross-device")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "rename", cross_device)
+    moved = call("init", "codex", "--replace", "someone", project="guarded")
+    assert not old.exists() and (Path(moved["directory"]) / "board.sqlite3").is_file()
+
+
+def test_copilot_read_only_denies_shell_and_mcp(monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    w = {"harness": "copilot", "address": "s", "model": None, "effort": None}
+    argv, _ = server.command(w, "go", "read", "s", [])
+    for rule in ("write", "shell", "memory"):
+        assert argv[argv.index(rule) - 1] == "--deny-tool"
+    assert "--disable-builtin-mcps" in argv and "--allow-all-tools" not in argv
+
+
+def test_report_cannot_replace_owned_pr(call, monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    call("reserve", "fix", "managed", "Fix", "n", "--harness", "copilot")
+    outputs = iter(["DONE\nPR: https://github.com/o/r/pull/1", "REVIEW https://github.com/o/r/pull/2"])
+    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Headless(argv, next(outputs), **kw))
+    assert call("run", "fix", "Brief")["pr"] == "https://github.com/o/r/pull/1"
+    second = call("run", "fix", "Again")
+    assert second["pr"] == "https://github.com/o/r/pull/1" and second["status"] == "Idle"
+    assert "ownership stays" in second["checkpoint"]
+
+
+def test_routed_changes_wait_for_rereview(monkeypatch):
+    data = {"state": "OPEN", "reviewDecision": "CHANGES_REQUESTED", "statusCheckRollup": [],
+            "reviews": [{"id": "R9", "state": "CHANGES_REQUESTED", "submittedAt": "2026-12-02T00:00:00Z", "body": "Fix"}]}
+    assert pulls.assess(data, (), None)[0] == "changes_requested"
+    assert pulls.assess(data, (), '["review-R9"]')[0] == "awaiting_rereview"
+    calls = []
+    monkeypatch.setattr(pulls, "gh", lambda *args: calls.append(args) or ([{}] * (100 if len(calls) < 3 else 7)))
+    assert len(pulls.pages("repos/o/r/pulls/1/comments", "ghe.example.com")) == 207
+    assert calls[-1][1:3] == ("--hostname", "ghe.example.com") and "page=3" in calls[-1][3]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+def test_stop_tree_ends_children(tmp_path):
+    marker = tmp_path / "child.pid"
+    proc = server.subprocess.Popen(["sh", "-c", f"sleep 60 & echo $! > '{marker}'; wait"],
+                                   stdout=server.subprocess.PIPE, **server.isolated())
+    for _ in range(100):
+        if marker.exists() and marker.read_text().strip():
+            break
+        server.time.sleep(0.05)
+    child = int(marker.read_text())
+    server.stop_tree(proc, grace=2)
+    server.time.sleep(0.2)
+    state = server.subprocess.run(["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True)
+    assert state.stdout.strip() in ("", "Z") or state.stdout.strip().startswith("Z")
+
+
+def test_round_three_guards(call, tmp_path, monkeypatch):
+    call("reserve", "x", "codex", "R", "n")
+    with pytest.raises(ValueError, match="No memory subject"):
+        call("brief", "x", "A", "--memory", "missing")
+    call("reserve", "pr", "codex", "R", "n")
+    call("record", "pr", "1", "Review", "Open", "--address", "p-1", "--pr", "https://github.com/o/r/pull/1")
+    call("record", "pr", "2", "Review", "Routed", "--feedback", "inline-1")
+    switched = call("record", "pr", "3", "Review", "New PR", "--pr", "https://github.com/o/r/pull/2")
+    assert switched["feedback"] is None
+    long = "DONE " + "x" * 5000 + "\nPR: https://github.com/o/r/pull/9"
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    monkeypatch.setattr(cli.worktrees, "common_dir", lambda workspace: None)
+    call("reserve", "big", "managed", "R", "n", "--harness", "copilot")
+    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Headless(argv, long, **kw))
+    big = call("run", "big", "Brief", "--write")
+    assert big["pr"] == "https://github.com/o/r/pull/9" and len(big["checkpoint"]) < 4100
+    base = {"state": "OPEN", "statusCheckRollup": [{"conclusion": "SUCCESS"}]}
+    assert pulls.assess({**base, "mergeStateStatus": "BLOCKED", "autoMergeRequest": {}})[0] == "merge_blocked"
+    assert pulls.assess({**base, "mergeStateStatus": "BEHIND"})[0] == "behind"
+
+
+def test_write_turns_get_only_files_dir(call, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(server, "run", lambda db, w, prompt, access, seconds, roots: seen.update(
+        access=access, roots=roots) or w)
+    call("reserve", "w", "managed", "R", "n", "--harness", "claude")
+    call("run", "w", "Go", "--write")
+    directory = Path(call("status")["directory"])
+    assert seen["access"] == "write" and seen["roots"] == [directory / "files"]
+
+
+def test_legacy_board_reconciled_before_adoption(call, tmp_path):
+    old = tmp_path / "legacy-cache" / f"stuck-{'f' * 20}"
+    old.mkdir(parents=True, mode=0o700)
+    db = board.connect(old, create=True)
+    db.execute("INSERT INTO owner VALUES(1,'gone','codex')")
+    db.execute("""INSERT INTO workers(name,role,backend,workspace,status,checkpoint,revision,run,address)
+               VALUES('w','R','managed','/tmp','Active','x',1,'run-1','t-1')""")
+    db.commit()
+    db.close()
+    with pytest.raises(ValueError, match="running"):
+        call("init", "codex", "--replace", "gone", project="stuck")
+    seen = call("status", "w", project="stuck", owner="gone", legacy=str(old))
+    assert seen["workers"][0]["run"] == "run-1"
+    call("record", "w", "1", "Lost", "Process gone", "--abandoned-run", "run-1", project="stuck", owner="gone",
+         legacy=str(old))
+    assert Path(call("init", "codex", "--replace", "gone", project="stuck")["directory"]).name == "stuck"
+
+
+def test_worktree_fetch_failure_is_reported(call, tmp_path):
+    repo = tmp_path / "repo3"
+    repo.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                "commit", "-q", "--allow-empty", "-m", "init"],
+                 ["remote", "add", "origin", str(tmp_path / "missing")], ["update-ref", "refs/remotes/origin/main", "HEAD"]):
+        server.subprocess.run(["git", "-C", str(repo), *args], check=True)
+    call("config", "--worktree-root", str(tmp_path / "trees3"))
+    with pytest.raises(ValueError, match="--cached-base"):
+        call("worktree", "a", str(repo), "--base", "origin/main")
+    assert call("worktree", "a", str(repo), "--base", "origin/main", "--cached-base")["branch"] == "default/a"
+
+
+V1_SCHEMA = """
+CREATE TABLE owner (id INTEGER PRIMARY KEY CHECK(id=1), session TEXT, harness TEXT);
+CREATE TABLE workers (name TEXT PRIMARY KEY, role TEXT NOT NULL, backend TEXT, workspace TEXT, address TEXT,
+    status TEXT, checkpoint TEXT, revision INTEGER, run TEXT, updated TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE messages (id INTEGER PRIMARY KEY, worker TEXT, run TEXT, kind TEXT, body TEXT, status TEXT);
+CREATE UNIQUE INDEX address_idx ON workers(backend,address) WHERE address IS NOT NULL;
+INSERT INTO owner VALUES(1,'gone','codex');
+INSERT INTO workers(name,role,backend,workspace,status,checkpoint,revision,run,address)
+    VALUES('w','R','managed','/tmp','Active','x',1,'run-1','t-1');
+"""
+
+
+def test_original_schema_legacy_recovery(call, tmp_path):
+    old = tmp_path / "legacy-cache" / f"v1-{'a' * 20}"
+    old.mkdir(parents=True, mode=0o700)
+    db = sqlite3.connect(old / "board.sqlite3")
+    db.executescript(V1_SCHEMA)
+    db.close()
+    (old / "MEMORY.md").write_text("Old", encoding="utf-8")
+    assert call("status", "w", project="v1", owner="gone", legacy=str(old))["workers"][0]["run"] == "run-1"
+    call("record", "w", "1", "Lost", "Gone", "--abandoned-run", "run-1", project="v1", owner="gone", legacy=str(old))
+    state = call("init", "codex", "--replace", "gone", project="v1")
+    assert state["workers"][0]["status"] == "Lost"
+
+
+def test_headless_interrupt_stops_worker(call, monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    stopped = []
+    monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: stopped.append(proc))
+
+    class Interrupted(Headless):
+        def wait(self, timeout=None):
+            raise KeyboardInterrupt
+
+    call("reserve", "w", "managed", "R", "n", "--harness", "copilot")
+    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Interrupted(argv, "", **kw))
+    with pytest.raises(KeyboardInterrupt):
+        call("run", "w", "Go")
+    assert stopped and not call("status", "w")["workers"][0]["run"]
+
+
+def test_indeterminate_pull_states():
+    base = {"state": "OPEN", "statusCheckRollup": []}
+    assert pulls.assess({**base, "mergeStateStatus": "UNKNOWN", "autoMergeRequest": {}})[0] == "mergeability_unknown"
+    assert pulls.checks([{"conclusion": "STALE"}]) == "pending"
+
+
+def test_worktree_rejects_plain_project_root(call, tmp_path):
+    repo = call.root / "inner"
+    repo.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                "commit", "-q", "--allow-empty", "-m", "init"]):
+        server.subprocess.run(["git", "-C", str(repo), *args], check=True)
+    call("config", "--worktree-root", str(call.root / "trees"))
+    with pytest.raises(ValueError, match="project root"):
+        call("worktree", "a", str(repo))
+
+
+def test_malformed_report_is_blocked_and_flagged():
+    assert briefs.outcome("All good, finished.")[:2] == ("Blocked", None)
+    assert briefs.outcome("DONE\nPR: https://github.com/o/r/pull/3")[:2] == ("Idle", "https://github.com/o/r/pull/3")
+    assert briefs.outcome("All good.")[2].startswith("[Coordinator:")
+    url = "https://github.com/o/r/pull/3"
+    assert briefs.outcome(f"**REVIEW** {url}\n") == ("Review", url, f"**REVIEW** {url}")
+    assert briefs.outcome(f"## DONE\n**PR:** <{url}>")[:2] == ("Idle", url)
+    # Narration printed before the final message is dropped; a leading marker outranks later lines.
+    assert briefs.outcome("I'll look first.\nDONE halfway\n\nBLOCKED: no token") == ("Blocked", None, "BLOCKED: no token")
+    assert briefs.outcome("BLOCKED: no token\nDONE so far: tests")[0] == "Blocked"
+    assert briefs.outcome("DONEness checked")[2].startswith("[Coordinator:")
+
+
+def test_slug_cannot_shadow_legacy_board():
+    with pytest.raises(ValueError, match="hash"):
+        board.project(f"demo-{'a' * 20}")
+
+
+def test_run_rejects_workspace_holding_state(call, monkeypatch):
+    call("reserve", "w", "managed", "R", "n")
+    state = Path(call("status")["directory"])
+    db = board.connect(state)
+    with db:
+        db.execute("UPDATE workers SET workspace=? WHERE name='w'", (str(state.parent),))
+    db.close()
+    with pytest.raises(ValueError, match="overlaps"):
+        call("run", "w", "Go", "--write")
+
+
+def test_first_turn_gets_brief_and_followup_does_not(call, monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    monkeypatch.setattr(cli.worktrees, "common_dir", lambda path: None)
+    prompts = []
+
+    def launch(argv, **kwargs):
+        prompts.append(kwargs["stdin"].read().decode())
+        return Headless(argv, json.dumps({"result": "DONE ok"}), **kwargs)
+
+    monkeypatch.setattr(server.subprocess, "Popen", launch)
+    Path(call("status")["directory"], "memory", "api.md").write_text("Use v2.", encoding="utf-8")
+    call("reserve", "w", "managed", "R", "n", "--harness", "claude")
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO("Fix `x` for $5 \u2713".encode())))
+    call("run", "w", "-", "--memory", "api")
+    assert "Fix `x` for $5 \u2713" in prompts[0] and "Use v2." in prompts[0] and "## How to work" in prompts[0]
+    call("run", "w", "Now the docs")
+    assert prompts[1] == "Now the docs"
+    with pytest.raises(ValueError, match="first turn"):
+        call("run", "w", "More", "--memory", "api")
+    with pytest.raises(ValueError, match="empty"):
+        call("run", "w", " ")
+
+
+def test_failure_reason_is_recorded(call, monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    call("reserve", "w", "managed", "R", "n", "--harness", "claude")
+    out = json.dumps({"is_error": True, "result": "Usage limit reached"})
+    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Headless(argv, out, **kw))
+    with pytest.raises(ValueError, match="Usage limit"):
+        call("run", "w", "Go")
+    saved = call("status", "w")["workers"][0]
+    assert saved["status"] == "Lost" and "Usage limit reached" in saved["checkpoint"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX sessions")
+def test_app_server_exit_ignores_escaped_pipe_holder(tmp_path, monkeypatch):
+    """A descendant outside the process group that holds stdout must not hang the coordinator."""
+    holder = "import os,time; os.setsid(); time.sleep(8)"
+    fake = tmp_path / "codex"
+    fake.write_text(f"#!{sys.executable}\nimport subprocess, sys, time\n"
+                    f"subprocess.Popen([sys.executable, '-c', {holder!r}])\ntime.sleep(1)\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setattr(server, "binary", lambda name: str(fake))
+
+    def exchange(db, token, proc, *args):
+        server.threading.Thread(target=server.receive, args=(proc.stdout, server.Queue()), daemon=True).start()
+        server.time.sleep(0.5)
+        return "Idle", "DONE"
+
+    monkeypatch.setattr(server, "exchange", exchange)
+    began = server.time.monotonic()
+    assert server.app_server(None, "t", {"workspace": str(tmp_path)}, "", "read", 5, ()) == ("Idle", "DONE")
+    assert server.time.monotonic() - began < 6
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows job objects")
+def test_job_ends_children_of_an_exited_worker(tmp_path):
+    beat = tmp_path / "beat"
+    child = f"import time\nwhile True:\n    open({str(beat)!r}, 'a').write('x'); time.sleep(0.1)"
+    parent = f"import subprocess, sys, time; time.sleep(1); subprocess.Popen([sys.executable, '-c', {child!r}])"
+    proc = server.subprocess.Popen([sys.executable, "-c", parent], **server.isolated())
+    server.contain(proc)
+    proc.wait(timeout=30)
+    until = server.time.monotonic() + 30
+    while not beat.exists() and server.time.monotonic() < until:
+        server.time.sleep(0.1)
+    assert beat.exists()
+    server.stop_tree(proc)
+    size = beat.stat().st_size
+    server.time.sleep(1)
+    assert beat.stat().st_size == size
+
+
+def test_write_workspace_inside_state(call, monkeypatch):
+    monkeypatch.setattr(server, "run", lambda *args: "ran")
+    state = Path(call("status")["directory"])
+    call("reserve", "m", "managed", "R", "n", "--workspace", str(state / "memory"))
+    call("reserve", "f", "managed", "R", "n", "--workspace", str(state / "files"))
+    with pytest.raises(ValueError, match="overlaps"):
+        call("run", "m", "Go", "--write")
+    assert call("run", "f", "Go", "--write") == "ran"
+
+
+def test_lowered_limit_applies_to_reservations(call):
+    for name in ("a", "b"):
+        call("reserve", name, "codex", "R", "n")
+    call("config", "--max-workers", "1")
+    call("record", "a", "1", "Active", "n", "--address", "a-1")
+    with pytest.raises(ValueError, match="capped"):
+        call("record", "b", "1", "Active", "n", "--address", "b-1")
+
+
+def test_merge_queue_is_landing(monkeypatch):
+    data = {"state": "OPEN", "mergeStateStatus": "BLOCKED", "statusCheckRollup": [{"conclusion": "SUCCESS"}]}
+    assert pulls.assess({**data, "inMergeQueue": True})[0] == "landing"
+    reply = {"data": {"repository": {"pullRequest": {"isInMergeQueue": True}}}}
+    monkeypatch.setattr(pulls, "gh", lambda *args: reply)
+    assert pulls.in_merge_queue("github.com", "o", "r", "1")
+    monkeypatch.setattr(pulls, "gh", lambda *args: {"data": None})
+    assert not pulls.in_merge_queue("github.com", "o", "r", "1")
+
+
+def test_worktree_base_in_single_branch_clone(call, tmp_path):
+    def git(*args):
+        return server.subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                                     check=True, capture_output=True, text=True).stdout.strip()
+    origin, clone = tmp_path / "origin", tmp_path / "clone"
+    git("init", "-q", "-b", "main", str(origin))
+    git("-C", str(origin), "commit", "-q", "--allow-empty", "-m", "one")
+    git("-C", str(origin), "branch", "release")
+    git("clone", "-q", "--single-branch", origin.as_uri(), str(clone))
+    git("-C", str(origin), "checkout", "-q", "release")
+    git("-C", str(origin), "commit", "-q", "--allow-empty", "-m", "two")
+    call("config", "--worktree-root", str(tmp_path / "trees"))
+    made = call("worktree", "fix", str(clone), "--base", "origin/release")
+    assert git("-C", made["workspace"], "rev-parse", "HEAD") == git("-C", str(origin), "rev-parse", "release")

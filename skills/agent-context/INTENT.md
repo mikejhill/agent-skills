@@ -65,3 +65,4 @@ Teach agents to build and review agent context (skills, instruction files, agent
 - 2026-12-14: Dropped Python 3.9: scripts and the default script language now need Python 3.10+, which current PyYAML and pytest require.
 - 2026-12-19: [operator] Agents left `.tmp/` and other scratch folders in the projects root. PR review on workspace scratch: "Is it still necessary to keep this at all? Why don't we put this in an OS temp directory instead?" [agent] Removed workspace scratch (`<workspace>/.tmp/<skill>/`); skill scratch now goes to system temp only. No skill script used it.
 - 2026-12-19: [agent] Astra round 3: added the first eval cases (`review-skill` trigger, `skill-scratch-location` outcome, `fix-python-bug` no-trigger).
+- 2026-12-21: [agent] Added a durable state location (user state dir, not the cache) for data a user would lose, such as a coordinator's project memory; eval `durable-state-location`.

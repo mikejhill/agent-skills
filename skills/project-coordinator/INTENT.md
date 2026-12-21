@@ -1,6 +1,6 @@
 # Intent
 
-Keep one local coordinator conversation responsible for a stream of work while temporary worker sessions handle individual assignments.
+Keep one local coordinator conversation responsible for a stream of work while temporary worker sessions handle individual assignments. Match Claude Projects behavior wherever it fits a local CLI, on any supported harness.
 
 ## Goals
 
@@ -8,15 +8,23 @@ Keep one local coordinator conversation responsible for a stream of work while t
 2. Let the coordinator create, steer, reuse, and terminate workers dynamically. Only the coordinator should be perpetual.
 3. Make coordinator activation explicit and repeatable across environments.
 4. Recover decisions and ongoing work after compaction or restart.
+5. Behave like a Claude Projects conversation: route work instead of doing it, give every worker the same standing context, and show what needs the user.
 
 ## Requirements
 
-- Support current Claude Code and Codex CLI on the local machine without a desktop app or remote execution.
+- Support current Claude Code, Codex CLI, and GitHub Copilot CLI on the local machine without a desktop app or remote execution. The coordinator may run on any of them.
 - Detect required capabilities and explain any custom launch flags.
 - Define each role at creation from the actual task. Do not maintain a roster of predefined roles.
-- Prefer an existing worker when highly relevant. Deliver messages to and from individual workers.
+- Prefer an existing worker when highly relevant and recently active; start fresh when its context has gone stale. Deliver messages to and from individual workers.
 - Keep durable project knowledge separate from live worker state. Keep routine worker activity out of the coordinator context.
+- The coordinator does no assignment work itself: it answers quick questions and delegates anything that edits, builds, tests, commits, or needs more than a few reads.
+- Every worker starts from the same project instructions and memory index. User preferences about how to run the project are saved on their own.
+- Project state is durable user state, keyed by slug, so one project spans repositories.
+- Workers own their pull requests through merge, as Projects threads do.
+- The coordinator never repeats standing context itself: the helper composes each brief and hands it over by file or stdin, so nothing is paraphrased, mangled by a shell, or paid for twice.
+- Worker worktrees live under the user's agent-worktrees data directory, never inside a project root, so every harness uses the same layout.
 
 ## Log
 
 - 2026-12-13: Requested a reusable local coordinator with explicit activation, dynamic worker lifecycles, and two-way messaging.
+- 2026-12-21: Compared with the Claude Projects beta. Requested parity on standing instructions, shared memory, durable state, multi-repository projects, preference saving, fresh-versus-reuse, reporting protocol, a "what needs me" digest, pull request ownership, per-worker model and effort, and direct steering. Asked for compatibility with Claude Code, Codex, and GitHub Copilot. Decisions: pull request ownership matches Projects; worktrees stay under agent-worktrees. Reported that a coordinator did non-trivial work itself (removing a skill) instead of delegating; Projects delegates such work, so the coordinator must too.

@@ -1,25 +1,123 @@
 """Local project board for Windows, Linux, and macOS. Only the coordinator assigns work."""
-import hashlib
+from datetime import datetime, timezone
+import errno
+import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import sys
+import tempfile
+
+HARNESSES = ("claude", "codex", "copilot")
+STATUSES = ("Active", "Blocked", "Review", "Landing", "Idle", "Stopped", "Retired", "Lost")
+RUNNING = ("Reserved", "Active")
+SETTINGS = {"max_workers": r"[1-9][0-9]?", "worker_model": r"[\w.:/-]{1,80}",
+            "worker_effort": r"[a-z]{1,12}", "worktree_root": r".{1,400}"}
+GROUPS = (("waiting_on_you", ("Blocked", "Lost")), ("ready_for_review", ("Review",)),
+          ("landing", ("Landing",)), ("working", ("Reserved", "Active")), ("idle", ("Idle", "Stopped")))
+STALE_DAYS = 7
+MEMORY = "# Project Memory\n\nOne line per subject file in memory/. Keep this index short.\n\n## Goal\n\n## Index\n"
+INSTRUCTIONS = ("# Project Instructions\n\nStanding rules every worker receives verbatim. Keep under 16,000 "
+                "characters.\n")
+
+
+def env_root(var, default):
+    value = os.environ.get(var, "")
+    return Path(value) if value and Path(value).is_absolute() else default
 
 
 def home():
+    """Durable per-user state: memory and instructions cannot be rebuilt, so never the cache."""
+    if os.name == "nt":
+        base = env_root("LOCALAPPDATA", Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = env_root("XDG_STATE_HOME", Path.home() / ".local" / "state")
+    return base / "agent-skills" / "project-coordinator"
+
+
+def legacy_home():
+    if os.name == "nt":
+        return env_root("LOCALAPPDATA", Path.home() / "AppData" / "Local") / "agent-skills" / "project-coordinator"
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Caches"
-    win = os.name == "nt"
-    path = Path(os.environ.get("LOCALAPPDATA" if win else "XDG_CACHE_HOME", ""))
-    return path if path.is_absolute() else Path.home() / ("AppData/Local" if win else ".cache")
+        return Path.home() / "Library" / "Caches" / "agent-skills" / "project-coordinator"
+    return env_root("XDG_CACHE_HOME", Path.home() / ".cache") / "agent-skills" / "project-coordinator"
 
 
-def project(root, name):
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", name):
-        raise ValueError("Use a lowercase project slug of at most 48 characters.")
-    digest = hashlib.sha256(os.path.normcase(str(root.resolve(strict=True))).encode()).hexdigest()[:20]
-    return home() / "agent-skills" / "project-coordinator" / f"{name}-{digest}"
+def worktree_home():
+    return env_root("XDG_DATA_HOME", Path.home() / ".local" / "share") / "agent-worktrees"
+
+
+def legacy(name):
+    """Boards the cache layout kept per slug and root, before projects were keyed by slug alone."""
+    base = legacy_home()
+    if not base.is_dir():
+        return []
+    pattern = re.compile(re.escape(name) + r"-[0-9a-f]{20}")
+    # On Windows current and legacy boards share a parent; project() refuses slugs ending in this hash.
+    return sorted(str(p) for p in base.iterdir()
+                  if pattern.fullmatch(p.name) and p.is_dir() and not p.is_symlink())
+
+
+def project(name):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", name) or re.search(r"-[0-9a-f]{20}$", name):
+        raise ValueError("Use a lowercase project slug of at most 48 characters, not ending in a 20-digit hash.")
+    return home() / name
+
+
+def adopt(directory, source, session, harness, previous):
+    """Move this slug's legacy board into place, after the same ownership checks as init."""
+    if directory.exists():
+        return
+    found = legacy(directory.name)
+    if source:
+        if str(Path(source)) not in found:
+            raise ValueError("That legacy board is not one of this slug's. Check status for candidates.")
+        found = [str(Path(source))]
+    if len(found) > 1:
+        raise ValueError("Several legacy boards share this slug. Pass --legacy with one of: " + "; ".join(found))
+    if not found:
+        return
+    old = Path(found[0])
+    if (old / "board.sqlite3").is_file():
+        db = connect(old)
+        try:
+            row = db.execute("SELECT * FROM owner").fetchone()
+            if db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
+                raise ValueError(f"The legacy board {old} has a managed turn running. Reconcile it with "
+                                 "--legacy-board before migrating.")
+            if row and (row["session"], row["harness"]) != (session, harness) and previous != row["session"]:
+                raise ValueError(f"The legacy board {old} has another owner. Check it with --legacy-board, then "
+                                 "pass --replace.")
+        finally:
+            db.close()
+    move(old, directory)
+
+
+def move(old, new):
+    new.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        old.rename(new)
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+    staging = Path(tempfile.mkdtemp(prefix=f".{new.name}.migrating-", dir=new.parent))
+    try:
+        copy = staging / new.name
+        shutil.copytree(old, copy, symlinks=True)
+        copied = sorted(p.relative_to(copy) for p in copy.rglob("*"))
+        if copied != sorted(p.relative_to(old) for p in old.rglob("*")):
+            raise ValueError("Legacy board copy is incomplete. The original is unchanged.")
+        if new.exists():
+            raise ValueError("Another init already migrated this board. Run init again.")
+        copy.rename(new)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    shutil.rmtree(old)
 
 
 def connect(directory, create=False):
@@ -33,33 +131,53 @@ def connect(directory, create=False):
         if info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError("Project state must be private to its owner.")
     if create:
-        memory = directory / "MEMORY.md"
-        if memory.is_symlink():
-            raise ValueError("Refusing a linked memory index.")
-        try:
-            with memory.open("x", encoding="utf-8") as index:
-                index.write("# Project Memory\n\n## Goal\n\n## Decisions\n\n## Open Questions\n")
-        except FileExistsError:
-            if not memory.is_file():
-                raise ValueError("Memory index is not a regular file.") from None
+        for name, text in (("MEMORY.md", MEMORY), ("INSTRUCTIONS.md", INSTRUCTIONS)):
+            seed(directory / name, text)
+        for name in ("memory", "files"):
+            sub = directory / name
+            if sub.is_symlink():
+                raise ValueError(f"Refusing a linked {name} directory.")
+            sub.mkdir(mode=0o700, exist_ok=True)
     if not create and not path.is_file():
-        raise ValueError("No project here. Check the root and slug or run init.")
+        raise ValueError("No project here. Check the slug or run init.")
     db = sqlite3.connect(path, timeout=5, isolation_level="IMMEDIATE")
     db.row_factory = sqlite3.Row
-    if create:
-        db.executescript("""
-            CREATE TABLE IF NOT EXISTS owner (id INTEGER PRIMARY KEY CHECK(id=1), session TEXT, harness TEXT);
-            CREATE TABLE IF NOT EXISTS workers (
-                name TEXT PRIMARY KEY, role TEXT NOT NULL, backend TEXT, workspace TEXT, address TEXT,
-                status TEXT, checkpoint TEXT, revision INTEGER, run TEXT, updated TEXT DEFAULT CURRENT_TIMESTAMP);
-            CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY, worker TEXT, run TEXT, kind TEXT, body TEXT, status TEXT);
-            CREATE UNIQUE INDEX IF NOT EXISTS address_idx ON workers(backend,address) WHERE address IS NOT NULL;
-        """)
+    upgrade(db)
     return db
 
 
-def claim(db, session, harness, previous):
+def upgrade(db):
+    """Bring a board from any earlier version to the current schema; safe to repeat."""
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS owner (id INTEGER PRIMARY KEY CHECK(id=1), session TEXT, harness TEXT);
+        CREATE TABLE IF NOT EXISTS workers (
+            name TEXT PRIMARY KEY, role TEXT NOT NULL, backend TEXT, workspace TEXT, address TEXT,
+            status TEXT, checkpoint TEXT, revision INTEGER, run TEXT, updated TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY, worker TEXT, run TEXT, kind TEXT, body TEXT, status TEXT);
+        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE IF NOT EXISTS roots (path TEXT PRIMARY KEY);
+        CREATE UNIQUE INDEX IF NOT EXISTS address_idx ON workers(backend,address) WHERE address IS NOT NULL;
+    """)
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
+    for column in ("harness", "model", "effort", "pr", "feedback"):
+        if column not in columns:
+            db.execute(f"ALTER TABLE workers ADD COLUMN {column} TEXT")
+    db.commit()
+
+
+def seed(path, text):
+    if path.is_symlink():
+        raise ValueError(f"Refusing a linked {path.name}.")
+    try:
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(text)
+    except FileExistsError:
+        if not path.is_file():
+            raise ValueError(f"{path.name} is not a regular file.") from None
+
+
+def claim(db, session, harness, previous, root):
     with db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM owner").fetchone()
@@ -67,6 +185,25 @@ def claim(db, session, harness, previous):
             if previous != row["session"] or db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
                 raise ValueError("Already owned. Check status and reconcile live workers before an explicit takeover.")
         db.execute("INSERT OR REPLACE INTO owner VALUES(1,?,?)", (session, harness))
+        db.execute("INSERT OR IGNORE INTO roots VALUES(?)", (str(root.resolve()),))
+
+
+def settings(db):
+    return {row["key"]: row["value"] for row in db.execute("SELECT * FROM settings")}
+
+
+def configure(db, changes):
+    for key, value in changes.items():
+        if value is None:
+            continue
+        if value == "":
+            db.execute("DELETE FROM settings WHERE key=?", (key,))
+            continue
+        if not re.fullmatch(SETTINGS[key], value):
+            raise ValueError(f"Invalid {key}.")
+        if key == "worktree_root" and not Path(value).is_absolute():
+            raise ValueError("Use an absolute worktree root.")
+        db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (key, value))
 
 
 def worker(db, name):
@@ -76,30 +213,57 @@ def worker(db, name):
     return dict(row)
 
 
-def reserve(db, args):
+def reserve(db, args, harness):
     if not re.fullmatch("[a-z][a-z0-9-]{0,47}", args.worker):
         raise ValueError("Use a unique lowercase worker slug.")
     if not args.workspace.is_dir():
         raise ValueError("Worker directory does not exist.")
-    db.execute("INSERT INTO workers(name,role,backend,workspace,status,checkpoint,revision) VALUES(?,?,?,?,?,?,1)",
-               (args.worker, args.role, args.backend, str(args.workspace.resolve()), "Reserved", args.note))
+    capacity(db)
+    preset = settings(db)
+    db.execute("""INSERT INTO workers(name,role,backend,harness,model,effort,workspace,status,checkpoint,revision)
+               VALUES(?,?,?,?,?,?,?,?,?,1)""",
+               (args.worker, args.role, args.backend, harness, args.model or preset.get("worker_model"),
+                args.effort or preset.get("worker_effort"), str(args.workspace.resolve()), "Reserved", args.note))
 
 
-def update(db, w, status, note, address=None, run=None):
+def capacity(db, joining=None, started=False):
+    """Refuse one more running worker. With started, reservations that have not launched do not count."""
+    limit = settings(db).get("max_workers")
+    live = db.execute("""SELECT count(*) FROM workers WHERE name IS NOT ?
+                      AND (status='Active' OR status='Reserved' AND (run IS NOT NULL OR ?))""",
+                      (joining, not started)).fetchone()[0]
+    if limit and live >= int(limit):
+        raise ValueError(f"The user capped concurrent workers at {limit}. Finish, idle, or stop one first.")
+
+
+def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
     if w["status"] == "Retired":
         raise ValueError("Retired workers cannot receive work.")
+    if status in RUNNING and w["status"] not in RUNNING:
+        capacity(db, w["name"])
+    elif status in RUNNING and w["status"] == "Reserved" and not w["run"]:
+        capacity(db, w["name"], started=True)  # The limit may have dropped since the reservation.
     if not (address or w["address"]) and status not in ("Reserved", "Lost", "Retired"):
         raise ValueError("Supply a verified session address.")
+    switched = pr and w["pr"] and pr != w["pr"]
+    seen = set() if switched else set(json.loads(w["feedback"] or "[]"))
+    seen |= {item.strip() for item in (feedback or "").split(",") if item.strip()}
+    cursor = json.dumps(sorted(seen)) if seen else None
+    if status in ("Review", "Landing") and not (pr or w["pr"]):
+        raise ValueError("Record the pull request URL with --pr.")
     result = db.execute("""UPDATE workers SET status=?, checkpoint=?, address=coalesce(?,address), run=?,
-                         updated=CURRENT_TIMESTAMP, revision=revision+1 WHERE name=? AND revision=?""",
-                        (status, note, address, run, w["name"], w["revision"]))
+                         pr=coalesce(?,pr), feedback=?, updated=CURRENT_TIMESTAMP,
+                         revision=revision+1 WHERE name=? AND revision=?""",
+                        (status, note, address, run, pr, cursor, w["name"], w["revision"]))
     if not result.rowcount:
         raise ValueError("Worker changed. Read status again.")
 
 
 def control(db, w, kind, text):
     if not w["run"]:
-        raise ValueError("No managed turn. Use the native controls or resume the idle worker.")
+        raise ValueError("No managed turn. Use the native controls or start a new turn on the idle worker.")
+    if kind == "steer" and (w["harness"] or "codex") != "codex":
+        raise ValueError("This harness cannot steer a running headless turn. Send it as the next turn.")
     if db.execute("SELECT 1 FROM messages WHERE run=? AND kind='stop' AND status='Queued'", (w["run"],)).fetchone():
         raise ValueError("Stop already pending. Check status before retrying.")
     result = db.execute("INSERT INTO messages(worker,run,kind,body,status) VALUES(?,?,?,?, 'Queued')",
@@ -107,17 +271,42 @@ def control(db, w, kind, text):
     return {"id": result.lastrowid, "delivery": "Queued"}
 
 
-def snapshot(db, directory, name=None):
+def age_days(stamp, now=None):
+    then = datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    return ((now or datetime.now(timezone.utc)) - then).days
+
+
+def digest(db):
+    rows = [dict(r) for r in db.execute(
+        """SELECT name,status,pr,updated,substr(checkpoint,1,200) AS checkpoint FROM workers
+        WHERE status!='Retired' ORDER BY updated DESC,name""")]
+    groups = {key: [] for key, _ in GROUPS}
+    for row in rows:
+        for key, states in GROUPS:
+            if row["status"] in states:
+                if key == "idle" and age_days(row["updated"]) >= STALE_DAYS:
+                    row["stale"] = True
+                groups[key].append(row)
+    return groups
+
+
+def snapshot(db, directory, name=None, summary=False):
     owner = db.execute("SELECT * FROM owner").fetchone()
+    result = {"directory": str(directory), "owner": dict(owner) if owner else None,
+              "settings": settings(db), "roots": [r["path"] for r in db.execute("SELECT path FROM roots")]}
+    stranded = legacy(directory.name)
+    if stranded:
+        result["legacy_boards"] = stranded
+    if summary:
+        return {**result, "digest": digest(db)}
     if name:
         rows = [worker(db, name)]
         messages = [dict(r) for r in db.execute(
             "SELECT id,kind,status FROM messages WHERE worker=? ORDER BY id DESC LIMIT 10", (name,))]
     else:
         rows = [dict(r) for r in db.execute(
-            """SELECT name,backend,status,address,revision,substr(role,1,140) AS role,
+            """SELECT name,backend,harness,status,address,pr,revision,substr(role,1,140) AS role,
             substr(checkpoint,1,240) AS checkpoint FROM workers WHERE status!='Retired'
             ORDER BY updated DESC,name LIMIT 100""")]
         messages = []
-    return {"directory": str(directory), "owner": dict(owner) if owner else None,
-            "workers": rows, "recent_controls": messages, "limit": None if name else 100}
+    return {**result, "workers": rows, "recent_controls": messages, "limit": None if name else 100}

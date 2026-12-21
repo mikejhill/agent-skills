@@ -1,13 +1,16 @@
-"""One local Codex stdio server per managed turn. Windows, Linux, and macOS."""
+"""One local process per managed turn: a Codex stdio server, or a headless Claude Code or Copilot run."""
 import json
 import os
 from queue import Empty, Queue
+import signal
+import sqlite3
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
 
-from . import board
+from . import board, briefs
 from .adapters import binary
 
 
@@ -19,41 +22,210 @@ def receive(pipe, events):
         events.put(None)
 
 
-def run(db, w, prompt, write, seconds):
-    if w["backend"] != "managed" or w["run"] or w["status"] not in ("Reserved", "Blocked", "Idle", "Stopped"):
+def run(db, w, prompt, access, seconds, roots=()):
+    """Run one turn. access is read, write, or full; roots are extra paths the worker may use."""
+    if w["backend"] != "managed" or w["run"] or w["status"] not in ("Reserved", "Blocked", "Review", "Landing", "Idle", "Stopped"):
         raise ValueError("Use a reserved or inactive managed worker.")
     if w["status"] != "Reserved" and not w["address"]:
         raise ValueError("Verify the original thread before retrying.")
     token = uuid.uuid4().hex
     with db:
         board.update(db, w, "Reserved", w["checkpoint"], run=token)
-    result = "Lost"
-    report = "Managed turn failed. Check the thread before retrying."
+    result, report, pr = "Lost", "Managed turn failed. Check the thread before retrying.", None
     try:
-        with subprocess.Popen([binary("codex"), "app-server", "--listen", "stdio://"],
-                              cwd=w["workspace"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace",
-                              creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0) as proc:
-            try:
-                result, report = exchange(db, token, proc, prompt, write, seconds)
-            finally:
-                if proc.poll() is None:
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
+        if (w["harness"] or "codex") != "codex":
+            result, report, pr = headless(db, token, w, prompt, access, seconds, roots)
+        else:
+            result, report = app_server(db, token, w, prompt, access, seconds, roots)
+            if result in ("Idle", "Blocked"):
+                result, pr, report = briefs.outcome(report)
+    except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, KeyError) as exc:
+        report = f"Managed turn failed: {exc} Check the session before retrying."
+        raise
     finally:
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            current = board.worker(db, w["name"])
-            if current["run"] == token:
-                board.update(db, current, result, report)
-                db.execute("UPDATE messages SET status='Unconfirmed' WHERE run=? AND status='Queued'", (token,))
+        finish(db, w, token, result, report, pr)
     return board.worker(db, w["name"])
 
 
-def exchange(db, token, proc, prompt, write, seconds):
+def app_server(db, token, w, prompt, access, seconds, roots):
+    # No context manager: its exit closes stdout, which blocks while a descendant holds the pipe open.
+    proc = subprocess.Popen([binary("codex"), "app-server", "--listen", "stdio://"],
+                            cwd=w["workspace"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace", **isolated())
+    contain(proc)
+    try:
+        return exchange(db, token, proc, prompt, access, seconds, roots)
+    finally:
+        stop_tree(proc, grace=5)
+
+
+def isolated():
+    """Start each worker in its own process group so a stop reaches everything it launched."""
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+def contain(proc):
+    """On Windows, hold the worker's tree in a job: taskkill cannot find children of an exited parent."""
+    if os.name == "nt":
+        from .winjob import Job
+        try:
+            proc.job = Job(proc._handle)
+        except OSError:
+            stop_tree(proc)
+            raise
+
+
+def stop_tree(proc, grace=10):
+    """End the worker and every descendant; never wait unbounded on pipes a child still holds."""
+    if os.name == "nt":
+        job = getattr(proc, "job", None)
+        if job:
+            proc.job = None
+            job.end(grace)
+        else:
+            proc.kill()
+    else:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(proc.pid, sig)
+            except (ProcessLookupError, PermissionError):  # macOS reports a group of zombies as EPERM.
+                break
+            try:
+                proc.wait(timeout=grace)
+                os.killpg(proc.pid, 0)
+            except (ProcessLookupError, PermissionError):
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    if proc.stdin:
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+def finish(db, w, token, result, report, pr=None):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        current = board.worker(db, w["name"])
+        if current["run"] == token:
+            if len(report) > 4000:
+                report = report[:3960] + " [Truncated. Check the session.]"
+            if pr and current["pr"] and pr != current["pr"]:
+                report += f"\n[Coordinator: report named {pr}; ownership stays {current['pr']}. Use record --pr to switch.]"
+                pr = None
+                result = "Idle" if result == "Review" else result
+            board.update(db, current, result, report, pr=pr)
+            db.execute("UPDATE messages SET status='Unconfirmed' WHERE run=? AND status='Queued'", (token,))
+    return board.worker(db, w["name"])
+
+
+def command(w, prompt, access, session, roots=()):
+    """Build one headless turn. Returns argv and the prompt, which both CLIs read from stdin."""
+    harness, resume = w["harness"], bool(w["address"])
+    if harness == "claude":
+        mode = {"read": "plan", "write": "auto", "full": "bypassPermissions"}[access]
+        argv = [binary("claude"), "-p", "--output-format", "json", "--permission-mode", mode,
+                "--resume" if resume else "--session-id", session]
+        for root in roots:
+            argv += ["--add-dir", str(root)]
+        argv += ["--model", w["model"]] if w["model"] else []
+        argv += ["--effort", w["effort"]] if w["effort"] else []
+        return argv, prompt
+    # Piped input is the prompt when -p is absent; no command-line length or quoting limits apply.
+    argv = [binary("copilot"), "-s", "--no-ask-user", "--output-format", "text",
+            "--resume" if resume else "--session-id", session]
+    if access == "read":
+        # Deny rules beat saved and session approvals; built-in MCP servers can act on GitHub.
+        argv += ["--deny-tool", "write", "--deny-tool", "shell", "--deny-tool", "memory", "--disable-builtin-mcps"]
+    else:
+        argv += ["--allow-all-tools"]
+    argv += ["--allow-all-paths"] if access == "full" else []
+    for root in roots:
+        argv += ["--add-dir", str(root)]
+    argv += ["--model", w["model"]] if w["model"] else []
+    argv += ["--reasoning-effort", w["effort"]] if w["effort"] else []
+    return argv, prompt
+
+
+def headless(db, token, w, prompt, access, seconds, roots):
+    session = w["address"] or str(uuid.uuid4())
+    argv, stdin = command(w, prompt, access, session, roots)
+    with db:
+        board.update(db, board.worker(db, w["name"]), "Active", w["checkpoint"], address=session, run=token)
+    deadline = time.monotonic() + seconds
+    # Files, not pipes: a descendant that keeps an output handle open cannot hang the coordinator.
+    with tempfile.TemporaryFile() as feed, tempfile.TemporaryFile() as sink, tempfile.TemporaryFile() as errors:
+        feed.write(stdin.encode("utf-8"))
+        feed.seek(0)
+        proc = subprocess.Popen(argv, cwd=w["workspace"], stdin=feed,
+                                stdout=sink, stderr=errors, **isolated())
+        contain(proc)
+        try:
+            while True:
+                try:
+                    proc.wait(timeout=0.25)
+                    break
+                except subprocess.TimeoutExpired:
+                    pass
+                stop = db.execute("SELECT id FROM messages WHERE run=? AND kind='stop' AND status='Queued'",
+                                  (token,)).fetchone()
+                if stop:
+                    with db:
+                        db.execute("UPDATE messages SET status='Accepted' WHERE id=?", (stop["id"],))
+                    return "Stopped", "Stopped by the coordinator. Inspect partial work before resuming.", None
+                if time.monotonic() > deadline:
+                    raise ValueError("Worker timed out. Verify partial work before retrying.")
+        finally:
+            # However the turn ends, nothing it started may keep running after the lock is released.
+            stop_tree(proc)
+        sink.seek(0)
+        errors.seek(0)
+        out = sink.read().decode("utf-8", "replace")
+        err = errors.read().decode("utf-8", "replace")
+    if proc.returncode:
+        detail = err.strip() or out.strip()
+        try:
+            detail = str(json.loads(out).get("result") or detail)
+        except (ValueError, AttributeError):
+            pass
+        raise ValueError(f"Headless turn exited {proc.returncode}: {detail[-300:]}")
+    report = out.strip()
+    if w["harness"] == "claude":
+        data = json.loads(out)
+        if data.get("session_id") not in (None, session):
+            raise ValueError("Resume returned a different session.")
+        if data.get("is_error"):
+            raise ValueError(f"Turn failed: {str(data.get('result'))[:300]}")
+        report = str(data.get("result") or "").strip()
+    if not report:
+        raise ValueError("Turn ended with no report. Check the session.")
+    result, pr, report = briefs.outcome(report)
+    return result, report, pr
+
+
+def turn_params(w, thread, prompt, access, roots):
+    if access == "read":
+        policy = {"type": "readOnly"}
+    elif access == "write":
+        policy = {"type": "workspaceWrite", "networkAccess": True, "writableRoots": [str(r) for r in roots]}
+    else:
+        policy = {"type": "dangerFullAccess"}
+    params = {"threadId": thread, "input": [{"type": "text", "text": prompt}], "sandboxPolicy": policy}
+    if w["model"]:
+        params["model"] = w["model"]
+    if w["effort"]:
+        params["effort"] = w["effort"]
+    return params
+
+
+def exchange(db, token, proc, prompt, access, seconds, roots=()):
     inbox = Queue()
     threading.Thread(target=receive, args=(proc.stdout, inbox), daemon=True).start()
     deadline = time.monotonic() + seconds
@@ -70,7 +242,7 @@ def exchange(db, token, proc, prompt, write, seconds):
         proc.stdin.write(json.dumps(packet) + "\n")
         proc.stdin.flush()
 
-    send("initialize", {"clientInfo": {"name": "project_coordinator", "version": "1.0.0"}}, 1)
+    send("initialize", {"clientInfo": {"name": "project_coordinator", "version": "2.0.0"}}, 1)
     while time.monotonic() < deadline:
         if not turn or pending:
             stop = db.execute("SELECT id FROM messages WHERE run=? AND kind='stop' AND status='Queued'",
@@ -109,7 +281,7 @@ def exchange(db, token, proc, prompt, write, seconds):
         elif key == 1:
             send("initialized", {})
             settings = {"cwd": w["workspace"], "approvalPolicy": "on-request",
-                        "sandbox": "workspace-write" if write else "read-only"}
+                        "sandbox": {"read": "read-only", "write": "workspace-write"}.get(access, "danger-full-access")}
             if thread:
                 settings["threadId"] = thread
             send("thread/resume" if thread else "thread/start", settings, 2)
@@ -120,16 +292,16 @@ def exchange(db, token, proc, prompt, write, seconds):
             thread = actual
             with db:
                 board.update(db, w, "Active", w["checkpoint"], address=thread, run=token)
-            send("turn/start", {"threadId": thread, "input": [{"type": "text", "text": prompt}]}, 3)
+            send("turn/start", turn_params(w, thread, prompt, access, roots), 3)
         elif key == 3:
             turn = event["result"]["turn"]["id"]
         elif thread and params.get("threadId") == thread:
             item = params.get("item", {})
             if method == "item/completed" and item.get("type") == "agentMessage" and params.get("turnId") == turn:
-                text = item["text"]
-                latest = text if len(text) <= 4000 else text[:3960] + " [Truncated. Check thread.]"
+                latest = item["text"]
+                brief = latest if len(latest) <= 4000 else latest[:3960] + " [Truncated. Check thread.]"
                 with db:
-                    db.execute("UPDATE workers SET checkpoint=? WHERE run=?", (latest, token))
+                    db.execute("UPDATE workers SET checkpoint=? WHERE run=?", (brief, token))
             if method == "turn/completed" and params["turn"]["id"] == turn:
                 status = params["turn"]["status"]
                 if status == "completed" and latest:

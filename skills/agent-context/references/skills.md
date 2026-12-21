@@ -66,7 +66,8 @@ Keep in `SKILL.md` only what every run needs, and aim for 200 lines or fewer (th
 | --- | --- |
 | Scratch and temp output, including for the user | `<system-temp>/agent-skills/<skill-name>/` (Unix: `agent-skills-<uid>`) |
 | User configuration | `~/.config/agent-skills/<skill-name>/` |
-| Cache and persistent state | `<user-cache>/agent-skills/<skill-name>/` |
+| Cache and rebuildable state | `<user-cache>/agent-skills/<skill-name>/` |
+| Durable state the user would lose, such as notes or records | `<user-state>/agent-skills/<skill-name>/` |
 
 Name ephemeral files `<kind>-<YYYYMMDD-HHMMSS>[-<slug>].<ext>` using local time, for example `report-20261122-175433-auth-flow.md`. Create them exclusively and never overwrite. A destination with its own naming rules, such as a user-defined home for generated documents, replaces the name format; new files are still created exclusively, and only its update rule may allow editing an existing item. Never write inside the skill folder at run time. For per-OS resolution and creation rules, read [paths.md](paths.md).
 
