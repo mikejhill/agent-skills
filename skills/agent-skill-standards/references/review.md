@@ -6,7 +6,7 @@ Judge a feature by what an agent does with it, not by how it reads.
 
 1. Read the whole feature: the main file, every reference, scripts, and the intent file. Its goals and requirements are what you judge it against.
 2. Run the type's checker or checklist. For a skill, run `check_skill.py` (see [skills.md](skills.md#checklist)).
-3. Test each claim an agent will act on. Run the commands, open the links, and check versions, flags, and limits against the vendor's current documentation. A confident, outdated instruction does more harm than a missing one.
+3. Test each claim an agent will act on. Open the links, and check versions, flags, and limits against the vendor's current documentation. Read a command or script before running it. Run it only if it changes nothing outside a throwaway fixture; otherwise use its dry run, or report it as not tested. A confident, outdated instruction does more harm than a missing one.
 4. Walk through two or three realistic requests, including one the feature should decline. Note where an agent would pick the wrong file, stall, or have to guess.
 5. Apply the deletion test to every line: if a capable agent would do the same without it, cut it.
 6. Look for what is missing: the mistakes agents make on this task that nothing here prevents.
@@ -37,4 +37,4 @@ Judge a feature by what an agent does with it, not by how it reads.
 - Fix causes, not instances: change the rule that misled the agent instead of adding an exception beside it.
 - Prefer deleting and rewording to adding. A refinement that only grows the feature needs a reason for each addition.
 - Keep requirements the operator stated, even when they look redundant. Raise a conflict instead of dropping one.
-- Compare behavior before and after the change ([evaluation.md](evaluation.md)), then add one intent log entry that says what changed and why.
+- Compare behavior before and after the change ([evaluation.md](evaluation.md)), then, if the feature has an intent file, add one log entry that says what changed and why.

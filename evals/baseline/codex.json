@@ -331,6 +331,57 @@
     },
     "gpt-6.2-sol": {
       "cases": {
+        "agent-skill-standards/create-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 136216,
+            "uncached": 13814,
+            "runs": 3
+          }
+        },
+        "agent-skill-standards/durable-state-location": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 52454,
+            "uncached": 8502,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 55817
+          }
+        },
+        "agent-skill-standards/fix-python-bug": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 75424,
+            "uncached": 3840,
+            "runs": 3
+          }
+        },
+        "agent-skill-standards/skill-scratch-location": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 52930,
+            "uncached": 9132,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 32744
+          }
+        },
+        "agent-skill-standards/write-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 157593,
+            "uncached": 13864,
+            "runs": 3,
+            "delta": 0.667,
+            "tokens_without": 52453
+          }
+        },
         "github-actions/dependabot-auto-merge": {
           "full": {
             "score": 1.0,
