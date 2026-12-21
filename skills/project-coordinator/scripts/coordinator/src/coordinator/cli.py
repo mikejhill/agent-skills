@@ -7,37 +7,58 @@ import sqlite3
 import subprocess
 import sys
 
-from . import adapters, board, server
+from . import adapters, board, briefs, pulls, server, worktrees
 
 
 def parser():
-    p = argparse.ArgumentParser(description="Maintain one coordinator per local root and project slug.",
+    p = argparse.ArgumentParser(description="Maintain one coordinator per project slug.",
                                 epilog="Example: --project migration --owner abc init codex")
-    p.add_argument("--version", action="version", version="1.0.0")
+    p.add_argument("--version", action="version", version="2.0.0")
     p.add_argument("--root", type=Path, default=Path.cwd())
     p.add_argument("--project", default="default")
     p.add_argument("--owner", help="Stable coordinator session ID")
     sub = p.add_subparsers(dest="action", required=True)
     for name in ("doctor", "init"):
         cmd = sub.add_parser(name)
-        cmd.add_argument("harness", choices=["claude", "codex"])
+        cmd.add_argument("harness", choices=board.HARNESSES)
         if name == "init":
             cmd.add_argument("--replace", help="Previous owner ID after checking it is inactive")
-    sub.add_parser("status").add_argument("worker", nargs="?")
+    cmd = sub.add_parser("status")
+    cmd.add_argument("worker", nargs="?")
+    cmd.add_argument("--digest", action="store_true", help="Group workers by what needs the user")
+    cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
+    cmd.add_argument("--max-workers")
+    cmd.add_argument("--worker-model")
+    cmd.add_argument("--worker-effort")
+    cmd.add_argument("--worktree-root")
     cmd = sub.add_parser("reserve")
     cmd.add_argument("worker")
-    cmd.add_argument("backend", choices=["claude", "codex", "managed"])
+    cmd.add_argument("backend", choices=[*board.HARNESSES, "managed"])
     cmd.add_argument("role")
     cmd.add_argument("note")
     cmd.add_argument("--workspace", type=Path, default=None)
+    cmd.add_argument("--harness", choices=board.HARNESSES, help="CLI for a managed worker (default: coordinator's)")
+    cmd.add_argument("--model")
+    cmd.add_argument("--effort")
+    cmd = sub.add_parser("worktree", help="Create a worker worktree outside every project root")
+    cmd.add_argument("worker")
+    cmd.add_argument("repository", type=Path)
+    cmd.add_argument("--branch")
+    cmd.add_argument("--base")
+    cmd = sub.add_parser("brief", help="Compose the worker's full brief")
+    cmd.add_argument("worker")
+    cmd.add_argument("assignment")
+    cmd.add_argument("--reply", help="Coordinator reply address for native messaging")
     cmd = sub.add_parser("record")
     cmd.add_argument("worker")
     cmd.add_argument("revision", type=int)
-    cmd.add_argument("status", choices=["Active", "Blocked", "Idle", "Stopped", "Retired", "Lost"])
+    cmd.add_argument("status", choices=board.STATUSES)
     cmd.add_argument("note")
     cmd.add_argument("--address")
+    cmd.add_argument("--pr", help="Pull request URL the worker owns")
     cmd.add_argument("--abandoned-run", help="Exact run ID after verifying its process has exited")
-    cmd = sub.add_parser("run", help="Run one managed local turn, resuming the recorded thread if present")
+    sub.add_parser("prs", help="Check every worker pull request and suggest the next step")
+    cmd = sub.add_parser("run", help="Run one managed local turn, resuming the recorded session if present")
     cmd.add_argument("worker")
     cmd.add_argument("prompt")
     cmd.add_argument("--write", action="store_true", help="Allow workspace writes for this turn")
@@ -53,37 +74,53 @@ def parser():
 def execute(a):
     if a.action == "doctor":
         return adapters.doctor(a.harness)
-    directory = board.project(a.root, a.project)
+    directory = board.project(a.project, a.root, migrate=a.action == "init")
     if a.action != "status" and not a.owner:
         raise ValueError("Pass --owner with your coordinator session ID before the command.")
     with closing(board.connect(directory, a.action == "init")) as db:
         if a.action == "init":
-            board.claim(db, a.owner, a.harness, a.replace)
+            board.claim(db, a.owner, a.harness, a.replace, a.root)
             return board.snapshot(db, directory)
         if a.action == "status":
-            return board.snapshot(db, directory, a.worker)
+            return board.snapshot(db, directory, a.worker, a.digest)
+        owner = db.execute("SELECT * FROM owner").fetchone()
+        if not owner or owner["session"] != a.owner:
+            raise ValueError("Coordinator ID mismatch. Check status.")
+        if a.action == "prs":
+            return {"pulls": pulls.inspect(db)}
+        if a.action == "worktree":
+            root = Path(board.settings(db).get("worktree_root") or board.worktree_home())
+            return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base)
+        if a.action == "brief":
+            return briefs.compose(directory, board.worker(db, a.worker), a.project, a.assignment, a.reply)
         with db:
             db.execute("BEGIN IMMEDIATE")
             owner = db.execute("SELECT * FROM owner").fetchone()
             if not owner or owner["session"] != a.owner:
                 raise ValueError("Coordinator ID mismatch. Check status.")
+            if a.action == "config":
+                board.configure(db, {key: getattr(a, key) for key in board.SETTINGS})
+                return board.settings(db)
             if a.action == "reserve":
-                if owner["harness"] != ("codex" if a.backend == "managed" else a.backend):
-                    raise ValueError("Choose the current harness.")
+                harness = a.harness or owner["harness"]
+                if a.backend != "managed":
+                    if a.harness or a.backend != owner["harness"]:
+                        raise ValueError("Native workers use the coordinator's harness. Use managed for another CLI.")
+                    harness = a.backend
                 a.workspace = a.workspace or a.root
-                board.reserve(db, a)
+                board.reserve(db, a, harness)
                 return board.worker(db, a.worker)
             w = board.worker(db, a.worker)
             if a.action == "record":
                 if w["backend"] == "managed" and (a.address or a.status == "Active"):
-                    raise ValueError("Only a managed run can bind or activate its own thread.")
+                    raise ValueError("Only a managed run can bind or activate its own session.")
                 if w["revision"] != a.revision:
                     raise ValueError("Stale revision. Read status again.")
                 if w["run"] and (a.abandoned_run != w["run"] or a.status != "Lost"):
                     raise ValueError("Managed worker still owns this turn.")
                 if a.address and w["address"] and a.address != w["address"]:
                     raise ValueError("New identity requires a new worker record.")
-                board.update(db, w, a.status, a.note, a.address)
+                board.update(db, w, a.status, a.note, a.address, pr=a.pr)
                 return board.worker(db, a.worker)
             if a.action in ("steer", "stop"):
                 return board.control(db, w, a.action, getattr(a, "message", ""))

@@ -7,7 +7,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from coordinator import adapters, board, cli, server
+from coordinator import adapters, board, briefs, cli, pulls, server
 
 
 @pytest.fixture
@@ -16,11 +16,12 @@ def call(tmp_path, monkeypatch):
     root = tmp_path / "with spaces"
     root.mkdir()
 
-    def invoke(*args, owner="primary", project="default"):
-        argv = ["--root", str(root), "--owner", owner, "--project", project, *args]
+    def invoke(*args, owner="primary", project="default", at=root):
+        argv = ["--root", str(at), "--owner", owner, "--project", project, *args]
         return cli.execute(cli.parser().parse_args(argv))
 
     invoke("init", "codex")
+    invoke.root = root
     return invoke
 
 
@@ -176,10 +177,171 @@ def test_failed_launch_releases_lock(call, monkeypatch):
 def test_memory_survives_and_managed_addresses_are_not_imported(call):
     directory = Path(call("status")["directory"])
     memory = directory / "MEMORY.md"
-    assert "Decisions" in memory.read_text(encoding="utf-8")
+    assert "## Index" in memory.read_text(encoding="utf-8")
     memory.write_text("Keep existing decisions", encoding="utf-8")
     call("init", "codex")
     assert memory.read_text(encoding="utf-8") == "Keep existing decisions"
     call("reserve", "new", "managed", "Check routing", "Pending")
     with pytest.raises(ValueError, match="bind"):
         call("record", "new", "1", "Idle", "Fake", "--address", "unrelated-thread")
+
+
+def test_project_spans_roots_and_migrates_legacy_cache(call, tmp_path, monkeypatch):
+    other = tmp_path / "second repo"
+    other.mkdir()
+    state = call("init", "codex", at=other)
+    assert sorted(state["roots"]) == sorted([str(call.root.resolve()), str(other.resolve())])
+    legacy = tmp_path / "cache"
+    monkeypatch.setattr(board, "legacy_home", lambda: legacy)
+    digest = board.hashlib.sha256(board.os.path.normcase(str(other.resolve())).encode()).hexdigest()[:20]
+    old = legacy / f"moved-{digest}"
+    old.mkdir(parents=True, mode=0o700)
+    (old / "MEMORY.md").write_text("Old decisions", encoding="utf-8")
+    moved = call("init", "codex", project="moved", at=other)
+    assert Path(moved["directory"]).name == "moved" and not old.exists()
+    assert (Path(moved["directory"]) / "MEMORY.md").read_text(encoding="utf-8") == "Old decisions"
+    assert (Path(moved["directory"]) / "INSTRUCTIONS.md").is_file()
+
+
+def test_settings_cap_and_harness_routing(call):
+    assert call("config", "--max-workers", "1", "--worker-model", "small")["max_workers"] == "1"
+    with pytest.raises(ValueError, match="Invalid"):
+        call("config", "--max-workers", "zero")
+    first = call("reserve", "one", "managed", "Fix", "Pending", "--harness", "copilot")
+    assert (first["harness"], first["model"]) == ("copilot", "small")
+    with pytest.raises(ValueError, match="capped"):
+        call("reserve", "two", "managed", "Fix", "Pending")
+    call("config", "--max-workers", "")
+    with pytest.raises(ValueError, match="Native workers"):
+        call("reserve", "two", "claude", "Fix", "Pending")
+    assert call("reserve", "two", "codex", "Fix", "Pending")["harness"] == "codex"
+    with pytest.raises(ValueError, match="relative|absolute"):
+        call("config", "--worktree-root", "relative")
+
+
+def test_brief_and_outcomes(call):
+    call("reserve", "docs", "managed", "Write the guide", "Pending")
+    directory = Path(call("status")["directory"])
+    (directory / "INSTRUCTIONS.md").write_text("Branch from main.", encoding="utf-8")
+    brief = call("brief", "docs", "Document the export flag", "--reply", "coord-1")["brief"]
+    for text in ("Branch from main.", "Document the export flag", "coord-1", "MEMORY.md", "REVIEW <pull"):
+        assert text in brief
+    (directory / "INSTRUCTIONS.md").write_text("x" * 16001, encoding="utf-8")
+    with pytest.raises(ValueError, match="16000"):
+        call("brief", "docs", "Again")
+    assert briefs.outcome("BLOCKED: need a token") == ("Blocked", None)
+    assert briefs.outcome("REVIEW https://github.com/o/r/pull/7.\nDone") == ("Review", "https://github.com/o/r/pull/7")
+    assert briefs.outcome("DONE") == ("Idle", None)
+
+
+def test_review_needs_pr_and_digest(call):
+    call("reserve", "api", "codex", "Fix API", "Pending")
+    call("record", "api", "1", "Active", "Started", "--address", "a-1")
+    with pytest.raises(ValueError, match="--pr"):
+        call("record", "api", "2", "Review", "Opened")
+    call("record", "api", "2", "Review", "Opened", "--pr", "https://github.com/o/r/pull/1")
+    call("reserve", "old", "codex", "Old task", "Pending")
+    call("record", "old", "1", "Idle", "Done", "--address", "a-2")
+    directory = Path(call("status")["directory"])
+    with sqlite3.connect(directory / "board.sqlite3") as db:
+        db.execute("UPDATE workers SET updated='2000-01-01 00:00:00' WHERE name='old'")
+    digest = call("status", "--digest")["digest"]
+    assert [w["name"] for w in digest["ready_for_review"]] == ["api"]
+    assert digest["idle"][0]["stale"] is True
+
+
+class Headless:
+    def __init__(self, argv, out, stop=None, **kwargs):
+        self.argv, self.out, self.stop, self.returncode, self.calls = argv, out, stop, 0, 0
+        self.kwargs = kwargs
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def communicate(self, input=None, timeout=None):
+        self.calls += 1
+        if self.stop and self.calls == 1:
+            self.stop()
+            raise server.subprocess.TimeoutExpired("x", timeout)
+        return self.out, ""
+
+    def terminate(self):
+        self.returncode = -15
+
+    def kill(self):
+        pass
+
+
+@pytest.mark.parametrize("harness", ["claude", "copilot"])
+def test_headless_turns(call, monkeypatch, harness):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", harness, "--effort", "high")
+    seen = []
+
+    def launch(argv, **kwargs):
+        session = argv[argv.index("--session-id" if "--session-id" in argv else "--resume") + 1]
+        text = "REVIEW https://github.com/o/r/pull/9"
+        out = json.dumps({"result": text, "session_id": session}) if harness == "claude" else text
+        seen.append((argv, kwargs))
+        return Headless(argv, out)
+
+    monkeypatch.setattr(server.subprocess, "Popen", launch)
+    first = call("run", "fix", "Brief", "--write")
+    assert (first["status"], first["pr"]) == ("Review", "https://github.com/o/r/pull/9") and first["address"]
+    argv = seen[0][0]
+    assert argv[0] == harness and "--session-id" in argv and ("auto" in argv or "--allow-all-tools" in argv)
+    assert ("--effort" if harness == "claude" else "--reasoning-effort") in argv
+    second = call("run", "fix", "Fix CI")
+    assert "--resume" in seen[1][0] and seen[1][0][seen[1][0].index("--resume") + 1] == first["address"]
+    assert ("plan" in seen[1][0]) if harness == "claude" else ("write" in seen[1][0])
+    assert second["status"] == "Review"
+
+
+def test_headless_stop_and_no_steer(call, monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "copilot")
+
+    def launch(argv, **kwargs):
+        def stop():
+            with pytest.raises(ValueError, match="steer"):
+                call("steer", "fix", "Also docs")
+            call("stop", "fix")
+        return Headless(argv, "", stop=stop)
+
+    monkeypatch.setattr(server.subprocess, "Popen", launch)
+    result = call("run", "fix", "Brief")
+    assert result["status"] == "Stopped" and not result["run"]
+
+
+def test_pull_assessment():
+    assert pulls.assess({"state": "MERGED"})[0] == "merged"
+    assert pulls.assess({"state": "OPEN", "statusCheckRollup": [{"conclusion": "FAILURE"}]})[0] == "ci_failing"
+    assert pulls.assess({"state": "OPEN", "reviewDecision": "CHANGES_REQUESTED"})[0] == "changes_requested"
+    assert pulls.assess({"state": "OPEN", "autoMergeRequest": {"x": 1}})[0] == "landing"
+    assert pulls.assess({"state": "OPEN", "statusCheckRollup": [{"status": "IN_PROGRESS"}]})[0] == "ci_pending"
+    assert pulls.assess({"state": "OPEN", "statusCheckRollup": [{"conclusion": "SUCCESS"}]})[0] == "ready"
+
+
+def test_worktree_outside_root(call, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                "commit", "-q", "--allow-empty", "-m", "init"]):
+        server.subprocess.run(["git", "-C", str(repo), *args], check=True)
+    root = tmp_path / "trees"
+    call("config", "--worktree-root", str(root))
+    made = call("worktree", "fix", str(repo))
+    assert Path(made["workspace"]) == root / "default" / "repo" / "fix" and made["branch"] == "default/fix"
+    with pytest.raises(ValueError, match="exists"):
+        call("worktree", "fix", str(repo))
+
+
+def test_doctor_copilot(monkeypatch):
+    monkeypatch.setattr(adapters, "binary", lambda name: name)
+    monkeypatch.setattr(adapters, "probe", lambda *args: "1.0" if args[1] == "--version"
+                        else "--session-id --resume --no-ask-user")
+    result = adapters.doctor("copilot")
+    assert result["managed"] and "send_session_message" in result["required"]

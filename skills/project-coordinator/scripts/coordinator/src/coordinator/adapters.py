@@ -38,6 +38,25 @@ def doctor(name):
             resume='claude --resume <full-session-uuid> --bg "<brief>" (check for a changed ID)',
             inspect="claude attach <short-id>",
             missing="Use a trusted interactive workspace on the same OS. Check inbound settings and permissions.",
+            managed="--session-id" in flags and "--output-format" in flags,
+            attach="claude attach <short-id>, or claude --resume <session-id> for a managed worker between turns",
+        )
+    elif name == "copilot":
+        flags = probe(exe, "--help")
+        info.update(
+            session=None,
+            required=["list_sessions", "create_session", "send_session_message", "close_session"],
+            verify=("Native mode only if this session exposes all four tools (settings: "
+                    "sessionManagementTools.enabled). Confirm a message round trip and that an idle worker "
+                    "starts a turn on a new message before relying on it. Otherwise use managed mode."),
+            create="create_session with the brief, the worker's working directory, and an explicit name",
+            discover="list_sessions (match name, directory, and session ID before controlling a worker)",
+            message="send_session_message to the worker; it replies to the coordinator the same way",
+            stop="close_session, then confirm with list_sessions",
+            resume="copilot --resume <session-id> -p \"<follow-up>\"",
+            missing="Use managed mode, which runs one headless copilot -p turn per assignment step.",
+            managed="--session-id" in flags and "--resume" in flags and "--no-ask-user" in flags,
+            attach="copilot --resume <session-id> between turns",
         )
     else:
         features = probe(exe, "features", "list")
@@ -53,5 +72,6 @@ def doctor(name):
             stop="stop_agent and verify release. interrupt_agent alone ends a turn and leaves a reusable worker.",
             missing="Start codex --enable multi_agent_v2 then explicitly invoke the skill again, or use managed mode.",
             managed="--listen" in probe(exe, "app-server", "--help"),
+            attach="codex resume <thread-id> between turns, or /agent in the coordinator for native workers",
         )
     return info

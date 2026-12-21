@@ -1,4 +1,4 @@
-"""One local Codex stdio server per managed turn. Windows, Linux, and macOS."""
+"""One local process per managed turn: a Codex stdio server, or a headless Claude Code or Copilot run."""
 import json
 import os
 from queue import Empty, Queue
@@ -7,8 +7,10 @@ import threading
 import time
 import uuid
 
-from . import board
+from . import board, briefs
 from .adapters import binary
+
+WINDOWS_ARGUMENT_LIMIT = 30000
 
 
 def receive(pipe, events):
@@ -20,37 +22,123 @@ def receive(pipe, events):
 
 
 def run(db, w, prompt, write, seconds):
-    if w["backend"] != "managed" or w["run"] or w["status"] not in ("Reserved", "Blocked", "Idle", "Stopped"):
+    if w["backend"] != "managed" or w["run"] or w["status"] not in ("Reserved", "Blocked", "Review", "Landing", "Idle", "Stopped"):
         raise ValueError("Use a reserved or inactive managed worker.")
     if w["status"] != "Reserved" and not w["address"]:
         raise ValueError("Verify the original thread before retrying.")
     token = uuid.uuid4().hex
     with db:
         board.update(db, w, "Reserved", w["checkpoint"], run=token)
-    result = "Lost"
-    report = "Managed turn failed. Check the thread before retrying."
+    result, report, pr = "Lost", "Managed turn failed. Check the thread before retrying.", None
     try:
-        with subprocess.Popen([binary("codex"), "app-server", "--listen", "stdio://"],
-                              cwd=w["workspace"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace",
-                              creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0) as proc:
-            try:
-                result, report = exchange(db, token, proc, prompt, write, seconds)
-            finally:
-                if proc.poll() is None:
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
+        if (w["harness"] or "codex") != "codex":
+            result, report, pr = headless(db, token, w, prompt, write, seconds)
+        else:
+            result, report = app_server(db, token, w, prompt, write, seconds)
+            if result in ("Idle", "Blocked"):
+                result, pr = briefs.outcome(report)
     finally:
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            current = board.worker(db, w["name"])
-            if current["run"] == token:
-                board.update(db, current, result, report)
-                db.execute("UPDATE messages SET status='Unconfirmed' WHERE run=? AND status='Queued'", (token,))
+        finish(db, w, token, result, report, pr)
     return board.worker(db, w["name"])
+
+
+def app_server(db, token, w, prompt, write, seconds):
+    with subprocess.Popen([binary("codex"), "app-server", "--listen", "stdio://"],
+                          cwd=w["workspace"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace",
+                          creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0) as proc:
+        try:
+            return exchange(db, token, proc, prompt, write, seconds)
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+
+
+def finish(db, w, token, result, report, pr=None):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        current = board.worker(db, w["name"])
+        if current["run"] == token:
+            board.update(db, current, result, report, pr=pr)
+            db.execute("UPDATE messages SET status='Unconfirmed' WHERE run=? AND status='Queued'", (token,))
+    return board.worker(db, w["name"])
+
+
+def command(w, prompt, write, session):
+    """Build one headless turn. Returns argv and the text to send on stdin."""
+    harness, resume = w["harness"], bool(w["address"])
+    if harness == "claude":
+        argv = [binary("claude"), "-p", "--output-format", "json",
+                "--permission-mode", "auto" if write else "plan",
+                "--resume" if resume else "--session-id", session]
+        argv += ["--model", w["model"]] if w["model"] else []
+        argv += ["--effort", w["effort"]] if w["effort"] else []
+        return argv, prompt
+    if os.name == "nt" and len(prompt) > WINDOWS_ARGUMENT_LIMIT:
+        raise ValueError("Prompt too long for a Windows command line. Shorten the brief or instructions.")
+    argv = [binary("copilot"), "-p", prompt, "-s", "--no-ask-user", "--output-format", "text",
+            "--resume" if resume else "--session-id", session]
+    argv += ["--allow-all-tools"] if write else ["--deny-tool", "write"]
+    argv += ["--model", w["model"]] if w["model"] else []
+    argv += ["--reasoning-effort", w["effort"]] if w["effort"] else []
+    return argv, None
+
+
+def headless(db, token, w, prompt, write, seconds):
+    session = w["address"] or str(uuid.uuid4())
+    argv, stdin = command(w, prompt, write, session)
+    with db:
+        board.update(db, board.worker(db, w["name"]), "Active", w["checkpoint"], address=session, run=token)
+    deadline = time.monotonic() + seconds
+    with subprocess.Popen(argv, cwd=w["workspace"], stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
+                          creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0) as proc:
+        data = stdin
+        while True:
+            try:
+                out, err = proc.communicate(input=data, timeout=0.25)
+                break
+            except subprocess.TimeoutExpired:
+                data = None
+            stop = db.execute("SELECT id FROM messages WHERE run=? AND kind='stop' AND status='Queued'",
+                              (token,)).fetchone()
+            if stop or time.monotonic() > deadline:
+                proc.terminate()
+                try:
+                    proc.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate()
+                if stop:
+                    with db:
+                        db.execute("UPDATE messages SET status='Accepted' WHERE id=?", (stop["id"],))
+                    return "Stopped", "Stopped by the coordinator. Inspect partial work before resuming.", None
+                raise ValueError("Worker timed out. Verify partial work before retrying.")
+    if proc.returncode:
+        detail = err.strip() or out.strip()
+        try:
+            detail = str(json.loads(out).get("result") or detail)
+        except (ValueError, AttributeError):
+            pass
+        raise ValueError(f"Headless turn exited {proc.returncode}: {detail[-300:]}")
+    report = out.strip()
+    if w["harness"] == "claude":
+        data = json.loads(out)
+        if data.get("session_id") not in (None, session):
+            raise ValueError("Resume returned a different session.")
+        if data.get("is_error"):
+            raise ValueError(f"Turn failed: {str(data.get('result'))[:300]}")
+        report = str(data.get("result") or "").strip()
+    if not report:
+        raise ValueError("Turn ended with no report. Check the session.")
+    if len(report) > 4000:
+        report = report[:3960] + " [Truncated. Check the session.]"
+    result, pr = briefs.outcome(report)
+    return result, report, pr
 
 
 def exchange(db, token, proc, prompt, write, seconds):
@@ -70,7 +158,7 @@ def exchange(db, token, proc, prompt, write, seconds):
         proc.stdin.write(json.dumps(packet) + "\n")
         proc.stdin.flush()
 
-    send("initialize", {"clientInfo": {"name": "project_coordinator", "version": "1.0.0"}}, 1)
+    send("initialize", {"clientInfo": {"name": "project_coordinator", "version": "2.0.0"}}, 1)
     while time.monotonic() < deadline:
         if not turn or pending:
             stop = db.execute("SELECT id FROM messages WHERE run=? AND kind='stop' AND status='Queued'",

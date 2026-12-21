@@ -1,18 +1,25 @@
 # Managed Local Turns
 
-Read when the active session lacks complete native controls and the probe reports managed support. This mode needs a shell that can leave a foreground command running while the coordinator continues. Each invocation owns one local server process for one turn. No listening network port or permanent service is required.
+Read when the active session lacks complete native controls and the probe reports managed support. This mode needs a shell that can leave a foreground command running while the coordinator continues. Each invocation owns one local process for one turn. No listening network port or permanent service is required.
 
-Use the same root, slug, and owner on every command. Reserve the worker with backend `managed` and an explicit absolute working directory. Run the helper commands below with the prefix from the skill.
+Use the same slug and owner on every command. Reserve the worker with backend `managed`, an explicit absolute working directory, and `--harness` when the worker should use another installed CLI. Run the helper commands below with the prefix from the skill.
 
 | Operation | Arguments |
 | --- | --- |
-| Create or continue | `run <worker> "<brief>"` in a nonblocking shell task. Retain its handle. Supply the complete brief on creation. Subsequent turns resume the recorded thread. |
-| Inspect | `status <worker>` shows the thread address, current run, latest report, and recent control receipts. |
-| Redirect | `steer <worker> "<instruction>"` during a live turn. If idle, use a new run on the same worker. |
+| Create or continue | `run <worker> "<brief>"` in a nonblocking shell task. Retain its handle. Supply the complete brief from `brief` on creation. Later turns resume the recorded session with only the follow-up. |
+| Inspect | `status <worker>` shows the session address, current run, latest report, pull request, and recent control receipts. |
+| Redirect | `steer <worker> "<instruction>"` during a live Codex turn. Claude Code and Copilot turns cannot be steered: stop the turn or send the instruction as the next turn. |
 | Stop | `stop <worker>` during a live turn. Await the original command and verify release. For an idle worker the process already exited. |
-| Retire | Once the command has exited, record Retired with the final evidence. Preserve the transcript. |
+| Retire | Once the command has exited, record Retired with the final evidence. Preserve the session. |
 
-- Default to read-only. Add `--write` to each authorized editing turn only when the parent permits workspace writes. Use a separate writable worktree per concurrent editor. Keep the same working directory on reuse.
-- Workers report through assistant messages. Require a final reply beginning with `BLOCKED` when a decision is needed, then resume the same thread with the answer. Inspect active reports at natural checkpoints and await outstanding command handles before declaring completion. No idle parent wake-up is assumed.
-- Queued means stored. Accepted means the server acknowledged the request. Check the resulting work. A rejected or unconfirmed redirect needs reconciliation. No message carries into another turn automatically.
-- A turn times out after 1,800 seconds. Use `--timeout <seconds>` for a different bound. An approval request, disconnect, timeout, or missing final report fails closed. Inspect partial changes and the original thread before retrying. Never bypass a permission decision.
+| Worker CLI | Turn | Permissions |
+| --- | --- | --- |
+| Codex | Local app server over stdio; steerable | Read-only sandbox, or workspace-write with `--write` |
+| Claude Code | One headless print-mode run per turn, created with a fixed session ID and resumed by it | Plan mode, or auto mode with `--write` |
+| Copilot | One headless prompt-mode run per turn, created with a fixed session ID and resumed by it | File writes denied, or all tools allowed with `--write`; unapproved tools are denied, never prompted |
+
+- Default to read-only. Add `--write` to each authorized editing turn only when the parent permits workspace writes. Use a separate worktree per concurrent editor. Keep the same working directory on reuse.
+- Workers report through their final message, which starts with `DONE`, `BLOCKED`, or `REVIEW <url>`. The helper records Idle, Blocked, or Review with the pull request. Resume a blocked worker with the answer as its next turn. Inspect reports at natural checkpoints and await outstanding command handles before declaring completion. No idle parent wake-up is assumed.
+- Queued means stored. Accepted means the worker process acknowledged the request. Check the resulting work. A rejected or unconfirmed redirect needs reconciliation. No message carries into another turn automatically.
+- A turn times out after 1,800 seconds. Use `--timeout <seconds>` for a different bound. An approval request, disconnect, timeout, nonzero exit, or missing final report fails closed. Inspect partial changes and the session before retrying. Never bypass a permission decision.
+- The user can open a managed worker between turns with the probe's `attach` command. Ask the worker for a fresh checkpoint afterwards.
