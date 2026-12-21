@@ -49,15 +49,21 @@ def in_repository(path):
         return False
 
 
-def create(root, repo, worker, project, branch=None, base=None, cached=False):
+def project_roots(roots):
+    """Registered coordinator roots, minus the home directory and its parents, which hold everything."""
+    home = Path.home().resolve()
+    return [p for p in (Path(r).resolve() for r in roots) if not inside(home, p)]
+
+
+def create(root, repo, worker, project, branch=None, base=None, cached=False, roots=()):
     top = Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
     if not re.fullmatch("[a-z][a-z0-9-]{0,47}", worker):
         raise ValueError("Use the worker slug.")
     path = (root / project / top.name / worker).resolve()
     if path.exists():
         raise ValueError("Worktree path already exists. Reuse it or pick another worker slug.")
-    if inside(path, top) or in_repository(path):
-        raise ValueError("Worktrees must live outside every repository. Choose another worktree root.")
+    if inside(path, top) or in_repository(path) or any(inside(path, r) for r in project_roots(roots)):
+        raise ValueError("Worktrees must live outside every repository and project root. Choose another worktree root.")
     branch = branch or f"{project}/{worker}"
     if git(repo, "branch", "--list", branch):
         raise ValueError("Branch already exists. Pass --branch for another name.")

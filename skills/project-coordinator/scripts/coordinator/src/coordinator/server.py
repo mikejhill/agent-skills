@@ -145,21 +145,26 @@ def headless(db, token, w, prompt, access, seconds, roots):
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
                           **isolated()) as proc:
         data = stdin
-        while True:
-            try:
-                out, err = proc.communicate(input=data, timeout=0.25)
-                break
-            except subprocess.TimeoutExpired:
-                data = None
-            stop = db.execute("SELECT id FROM messages WHERE run=? AND kind='stop' AND status='Queued'",
-                              (token,)).fetchone()
-            if stop or time.monotonic() > deadline:
-                stop_tree(proc)
+        try:
+            while True:
+                try:
+                    out, err = proc.communicate(input=data, timeout=0.25)
+                    break
+                except subprocess.TimeoutExpired:
+                    data = None
+                stop = db.execute("SELECT id FROM messages WHERE run=? AND kind='stop' AND status='Queued'",
+                                  (token,)).fetchone()
                 if stop:
+                    stop_tree(proc)
                     with db:
                         db.execute("UPDATE messages SET status='Accepted' WHERE id=?", (stop["id"],))
                     return "Stopped", "Stopped by the coordinator. Inspect partial work before resuming.", None
-                raise ValueError("Worker timed out. Verify partial work before retrying.")
+                if time.monotonic() > deadline:
+                    raise ValueError("Worker timed out. Verify partial work before retrying.")
+        except BaseException:
+            # Interrupts, timeouts, and errors must not leave a worker running after the lock is released.
+            stop_tree(proc)
+            raise
     if proc.returncode:
         detail = err.strip() or out.strip()
         try:

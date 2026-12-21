@@ -8,7 +8,7 @@ from .adapters import binary
 FIELDS = ("state,isDraft,reviewDecision,mergeStateStatus,autoMergeRequest,statusCheckRollup,"
           "reviews,comments")
 FAILED = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}
-PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "WAITING", "REQUESTED"}
+PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "WAITING", "REQUESTED", "STALE"}
 URL = re.compile(r"https://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 
 
@@ -62,6 +62,8 @@ def assess(data, fresh=(), seen=None):
         return "draft", "Ask the owning worker to mark it ready once its own checks pass."
     if data.get("reviewDecision") == "REVIEW_REQUIRED":
         return "awaiting_review", "Record Review and tell the user the pull request needs their review."
+    if data.get("mergeStateStatus") == "UNKNOWN":
+        return "mergeability_unknown", "GitHub is still computing mergeability. Check again later."
     if data.get("mergeStateStatus") == "BEHIND":
         return "behind", "Start a follow-up turn on the owning worker to update the branch from its base."
     if data.get("mergeStateStatus") == "BLOCKED":

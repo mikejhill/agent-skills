@@ -7,6 +7,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import tempfile
 
 HARNESSES = ("claude", "codex", "copilot")
 STATUSES = ("Active", "Blocked", "Review", "Landing", "Idle", "Stopped", "Retired", "Lost")
@@ -100,15 +101,18 @@ def move(old, new):
     except OSError as exc:
         if exc.errno != errno.EXDEV:
             raise
-    staging = new.with_name(new.name + ".migrating")
-    if staging.exists():
-        shutil.rmtree(staging)
-    shutil.copytree(old, staging, symlinks=True)
-    copied = sorted(p.relative_to(staging) for p in staging.rglob("*"))
-    if copied != sorted(p.relative_to(old) for p in old.rglob("*")):
-        shutil.rmtree(staging)
-        raise ValueError("Legacy board copy is incomplete. The original is unchanged.")
-    staging.rename(new)
+    staging = Path(tempfile.mkdtemp(prefix=f".{new.name}.migrating-", dir=new.parent))
+    try:
+        copy = staging / new.name
+        shutil.copytree(old, copy, symlinks=True)
+        copied = sorted(p.relative_to(copy) for p in copy.rglob("*"))
+        if copied != sorted(p.relative_to(old) for p in old.rglob("*")):
+            raise ValueError("Legacy board copy is incomplete. The original is unchanged.")
+        if new.exists():
+            raise ValueError("Another init already migrated this board. Run init again.")
+        copy.rename(new)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     shutil.rmtree(old)
 
 
@@ -134,24 +138,28 @@ def connect(directory, create=False):
         raise ValueError("No project here. Check the slug or run init.")
     db = sqlite3.connect(path, timeout=5, isolation_level="IMMEDIATE")
     db.row_factory = sqlite3.Row
-    if create:
-        db.executescript("""
-            CREATE TABLE IF NOT EXISTS owner (id INTEGER PRIMARY KEY CHECK(id=1), session TEXT, harness TEXT);
-            CREATE TABLE IF NOT EXISTS workers (
-                name TEXT PRIMARY KEY, role TEXT NOT NULL, backend TEXT, workspace TEXT, address TEXT,
-                status TEXT, checkpoint TEXT, revision INTEGER, run TEXT, updated TEXT DEFAULT CURRENT_TIMESTAMP);
-            CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY, worker TEXT, run TEXT, kind TEXT, body TEXT, status TEXT);
-            CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
-            CREATE TABLE IF NOT EXISTS roots (path TEXT PRIMARY KEY);
-            CREATE UNIQUE INDEX IF NOT EXISTS address_idx ON workers(backend,address) WHERE address IS NOT NULL;
-        """)
-        columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
-        for column in ("harness", "model", "effort", "pr", "feedback"):
-            if column not in columns:
-                db.execute(f"ALTER TABLE workers ADD COLUMN {column} TEXT")
-        db.commit()
+    upgrade(db)
     return db
+
+
+def upgrade(db):
+    """Bring a board from any earlier version to the current schema; safe to repeat."""
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS owner (id INTEGER PRIMARY KEY CHECK(id=1), session TEXT, harness TEXT);
+        CREATE TABLE IF NOT EXISTS workers (
+            name TEXT PRIMARY KEY, role TEXT NOT NULL, backend TEXT, workspace TEXT, address TEXT,
+            status TEXT, checkpoint TEXT, revision INTEGER, run TEXT, updated TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY, worker TEXT, run TEXT, kind TEXT, body TEXT, status TEXT);
+        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE IF NOT EXISTS roots (path TEXT PRIMARY KEY);
+        CREATE UNIQUE INDEX IF NOT EXISTS address_idx ON workers(backend,address) WHERE address IS NOT NULL;
+    """)
+    columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
+    for column in ("harness", "model", "effort", "pr", "feedback"):
+        if column not in columns:
+            db.execute(f"ALTER TABLE workers ADD COLUMN {column} TEXT")
+    db.commit()
 
 
 def seed(path, text):

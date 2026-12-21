@@ -558,3 +558,60 @@ def test_worktree_fetch_failure_is_reported(call, tmp_path):
     with pytest.raises(ValueError, match="--cached-base"):
         call("worktree", "a", str(repo), "--base", "origin/main")
     assert call("worktree", "a", str(repo), "--base", "origin/main", "--cached-base")["branch"] == "default/a"
+
+
+V1_SCHEMA = """
+CREATE TABLE owner (id INTEGER PRIMARY KEY CHECK(id=1), session TEXT, harness TEXT);
+CREATE TABLE workers (name TEXT PRIMARY KEY, role TEXT NOT NULL, backend TEXT, workspace TEXT, address TEXT,
+    status TEXT, checkpoint TEXT, revision INTEGER, run TEXT, updated TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE messages (id INTEGER PRIMARY KEY, worker TEXT, run TEXT, kind TEXT, body TEXT, status TEXT);
+CREATE UNIQUE INDEX address_idx ON workers(backend,address) WHERE address IS NOT NULL;
+INSERT INTO owner VALUES(1,'gone','codex');
+INSERT INTO workers(name,role,backend,workspace,status,checkpoint,revision,run,address)
+    VALUES('w','R','managed','/tmp','Active','x',1,'run-1','t-1');
+"""
+
+
+def test_original_schema_legacy_recovery(call, tmp_path):
+    old = tmp_path / "legacy-cache" / f"v1-{'a' * 20}"
+    old.mkdir(parents=True, mode=0o700)
+    with sqlite3.connect(old / "board.sqlite3") as db:
+        db.executescript(V1_SCHEMA)
+    (old / "MEMORY.md").write_text("Old", encoding="utf-8")
+    assert call("status", "w", project="v1", owner="gone", legacy=str(old))["workers"][0]["run"] == "run-1"
+    call("record", "w", "1", "Lost", "Gone", "--abandoned-run", "run-1", project="v1", owner="gone", legacy=str(old))
+    state = call("init", "codex", "--replace", "gone", project="v1")
+    assert state["workers"][0]["status"] == "Lost"
+
+
+def test_headless_interrupt_stops_worker(call, monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    stopped = []
+    monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: stopped.append(proc))
+
+    class Interrupted(Headless):
+        def communicate(self, input=None, timeout=None):
+            raise KeyboardInterrupt
+
+    call("reserve", "w", "managed", "R", "n", "--harness", "copilot")
+    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Interrupted(argv, ""))
+    with pytest.raises(KeyboardInterrupt):
+        call("run", "w", "Go")
+    assert stopped and not call("status", "w")["workers"][0]["run"]
+
+
+def test_indeterminate_pull_states():
+    base = {"state": "OPEN", "statusCheckRollup": []}
+    assert pulls.assess({**base, "mergeStateStatus": "UNKNOWN", "autoMergeRequest": {}})[0] == "mergeability_unknown"
+    assert pulls.checks([{"conclusion": "STALE"}]) == "pending"
+
+
+def test_worktree_rejects_plain_project_root(call, tmp_path):
+    repo = call.root / "inner"
+    repo.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                "commit", "-q", "--allow-empty", "-m", "init"]):
+        server.subprocess.run(["git", "-C", str(repo), *args], check=True)
+    call("config", "--worktree-root", str(call.root / "trees"))
+    with pytest.raises(ValueError, match="project root"):
+        call("worktree", "a", str(repo))

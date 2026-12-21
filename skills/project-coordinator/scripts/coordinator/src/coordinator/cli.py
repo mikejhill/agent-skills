@@ -104,7 +104,9 @@ def execute(a):
             return {"pulls": pulls.inspect(db)}
         if a.action == "worktree":
             root = Path(board.settings(db).get("worktree_root") or board.worktree_home())
-            return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base, a.cached_base)
+            known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+            return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base, a.cached_base,
+                                    known)
         if a.action == "brief":
             return briefs.compose(directory, board.worker(db, a.worker), a.project, a.assignment, a.reply,
                                   a.memory)
