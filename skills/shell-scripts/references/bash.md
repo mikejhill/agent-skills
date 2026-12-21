@@ -46,6 +46,22 @@ Indent with tabs.
 - Use integer `0`/`1` flags. String booleans such as `"true"` run as commands in `if "$flag"`.
 - Pass non-argument values between functions as arguments, not globals.
 
+### Where strict mode does not help
+
+`set -e` is off inside anything whose status is tested, and some failures never reach it:
+
+| Case | What happens | Do |
+| --- | --- | --- |
+| `f \|\| die ...`, `if f; then`, `! f` | `set -e` is off in all of `f`, so its early failures are skipped | Test single commands this way. In a function called like this, end each step that can fail with `\|\| return` |
+| `while read ...; done < <(cmd)` | A failure of `cmd` is ignored | Write `cmd` to a temp file, or capture it in a variable, and check it first |
+| `cmd \| head -n 1` | `pipefail` reports 141 (SIGPIPE) when `cmd` has more output | Let `cmd` limit its own output, or read it into a variable first |
+| `((count++))` | Returns 1 when the old value is 0, and the script stops | `count=$((count + 1))` |
+| `grep` with no match | Returns 1, and the script stops | `if grep ...`, or handle status 1 apart from 2 (a real error) |
+
+### File names
+
+Quote every expansion, put `--` before file operands, and pass lists as arrays or null-delimited (`find ... -print0` with `while IFS= read -r -d '' path`, or `find ... -exec cmd {} +`). Never loop over the output of `ls` or an unquoted `$(find ...)`.
+
 ## Exit codes
 
 ```bash
@@ -55,13 +71,15 @@ readonly E_INTERRUPT=130   # 128 + SIGINT
 readonly E_TERMINATED=143  # 128 + SIGTERM
 ```
 
-Add domain codes from 3 upward (`E_NOT_FOUND=3`). Every `exit` names a code.
+Add domain codes from 3 upward (`E_NOT_FOUND=3`). Every failing `exit` names a code.
 
 ## Usage and arguments
 
 - `usage` writes a heredoc to stdout.
 - `-h`: usage to stdout, exit 0. Missing or invalid arguments: message or usage to stderr, exit `E_USAGE`. Runtime errors never print usage.
 - `parse_args` uses `getopts` with a leading `:` and handles both `:` (missing value) and `\?` (unknown option), then `shift $((OPTIND - 1))`, then checks positional arguments and rejects extras.
+- Validate each option's value in `parse_args`, for example `[[ "${limit}" =~ ^[1-9][0-9]*$ ]] || die ... "${E_USAGE}"`. An unchecked value fails later, in the middle of the work.
+- `getopts` has no long options. When the user asks for them, replace it with a `while [ $# -gt 0 ]; do case "$1" in` loop that handles `--name value`, `--name=value`, `--`, and unknown options (`-*`), and checks that a value is present before `shift 2`. Do not use the external `getopt`: the macOS version differs.
 
 ## Signals and cleanup
 
@@ -85,4 +103,4 @@ Declare and assign a command substitution separately (`x="$(cmd)"; readonly x`),
 
 ## Review failures
 
-Look for these first: missing `set -euo pipefail`; logic at top level; a trap whose `exit` sits inside a quoted string; `shift` before checking that the argument exists; `usage` always sent to stderr; string booleans; bare `exit`.
+Look for these first: missing `set -euo pipefail`; a failure hidden by one of the [strict mode gaps](#where-strict-mode-does-not-help); unquoted expansions; logic at top level; a trap whose `exit` sits inside a quoted string; `shift` before checking that the argument exists; `usage` always sent to stderr; string booleans; bare `exit`.
