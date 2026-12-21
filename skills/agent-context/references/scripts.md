@@ -39,6 +39,8 @@ node "<skill-dir>/scripts/<name>.mjs" <args>
 - Make reruns safe: detect existing state rather than duplicating it.
 - Never print secrets. Read credentials from the config location and expose only results.
 - Bound runtime and output: use timeouts on network and subprocess calls, and truncate large output with a note.
+- Make errors name the bad value and what would be valid, so the agent can correct itself without reading the source.
+- Pin the version of any package fetched at run time, such as `npx --yes <package>@<version>`.
 
 ## Operating systems
 

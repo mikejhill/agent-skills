@@ -49,12 +49,12 @@ Run Standard Python CLIs with `uv run --project "<skill-dir>/scripts/<name>" pyt
 
 ```text
 ${XDG_CONFIG_HOME:-~/.config}/agent-skills/<skill-name>/
-├── config.toml          # user settings
-└── credentials.toml     # secrets, owner-only access
+├── config.json          # user settings
+└── credentials.json     # secrets, owner-only access
 ```
 
 - The same base on every OS (Windows: `%USERPROFILE%\.config` unless `XDG_CONFIG_HOME` is set). Ignore a relative `XDG_CONFIG_HOME`.
-- TOML (`tomllib`, Python 3.11+; JSON is acceptable for a Lightweight Node CLI).
+- JSON by default: every supported runtime reads it. Use TOML when users edit the file by hand and the CLI requires Python 3.11+, whose standard library reads it (`tomllib`).
 - Defaults live in code. Config holds only values the user set.
 - Validate on load and report the key, the bad value, and the expected form.
 - Create the directory on first write, never on first run.
@@ -72,5 +72,5 @@ ${XDG_CONFIG_HOME:-~/.config}/agent-skills/<skill-name>/
 Skills are copied into many places, so keep them small.
 
 - Never commit `node_modules/`, `.venv/`, `__pycache__/`, or build output.
-- Install on demand (`uv run --with`, `npx --yes`). Commit lockfiles for Standard CLIs only.
+- Install pinned versions on demand (`uv run --with`, `npx --yes`). Commit lockfiles for Standard CLIs only.
 - No bundled binaries. Build from source or download on first run.

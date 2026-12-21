@@ -11,18 +11,21 @@
 
 Choose by lifetime and audience:
 
-- **System temp** holds intermediate results, logs, and checkpoints, and output for the user with no project home, such as a handoff, an export, or a one-off report. Never write scratch into the workspace, such as a `.tmp/` folder. The OS may delete it. If the user's instructions name a home for generated documents or reports, use it, with its naming rules, for output the skill does not require to stay in a specific location (such as a private directory). On Unix the parent is per user (`agent-skills-<uid>`, from `id -u`), because `/tmp` is shared: create it with mode `0700`, and before reuse verify it is a real directory (not a symlink), owned by you, and grants no group or other access (mode `0700`). Otherwise stop.
+- **System temp** holds intermediate results, logs, and checkpoints, and output for the user with no project home, such as a handoff, an export, or a one-off report. The OS may delete it. Never write scratch into the workspace, such as a `.tmp/` folder.
 - **Config** honors `XDG_CONFIG_HOME` on every OS. It holds settings and credentials the user creates. Scripts read it. Agents never write credentials. See [cli.md](cli.md).
 - **Cache and rebuildable state** holds data a script can rebuild, such as probe results, broker state, or downloads. Users and tools may clear it.
-- **Durable state** holds data the user would lose if it were deleted, such as notes, decisions, or records a skill keeps across sessions. Resolve it like the cache root, with `XDG_STATE_HOME` and the macOS and Windows bases in the table.
+- **Durable state** holds data the user would lose if it were deleted, such as notes, decisions, or records a skill keeps across sessions.
+
+If the user's instructions name a home for generated documents or reports, use it, with its naming rules, for output the skill does not require to stay in a specific location (such as a private directory).
 
 System temp root, chosen explicitly. Do not use `tempfile.gettempdir()`, because it falls back to the working directory:
 
 - Candidates: Windows `TEMP`, then `TMP`. Unix `TMPDIR`, then `/tmp`, then `/var/tmp`. Skip relative, missing, or unwritable roots.
 - A root must be private before user-facing files go under it. On Windows it must sit inside `%USERPROFILE%`, whose ACL is owner-only. On Unix it must be owned by you and not group- or other-writable, or be sticky and owned by you or `root`, like `/tmp`.
-- If no root qualifies, stop and report.
+- On Unix, use a per-user parent (`agent-skills-<uid>`, from `id -u`), because `/tmp` is shared. Create it with mode `0700`. Before reuse, verify it is a real directory (not a symlink), is owned by you, and has mode `0700`.
+- If no root or parent qualifies, stop and report.
 
-Cache root in Python:
+Cache and durable roots in Python:
 
 ```python
 import os, sys
@@ -32,15 +35,19 @@ def env_root(var: str, default: Path) -> Path:
     value = os.environ.get(var, "")
     return Path(value) if value and Path(value).is_absolute() else default  # ignore relative values
 
-def user_cache(skill: str) -> Path:
+def user_dir(skill: str, durable: bool) -> Path:
     if sys.platform == "win32":
         base = env_root("LOCALAPPDATA", Path.home() / "AppData" / "Local")
     elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Caches"
+        base = Path.home() / "Library" / ("Application Support" if durable else "Caches")
+    elif durable:
+        base = env_root("XDG_STATE_HOME", Path.home() / ".local" / "state")
     else:
         base = env_root("XDG_CACHE_HOME", Path.home() / ".cache")
     return base / "agent-skills" / skill
 ```
+
+Windows has one base for both, so a skill that keeps both uses separate subfolders, such as `cache` and `state`.
 
 ## File names
 

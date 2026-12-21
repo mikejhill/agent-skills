@@ -9,6 +9,7 @@ Loads automatically when an agent creates, revises, renames, or reviews any of t
 - "Create a skill for our release process."
 - "Write an AGENTS.md for this repository."
 - "Review instructions/git-conventions.instructions.md against the standards."
+- "Refine this skill and show that it still works."
 
 Run the skill checker yourself on one skill or a folder of skills. `<skill-dir>` is the folder holding this skill's `SKILL.md`: wherever your harness installed it, or `skills/agent-context` in a library checkout.
 

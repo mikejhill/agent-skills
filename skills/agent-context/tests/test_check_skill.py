@@ -198,6 +198,16 @@ class CheckSkillTest(unittest.TestCase):
         ok = make_skill(self.root, "ok", "name: ok\ndescription: D.\n")
         self.assertEqual(check_skill.main([str(ok), str(self.root / "typo")]), 1)
 
+    def test_unlinked_reference_size_and_angle_brackets(self) -> None:
+        d = make_skill(self.root, "note-export", "name: note-export\ndescription: Exports a [note] to <file>.\n",
+                       "Read [a](references/a.md) when A.\n" + "x" * 20000,
+                       {"references/a.md": "# A\n", "references/b.md": "# B\n"})
+        text = "\n".join(m for _, m in levels(d))
+        self.assertIn("references/b.md is not mentioned", text)
+        self.assertNotIn("references/a.md is not mentioned", text)
+        self.assertIn("contains '<' or '>'", text)
+        self.assertIn("5,000 tokens", text)
+
 
 if __name__ == "__main__":
     unittest.main()

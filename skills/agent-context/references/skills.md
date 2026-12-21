@@ -10,7 +10,7 @@ Skills follow the [Agent Skills specification](https://agentskills.io/specificat
 4. Write `SKILL.md`: the core path only. Move everything else into `references/` ([Progressive disclosure](#progressive-disclosure)).
 5. Add scripts or assets only for work that is deterministic, fragile, or repeated ([Scripts](#scripts)).
 6. Write `README.md` for users.
-7. Validate with the [Checklist](#checklist).
+7. Validate with the [Checklist](#checklist), then test behavior ([evaluation.md](evaluation.md)).
 
 Start from the templates in the skill's `assets/` folder.
 
@@ -35,22 +35,11 @@ Start from the templates in the skill's `assets/` folder.
 
 ## Metadata
 
-Use only spec fields, plus the invocation extensions in [metadata.md](metadata.md).
-
-| Field | Use |
-| --- | --- |
-| `name` | Required. |
-| `description` | Required. |
-| `compatibility` | Only for real environment needs: a runtime, a network service, or a harness restriction. |
-| `license` | Only when the skill ships apart from a licensed repository. |
-| `metadata` | Optional string map, such as `version`. Do not invent other top-level keys. |
-| `allowed-tools` | Avoid. It is experimental and lists harness-specific tool names. |
-
-Leave invocation flags unset by default, so both users and the model can invoke the skill. Restrict invocation only for the cases in [metadata.md](metadata.md). The spec allows a description up to 1024 characters; still aim for 300.
+Most skills need only `name` and `description`. The spec allows a description up to 1024 characters; still aim for 300. Leave invocation flags unset, so both users and the model can invoke the skill. Read [metadata.md](metadata.md) before adding any other field or restricting invocation.
 
 ## Progressive disclosure
 
-Keep in `SKILL.md` only what every run needs, and aim for 200 lines or fewer (the spec's hard limit is 500). Move everything else out, and link each file with a one-line "read when" trigger:
+Keep in `SKILL.md` only what every run needs, and aim for 200 lines or fewer (the spec recommends at most 500 lines and 5,000 tokens). Move everything else out, and link each file with a one-line "read when" trigger that names the condition, not the topic:
 
 | Content | Goes in |
 | --- | --- |
@@ -59,6 +48,10 @@ Keep in `SKILL.md` only what every run needs, and aim for 200 lines or fewer (th
 | Long examples, lookup tables, API details | `references/<topic>.md` |
 | Templates and files to copy | `assets/` |
 | Deterministic or fragile procedures | `scripts/`. The agent runs these and does not read them; document the command and its output in `SKILL.md`. |
+
+- Keep surprising facts and common mistakes in `SKILL.md`. An agent does not know to open a reference for a problem it cannot see coming.
+- Start a reference over about 100 lines with a short contents list. Agents often read only the first part of a long file.
+- Give multi-step work a way to check itself: do the step, run the check, fix, and repeat until it passes.
 
 ## Paths and temp files
 
@@ -82,6 +75,7 @@ Read [scripts.md](scripts.md) before writing or changing a script, and [cli.md](
 
 ## Checklist
 
-- [ ] `python3 "<skill-dir>/scripts/check_skill.py" <target-skill-folder>` passes with no errors. It checks the name, frontmatter, sizes, required files, links, gerunds, and references to sibling skills. `<skill-dir>` here is this standard's own folder.
-- [ ] One realistic task run follows the skill without loading references it did not need.
+- [ ] `python3 "<skill-dir>/scripts/check_skill.py" <target-skill-folder>` passes with no errors. It checks the name, frontmatter, sizes, required files, links, unlinked references, gerunds, and references to sibling skills. `<skill-dir>` here is this standard's own folder.
+- [ ] The skill loads on a realistic request, stays out of a near miss, and improves the result over a run without it. Say so if you could not test this.
+- [ ] A realistic run did not load references it did not need.
 - [ ] `README.md` states requirements, harness limits, side effects, and security notes, if any.

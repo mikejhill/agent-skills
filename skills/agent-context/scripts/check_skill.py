@@ -28,6 +28,7 @@ FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
 
 SKILL_LINES_WARN = 200
 SKILL_LINES_MAX = 500
+SKILL_CHARS_WARN = 20000  # about 5,000 tokens, the spec's recommended limit
 DESC_WARN = 300
 DESC_MAX = 1024
 
@@ -261,6 +262,8 @@ class Checker:
             self.add("error", f"SKILL.md has {n} lines; the limit is {SKILL_LINES_MAX}")
         elif n > SKILL_LINES_WARN:
             self.add("warning", f"SKILL.md has {n} lines; aim for {SKILL_LINES_WARN} or fewer")
+        if len(text) > SKILL_CHARS_WARN:
+            self.add("warning", f"SKILL.md has {len(text)} characters; aim for {SKILL_CHARS_WARN} or fewer (about 5,000 tokens)")
         for req in ("README.md", "INTENT.md"):
             if not (self.root / req).is_file():
                 self.add("error", f"missing {req}")
@@ -289,6 +292,8 @@ class Checker:
             self.add("error", f"description has {len(desc)} chars; the limit is {DESC_MAX}")
         elif len(desc) > DESC_WARN:
             self.add("warning", f"description has {len(desc)} chars; aim for {DESC_WARN} or fewer")
+        if re.search(r"[<>]", desc):
+            self.add("warning", "description contains '<' or '>', which some harnesses escape or reject")
 
     def check_keys(self, fields: dict[str, object]) -> None:
         for k in fields:
@@ -330,6 +335,9 @@ class Checker:
             for p in refs.rglob("*"):
                 if p.is_file() and p.parent != refs:
                     self.add("warning", f"{p.relative_to(self.root).as_posix()} is nested; keep references one level deep")
+            for p in sorted(refs.glob("*.md")):
+                if f"references/{p.name}" not in self.skill_text:
+                    self.add("warning", f"references/{p.name} is not mentioned in SKILL.md, so an agent may never open it")
 
     def check_coupling(self) -> None:
         """Warn when agent-facing text names a sibling skill or instruction file."""

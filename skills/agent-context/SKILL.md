@@ -34,11 +34,14 @@ Pick the narrowest type that fits.
 2. **Intent first**, where the type has an intent file. For a new feature, write it from the user's ask before anything else, keeping their words for goals and requirements. If one already exists, build from it and leave it unedited. For an existing feature, read the intent file first, then append a log entry after changing the feature. If it has none, a review only reports that it is missing; a revision adds one, built from the user's stated asks and the feature's history, with anything inferred marked `[agent]`. See [readme-and-intent.md](references/readme-and-intent.md).
 3. **Name** it ([Naming](#naming)), unless the type has a fixed name.
 4. **Write the body**, then the description last (for types that have one), once the body is settled.
-5. **Validate** with the [Checklist](#checklist) and the type's own checks.
+5. **Validate** with the [Checklist](#checklist) and the type's own checks. For a skill, also test behavior: [evaluation.md](references/evaluation.md).
+
+To review or refine an existing feature, follow [review.md](references/review.md) instead of starting from step 1.
 
 ## Naming
 
 - Lowercase letters, digits, and single hyphens. Two or three words. A skill's name must also equal its folder name.
+- The name alone must say which task the feature is for, in words users type. Some harnesses show the model only names, never descriptions, until it opens the file: `csv-cleanup` gets opened, `data-context` does not.
 - Use a noun phrase for a feature that covers a subject: `go-development`, `release-process`, `api-design`.
 - Use verb-object only for a feature that performs one explicit action: `deploy-preview`, `rotate-keys`.
 - Do not use gerunds: `managing-secrets` becomes `secret-management`.
@@ -49,20 +52,24 @@ Pick the narrowest type that fits.
 The description is often the only text an agent sees before it decides to load or delegate. It must make that decision immediate.
 
 - Write one to three sentences, aiming for 300 characters or fewer.
-- First, say what the feature does or covers, in the nouns users actually type.
-- Then add "Use when …" with concrete triggers. Add "Not for …" only when a neighbouring feature could be confused with this one.
-- Do not list every feature, market it, or repeat the name.
-- Test it: from the name and description alone, an agent must answer yes or no correctly for five realistic requests, including two near-misses.
+- First, say what the feature does or covers, in the nouns users actually type. Put the main use case first, because harnesses shorten or drop descriptions when many features are installed.
+- Then add "Use when …" with concrete triggers, including requests that need the feature without naming its subject. Add "Not for …" only when a neighbouring feature could be confused with this one.
+- Do not list every capability, market it, or repeat the name.
+- Test it: from the name and description alone, an agent must answer yes or no correctly for five realistic requests, including two near-misses that share its vocabulary.
 
 ## Writing style
 
-- Write for a capable agent. Include only what it would get wrong without being told. Cut background, motivation, and generic advice.
+- Write for a capable agent. Include only what it would get wrong without being told: local conventions, surprising facts, and past mistakes. Cut background, motivation, and generic advice.
+- Match control to risk. Where several approaches work, state the outcome and the reason. Where a step is fragile or irreversible, give the exact command and order.
+- Give one default and when to depart from it, not a menu of options.
+- Phrase a rule for the whole task: "run the tests after every edit", not "run the tests". The text is usually read once, near the start.
 - Give a rule, and add the reason in a clause when the reason is not obvious. Use plain imperatives. Do not use all-caps MUST, banned-word lists, or personas.
 - There is no mandatory section template. Use the sections the task needs.
 - Prefer lists, tables, and one sharp example over prose or several examples.
 - Do not restate what a formatter, linter, or script enforces. Name the tool instead.
 - Keep it harness-neutral. Say "run", "read", or "edit", not harness tool names, slash commands, invocation syntax, or harness paths. If a feature truly needs one harness, say so where users will see it.
-- Put the most important rule first. Agents weigh early text more, and long files get skimmed.
+- Put the most important rule first. Long files get skimmed, and a harness may keep only the start of a file when it compacts a long conversation.
+- Use one term for one thing throughout. State facts that expire, such as versions and limits, only when the task needs them, and say how to check the current value.
 
 ## Scope and composition
 
@@ -87,7 +94,9 @@ Each feature must stand alone. A user may install it without any of its neighbou
 
 ## References
 
+- [review.md](references/review.md): read when reviewing, judging, or refining an existing feature of any type.
 - [skills.md](references/skills.md): read when building or reviewing a skill. Covers layout, metadata, progressive disclosure, paths, scripts, and the checker.
+- [evaluation.md](references/evaluation.md): read when testing whether a skill triggers and helps, or when writing its eval cases.
 - [metadata.md](references/metadata.md): read when setting a skill's invocation flags, `compatibility`, or harness sidecar files.
 - [paths.md](references/paths.md): read when a skill writes files outside the user's working files.
 - [scripts.md](references/scripts.md): read when adding or changing a skill script.

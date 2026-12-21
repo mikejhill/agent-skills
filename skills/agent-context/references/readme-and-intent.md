@@ -44,5 +44,6 @@ Start from `assets/INTENT.template.md`. It must be possible to rebuild the featu
 
 - Agents often write this file, but it must read as the operator's asks. Do not add goals or requirements the operator did not state or approve. Record agent inferences as `[agent]` log entries instead.
 - Log entries: an operator decision is `- YYYY-MM-DD: text`, and an agent change or observation is `- YYYY-MM-DD: [agent] text`.
+- Log decisions and their reasons: what a rebuild would otherwise get wrong. Leave out review rounds, wording fixes, and anything version control already shows.
 - When iterating, append to the log and do not edit existing goals, requirements, or entries unless the operator asks. When the operator changes a goal, edit it and log the change.
 - When creating a feature from an existing intent file, treat goals and requirements as binding, treat the log as context, and do not edit the file during creation.
