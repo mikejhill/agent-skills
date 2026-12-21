@@ -1,6 +1,7 @@
 """Local project board for Windows, Linux, and macOS. Only the coordinator assigns work."""
 from datetime import datetime, timezone
 import errno
+import json
 import os
 from pathlib import Path
 import re
@@ -56,13 +57,14 @@ def legacy(name):
     if not base.is_dir():
         return []
     pattern = re.compile(re.escape(name) + r"-[0-9a-f]{20}")
+    # On Windows current and legacy boards share a parent; project() refuses slugs ending in this hash.
     return sorted(str(p) for p in base.iterdir()
                   if pattern.fullmatch(p.name) and p.is_dir() and not p.is_symlink())
 
 
 def project(name):
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", name):
-        raise ValueError("Use a lowercase project slug of at most 48 characters.")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", name) or re.search(r"-[0-9a-f]{20}$", name):
+        raise ValueError("Use a lowercase project slug of at most 48 characters, not ending in a 20-digit hash.")
     return home() / name
 
 
@@ -85,9 +87,11 @@ def adopt(directory, source, session, harness, previous):
         try:
             row = db.execute("SELECT * FROM owner").fetchone()
             if db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
-                raise ValueError("The legacy board has a managed turn running. Finish it before migrating.")
+                raise ValueError(f"The legacy board {old} has a managed turn running. Reconcile it with "
+                                 "--legacy-board before migrating.")
             if row and (row["session"], row["harness"]) != (session, harness) and previous != row["session"]:
-                raise ValueError("The legacy board has another owner. Check it, then pass --replace.")
+                raise ValueError(f"The legacy board {old} has another owner. Check it with --legacy-board, then "
+                                 "pass --replace.")
         finally:
             db.close()
     move(old, directory)
@@ -238,7 +242,9 @@ def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
     if not (address or w["address"]) and status not in ("Reserved", "Lost", "Retired"):
         raise ValueError("Supply a verified session address.")
     switched = pr and w["pr"] and pr != w["pr"]
-    cursor = feedback if feedback is not None else None if switched else w["feedback"]
+    seen = set() if switched else set(json.loads(w["feedback"] or "[]"))
+    seen |= {item.strip() for item in (feedback or "").split(",") if item.strip()}
+    cursor = json.dumps(sorted(seen)) if seen else None
     if status in ("Review", "Landing") and not (pr or w["pr"]):
         raise ValueError("Record the pull request URL with --pr.")
     result = db.execute("""UPDATE workers SET status=?, checkpoint=?, address=coalesce(?,address), run=?,

@@ -100,7 +100,7 @@ class LocalServer:
         self.stdout.put({"id": request["id"], "result": result})
         if method in ("turn/steer", "turn/interrupt"):
             params = {"threadId": "local-thread", "turnId": "turn"}
-            item = {"type": "agentMessage", "text": "Summarized"}
+            item = {"type": "agentMessage", "text": "DONE Summarized"}
             self.stdout.put({"method": "item/completed", "params": {**params, "item": item}})
             status = "completed" if method == "turn/steer" else "interrupted"
             self.stdout.put({"method": "turn/completed",
@@ -162,7 +162,7 @@ def test_managed_roundtrip(call, monkeypatch):
             assert proc.received[2]["params"]["threadId"] == "local-thread"
         else:
             assert proc.received[-1]["params"]["expectedTurnId"] == "turn"
-            assert result["checkpoint"] == "Summarized"
+            assert result["checkpoint"] == "DONE Summarized"
 
 
 def test_failed_launch_releases_lock(call, monkeypatch):
@@ -257,21 +257,18 @@ def test_review_needs_pr_and_digest(call):
 
 class Headless:
     def __init__(self, argv, out, stop=None, **kwargs):
-        self.argv, self.out, self.stop, self.returncode, self.calls = argv, out, stop, 0, 0
-        self.kwargs = kwargs
+        self.argv, self.out, self.stop, self.returncode, self.calls = argv, out, stop, None, 0
+        self.kwargs, self.stdin, self.pid = kwargs, None, 0
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
-
-    def communicate(self, input=None, timeout=None):
+    def wait(self, timeout=None):
         self.calls += 1
         if self.stop and self.calls == 1:
             self.stop()
             raise server.subprocess.TimeoutExpired("x", timeout)
-        return self.out, ""
+        if self.returncode is None:
+            self.kwargs["stdout"].write(self.out.encode())
+            self.returncode = 0
+        return self.returncode
 
     def terminate(self):
         self.returncode = -15
@@ -292,7 +289,7 @@ def test_headless_turns(call, monkeypatch, harness):
         text = "REVIEW https://github.com/o/r/pull/9" if len(seen) < 2 else "DONE\nPR: https://github.com/o/r/pull/10"
         out = json.dumps({"result": text, "session_id": session}) if harness == "claude" else text
         seen.append((argv, kwargs))
-        return Headless(argv, out)
+        return Headless(argv, out, **kwargs)
 
     monkeypatch.setattr(server.subprocess, "Popen", launch)
     first = call("run", "fix", "Brief", "--write")
@@ -316,7 +313,7 @@ def test_headless_stop_and_no_steer(call, monkeypatch):
             with pytest.raises(ValueError, match="steer"):
                 call("steer", "fix", "Also docs")
             call("stop", "fix")
-        return Headless(argv, "", stop=stop)
+        return Headless(argv, "", stop=stop, **kwargs)
 
     monkeypatch.setattr(server.subprocess, "Popen", launch)
     result = call("run", "fix", "Brief")
@@ -408,13 +405,17 @@ def test_pull_states_and_feedback():
     base = {"state": "OPEN", "statusCheckRollup": [{"conclusion": "SUCCESS"}]}
     assert pulls.assess({**base, "autoMergeRequest": {}, "reviewDecision": "REVIEW_REQUIRED"})[0] == "awaiting_review"
     assert pulls.assess({**base, "mergeStateStatus": "DIRTY"})[0] == "conflict"
-    data = {**base, "reviews": [{"submittedAt": "2026-12-02T00:00:00Z", "state": "COMMENTED", "body": "Rename it",
-                                 "author": {"login": "r"}}], "comments": []}
-    inline = [{"created_at": "2026-12-03T00:00:00Z", "user": {"login": "r"}, "path": "a.py", "body": "Typo"}]
-    fresh = pulls.feedback(data, inline, "2026-12-01T00:00:00Z")
+    data = {**base, "reviews": [{"id": "R1", "submittedAt": "2026-12-02T00:00:00Z", "state": "COMMENTED",
+                                 "body": "Rename it", "author": {"login": "r"}}], "comments": []}
+    inline = [{"id": 7, "created_at": "2026-12-03T00:00:00Z", "user": {"login": "r"}, "path": "a.py", "body": "Typo"}]
+    fresh = pulls.feedback(data, inline, None)
     assert [f["text"] for f in fresh] == ["Rename it", "a.py: Typo"]
     assert pulls.assess(data, fresh)[0] == "feedback"
-    assert not pulls.feedback(data, inline, "2026-12-03T00:00:00Z")
+    assert not pulls.feedback(data, inline, '["inline-7", "review-R1"]')
+    # An inline comment older than routed feedback but published later is still new.
+    late = inline + [{"id": 8, "created_at": "2026-12-01T00:00:00Z", "user": {"login": "r"}, "path": "b.py",
+                      "body": "Late"}]
+    assert [f["id"] for f in pulls.feedback(data, late, '["inline-7", "review-R1"]')] == ["inline-8"]
 
 
 def test_worktree_rejects_paths_inside_repository(call, tmp_path):
@@ -464,7 +465,7 @@ def test_report_cannot_replace_owned_pr(call, monkeypatch):
     monkeypatch.setattr(server, "binary", lambda name: name)
     call("reserve", "fix", "managed", "Fix", "n", "--harness", "copilot")
     outputs = iter(["DONE\nPR: https://github.com/o/r/pull/1", "REVIEW https://github.com/o/r/pull/2"])
-    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Headless(argv, next(outputs)))
+    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Headless(argv, next(outputs), **kw))
     assert call("run", "fix", "Brief")["pr"] == "https://github.com/o/r/pull/1"
     second = call("run", "fix", "Again")
     assert second["pr"] == "https://github.com/o/r/pull/1" and second["status"] == "Idle"
@@ -473,9 +474,9 @@ def test_report_cannot_replace_owned_pr(call, monkeypatch):
 
 def test_routed_changes_wait_for_rereview(monkeypatch):
     data = {"state": "OPEN", "reviewDecision": "CHANGES_REQUESTED", "statusCheckRollup": [],
-            "reviews": [{"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-02T00:00:00Z", "body": "Fix"}]}
+            "reviews": [{"id": "R9", "state": "CHANGES_REQUESTED", "submittedAt": "2026-12-02T00:00:00Z", "body": "Fix"}]}
     assert pulls.assess(data, (), None)[0] == "changes_requested"
-    assert pulls.assess(data, (), "2026-12-02T00:00:00Z")[0] == "awaiting_rereview"
+    assert pulls.assess(data, (), '["review-R9"]')[0] == "awaiting_rereview"
     calls = []
     monkeypatch.setattr(pulls, "gh", lambda *args: calls.append(args) or ([{}] * (100 if len(calls) < 3 else 7)))
     assert len(pulls.pages("repos/o/r/pulls/1/comments", "ghe.example.com")) == 207
@@ -504,14 +505,14 @@ def test_round_three_guards(call, tmp_path, monkeypatch):
         call("brief", "x", "A", "--memory", "missing")
     call("reserve", "pr", "codex", "R", "n")
     call("record", "pr", "1", "Review", "Open", "--address", "p-1", "--pr", "https://github.com/o/r/pull/1")
-    call("record", "pr", "2", "Review", "Routed", "--feedback", "2026-12-05T00:00:00Z")
+    call("record", "pr", "2", "Review", "Routed", "--feedback", "inline-1")
     switched = call("record", "pr", "3", "Review", "New PR", "--pr", "https://github.com/o/r/pull/2")
     assert switched["feedback"] is None
     long = "DONE " + "x" * 5000 + "\nPR: https://github.com/o/r/pull/9"
     monkeypatch.setattr(server, "binary", lambda name: name)
     monkeypatch.setattr(cli.worktrees, "common_dir", lambda workspace: None)
     call("reserve", "big", "managed", "R", "n", "--harness", "copilot")
-    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Headless(argv, long))
+    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Headless(argv, long, **kw))
     big = call("run", "big", "Brief", "--write")
     assert big["pr"] == "https://github.com/o/r/pull/9" and len(big["checkpoint"]) < 4100
     base = {"state": "OPEN", "statusCheckRollup": [{"conclusion": "SUCCESS"}]}
@@ -591,11 +592,11 @@ def test_headless_interrupt_stops_worker(call, monkeypatch):
     monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: stopped.append(proc))
 
     class Interrupted(Headless):
-        def communicate(self, input=None, timeout=None):
+        def wait(self, timeout=None):
             raise KeyboardInterrupt
 
     call("reserve", "w", "managed", "R", "n", "--harness", "copilot")
-    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Interrupted(argv, ""))
+    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Interrupted(argv, "", **kw))
     with pytest.raises(KeyboardInterrupt):
         call("run", "w", "Go")
     assert stopped and not call("status", "w")["workers"][0]["run"]
@@ -616,3 +617,26 @@ def test_worktree_rejects_plain_project_root(call, tmp_path):
     call("config", "--worktree-root", str(call.root / "trees"))
     with pytest.raises(ValueError, match="project root"):
         call("worktree", "a", str(repo))
+
+
+def test_malformed_report_is_blocked_and_flagged():
+    assert briefs.outcome("All good, finished.") == ("Blocked", None)
+    assert briefs.outcome("DONE\nPR: https://github.com/o/r/pull/3") == ("Idle", "https://github.com/o/r/pull/3")
+    assert briefs.malformed("All good") and not briefs.malformed("DONE ok")
+    assert not briefs.malformed("REVIEW https://github.com/o/r/pull/3")
+
+
+def test_slug_cannot_shadow_legacy_board():
+    with pytest.raises(ValueError, match="hash"):
+        board.project(f"demo-{'a' * 20}")
+
+
+def test_run_rejects_workspace_holding_state(call, monkeypatch):
+    call("reserve", "w", "managed", "R", "n")
+    state = Path(call("status")["directory"])
+    db = board.connect(state)
+    with db:
+        db.execute("UPDATE workers SET workspace=? WHERE name='w'", (str(state.parent),))
+    db.close()
+    with pytest.raises(ValueError, match="project state"):
+        call("run", "w", "Go", "--write")

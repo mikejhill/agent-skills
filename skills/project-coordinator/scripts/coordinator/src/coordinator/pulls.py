@@ -22,21 +22,25 @@ def checks(rollup):
 
 
 def feedback(data, inline, seen):
-    """Review bodies, conversation comments, and inline comments newer than the last routed one."""
-    items = [(r.get("submittedAt"), r.get("author", {}).get("login"), r.get("body") or r.get("state"))
+    """Review bodies, conversation comments, and inline comments not yet routed, by ID."""
+    done = set(json.loads(seen or "[]"))
+    items = [(f"review-{r.get('id')}", r.get("submittedAt"), r.get("author", {}).get("login"),
+              r.get("body") or r.get("state"))
              for r in data.get("reviews") or [] if r.get("body") or r.get("state") == "CHANGES_REQUESTED"]
-    items += [(c.get("createdAt"), c.get("author", {}).get("login"), c.get("body"))
+    items += [(f"comment-{c.get('id')}", c.get("createdAt"), c.get("author", {}).get("login"), c.get("body"))
               for c in data.get("comments") or []]
-    items += [(c.get("created_at"), (c.get("user") or {}).get("login"), f"{c.get('path')}: {c.get('body')}")
-              for c in inline or []]
-    fresh = sorted((i for i in items if i[0] and i[2] and (not seen or i[0] > seen)), key=lambda i: i[0])
-    return [{"at": at, "author": who, "text": text[:200]} for at, who, text in fresh]
+    items += [(f"inline-{c.get('id')}", c.get("created_at"), (c.get("user") or {}).get("login"),
+               f"{c.get('path')}: {c.get('body')}") for c in inline or []]
+    fresh = sorted((i for i in items if i[0] not in done and i[3]), key=lambda i: i[1] or "")
+    return [{"id": key, "at": at, "author": who, "text": text[:200]} for key, at, who, text in fresh]
 
 
 def routed_changes(data, seen):
     """True when the newest request for changes was already routed and only awaits re-review."""
-    asks = [r.get("submittedAt") or "" for r in data.get("reviews") or [] if r.get("state") == "CHANGES_REQUESTED"]
-    return bool(seen and asks and max(asks) <= seen)
+    done = set(json.loads(seen or "[]"))
+    asks = sorted((r for r in data.get("reviews") or [] if r.get("state") == "CHANGES_REQUESTED"),
+                  key=lambda r: r.get("submittedAt") or "")
+    return bool(asks) and f"review-{asks[-1].get('id')}" in done
 
 
 def assess(data, fresh=(), seen=None):
@@ -51,7 +55,7 @@ def assess(data, fresh=(), seen=None):
         return "ci_failing", "Start a follow-up turn on the owning worker to fix CI."
     if fresh:
         return "feedback", ("Route actionable feedback to the owning worker, then record --feedback with the "
-                            "newest 'at' value.")
+                            "routed item IDs, comma-separated.")
     if data.get("reviewDecision") == "CHANGES_REQUESTED":
         if routed_changes(data, seen):
             return "awaiting_rereview", "Changes were routed. Tell the user the reviewer needs to re-review."

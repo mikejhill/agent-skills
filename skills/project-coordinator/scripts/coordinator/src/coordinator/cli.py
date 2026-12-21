@@ -60,7 +60,7 @@ def parser():
     cmd.add_argument("note")
     cmd.add_argument("--address")
     cmd.add_argument("--pr", help="Pull request URL the worker owns")
-    cmd.add_argument("--feedback", help="Timestamp of the newest pull request feedback already routed")
+    cmd.add_argument("--feedback", help="Comma-separated feedback IDs from prs that were routed")
     cmd.add_argument("--abandoned-run", help="Exact run ID after verifying its process has exited")
     sub.add_parser("prs", help="Check every worker pull request and suggest the next step")
     cmd = sub.add_parser("run", help="Run one managed local turn, resuming the recorded session if present")
@@ -144,6 +144,8 @@ def execute(a):
             if not 1 <= a.timeout <= 86400:
                 raise ValueError("Specify a timeout from 1 to 86400 seconds.")
             access = "full" if a.full_access else "write" if a.write else "read"
+            if access != "read" and worktrees.inside(directory.resolve(), Path(w["workspace"]).resolve()):
+                raise ValueError("The worker's workspace contains project state. Use a narrower workspace.")
             roots = [directory / "files"] if access != "read" else []
             git_dir = worktrees.common_dir(w["workspace"]) if access != "read" else None
             roots += [git_dir] if git_dir else []

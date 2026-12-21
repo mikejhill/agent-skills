@@ -93,4 +93,13 @@ def outcome(text):
     pr = review.group(1) if review else owned.group(1) if owned else None
     if head.startswith("BLOCKED"):
         return "Blocked", pr
-    return ("Review" if review else "Idle"), pr
+    if review:
+        return "Review", pr
+    if head.startswith("DONE"):
+        return "Idle", pr
+    return "Blocked", pr
+
+
+def malformed(text):
+    head = text.lstrip()
+    return not (head.startswith(("DONE", "BLOCKED")) or re.match(rf"REVIEW\s+{PULL}", head))

@@ -56,7 +56,7 @@ record <worker> <current-revision> <status> "<checkpoint and next action>" [--ad
 
 ## Pull Requests
 
-A worker owns its pull request until it merges, unless the user says otherwise. Record the URL with `--pr` as soon as a report names it. At checkpoints run `prs`. It reads each worker's pull request, including new review comments, and names the next step: a follow-up turn on the owning worker for conflicts, failing checks, or feedback; Review when it waits on the user; Landing once it can merge on its own; or, after a merge, verify it, remove the worktree, and retire the worker. After routing feedback, record its newest timestamp with `--feedback` so it is not routed twice. Merge only when the user or project instructions allow it.
+A worker owns its pull request until it merges, unless the user says otherwise. Record the URL with `--pr` as soon as a report names it. At checkpoints run `prs`. It reads each worker's pull request, including new review comments, and names the next step: a follow-up turn on the owning worker for conflicts, failing checks, or feedback; Review when it waits on the user; Landing once it can merge on its own; or, after a merge, verify it, remove the worktree, and retire the worker. After routing feedback, record the routed item IDs with `--feedback` so they are not routed twice. A managed report that lacks `DONE`, `BLOCKED`, or `REVIEW <url>` is recorded as Blocked; read it before deciding. Merge only when the user or project instructions allow it.
 
 ## Keep Project Context
 

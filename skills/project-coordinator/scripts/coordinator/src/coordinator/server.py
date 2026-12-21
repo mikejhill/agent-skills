@@ -2,6 +2,7 @@
 import json
 import os
 import signal
+import tempfile
 from queue import Empty, Queue
 import subprocess
 import threading
@@ -78,12 +79,11 @@ def stop_tree(proc, grace=10):
                 break
             except subprocess.TimeoutExpired:
                 continue
-    for pipe in (proc.stdin, proc.stdout, proc.stderr):
-        if pipe:
-            try:
-                pipe.close()
-            except OSError:
-                pass
+    if proc.stdin:
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
     try:
         proc.wait(timeout=grace)
     except subprocess.TimeoutExpired:
@@ -95,6 +95,8 @@ def finish(db, w, token, result, report, pr=None):
         db.execute("BEGIN IMMEDIATE")
         current = board.worker(db, w["name"])
         if current["run"] == token:
+            if result in ("Blocked", "Idle", "Review") and briefs.malformed(report):
+                report = "[Coordinator: report lacked DONE, BLOCKED, or REVIEW <url>; check it.]\n" + report
             if len(report) > 4000:
                 report = report[:3960] + " [Truncated. Check the session.]"
             if pr and current["pr"] and pr != current["pr"]:
@@ -141,17 +143,20 @@ def headless(db, token, w, prompt, access, seconds, roots):
     with db:
         board.update(db, board.worker(db, w["name"]), "Active", w["checkpoint"], address=session, run=token)
     deadline = time.monotonic() + seconds
-    with subprocess.Popen(argv, cwd=w["workspace"], stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
-                          **isolated()) as proc:
-        data = stdin
+    # Files, not pipes: a descendant that keeps an output handle open cannot hang the coordinator.
+    with tempfile.TemporaryFile() as feed, tempfile.TemporaryFile() as sink, tempfile.TemporaryFile() as errors:
+        if stdin:
+            feed.write(stdin.encode("utf-8"))
+            feed.seek(0)
+        proc = subprocess.Popen(argv, cwd=w["workspace"], stdin=feed if stdin else subprocess.DEVNULL,
+                                stdout=sink, stderr=errors, **isolated())
         try:
             while True:
                 try:
-                    out, err = proc.communicate(input=data, timeout=0.25)
+                    proc.wait(timeout=0.25)
                     break
                 except subprocess.TimeoutExpired:
-                    data = None
+                    pass
                 stop = db.execute("SELECT id FROM messages WHERE run=? AND kind='stop' AND status='Queued'",
                                   (token,)).fetchone()
                 if stop:
@@ -165,6 +170,10 @@ def headless(db, token, w, prompt, access, seconds, roots):
             # Interrupts, timeouts, and errors must not leave a worker running after the lock is released.
             stop_tree(proc)
             raise
+        sink.seek(0)
+        errors.seek(0)
+        out = sink.read().decode("utf-8", "replace")
+        err = errors.read().decode("utf-8", "replace")
     if proc.returncode:
         detail = err.strip() or out.strip()
         try:
