@@ -68,7 +68,10 @@ def isolated():
 def stop_tree(proc, grace=10):
     """End the worker and every descendant; never wait unbounded on pipes a child still holds."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+        try:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            proc.kill()  # A failed cleanup must not replace the turn's own result.
     else:
         for sig in (signal.SIGTERM, signal.SIGKILL):
             try:

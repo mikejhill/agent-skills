@@ -15,6 +15,8 @@ from coordinator import adapters, board, briefs, cli, pulls, server
 def call(tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
     monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
+    # Workers here are fakes. The real one starts taskkill on Windows, through the same patched Popen.
+    monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: None)
     root = tmp_path / "with spaces"
     root.mkdir()
 
