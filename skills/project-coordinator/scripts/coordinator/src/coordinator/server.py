@@ -1,6 +1,7 @@
 """One local process per managed turn: a Codex stdio server, or a headless Claude Code or Copilot run."""
 import json
 import os
+import signal
 from queue import Empty, Queue
 import subprocess
 import threading
@@ -46,17 +47,47 @@ def run(db, w, prompt, access, seconds, roots=()):
 def app_server(db, token, w, prompt, access, seconds, roots):
     with subprocess.Popen([binary("codex"), "app-server", "--listen", "stdio://"],
                           cwd=w["workspace"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace",
-                          creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0) as proc:
+                          stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace", **isolated()) as proc:
         try:
             return exchange(db, token, proc, prompt, access, seconds, roots)
         finally:
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
+            stop_tree(proc, grace=5)
+
+
+def isolated():
+    """Start each worker in its own process group so a stop reaches everything it launched."""
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+def stop_tree(proc, grace=10):
+    """End the worker and every descendant; never wait unbounded on pipes a child still holds."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
+    else:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(proc.pid, sig)
+            except ProcessLookupError:
+                break
+            try:
+                proc.wait(timeout=grace)
+                os.killpg(proc.pid, 0)
+            except ProcessLookupError:
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    for pipe in (proc.stdin, proc.stdout, proc.stderr):
+        if pipe:
+            try:
+                pipe.close()
+            except OSError:
+                pass
+    try:
+        proc.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        proc.kill()
 
 
 def finish(db, w, token, result, report, pr=None):
@@ -64,6 +95,10 @@ def finish(db, w, token, result, report, pr=None):
         db.execute("BEGIN IMMEDIATE")
         current = board.worker(db, w["name"])
         if current["run"] == token:
+            if pr and current["pr"] and pr != current["pr"]:
+                report += f"\n[Coordinator: report named {pr}; ownership stays {current['pr']}. Use record --pr to switch.]"
+                pr = None
+                result = "Idle" if result == "Review" else result
             board.update(db, current, result, report, pr=pr)
             db.execute("UPDATE messages SET status='Unconfirmed' WHERE run=? AND status='Queued'", (token,))
     return board.worker(db, w["name"])
@@ -85,7 +120,11 @@ def command(w, prompt, access, session, roots=()):
         raise ValueError("Prompt too long for a Windows command line. Shorten the brief or instructions.")
     argv = [binary("copilot"), "-p", prompt, "-s", "--no-ask-user", "--output-format", "text",
             "--resume" if resume else "--session-id", session]
-    argv += ["--deny-tool", "write"] if access == "read" else ["--allow-all-tools"]
+    if access == "read":
+        # Deny rules beat saved and session approvals; built-in MCP servers can act on GitHub.
+        argv += ["--deny-tool", "write", "--deny-tool", "shell", "--deny-tool", "memory", "--disable-builtin-mcps"]
+    else:
+        argv += ["--allow-all-tools"]
     argv += ["--allow-all-paths"] if access == "full" else []
     for root in roots:
         argv += ["--add-dir", str(root)]
@@ -102,7 +141,7 @@ def headless(db, token, w, prompt, access, seconds, roots):
     deadline = time.monotonic() + seconds
     with subprocess.Popen(argv, cwd=w["workspace"], stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
-                          creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0) as proc:
+                          **isolated()) as proc:
         data = stdin
         while True:
             try:
@@ -113,12 +152,7 @@ def headless(db, token, w, prompt, access, seconds, roots):
             stop = db.execute("SELECT id FROM messages WHERE run=? AND kind='stop' AND status='Queued'",
                               (token,)).fetchone()
             if stop or time.monotonic() > deadline:
-                proc.terminate()
-                try:
-                    proc.communicate(timeout=10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.communicate()
+                stop_tree(proc)
                 if stop:
                     with db:
                         db.execute("UPDATE messages SET status='Accepted' WHERE id=?", (stop["id"],))

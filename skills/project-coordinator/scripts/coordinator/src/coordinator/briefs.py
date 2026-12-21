@@ -23,8 +23,9 @@ the user.
 - Report only a result with evidence, a blocker, or a decision. Lead with the outcome. Put anything the project \
 should remember on lines starting `Remember:`.
 - Start your final message with one word: `DONE`, `BLOCKED`, or `REVIEW <pull request URL>` when your pull \
-request has passing checks and waits for review. Whenever you have a pull request, include its URL in every \
-report, even while its checks are pending or failing.
+request has passing checks and waits for review. Once you open your own pull request, put a line \
+`PR: <its URL>` in every report, even while its checks are pending or failing. Never use that line for other \
+pull requests you mention.
 """
 
 
@@ -61,16 +62,15 @@ workspace and name their paths in your report.
     return {"worker": w["name"], "brief": text}
 
 
-PULL = re.compile(r"https://[^\s/]+/[^\s/]+/[^\s/]+/pull/\d+")
+PULL = r"https://[^\s/]+/[^\s/]+/[^\s/]+/pull/\d+"
 
 
 def outcome(text):
-    """Map a worker's final report to a board status and any pull request URL it names."""
+    """Map a worker's final report to a board status and the pull request it marks as its own."""
     head = text.lstrip()
-    found = PULL.search(head)
-    pr = found.group(0) if found else None
+    review = re.match(rf"REVIEW\s+({PULL})", head)
+    owned = re.search(rf"(?m)^\s*PR:\s*({PULL})", head)
+    pr = review.group(1) if review else owned.group(1) if owned else None
     if head.startswith("BLOCKED"):
         return "Blocked", pr
-    if re.match(r"REVIEW\s+https://", head) and pr:
-        return "Review", pr
-    return "Idle", pr
+    return ("Review" if review else "Idle"), pr

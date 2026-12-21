@@ -1,8 +1,10 @@
 """Local project board for Windows, Linux, and macOS. Only the coordinator assigns work."""
 from datetime import datetime, timezone
+import errno
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import sys
 
@@ -57,23 +59,57 @@ def legacy(name):
                   if pattern.fullmatch(p.name) and p.is_dir() and not p.is_symlink())
 
 
-def project(name, migrate=False, source=None):
+def project(name):
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", name):
         raise ValueError("Use a lowercase project slug of at most 48 characters.")
-    directory = home() / name
-    if not migrate or directory.exists():
-        return directory
-    found = legacy(name)
+    return home() / name
+
+
+def adopt(directory, source, session, harness, previous):
+    """Move this slug's legacy board into place, after the same ownership checks as init."""
+    if directory.exists():
+        return
+    found = legacy(directory.name)
     if source:
         if str(Path(source)) not in found:
             raise ValueError("That legacy board is not one of this slug's. Check status for candidates.")
         found = [str(Path(source))]
     if len(found) > 1:
         raise ValueError("Several legacy boards share this slug. Pass --legacy with one of: " + "; ".join(found))
-    if found:
-        directory.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        Path(found[0]).rename(directory)
-    return directory
+    if not found:
+        return
+    old = Path(found[0])
+    if (old / "board.sqlite3").is_file():
+        db = connect(old)
+        try:
+            row = db.execute("SELECT * FROM owner").fetchone()
+            if db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
+                raise ValueError("The legacy board has a managed turn running. Finish it before migrating.")
+            if row and (row["session"], row["harness"]) != (session, harness) and previous != row["session"]:
+                raise ValueError("The legacy board has another owner. Check it, then pass --replace.")
+        finally:
+            db.close()
+    move(old, directory)
+
+
+def move(old, new):
+    new.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        old.rename(new)
+        return
+    except OSError as exc:
+        if exc.errno != errno.EXDEV:
+            raise
+    staging = new.with_name(new.name + ".migrating")
+    if staging.exists():
+        shutil.rmtree(staging)
+    shutil.copytree(old, staging, symlinks=True)
+    copied = sorted(p.relative_to(staging) for p in staging.rglob("*"))
+    if copied != sorted(p.relative_to(old) for p in old.rglob("*")):
+        shutil.rmtree(staging)
+        raise ValueError("Legacy board copy is incomplete. The original is unchanged.")
+    staging.rename(new)
+    shutil.rmtree(old)
 
 
 def connect(directory, create=False):

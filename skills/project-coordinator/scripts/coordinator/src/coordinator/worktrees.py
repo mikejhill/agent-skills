@@ -37,17 +37,27 @@ def inside(path, parent):
         return False
 
 
-def create(root, repo, worker, project, branch=None, base=None, roots=()):
+def in_repository(path):
+    """True when the nearest existing ancestor of path belongs to any Git repository."""
+    probe = path
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    try:
+        git(probe, "rev-parse", "--show-toplevel")
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def create(root, repo, worker, project, branch=None, base=None):
     top = Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
     if not re.fullmatch("[a-z][a-z0-9-]{0,47}", worker):
         raise ValueError("Use the worker slug.")
     path = (root / project / top.name / worker).resolve()
-    repos = [Path(r).resolve() for r in roots if (Path(r) / ".git").exists()]
-    for parent in (top, *repos):
-        if inside(path, parent):
-            raise ValueError(f"Worktrees must live outside every repository, not under {parent}.")
     if path.exists():
         raise ValueError("Worktree path already exists. Reuse it or pick another worker slug.")
+    if inside(path, top) or in_repository(path):
+        raise ValueError("Worktrees must live outside every repository. Choose another worktree root.")
     branch = branch or f"{project}/{worker}"
     if git(repo, "branch", "--list", branch):
         raise ValueError("Branch already exists. Pass --branch for another name.")

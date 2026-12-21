@@ -33,7 +33,13 @@ def feedback(data, inline, seen):
     return [{"at": at, "author": who, "text": text[:200]} for at, who, text in fresh]
 
 
-def assess(data, fresh=()):
+def routed_changes(data, seen):
+    """True when the newest request for changes was already routed and only awaits re-review."""
+    asks = [r.get("submittedAt") or "" for r in data.get("reviews") or [] if r.get("state") == "CHANGES_REQUESTED"]
+    return bool(seen and asks and max(asks) <= seen)
+
+
+def assess(data, fresh=(), seen=None):
     if data["state"] == "MERGED":
         return "merged", "Verify the merge, remove the worktree, and retire the worker."
     if data["state"] == "CLOSED":
@@ -47,6 +53,8 @@ def assess(data, fresh=()):
         return "feedback", ("Route actionable feedback to the owning worker, then record --feedback with the "
                             "newest 'at' value.")
     if data.get("reviewDecision") == "CHANGES_REQUESTED":
+        if routed_changes(data, seen):
+            return "awaiting_rereview", "Changes were routed. Tell the user the reviewer needs to re-review."
         return "changes_requested", "Start a follow-up turn on the owning worker to address the review."
     if ci == "pending":
         return "ci_pending", "Check again later."
@@ -67,6 +75,16 @@ def gh(*args):
     return json.loads(result.stdout)
 
 
+def pages(path, limit=50):
+    items = []
+    for page in range(1, limit + 1):
+        batch = gh("api", f"{path}?per_page=100&page={page}")
+        items += batch
+        if len(batch) < 100:
+            return items
+    raise ValueError(f"More than {limit * 100} inline comments; check the pull request manually.")
+
+
 def inspect(db):
     rows = db.execute("""SELECT name,status,pr,feedback FROM workers
                       WHERE pr IS NOT NULL AND status!='Retired'""").fetchall()
@@ -76,10 +94,9 @@ def inspect(db):
         try:
             data = gh("pr", "view", row["pr"], "--json", FIELDS)
             match = URL.match(row["pr"])
-            inline = gh("api", f"repos/{match.group(1)}/{match.group(2)}/pulls/{match.group(3)}/comments"
-                        "?per_page=100") if match else []
+            inline = pages(f"repos/{match.group(1)}/{match.group(2)}/pulls/{match.group(3)}/comments") if match else []
             fresh = feedback(data, inline, row["feedback"])
-            state, action = assess(data, fresh)
+            state, action = assess(data, fresh, row["feedback"])
             entry.update(state=state, action=action)
             if fresh:
                 entry["feedback"] = fresh

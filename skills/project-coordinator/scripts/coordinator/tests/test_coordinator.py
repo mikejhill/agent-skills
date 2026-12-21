@@ -13,6 +13,7 @@ from coordinator import adapters, board, briefs, cli, pulls, server
 @pytest.fixture
 def call(tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
+    monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
     root = tmp_path / "with spaces"
     root.mkdir()
 
@@ -132,6 +133,7 @@ def test_managed_roundtrip(call, monkeypatch):
 
     monkeypatch.setattr(server, "receive", receive)
     monkeypatch.setattr(server, "binary", lambda name: name)
+    monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: proc.terminate())
     call("reserve", "dates", "managed", "Check date boundary", "Pending")
     call("reserve", "other", "managed", "Other assignment", "Independent")
     for action, state in (("steer", "Idle"), ("stop", "Stopped")):
@@ -283,7 +285,7 @@ def test_headless_turns(call, monkeypatch, harness):
 
     def launch(argv, **kwargs):
         session = argv[argv.index("--session-id" if "--session-id" in argv else "--resume") + 1]
-        text = "REVIEW https://github.com/o/r/pull/9"
+        text = "REVIEW https://github.com/o/r/pull/9" if len(seen) < 2 else "DONE\nPR: https://github.com/o/r/pull/10"
         out = json.dumps({"result": text, "session_id": session}) if harness == "claude" else text
         seen.append((argv, kwargs))
         return Headless(argv, out)
@@ -302,6 +304,7 @@ def test_headless_turns(call, monkeypatch, harness):
 
 def test_headless_stop_and_no_steer(call, monkeypatch):
     monkeypatch.setattr(server, "binary", lambda name: name)
+    monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: proc.terminate())
     call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "copilot")
 
     def launch(argv, **kwargs):
@@ -374,8 +377,9 @@ def test_cap_applies_on_reactivation(call):
 
 def test_outcome_keeps_pr_on_any_report():
     url = "https://github.com/o/r/pull/12"
-    assert briefs.outcome(f"BLOCKED: checks fail on {url}") == ("Blocked", url)
-    assert briefs.outcome(f"DONE. Opened {url}; checks pending.") == ("Idle", url)
+    assert briefs.outcome(f"BLOCKED: checks fail\nPR: {url}") == ("Blocked", url)
+    assert briefs.outcome(f"DONE. Checks pending.\nPR: {url}") == ("Idle", url)
+    assert briefs.outcome(f"DONE. Compared with {url}.") == ("Idle", None)
 
 
 def test_codex_turn_applies_model_effort_and_roots():
@@ -418,3 +422,72 @@ def test_worktree_rejects_paths_inside_repository(call, tmp_path):
     call("config", "--worktree-root", str(repo / "trees"))
     with pytest.raises(ValueError, match="outside"):
         call("worktree", "fix", str(repo))
+
+
+def test_legacy_adoption_checks_owner_and_runs(call, tmp_path, monkeypatch):
+    legacy = tmp_path / "legacy-cache"
+    old = legacy / f"guarded-{'e' * 20}"
+    old.mkdir(parents=True, mode=0o700)
+    db = board.connect(old, create=True)
+    db.execute("INSERT INTO owner VALUES(1,'someone','claude')")
+    db.commit()
+    db.close()
+    with pytest.raises(ValueError, match="another owner"):
+        call("init", "codex", project="guarded")
+    assert old.exists()
+    real = Path.rename
+
+    def cross_device(self, target):
+        if self == old:
+            raise OSError(board.errno.EXDEV, "cross-device")
+        return real(self, target)
+
+    monkeypatch.setattr(Path, "rename", cross_device)
+    moved = call("init", "codex", "--replace", "someone", project="guarded")
+    assert not old.exists() and (Path(moved["directory"]) / "board.sqlite3").is_file()
+
+
+def test_copilot_read_only_denies_shell_and_mcp(monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    w = {"harness": "copilot", "address": "s", "model": None, "effort": None}
+    argv, _ = server.command(w, "go", "read", "s", [])
+    for rule in ("write", "shell", "memory"):
+        assert argv[argv.index(rule) - 1] == "--deny-tool"
+    assert "--disable-builtin-mcps" in argv and "--allow-all-tools" not in argv
+
+
+def test_report_cannot_replace_owned_pr(call, monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    call("reserve", "fix", "managed", "Fix", "n", "--harness", "copilot")
+    outputs = iter(["DONE\nPR: https://github.com/o/r/pull/1", "REVIEW https://github.com/o/r/pull/2"])
+    monkeypatch.setattr(server.subprocess, "Popen", lambda argv, **kw: Headless(argv, next(outputs)))
+    assert call("run", "fix", "Brief")["pr"] == "https://github.com/o/r/pull/1"
+    second = call("run", "fix", "Again")
+    assert second["pr"] == "https://github.com/o/r/pull/1" and second["status"] == "Idle"
+    assert "ownership stays" in second["checkpoint"]
+
+
+def test_routed_changes_wait_for_rereview(monkeypatch):
+    data = {"state": "OPEN", "reviewDecision": "CHANGES_REQUESTED", "statusCheckRollup": [],
+            "reviews": [{"state": "CHANGES_REQUESTED", "submittedAt": "2026-12-02T00:00:00Z", "body": "Fix"}]}
+    assert pulls.assess(data, (), None)[0] == "changes_requested"
+    assert pulls.assess(data, (), "2026-12-02T00:00:00Z")[0] == "awaiting_rereview"
+    calls = []
+    monkeypatch.setattr(pulls, "gh", lambda *args: calls.append(args) or ([{}] * (100 if len(calls) < 3 else 7)))
+    assert len(pulls.pages("repos/o/r/pulls/1/comments")) == 207 and "page=3" in calls[-1][1]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process groups")
+def test_stop_tree_ends_children(tmp_path):
+    marker = tmp_path / "child.pid"
+    proc = server.subprocess.Popen(["sh", "-c", f"sleep 60 & echo $! > '{marker}'; wait"],
+                                   stdout=server.subprocess.PIPE, **server.isolated())
+    for _ in range(100):
+        if marker.exists() and marker.read_text().strip():
+            break
+        server.time.sleep(0.05)
+    child = int(marker.read_text())
+    server.stop_tree(proc, grace=2)
+    server.time.sleep(0.2)
+    state = server.subprocess.run(["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True)
+    assert state.stdout.strip() in ("", "Z") or state.stdout.strip().startswith("Z")

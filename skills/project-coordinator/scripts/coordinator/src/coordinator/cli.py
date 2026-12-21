@@ -79,9 +79,11 @@ def parser():
 def execute(a):
     if a.action == "doctor":
         return adapters.doctor(a.harness)
-    directory = board.project(a.project, migrate=a.action == "init", source=getattr(a, "legacy", None))
+    directory = board.project(a.project)
     if a.action != "status" and not a.owner:
         raise ValueError("Pass --owner with your coordinator session ID before the command.")
+    if a.action == "init":
+        board.adopt(directory, a.legacy, a.owner, a.harness, a.replace)
     with closing(board.connect(directory, a.action == "init")) as db:
         if a.action == "init":
             board.claim(db, a.owner, a.harness, a.replace, a.root)
@@ -95,8 +97,7 @@ def execute(a):
             return {"pulls": pulls.inspect(db)}
         if a.action == "worktree":
             root = Path(board.settings(db).get("worktree_root") or board.worktree_home())
-            known = [r["path"] for r in db.execute("SELECT path FROM roots")]
-            return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base, known)
+            return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base)
         if a.action == "brief":
             return briefs.compose(directory, board.worker(db, a.worker), a.project, a.assignment, a.reply)
         with db:
