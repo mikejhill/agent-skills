@@ -269,35 +269,51 @@ def _skill_rx(skill: str):
     return re.compile(r"[\\/]" + re.escape(skill) + r"[\\/]+SKILL\.md", re.I) if skill else None
 
 
-def skill_reads(command: str, path_rx, folder_rx, user_rx) -> tuple:
-    """(repo, user): how many shell segments read the run's own copy of the skill's SKILL.md,
-    and how many read a file in the user's skill folders.
+def _user_depth(path: str, depth: int = 0) -> int:
+    """Folder depth under the user's skills root after following `path`; -1 once it left."""
+    for part in re.split(r"[\\/]+", path.strip("'\" ")):
+        if depth >= 0 and part not in ("", "."):
+            depth += -1 if part == ".." else 1
+    return depth
 
-    A segment can do both. A relative path counts for the folder an earlier segment changed
-    into, so `cd ~/.agents/skills/x && cat SKILL.md` is a user read, not a use of the skill.
+
+def skill_reads(command: str, path_rx, folder_rx, user_rx) -> list:
+    """The reads in a command, in order: "repo" for the run's own copy of the skill's SKILL.md,
+    "user" for a file in the user's skill folders.
+
+    A relative path counts for the folder an earlier segment changed into, so
+    `cd ~/.agents/skills/x && cat SKILL.md` is a user read, not a use of the skill.
     """
-    repo = user = 0
-    where = None  # "repo" or "user" after a cd into that skill folder
+    reads = []
+    user_depth = -1  # 0 or more while the shell is inside a user skills folder
+    in_repo = False  # after a cd into the run's copy of the skill
     for seg in SEGMENT_SPLIT.split(command):
-        if CD_RX.search(seg):
-            if user_rx.search(seg):
-                where = "user"
-            elif folder_rx is not None and folder_rx.search(seg):
-                where = "repo" if where != "user" or ABSOLUTE_CD.search(seg) else "user"
-            elif ABSOLUTE_CD.search(seg) or ".." in seg:
-                where = None
+        cd = CD_RX.search(seg)
+        if cd:
+            user_path = user_rx.search(seg)
+            if user_path:
+                user_depth, in_repo = _user_depth(user_path.group("rest")), False
+            elif user_depth >= 0 and not ABSOLUTE_CD.search(seg):
+                user_depth = _user_depth(seg[cd.end():], user_depth)
+            else:
+                user_depth = -1
+                in_repo = bool(folder_rx is not None and folder_rx.search(seg)) or (
+                    in_repo and not ABSOLUTE_CD.search(seg) and ".." not in seg)
             continue
         if not READ_RX.search(seg):
             continue
-        # Look for the run's copy in what is left once user-folder paths are taken out.
-        rest, user_paths = user_rx.subn(" ", seg)
-        relative = bool(RELATIVE_SKILL_MD.search(rest))
-        if user_paths or (where == "user" and relative):
-            user += 1
-        if (path_rx is not None and path_rx.search(rest) and where != "user") or (
-                where == "repo" and BARE_SKILL_MD.search(rest)):
-            repo += 1
-    return repo, user
+        found = [(m.start(), "user") for m in user_rx.finditer(seg)]
+        # Look for other paths in what is left once user-folder paths are blanked out.
+        rest = user_rx.sub(lambda m: " " * len(m.group()), seg)
+        relative = RELATIVE_SKILL_MD.search(rest)
+        if user_depth >= 0 and relative:
+            found.append((relative.start(), "user"))
+        else:
+            repo = (path_rx is not None and path_rx.search(rest)) or (in_repo and BARE_SKILL_MD.search(rest))
+            if repo:
+                found.append((repo.start(), "repo"))
+        reads += [kind for _, kind in sorted(found)]
+    return reads
 
 
 # Body lines shorter than this (fences, "- Yes.") could appear in output for other reasons.
@@ -350,7 +366,7 @@ def _user_skill_rx():
     home_forms = r"(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE|%USERPROFILE%)"
     alts.append(home_forms + r"[\\/]+\.agents[\\/]+skills")
     alts.append(home_forms + r"[\\/]+\.codex[\\/]+skills")
-    return re.compile("(?:" + "|".join(alts) + r")(?![\w-])[^\s'\";|&]*", re.I)
+    return re.compile("(?:" + "|".join(alts) + r")(?![\w-])(?P<rest>[^\s'\";|&]*)", re.I)
 
 
 def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None) -> Run:
@@ -413,14 +429,18 @@ def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None
             elif itype == "command_execution":
                 command = item.get("command") or ""
                 calls.append({"tool": "Bash", "input": {"command": command, "exit_code": item.get("exit_code")}})
-                repo, user = skill_reads(str(command), rx, folder_rx, user_rx)
+                reads = skill_reads(str(command), rx, folder_rx, user_rx)
+                repo, user = reads.count("repo"), reads.count("user")
                 shown = shown_lines(item, body) if body else None
                 if item.get("exit_code") != 0:
-                    # The exit code is the chain's, not the read's, so go by the output. The
-                    # run's own copy always exists and the user's may not, so output that one
-                    # read explains is credited to the run's copy.
+                    # The exit code is the chain's, not the read's, so go by the output. The run's
+                    # own copy always exists and the user's may not, so output that a leading read
+                    # of the run's copy explains is credited to it. When a user read comes first,
+                    # a later one may have been skipped: assume the output is the user's.
                     headers = len(SKILL_HEADER.findall(str(item.get("aggregated_output") or "")))
-                    if headers <= repo and (repo or not shown):
+                    if reads[:1] == ["repo"]:
+                        user = user if headers > repo else 0
+                    elif not headers and not shown:
                         user = 0
                     if not shown:
                         repo = 0

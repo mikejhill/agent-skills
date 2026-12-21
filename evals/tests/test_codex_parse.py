@@ -276,6 +276,10 @@ def test_user_folder_reads_never_fire(tmp_path):
     for command in ("cat ~/.agents/skills/demo-skill/SKILL.md", "cd ~/.agents/skills/demo-skill && cat SKILL.md",
                     "cd ~/.agents/skills && cat demo-skill/SKILL.md",
                     "cd ~/.agents/skills; cd ./demo-skill; cat ./SKILL.md",
+                    "cd ~/.agents/skills/other; cd ..; cat ./demo-skill/SKILL.md",
+                    "cd ~/.agents/skills/demo-skill/references && cd .. && cat SKILL.md",
+                    # The run's copy may have been skipped, so the user's copy explains the output.
+                    f"cat ~/.agents/skills/demo-skill/SKILL.md && false && {REPO_READ}",
                     "Set-Location $HOME\\.codex\\skills\\demo-skill; Get-Content SKILL.md"):
         for code in (0, 1):
             run = parse_jsonl([_chain(command, SKILL_MD, code)], tmp_path, "demo-skill", body)
@@ -286,6 +290,14 @@ def test_leaving_the_user_folder_ends_user_reads(tmp_path):
     run = parse_jsonl([_chain(f"cd ~/.agents/skills && ls; cd {tmp_path.as_posix()} && {REPO_READ}", SKILL_MD, 0)],
                       tmp_path, "demo-skill", _body(tmp_path))
     assert _fired(run) and run.user_skill_reads == 0
+
+
+def test_absolute_run_path_read_from_the_user_folder(tmp_path):
+    command = f"cd ~/.agents/skills && cat {tmp_path.as_posix()}/.agents/skills/demo-skill/SKILL.md"
+    run = parse_jsonl([_chain(command, SKILL_MD, 0)], tmp_path, "demo-skill", _body(tmp_path))
+    assert _fired(run) and run.user_skill_reads == 0
+    out = "cd ~/.agents/skills; cd ../..; cat ./.agents/skills/demo-skill/SKILL.md"
+    assert _fired(parse_jsonl([_chain(out, SKILL_MD, 0)], tmp_path, "demo-skill", _body(tmp_path)))
 
 
 def test_mixed_repo_and_user_paths(tmp_path):
