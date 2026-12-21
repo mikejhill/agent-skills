@@ -14,6 +14,7 @@ Measure two things separately: whether the skill loads on the right requests, an
 - Write prompts the way users type them, with file names and context. Do not name the skill or hint at its rules.
 - Include a request that needs the skill without naming its subject.
 - For a user-only skill, test only that it stays out, then check outcomes by invoking it explicitly.
+- If the skill writes, deletes, sends, or spends, test its outcomes only on throwaway fixtures or a dry run. Anything that reaches real systems or costs much needs the user's approval first. Without it, report the outcome as not tested.
 
 ## Graders
 

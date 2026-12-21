@@ -34,6 +34,26 @@
             "runs": 3
           }
         },
+        "agent-skill-standards/refine-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 54892,
+            "uncached": 17304,
+            "runs": 3,
+            "delta": 0.2,
+            "tokens_without": 43934
+          }
+        },
+        "agent-skill-standards/review-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 74998,
+            "uncached": 17209,
+            "runs": 3
+          }
+        },
         "agent-skill-standards/skill-scratch-location": {
           "full": {
             "score": 1.0,

@@ -360,6 +360,26 @@
             "runs": 3
           }
         },
+        "agent-skill-standards/refine-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 115836,
+            "uncached": 19945,
+            "runs": 3,
+            "delta": 0.2,
+            "tokens_without": 75619
+          }
+        },
+        "agent-skill-standards/review-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 108118,
+            "uncached": 17794,
+            "runs": 3
+          }
+        },
         "agent-skill-standards/skill-scratch-location": {
           "full": {
             "score": 1.0,
@@ -369,6 +389,15 @@
             "runs": 3,
             "delta": 1.0,
             "tokens_without": 32744
+          }
+        },
+        "agent-skill-standards/write-agents-md": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 87527,
+            "uncached": 7017,
+            "runs": 6
           }
         },
         "agent-skill-standards/write-skill": {

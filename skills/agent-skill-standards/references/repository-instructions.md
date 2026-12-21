@@ -38,4 +38,4 @@ Claude Code reads `AGENTS.md` itself from version 2.1.277, but only when no `CLA
 
 - [ ] Every line is repository-specific and not inferable from the code or tooling.
 - [ ] Commands run from a fresh clone.
-- [ ] The repository has no `CLAUDE.md`, or each one imports the `AGENTS.md` beside it and holds only Claude-only deltas, including in subfolders whose rules Claude Code must follow.
+- [ ] The repository has no `CLAUDE.md`, and no `CLAUDE.md` or `CLAUDE.local.md` in the working folder or above it hides `AGENTS.md` from Claude Code. Otherwise, each `CLAUDE.md` imports the `AGENTS.md` beside it and holds only Claude-only deltas, including in subfolders whose rules Claude Code must follow.
