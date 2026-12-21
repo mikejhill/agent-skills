@@ -257,6 +257,11 @@ READ_RX = re.compile(
 SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]")
 CD_RX = re.compile(r"(?<![\w-])(cd|Set-Location|pushd|sl)(?![\w-])", re.I)
 BARE_SKILL_MD = re.compile(r"(?<![\\/\w])SKILL\.md", re.I)
+# A SKILL.md path with no root: `SKILL.md`, `./SKILL.md`, `demo/SKILL.md`, not `/x/SKILL.md`.
+RELATIVE_SKILL_MD = re.compile(r"(?:^|[\s'\"=])(?![\\/~$%]|[A-Za-z]:)[^\s'\"]*SKILL\.md", re.I)
+ABSOLUTE_CD = re.compile(r"(?<![\w-])(?:cd|Set-Location|pushd|sl)\s+(?:-\S+\s+)?['\"]?(?:[\\/~$%]|[A-Za-z]:)", re.I)
+# The start of any SKILL.md in a read's output, with or without line numbers.
+SKILL_HEADER = re.compile(r"^\s*(?:\d+[:\s]\s*)?name:[^\n]*\n\s*(?:\d+[:\s]\s*)?description:", re.M)
 
 
 def _skill_rx(skill: str):
@@ -264,19 +269,35 @@ def _skill_rx(skill: str):
     return re.compile(r"[\\/]" + re.escape(skill) + r"[\\/]+SKILL\.md", re.I) if skill else None
 
 
-def reads_file(command: str, path_rx, folder_rx=None) -> bool:
-    """Whether one shell segment reads a file matching path_rx, or reads a bare SKILL.md
-    after an earlier segment changed into a folder matching folder_rx."""
-    in_folder = False
+def skill_reads(command: str, path_rx, folder_rx, user_rx) -> tuple:
+    """(repo, user): how many shell segments read the run's own copy of the skill's SKILL.md,
+    and how many read a file in the user's skill folders.
+
+    A segment can do both. A relative path counts for the folder an earlier segment changed
+    into, so `cd ~/.agents/skills/x && cat SKILL.md` is a user read, not a use of the skill.
+    """
+    repo = user = 0
+    where = None  # "repo" or "user" after a cd into that skill folder
     for seg in SEGMENT_SPLIT.split(command):
-        if folder_rx is not None and CD_RX.search(seg) and folder_rx.search(seg):
-            in_folder = True
+        if CD_RX.search(seg):
+            if user_rx.search(seg):
+                where = "user"
+            elif folder_rx is not None and folder_rx.search(seg):
+                where = "repo" if where != "user" or ABSOLUTE_CD.search(seg) else "user"
+            elif ABSOLUTE_CD.search(seg) or ".." in seg:
+                where = None
             continue
         if not READ_RX.search(seg):
             continue
-        if path_rx.search(seg) or (in_folder and BARE_SKILL_MD.search(seg)):
-            return True
-    return False
+        # Look for the run's copy in what is left once user-folder paths are taken out.
+        rest, user_paths = user_rx.subn(" ", seg)
+        relative = bool(RELATIVE_SKILL_MD.search(rest))
+        if user_paths or (where == "user" and relative):
+            user += 1
+        if (path_rx is not None and path_rx.search(rest) and where != "user") or (
+                where == "repo" and BARE_SKILL_MD.search(rest)):
+            repo += 1
+    return repo, user
 
 
 # Body lines shorter than this (fences, "- Yes.") could appear in output for other reasons.
@@ -329,7 +350,7 @@ def _user_skill_rx():
     home_forms = r"(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE|%USERPROFILE%)"
     alts.append(home_forms + r"[\\/]+\.agents[\\/]+skills")
     alts.append(home_forms + r"[\\/]+\.codex[\\/]+skills")
-    return re.compile("(" + "|".join(alts) + ")", re.I)
+    return re.compile("(?:" + "|".join(alts) + r")(?![\w-])[^\s'\";|&]*", re.I)
 
 
 def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None) -> Run:
@@ -338,7 +359,8 @@ def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None
     `body` holds the skill's section lines (see body_lines). With it, reads of SKILL.md fire
     once their outputs together show MIN_COVERAGE of them, so a peek at the frontmatter and
     intro to decide whether the skill applies is not a use. Without it, or for a read with
-    no output, any successful read fires."""
+    no output, any successful read fires. A read chained with a command that failed counts
+    only on the evidence of its output."""
     trace, calls, messages = [], [], []
     usage = {"input": 0, "cached_input": 0, "uncached_input": 0, "output": 0, "total": 0}
     turns, error, has_result = 0, None, False
@@ -391,19 +413,25 @@ def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None
             elif itype == "command_execution":
                 command = item.get("command") or ""
                 calls.append({"tool": "Bash", "input": {"command": command, "exit_code": item.get("exit_code")}})
-                ok = item.get("exit_code") == 0
-                if ok and reads_file(str(command), user_rx):
+                repo, user = skill_reads(str(command), rx, folder_rx, user_rx)
+                shown = shown_lines(item, body) if body else None
+                if item.get("exit_code") != 0:
+                    # The exit code is the chain's, not the read's, so go by the output. The
+                    # run's own copy always exists and the user's may not, so output that one
+                    # read explains is credited to the run's copy.
+                    headers = len(SKILL_HEADER.findall(str(item.get("aggregated_output") or "")))
+                    if headers <= repo and (repo or not shown):
+                        user = 0
+                    if not shown:
+                        repo = 0
+                if user:
                     user_reads += 1
-                elif ok and rx and reads_file(str(command), rx, folder_rx):
-                    if not body:
+                elif repo and not fired:
+                    # A read with no output counts in full, as before.
+                    seen |= shown or set()
+                    if shown is None or len(seen) >= MIN_COVERAGE * len(body):
+                        fired = bool(body)
                         calls.append({"tool": "Skill", "input": {"skill": skill}})
-                    elif not fired:
-                        # A read with no output counts in full, as before.
-                        shown = shown_lines(item, body)
-                        seen |= shown or set()
-                        if shown is None or len(seen) >= MIN_COVERAGE * len(body):
-                            fired = True
-                            calls.append({"tool": "Skill", "input": {"skill": skill}})
             elif itype == "file_change":
                 if item.get("status") == "failed":
                     continue

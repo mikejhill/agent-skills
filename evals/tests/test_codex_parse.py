@@ -244,3 +244,59 @@ def test_home_needs_no_sandbox_files(tmp_path, monkeypatch):
     home = harness_codex.CodexHarness()._home(tmp_path / "run")
     assert 'sandbox = "unelevated"' in (home / "config.toml").read_text()
     assert not (home / ".sandbox").exists() and not (home / ".sandbox-secrets").exists()
+
+
+def _chain(command, output, code=1):
+    return json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": command,
+                                                          "aggregated_output": output, "exit_code": code}})
+
+
+OTHER_MD = "---\nname: other\ndescription: Something else.\n---\n\n# Other\n"
+REPO_READ = "cat .agents/skills/demo-skill/SKILL.md"
+
+
+def test_read_chained_with_a_failing_command_fires(tmp_path):
+    body = _body(tmp_path)
+    for command in (f"{REPO_READ}; git log -1", f"bash -lc '{REPO_READ} && rg nothing .'",
+                    "cd .agents/skills/demo-skill && cat SKILL.md && false"):
+        run = parse_jsonl([_chain(command, SKILL_MD + "fatal: no commits\n")], tmp_path, "demo-skill", body)
+        assert len(_fired(run)) == 1 and run.user_skill_reads == 0, command
+
+
+def test_failed_chain_needs_output_evidence(tmp_path):
+    body = _body(tmp_path)
+    for output in ("cat: SKILL.md: No such file or directory", "", _head(9)):
+        assert not _fired(parse_jsonl([_chain(f"{REPO_READ}; false", output)], tmp_path, "demo-skill", body)), output
+    assert not _fired(parse_jsonl([_cmd(REPO_READ, 1)], tmp_path, "demo-skill", body))
+    assert not _fired(parse_jsonl([_chain(f"{REPO_READ}; false", SKILL_MD)], tmp_path, "demo-skill"))
+
+
+def test_user_folder_reads_never_fire(tmp_path):
+    body = _body(tmp_path)
+    for command in ("cat ~/.agents/skills/demo-skill/SKILL.md", "cd ~/.agents/skills/demo-skill && cat SKILL.md",
+                    "cd ~/.agents/skills && cat demo-skill/SKILL.md",
+                    "cd ~/.agents/skills; cd ./demo-skill; cat ./SKILL.md",
+                    "Set-Location $HOME\\.codex\\skills\\demo-skill; Get-Content SKILL.md"):
+        for code in (0, 1):
+            run = parse_jsonl([_chain(command, SKILL_MD, code)], tmp_path, "demo-skill", body)
+            assert not _fired(run) and run.user_skill_reads == 1, (command, code)
+
+
+def test_leaving_the_user_folder_ends_user_reads(tmp_path):
+    run = parse_jsonl([_chain(f"cd ~/.agents/skills && ls; cd {tmp_path.as_posix()} && {REPO_READ}", SKILL_MD, 0)],
+                      tmp_path, "demo-skill", _body(tmp_path))
+    assert _fired(run) and run.user_skill_reads == 0
+
+
+def test_mixed_repo_and_user_paths(tmp_path):
+    body = _body(tmp_path)
+    missing = "cat: ~/.agents/skills/other/SKILL.md: No such file or directory\n"
+    for command in (f"{REPO_READ}; cat ~/.agents/skills/other/SKILL.md",
+                    "cat .agents/skills/demo-skill/SKILL.md ~/.agents/skills/other/SKILL.md",
+                    f"{REPO_READ}; ls ~/.agents/skills/none"):
+        run = parse_jsonl([_chain(command, SKILL_MD + missing)], tmp_path, "demo-skill", body)
+        assert _fired(run) and run.user_skill_reads == 0, command
+    # Both files were shown: a leak, even though a later command failed.
+    both = parse_jsonl([_chain(f"{REPO_READ}; cat ~/.agents/skills/other/SKILL.md; false", SKILL_MD + OTHER_MD)],
+                       tmp_path, "demo-skill", body)
+    assert both.user_skill_reads == 1
