@@ -3,8 +3,37 @@
   "models": {
     "claude-sonnet-5-5": {
       "cli_version": "2.1.353",
-      "updated": "2026-12-20",
+      "updated": "2026-12-21",
       "cases": {
+        "agent-context/fix-python-bug": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 44495,
+            "uncached": 10408,
+            "runs": 3
+          }
+        },
+        "agent-context/review-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 70352,
+            "uncached": 15704,
+            "runs": 3
+          }
+        },
+        "agent-context/skill-scratch-location": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 52610,
+            "uncached": 16286,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 15230
+          }
+        },
         "cross-harness/codex-second-opinion": {
           "full": {
             "score": 1.0,
@@ -390,8 +419,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 13022,
-            "uncached": 9010,
+            "tokens": 14022,
+            "uncached": 9930,
             "runs": 3
           }
         },
@@ -399,8 +428,17 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 13055,
-            "uncached": 9008,
+            "tokens": 14082,
+            "uncached": 9924,
+            "runs": 3
+          }
+        },
+        "project-coordinator/remove-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 14542,
+            "uncached": 9939,
             "runs": 3
           }
         },
