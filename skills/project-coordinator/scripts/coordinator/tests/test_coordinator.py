@@ -15,7 +15,8 @@ from coordinator import adapters, board, briefs, cli, pulls, server
 def call(tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
     monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
-    # Workers here are fakes. The real one starts taskkill on Windows, through the same patched Popen.
+    # Workers here are fakes with no real process to hold or end.
+    monkeypatch.setattr(server, "contain", lambda proc: None)
     monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: None)
     root = tmp_path / "with spaces"
     root.mkdir()
@@ -648,7 +649,7 @@ def test_run_rejects_workspace_holding_state(call, monkeypatch):
     with db:
         db.execute("UPDATE workers SET workspace=? WHERE name='w'", (str(state.parent),))
     db.close()
-    with pytest.raises(ValueError, match="project state"):
+    with pytest.raises(ValueError, match="overlaps"):
         call("run", "w", "Go", "--write")
 
 
@@ -705,3 +706,66 @@ def test_app_server_exit_ignores_escaped_pipe_holder(tmp_path, monkeypatch):
     began = server.time.monotonic()
     assert server.app_server(None, "t", {"workspace": str(tmp_path)}, "", "read", 5, ()) == ("Idle", "DONE")
     assert server.time.monotonic() - began < 6
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows job objects")
+def test_job_ends_children_of_an_exited_worker(tmp_path):
+    beat = tmp_path / "beat"
+    child = f"import time\nwhile True:\n    open({str(beat)!r}, 'a').write('x'); time.sleep(0.1)"
+    parent = f"import subprocess, sys, time; time.sleep(1); subprocess.Popen([sys.executable, '-c', {child!r}])"
+    proc = server.subprocess.Popen([sys.executable, "-c", parent], **server.isolated())
+    server.contain(proc)
+    proc.wait(timeout=30)
+    until = server.time.monotonic() + 30
+    while not beat.exists() and server.time.monotonic() < until:
+        server.time.sleep(0.1)
+    assert beat.exists()
+    server.stop_tree(proc)
+    size = beat.stat().st_size
+    server.time.sleep(1)
+    assert beat.stat().st_size == size
+
+
+def test_write_workspace_inside_state(call, monkeypatch):
+    monkeypatch.setattr(server, "run", lambda *args: "ran")
+    state = Path(call("status")["directory"])
+    call("reserve", "m", "managed", "R", "n", "--workspace", str(state / "memory"))
+    call("reserve", "f", "managed", "R", "n", "--workspace", str(state / "files"))
+    with pytest.raises(ValueError, match="overlaps"):
+        call("run", "m", "Go", "--write")
+    assert call("run", "f", "Go", "--write") == "ran"
+
+
+def test_lowered_limit_applies_to_reservations(call):
+    for name in ("a", "b"):
+        call("reserve", name, "codex", "R", "n")
+    call("config", "--max-workers", "1")
+    call("record", "a", "1", "Active", "n", "--address", "a-1")
+    with pytest.raises(ValueError, match="capped"):
+        call("record", "b", "1", "Active", "n", "--address", "b-1")
+
+
+def test_merge_queue_is_landing(monkeypatch):
+    data = {"state": "OPEN", "mergeStateStatus": "BLOCKED", "statusCheckRollup": [{"conclusion": "SUCCESS"}]}
+    assert pulls.assess({**data, "inMergeQueue": True})[0] == "landing"
+    reply = {"data": {"repository": {"pullRequest": {"isInMergeQueue": True}}}}
+    monkeypatch.setattr(pulls, "gh", lambda *args: reply)
+    assert pulls.in_merge_queue("github.com", "o", "r", "1")
+    monkeypatch.setattr(pulls, "gh", lambda *args: {"data": None})
+    assert not pulls.in_merge_queue("github.com", "o", "r", "1")
+
+
+def test_worktree_base_in_single_branch_clone(call, tmp_path):
+    def git(*args):
+        return server.subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                                     check=True, capture_output=True, text=True).stdout.strip()
+    origin, clone = tmp_path / "origin", tmp_path / "clone"
+    git("init", "-q", "-b", "main", str(origin))
+    git("-C", str(origin), "commit", "-q", "--allow-empty", "-m", "one")
+    git("-C", str(origin), "branch", "release")
+    git("clone", "-q", "--single-branch", origin.as_uri(), str(clone))
+    git("-C", str(origin), "checkout", "-q", "release")
+    git("-C", str(origin), "commit", "-q", "--allow-empty", "-m", "two")
+    call("config", "--worktree-root", str(tmp_path / "trees"))
+    made = call("worktree", "fix", str(clone), "--base", "origin/release")
+    assert git("-C", made["workspace"], "rev-parse", "HEAD") == git("-C", str(origin), "rev-parse", "release")

@@ -158,8 +158,10 @@ def execute(a):
             if not 1 <= a.timeout <= 86400:
                 raise ValueError("Specify a timeout from 1 to 86400 seconds.")
             access = "full" if a.full_access else "write" if a.write else "read"
-            if access != "read" and worktrees.inside(directory.resolve(), Path(w["workspace"]).resolve()):
-                raise ValueError("The worker's workspace contains project state. Use a narrower workspace.")
+            state, space = directory.resolve(), Path(w["workspace"]).resolve()
+            if access != "read" and (worktrees.inside(state, space) or worktrees.inside(space, state)
+                                     and not worktrees.inside(space, state / "files")):
+                raise ValueError("The worker's workspace overlaps project state. Only its files/ may be written.")
             if w["address"] and a.memory:
                 raise ValueError("--memory applies to the first turn. Put later context in the follow-up.")
             if not w["address"]:

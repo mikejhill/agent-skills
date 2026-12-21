@@ -60,6 +60,8 @@ def assess(data, fresh=(), seen=None):
         if routed_changes(data, seen):
             return "awaiting_rereview", "Changes were routed. Tell the user the reviewer needs to re-review."
         return "changes_requested", "Start a follow-up turn on the owning worker to address the review."
+    if data.get("inMergeQueue"):
+        return "landing", "Record Landing. Check again later."
     if ci == "pending":
         return "ci_pending", "Check again later."
     if data.get("isDraft"):
@@ -73,7 +75,7 @@ def assess(data, fresh=(), seen=None):
     if data.get("mergeStateStatus") == "BLOCKED":
         return "merge_blocked", ("Find the unmet requirement, such as an unresolved conversation or a required "
                                  "check, then route it to the owning worker or tell the user.")
-    if data.get("autoMergeRequest") or data.get("mergeStateStatus") == "QUEUED":
+    if data.get("autoMergeRequest"):
         return "landing", "Record Landing. Check again later."
     return "ready", "Record Review and tell the user the pull request is ready."
 
@@ -96,6 +98,18 @@ def pages(path, host="github.com", limit=50):
     raise ValueError(f"More than {limit * 100} inline comments; check the pull request manually.")
 
 
+def in_merge_queue(host, owner, repo, number):
+    """gh pr view does not expose merge queue membership. Servers without merge queues reject the field."""
+    query = ("query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo)"
+             "{pullRequest(number:$number){isInMergeQueue}}}")
+    try:
+        data = gh("api", "graphql", "--hostname", host, "-f", f"query={query}", "-f", f"owner={owner}",
+                  "-f", f"repo={repo}", "-F", f"number={number}")
+        return bool(data["data"]["repository"]["pullRequest"]["isInMergeQueue"])
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 def inspect(db):
     rows = db.execute("""SELECT name,status,pr,feedback FROM workers
                       WHERE pr IS NOT NULL AND status!='Retired'""").fetchall()
@@ -107,6 +121,8 @@ def inspect(db):
             match = URL.match(row["pr"])
             inline = pages(f"repos/{match.group(2)}/{match.group(3)}/pulls/{match.group(4)}/comments",
                            match.group(1)) if match else []
+            if match and data["state"] == "OPEN":
+                data["inMergeQueue"] = in_merge_queue(*match.groups())
             fresh = feedback(data, inline, row["feedback"])
             state, action = assess(data, fresh, row["feedback"])
             entry.update(state=state, action=action)

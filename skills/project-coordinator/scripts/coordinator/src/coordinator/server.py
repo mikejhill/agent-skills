@@ -52,6 +52,7 @@ def app_server(db, token, w, prompt, access, seconds, roots):
     proc = subprocess.Popen([binary("codex"), "app-server", "--listen", "stdio://"],
                             cwd=w["workspace"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace", **isolated())
+    contain(proc)
     try:
         return exchange(db, token, proc, prompt, access, seconds, roots)
     finally:
@@ -65,13 +66,26 @@ def isolated():
     return {"start_new_session": True}
 
 
+def contain(proc):
+    """On Windows, hold the worker's tree in a job: taskkill cannot find children of an exited parent."""
+    if os.name == "nt":
+        from .winjob import Job
+        try:
+            proc.job = Job(proc._handle)
+        except OSError:
+            stop_tree(proc)
+            raise
+
+
 def stop_tree(proc, grace=10):
     """End the worker and every descendant; never wait unbounded on pipes a child still holds."""
     if os.name == "nt":
-        try:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=30)
-        except (OSError, subprocess.SubprocessError):
-            proc.kill()  # A failed cleanup must not replace the turn's own result.
+        job = getattr(proc, "job", None)
+        if job:
+            proc.job = None
+            job.end(grace)
+        else:
+            proc.kill()
     else:
         for sig in (signal.SIGTERM, signal.SIGKILL):
             try:
@@ -152,6 +166,7 @@ def headless(db, token, w, prompt, access, seconds, roots):
         feed.seek(0)
         proc = subprocess.Popen(argv, cwd=w["workspace"], stdin=feed,
                                 stdout=sink, stderr=errors, **isolated())
+        contain(proc)
         try:
             while True:
                 try:

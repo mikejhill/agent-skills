@@ -70,7 +70,9 @@ def create(root, repo, worker, project, branch=None, base=None, cached=False, ro
     base = base or default_base(top)
     if base.startswith("origin/"):
         try:
-            git(top, "fetch", "--quiet", "origin", base.split("/", 1)[1])
+            # Name the destination: a single-branch clone would otherwise leave origin/<branch> stale.
+            name = base.split("/", 1)[1]
+            git(top, "fetch", "--quiet", "origin", f"+refs/heads/{name}:refs/remotes/origin/{name}")
         except ValueError as exc:
             if not cached:
                 raise ValueError(f"Could not fetch {base}: {exc}. Fix access, or pass --cached-base to branch "

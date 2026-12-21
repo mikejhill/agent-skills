@@ -226,10 +226,12 @@ def reserve(db, args, harness):
                 args.effort or preset.get("worker_effort"), str(args.workspace.resolve()), "Reserved", args.note))
 
 
-def capacity(db, joining=None):
+def capacity(db, joining=None, started=False):
+    """Refuse one more running worker. With started, reservations that have not launched do not count."""
     limit = settings(db).get("max_workers")
-    live = db.execute(f"SELECT count(*) FROM workers WHERE status IN ({','.join('?' * len(RUNNING))}) AND name IS NOT ?",
-                      (*RUNNING, joining)).fetchone()[0]
+    live = db.execute("""SELECT count(*) FROM workers WHERE name IS NOT ?
+                      AND (status='Active' OR status='Reserved' AND (run IS NOT NULL OR ?))""",
+                      (joining, not started)).fetchone()[0]
     if limit and live >= int(limit):
         raise ValueError(f"The user capped concurrent workers at {limit}. Finish, idle, or stop one first.")
 
@@ -239,6 +241,8 @@ def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
         raise ValueError("Retired workers cannot receive work.")
     if status in RUNNING and w["status"] not in RUNNING:
         capacity(db, w["name"])
+    elif status in RUNNING and w["status"] == "Reserved" and not w["run"]:
+        capacity(db, w["name"], started=True)  # The limit may have dropped since the reservation.
     if not (address or w["address"]) and status not in ("Reserved", "Lost", "Retired"):
         raise ValueError("Supply a verified session address.")
     switched = pr and w["pr"] and pr != w["pr"]
