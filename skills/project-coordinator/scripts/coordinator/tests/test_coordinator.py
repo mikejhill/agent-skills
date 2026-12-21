@@ -575,8 +575,9 @@ INSERT INTO workers(name,role,backend,workspace,status,checkpoint,revision,run,a
 def test_original_schema_legacy_recovery(call, tmp_path):
     old = tmp_path / "legacy-cache" / f"v1-{'a' * 20}"
     old.mkdir(parents=True, mode=0o700)
-    with sqlite3.connect(old / "board.sqlite3") as db:
-        db.executescript(V1_SCHEMA)
+    db = sqlite3.connect(old / "board.sqlite3")
+    db.executescript(V1_SCHEMA)
+    db.close()
     (old / "MEMORY.md").write_text("Old", encoding="utf-8")
     assert call("status", "w", project="v1", owner="gone", legacy=str(old))["workers"][0]["run"] == "run-1"
     call("record", "w", "1", "Lost", "Gone", "--abandoned-run", "run-1", project="v1", owner="gone", legacy=str(old))
