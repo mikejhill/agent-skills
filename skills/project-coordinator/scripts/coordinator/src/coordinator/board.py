@@ -299,15 +299,15 @@ def send(db, w, text=None, source=None):
         result["id"] = db.execute("INSERT INTO messages(worker,run,kind,body,status) VALUES(?,?,'steer',?,?)",
                                   (w["name"], w["run"] if live else None, text, result["delivery"])).lastrowid
     if live:
-        result["next"] = "The running turn receives it. If the turn ends first, a follow-up turn delivers it."
+        result["next"] = "The running turn receives it. If the turn ends first, it is listed under undelivered or a follow-up turn delivers it."
     elif w["run"]:
-        result["next"] = "A follow-up turn delivers it when this turn ends. After a stop or a full-access turn, use run."
+        result["next"] = "A follow-up turn delivers it when this turn ends. After a stop or a full-access turn, use deliver."
     elif w["status"] == "Lost":
         result["next"] = (f"Not delivered yet. Inspect the session, record {w['name']} Stopped with the evidence, then "
-                          f"run {w['name']}. If it cannot resume, reserve a successor and send <successor> "
+                          f"deliver {w['name']}. If it cannot resume, reserve a successor and send <successor> "
                           f"--from {w['name']}.")
     else:
-        result["next"] = f"Not delivered yet. Start the turn that delivers it: run {w['name']} [--write]."
+        result["next"] = f"Not delivered yet. Start the turn that delivers it: deliver {w['name']} [--write]."
     return result
 
 

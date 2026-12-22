@@ -347,13 +347,13 @@ def test_message_to_idle_worker_waits_for_its_next_turn(call, monkeypatch):
     seen = prompts(call, monkeypatch)
     call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "claude")
     with pytest.raises(ValueError, match="Nothing to deliver"):
-        call("run", "fix")
+        call("deliver", "fix")
     assert call("status", "fix")["workers"][0]["status"] == "Reserved"
     call("run", "fix", "Brief")
     sent = call("send", "fix", "Cover leap years")
-    assert sent["delivery"] == "Undelivered" and "run fix" in sent["next"]
+    assert sent["delivery"] == "Undelivered" and "deliver fix" in sent["next"]
     assert call("status", "--digest")["undelivered"][0]["worker"] == "fix"
-    result = call("run", "fix")
+    result = call("deliver", "fix")
     assert "Cover leap years" in seen[1] and "repeat" not in seen[1] and "undelivered" not in result
     call("run", "fix", "Next")
     assert "leap" not in seen[2]
@@ -378,7 +378,7 @@ def test_failed_turn_returns_message_as_possible_repeat(call, monkeypatch):
     assert w["undelivered"][0]["status"] == "Unverified"
     assert "Stopped" in call("send", "fix", "And docs")["next"]
     call("record", "fix", str(w["workers"][0]["revision"]), "Stopped", "Session is intact")
-    call("run", "fix")
+    call("deliver", "fix")
     assert "possibly a repeat" in seen[1] and seen[1].index("leap years") < seen[1].index("And docs")
 
 
@@ -402,40 +402,62 @@ def test_no_follow_up_after_full_access_or_late_stop(call, monkeypatch):
         return ("Idle", "DONE", None) if out[0] == "Stopped" else out
 
     monkeypatch.setattr(server, "headless", missed)
-    result = call("run", "fix")
+    result = call("deliver", "fix")
     assert len(seen) == 2 and result["status"] == "Idle" and result["undelivered"]
 
 
-def test_follow_up_failure_keeps_reports_and_takeover_blocks_it(call, monkeypatch):
+@pytest.mark.parametrize("failure", [OSError, KeyboardInterrupt])
+def test_failed_follow_up_keeps_completed_reports(call, monkeypatch, failure):
     seen = prompts(call, monkeypatch, during=lambda n: n == 1 and call("send", "fix", "Also docs"))
     call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "claude")
     real = server.headless
 
     def fail_second(*args):
         if seen:
-            raise OSError("no process")
+            raise failure("no process")
         return real(*args)
 
     monkeypatch.setattr(server, "headless", fail_second)
-    with pytest.raises(OSError):
+    with pytest.raises(failure):
         call("run", "fix", "Brief")
     w = call("status", "fix")["workers"][0]
-    assert w["status"] == "Lost" and "no process" in w["checkpoint"] and "DONE 1" in w["checkpoint"]
+    assert w["status"] == "Lost" and not w["run"] and "DONE 1" in w["checkpoint"]
 
-    monkeypatch.setattr(server, "headless", real)
-    seen.clear()
-    call("reserve", "two", "managed", "Fix bug", "Pending", "--harness", "claude")
-    finish = server.finish
 
-    def takeover(*args):
-        out = finish(*args)
-        call("send", "two", "More")
-        call("init", "codex", "--replace", "primary", owner="second")
-        return out
+def test_worker_stays_claimed_between_a_turn_and_its_follow_up(call, monkeypatch):
+    seen = prompts(call, monkeypatch, during=lambda n: n == 1 and call("send", "fix", "Also docs"))
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "claude")
+    finish, between = server.finish, []
 
-    monkeypatch.setattr(server, "finish", takeover)
-    result = call("run", "two", "Brief")
-    assert len(seen) == 1 and "took over" in result["follow_up"] and result["undelivered"]
+    def after(*args):
+        ahead = finish(*args)
+        if not between:
+            between.append(call("status", "fix")["workers"][0]["run"])
+            with pytest.raises(ValueError, match="Already owned"):
+                call("init", "codex", "--replace", "primary", owner="second")
+            call("stop", "fix")
+        return ahead
+
+    monkeypatch.setattr(server, "finish", after)
+    result = call("run", "fix", "Brief", "--write")
+    assert between[0] and result["status"] == "Stopped" and len(seen) == 2
+
+
+def test_lowered_limit_blocks_follow_up(call, monkeypatch):
+    def during(n):
+        call("send", "fix", "Also docs")
+        call("config", "--max-workers", "1")
+
+    seen = prompts(call, monkeypatch, during=during)
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "claude")
+    call("reserve", "other", "managed", "Other", "Pending")
+    result = call("run", "fix", "Brief")
+    assert len(seen) == 1 and result["status"] == "Idle" and result["undelivered"]
+
+
+def test_run_accepts_options_before_the_prompt():
+    a = cli.parser().parse_args(["run", "fix", "--write", "Go"])
+    assert (a.worker, a.prompt, a.write) == ("fix", "Go", True)
 
 
 def test_transfer_to_live_codex_worker_is_queued(call):
@@ -728,7 +750,7 @@ def test_round_three_guards(call, tmp_path, monkeypatch):
 
 def test_write_turns_get_only_files_dir(call, monkeypatch):
     seen = {}
-    monkeypatch.setattr(server, "converse", lambda db, w, prompt, access, seconds, roots, brief: seen.update(
+    monkeypatch.setattr(server, "run", lambda db, w, prompt, access, seconds, roots, brief: seen.update(
         access=access, roots=roots) or w)
     call("reserve", "w", "managed", "R", "n", "--harness", "claude")
     call("run", "w", "Go", "--write")
@@ -928,7 +950,7 @@ def test_job_ends_children_of_an_exited_worker(tmp_path):
 
 
 def test_write_workspace_inside_state(call, monkeypatch):
-    monkeypatch.setattr(server, "converse", lambda *args: "ran")
+    monkeypatch.setattr(server, "run", lambda *args: "ran")
     state = Path(call("status")["directory"])
     call("reserve", "m", "managed", "R", "n", "--workspace", str(state / "memory"))
     call("reserve", "f", "managed", "R", "n", "--workspace", str(state / "files"))

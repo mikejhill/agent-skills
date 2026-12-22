@@ -22,64 +22,37 @@ def receive(pipe, events):
         events.put(None)
 
 
-def converse(db, w, prompt, access, seconds, roots=(), brief=None):
-    """Run a turn, then a follow-up turn for each batch of messages that arrived too late for it."""
-    owner = db.execute("SELECT session FROM owner").fetchone()["session"]
-    reports = []
-    while True:
-        newest = db.execute("SELECT coalesce(max(id),0) FROM messages").fetchone()[0]
-        try:
-            result = run(db, w, prompt, access, seconds, roots, brief, owner)
-        except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, KeyError) as exc:
-            w = board.worker(db, w["name"])
-            if not reports or w["status"] == "Lost":
-                keep(db, w, reports)
-                raise
-            result = {**w, "follow_up": f"Not started: {exc}"}
-            break
-        reports.append(result["checkpoint"])
-        # A stop can miss the end of its turn. It still means no further turn.
-        stopped = result["status"] == "Stopped" or db.execute(
-            "SELECT 1 FROM messages WHERE worker=? AND kind='stop' AND id>?", (w["name"], newest)).fetchone()
-        # Full access is granted for one turn, so the next one needs its own command.
-        if stopped or access == "full" or not board.held(db, w["name"]):
-            break
-        w, prompt = board.worker(db, w["name"]), ""
-    waiting = board.held(db, w["name"])
-    if len(reports) > 1:
-        result["earlier_reports"] = reports[:-1]
-    if waiting:
-        result["undelivered"] = waiting
-    return result
+def run(db, w, prompt, access, seconds, roots=(), brief=None):
+    """Run one turn, then follow-up turns for messages that arrived too late for it.
 
-
-def keep(db, w, reports):
-    """Save the reports of completed turns beside the failure that ended their run."""
-    if reports:
-        text = "\n\n".join([w["checkpoint"], "[Coordinator: reports completed earlier in this run]", *reports])
-        with db:
-            db.execute("UPDATE workers SET checkpoint=? WHERE name=? AND revision=?", (text, w["name"], w["revision"]))
-
-
-def run(db, w, prompt, access, seconds, roots=(), brief=None, owner=None):
-    """Run one turn. access is read, write, or full; roots are extra paths; brief wraps a first prompt."""
+    access is read, write, or full; roots are extra paths the worker may use; brief wraps a first prompt.
+    """
     if w["backend"] != "managed" or w["run"] or w["status"] not in ("Reserved", "Blocked", "Review", "Landing", "Idle", "Stopped"):
         raise ValueError("Use a reserved or inactive managed worker.")
     if w["status"] != "Reserved" and not w["address"]:
         raise ValueError("Verify the original thread before retrying.")
-    token = uuid.uuid4().hex
+    token, reports = uuid.uuid4().hex, []
     with db:
-        if not db.in_transaction:
-            db.execute("BEGIN IMMEDIATE")
-        if owner and db.execute("SELECT session FROM owner").fetchone()["session"] != owner:
-            raise ValueError("Another coordinator took over this project.")
         board.update(db, w, "Reserved", w["checkpoint"], run=token)
-        opening = board.take(db, w["name"], token)
-        prompt = "\n\n".join(part for part in (opening, prompt) if part)
+        prompt = "\n\n".join(part for part in (board.take(db, w["name"], token), prompt) if part)
         if not prompt:
             raise ValueError("Nothing to deliver. Pass the instruction for this turn.")
         if brief and not w["address"]:
             prompt = brief(prompt)
+    while token:
+        # Full access is granted for one turn, so the next one needs its own command.
+        token, prompt = turn(db, w, token, prompt, access, seconds, roots, reports, follow=access != "full")
+        w = board.worker(db, w["name"])
+    if len(reports) > 1:
+        w["earlier_reports"] = reports[:-1]
+    waiting = board.held(db, w["name"])
+    if waiting:
+        w["undelivered"] = waiting
+    return w
+
+
+def turn(db, w, token, prompt, access, seconds, roots, reports, follow):
+    """Run one claimed turn and add its report to reports. Returns the follow-up's token and prompt, if any."""
     result, report, pr = "Lost", "Managed turn failed. Check the thread before retrying.", None
     try:
         if (w["harness"] or "codex") != "codex":
@@ -92,8 +65,9 @@ def run(db, w, prompt, access, seconds, roots=(), brief=None, owner=None):
         report = f"Managed turn failed: {exc} Check the session before retrying."
         raise
     finally:
-        finish(db, w, token, result, report, pr)
-    return board.worker(db, w["name"])
+        # Also runs on an interrupt, so completed reports survive any failure.
+        ahead = finish(db, w, token, result, report, pr, reports, follow)
+    return ahead
 
 
 def app_server(db, token, w, prompt, access, seconds, roots):
@@ -159,20 +133,39 @@ def stop_tree(proc, grace=10):
         proc.kill()
 
 
-def finish(db, w, token, result, report, pr=None):
+def finish(db, w, token, result, report, pr, reports, follow):
+    """Record a turn's end. In the same transaction, claim the follow-up turn if messages wait.
+
+    The worker is never released in between, so no other command can start it, stop it, or take over the project.
+    """
     with db:
         db.execute("BEGIN IMMEDIATE")
         current = board.worker(db, w["name"])
-        if current["run"] == token:
-            if len(report) > 4000:
-                report = report[:3960] + " [Truncated. Check the session.]"
-            if pr and current["pr"] and pr != current["pr"]:
-                report += f"\n[Coordinator: report named {pr}; ownership stays {current['pr']}. Use record --pr to switch.]"
-                pr = None
-                result = "Idle" if result == "Review" else result
-            board.update(db, current, result, report, pr=pr)
-            board.settle(db, token)
-    return board.worker(db, w["name"])
+        if current["run"] != token:
+            return None, None
+        if len(report) > 4000:
+            report = report[:3960] + " [Truncated. Check the session.]"
+        if pr and current["pr"] and pr != current["pr"]:
+            report += f"\n[Coordinator: report named {pr}; ownership stays {current['pr']}. Use record --pr to switch.]"
+            pr = None
+            result = "Idle" if result == "Review" else result
+        note = report
+        if result == "Lost" and reports:
+            note = "\n\n".join([report, "[Coordinator: reports completed earlier in this run]", *reports])
+        reports.append(report)
+        board.update(db, current, result, note, pr=pr)
+        # A stop can miss the end of its turn. It still means no further turn.
+        stopped = db.execute("SELECT 1 FROM messages WHERE run=? AND kind='stop'", (token,)).fetchone()
+        board.settle(db, token)
+        if not follow or stopped or result in ("Lost", "Stopped") or not board.held(db, w["name"]):
+            return None, None
+        try:
+            board.capacity(db, w["name"])
+        except ValueError:  # The user lowered the limit during the turn. The messages wait for the next run.
+            return None, None
+        ahead = uuid.uuid4().hex
+        board.update(db, board.worker(db, w["name"]), "Reserved", note, run=ahead)
+        return ahead, board.take(db, w["name"], ahead)
 
 
 def command(w, prompt, access, session, roots=()):

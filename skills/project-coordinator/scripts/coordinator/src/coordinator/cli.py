@@ -63,16 +63,18 @@ def parser():
     cmd.add_argument("--feedback", help="Comma-separated feedback IDs from prs that were routed")
     cmd.add_argument("--abandoned-run", help="Exact run ID after verifying its process has exited")
     sub.add_parser("prs", help="Check every worker pull request and suggest the next step")
-    cmd = sub.add_parser("run", help="Run one managed local turn, resuming the recorded session if present")
-    cmd.add_argument("worker")
-    cmd.add_argument("prompt", nargs="?", help="Assignment on the first turn, follow-up later; - reads it from "
-                     "stdin. Optional when undelivered messages wait for this worker")
-    cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files for the first turn, by stem")
-    access = cmd.add_mutually_exclusive_group()
-    access.add_argument("--write", action="store_true", help="Allow workspace, Git, and network access")
-    access.add_argument("--full-access", action="store_true",
-                        help="Disable the sandbox for this turn; only with the user's approval")
-    cmd.add_argument("--timeout", type=int, default=1800)
+    for name, purpose in (("run", "Run one managed local turn, resuming the recorded session if present"),
+                          ("deliver", "Run the turn that delivers a managed worker's undelivered messages")):
+        cmd = sub.add_parser(name, help=purpose)
+        cmd.add_argument("worker")
+        if name == "run":
+            cmd.add_argument("prompt", help="Assignment on the first turn, follow-up later; - reads it from stdin")
+        cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files for the first turn, by stem")
+        access = cmd.add_mutually_exclusive_group()
+        access.add_argument("--write", action="store_true", help="Allow workspace, Git, and network access")
+        access.add_argument("--full-access", action="store_true",
+                            help="Disable the sandbox for this turn; only with the user's approval")
+        cmd.add_argument("--timeout", type=int, default=1800)
     cmd = sub.add_parser("send", aliases=["steer"], help="Leave a message for a managed worker in any state")
     cmd.add_argument("worker")
     cmd.add_argument("message", nargs="?", help="Text, or - to read it from stdin")
@@ -175,8 +177,8 @@ def execute(a):
             roots = [directory / "files"] if access != "read" else []
             git_dir = worktrees.common_dir(w["workspace"]) if access != "read" else None
             roots += [git_dir] if git_dir else []
-            return server.converse(db, w, a.prompt or "", access, a.timeout, roots,
-                                   lambda prompt: briefs.compose(directory, w, a.project, prompt, memory=a.memory))
+            return server.run(db, w, getattr(a, "prompt", ""), access, a.timeout, roots,
+                              lambda prompt: briefs.compose(directory, w, a.project, prompt, memory=a.memory))
 
 
 def main():
