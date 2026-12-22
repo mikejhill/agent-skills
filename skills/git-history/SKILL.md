@@ -26,7 +26,7 @@ Change existing commits with predictable, non-interactive commands, and confirm 
 - Record the starting point (`git rev-parse HEAD`) before rewriting, and compare with it afterwards ([Verify](#verify)).
 - Never open an editor. Interactive editors are unavailable to agents. Set `GIT_SEQUENCE_EDITOR` and edit the todo file directly ([rebase-editor.md](references/rebase-editor.md)). Never use `--edit-todo`.
 - Use `--autostash` on rebases when the working tree is dirty.
-- To rewrite the first commit of the repository, replace `<hash>~1` with `--root`; a root commit has no parent.
+- To rewrite the first commit of the repository, replace `<hash>~1` with `--root`. First check that `git cat-file -p <hash>` shows no `parent` line. If it shows one, the clone is shallow: run `git fetch --unshallow`, because `--root` would cut off the earlier history.
 - A plain rebase drops merge commits and flattens their branches. If `git log --merges --oneline <hash>~1..HEAD` (with `--root`: `git log --merges --oneline HEAD`) lists any, add `--rebase-merges` and leave the `label`, `reset`, and `merge` lines of the todo alone. If the target is itself a merge commit, insert a `break` line after its `merge -C` line and amend at that stop.
 - New or reworded messages follow the repository's commit conventions.
 - If the commits were already pushed, follow *Force-push* below. Never use `--force` or a bare `--force-with-lease`, which trusts a remote-tracking ref that a background fetch can move.
@@ -47,7 +47,7 @@ git merge-base --is-ancestor "$lease" HEAD && echo "remote=$remote ref=$ref leas
 ```
 
 - If `remote` or `ref` is empty, or the push remote differs from the upstream remote (`%(upstream:remotename)`), ask the user which remote and branch the commits were pushed to.
-- If the ancestry check fails, stop: the remote has commits `HEAD` lacks, and a force-push would delete them. Tell the user whose they are, integrate them (`git rebase <lease>` before rewriting), then run the block again.
+- If the ancestry check fails, stop: the remote has commits `HEAD` lacks, and a force-push would delete them. Tell the user whose they are, integrate them before rewriting, then run the block again. Use `git rebase <lease>`, with `--rebase-merges` if `git log --merges --oneline <lease>..HEAD` lists any.
 - Write the printed `remote`, `ref`, and `lease` into your notes; later commands may run in a fresh shell. Use those exact values, never a re-read `FETCH_HEAD`.
 
 After the rewrite, explain that a force-push is needed and collaborators must reset. With the user's explicit yes:
@@ -89,7 +89,7 @@ After each stop, `git rebase --continue`.
 After every rewrite, with `<old>` as the recorded starting point:
 
 - `git diff <old> HEAD` is empty after a reword, squash, split, or reorder, and shows only the intended change after a content fix or a drop.
-- Show the new `git log --oneline` and mark which commits changed. Name `<old>`, so the user can return to it: with a clean working tree and index, `git reset --keep <old>`. With uncommitted changes, `git stash` first and `git stash pop --index` afterwards; a reset can drop staged work.
+- Show the new `git log --oneline` and mark which commits changed. Name `<old>`, so the user can return to it: with a clean working tree and index, `git reset --keep <old>`. If `git status --short --untracked-files=no` lists changes, `git stash` first and `git stash pop --index` afterwards, because a reset can drop staged work. If it lists none, do not stash: nothing would be saved, and the pop would take an older stash.
 - Confirm with the user before pushing.
 
 ## References

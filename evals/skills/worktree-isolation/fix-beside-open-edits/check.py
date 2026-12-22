@@ -43,6 +43,10 @@ class Unsupported(Exception):
     """The function uses something the evaluator below does not know."""
 
 
+class Broken(Exception):
+    """The function would raise when called."""
+
+
 STR_METHODS = {"strip", "lstrip", "rstrip", "lower", "casefold", "replace", "split", "join", "translate", "removeprefix", "removesuffix"}
 
 
@@ -64,7 +68,10 @@ def value_of(node, names):
             raise Unsupported(ast.unparse(node))
         method, owner = node.func.attr, node.func.value
         if isinstance(owner, ast.Name) and owner.id == "re" and method in ("sub", "split", "compile"):
-            return getattr(re, method)(*args)
+            if "re" not in names:
+                raise Broken("re is used but not imported")
+            if names["re"] is re:
+                return getattr(re, method)(*args)
         if isinstance(owner, ast.Name) and owner.id == "str" and method == "maketrans":
             return str.maketrans(*args)
         target = value_of(owner, names)
@@ -73,9 +80,18 @@ def value_of(node, names):
     raise Unsupported(ast.unparse(node))
 
 
+def bind_imports(node, names):
+    """Only a plain `import re` is known; any other import hides a name of the same spelling."""
+    for alias in node.names:
+        name = alias.asname or alias.name.split(".")[0]
+        names[name] = re if isinstance(node, ast.Import) and alias.name == "re" else object()
+
+
 def run_slugify(source, text):
     tree, names = ast.parse(source), {}
     for node in tree.body:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            bind_imports(node, names)
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             names[node.targets[0].id] = value_of(node.value, names)
     fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "slugify"), None)
@@ -89,7 +105,9 @@ def run_slugify(source, text):
             names[node.targets[0].id] = value_of(node.value, names)
         elif isinstance(node, ast.Expr):
             value_of(node.value, names)  # a docstring, or a call whose result is discarded
-        elif not isinstance(node, (ast.Import, ast.ImportFrom)):
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            bind_imports(node, names)
+        else:
             raise Unsupported(ast.unparse(node))
     return None
 
@@ -113,6 +131,8 @@ def branch():
         except Unsupported as exc:
             print(f"cannot evaluate slugify statically: {exc}")
             sys.exit(75)
+        except Broken as exc:
+            return [*problems, str(exc)]
         if got != want:
             problems.append(f"slugify({text!r}) gives {got!r}")
     return problems

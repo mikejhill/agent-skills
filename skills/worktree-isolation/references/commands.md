@@ -58,10 +58,13 @@ For a local merge the user asked for:
 
 ```bash
 git -C "$user_tree" status --short --branch   # must show $user_branch and no changes; otherwise report the branch instead
-# Must print nothing: the merge would overwrite these ignored files.
-git -C "$user_tree" diff --name-only --no-renames --diff-filter=A "HEAD...$branch" |
-  while IFS= read -r f; do if [ -e "$user_tree/$f" ]; then echo "$f"; fi; done
-git -C "$user_tree" merge --no-ff "$branch"   # or --ff-only after a rebase, where history is linear
+
+# In the worktree, build the result with one of these. On a conflict, abort and report it.
+git -C "$wt_path" rebase "$user_branch"        # linear history
+git -C "$wt_path" switch --detach "$user_branch" && git -C "$wt_path" merge --no-ff "$branch"   # merge commit
+
+# Then move the user's checkout to it. This refuses, instead of overwriting an ignored file such as .env.
+git -C "$user_tree" merge --ff-only --no-overwrite-ignore "$(git -C "$wt_path" rev-parse HEAD)"
 ```
 
 ## Clean up
