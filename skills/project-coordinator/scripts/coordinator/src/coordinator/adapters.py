@@ -38,11 +38,13 @@ def doctor(name):
             message=("Find the worker by sessionId in claude agents --json --all. With a status field its process is "
                      "running: SendMessage to its exact ListAgents address, since copies can share a name, and "
                      "request notify_when_idle. A busy worker takes the message as its next turn. Without a status "
-                     "field, or when SendMessage finds no such peer, use resume."),
+                     "field its process has exited: use resume. If a send fails while the status is there, do not "
+                     "resume, which could start a second copy: check its inbound settings, or stop it and verify first."),
             stop="claude stop <short-id> then verify via claude agents --json --all",
             resume=('From the worker\'s workspace: claude --resume <full-session-uuid> --bg "<message>", with no other '
                     "flags. It keeps its saved options, and any flag starts a copy with a new ID instead. Confirm in "
-                    "claude agents --json --all that the same sessionId has a status again."),
+                    "claude agents --json --all that the same sessionId has a status again. If a new ID appears, stop "
+                    "the copy at once so two sessions never edit one workspace."),
             inspect="claude attach <short-id>",
             missing="Use a trusted interactive workspace on the same OS. Check inbound settings and permissions.",
             managed="--session-id" in flags and "--output-format" in flags,

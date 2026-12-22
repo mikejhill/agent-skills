@@ -55,7 +55,9 @@ def turn(db, w, token, prompt, access, seconds, roots, reports, follow):
     """Run one claimed turn and add its report to reports. Returns the follow-up's token and prompt, if any."""
     result, report, pr = "Lost", "Managed turn failed. Check the thread before retrying.", None
     try:
-        if (w["harness"] or "codex") != "codex":
+        if board.stopping(db, token):  # It arrived after this turn was claimed and before it started.
+            result, report = "Stopped", f"Stopped before this turn started. Last report:\n{w['checkpoint']}"
+        elif (w["harness"] or "codex") != "codex":
             result, report, pr = headless(db, token, w, prompt, access, seconds, roots)
         else:
             result, report = app_server(db, token, w, prompt, access, seconds, roots)

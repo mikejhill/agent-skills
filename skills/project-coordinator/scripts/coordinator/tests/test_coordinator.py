@@ -440,7 +440,8 @@ def test_worker_stays_claimed_between_a_turn_and_its_follow_up(call, monkeypatch
 
     monkeypatch.setattr(server, "finish", after)
     result = call("run", "fix", "Brief", "--write")
-    assert between[0] and result["status"] == "Stopped" and len(seen) == 2
+    assert between[0] and result["status"] == "Stopped" and len(seen) == 1
+    assert "DONE 1" in result["checkpoint"] and [m["body"] for m in result["undelivered"]] == ["Also docs"]
 
 
 def test_lowered_limit_blocks_follow_up(call, monkeypatch):
