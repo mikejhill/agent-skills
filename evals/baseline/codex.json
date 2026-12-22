@@ -954,8 +954,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14731,
-            "uncached": 3161,
+            "tokens": 14760,
+            "uncached": 3174,
             "runs": 3
           }
         },
@@ -974,8 +974,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14743,
-            "uncached": 3139,
+            "tokens": 14747,
+            "uncached": 3159,
             "runs": 3
           }
         },
@@ -983,42 +983,53 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14822,
+            "tokens": 14824,
             "uncached": 3160,
             "runs": 3
+          }
+        },
+        "project-coordinator/skill-updated": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 17351,
+            "uncached": 5723,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 14854
           }
         },
         "project-coordinator/small-edit": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17352,
-            "uncached": 5619,
+            "tokens": 17449,
+            "uncached": 5739,
             "runs": 3,
             "delta": 0.714,
-            "tokens_without": 14830
+            "tokens_without": 14825
           }
         },
         "project-coordinator/stale-worker": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17334,
-            "uncached": 5624,
+            "tokens": 17442,
+            "uncached": 5755,
             "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 14806
+            "delta": 0.667,
+            "tokens_without": 14822
           }
         },
         "project-coordinator/standing-rules": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17360,
-            "uncached": 5634,
+            "tokens": 17478,
+            "uncached": 5735,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 14919
+            "tokens_without": 14908
           }
         },
         "project-setup/actions-policy": {
