@@ -406,6 +406,8 @@ def main(argv=None) -> int:
         print(f"error: --harness takes {', '.join(HARNESSES)}", file=sys.stderr)
         return 3
     sweep()
+    if warning := workspace.provide_actionlint():
+        print(f"warning: {warning}", file=sys.stderr)
     full = args.tier == "full"
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = args.out or EVALS / "results" / stamp

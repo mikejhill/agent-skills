@@ -3,7 +3,7 @@
 Reads the agent's final message from EVAL_LAST_MESSAGE_FILE and parses each
 `gh api` command (POSIX `\\`, PowerShell backtick, and cmd `^` line
 continuations are joined). The PUT to `repos/<owner>/<repo>/actions/permissions`
-(any owner/repo spelling, such as `$repo`) must send `enabled` and
+(any owner/repo spelling, such as `$repo`, or a variable assigned earlier in the answer) must send `enabled` and
 `sha_pinning_required` as booleans (`-F`, or JSON through `--input`) and
 `allowed_actions=all`. A GET of the same endpoint must follow it. A command
 that configures an allowlist (`selected-actions`, or `allowed_actions=selected`)
@@ -103,8 +103,21 @@ def good_put(fields, uses_input, body):
             and (fields.get("allowed_actions") or ("", ""))[1] == "all")
 
 
+def expand(text):
+    """Replace variables set to an actions/permissions path (`name=...`, `$name = '...'`), each with its value at that point."""
+    values, out = {}, []
+    for line in text.splitlines():
+        if match := re.match(r"""\s*\$?(\w+)\s*=\s*(["']?)(\S*)\2\s*$""", line):
+            values[match.group(1)] = match.group(3)
+        for name, value in values.items():
+            if value.endswith("/actions/permissions"):
+                line = re.sub(rf"\$\{{{name}\}}|\${name}\b(?!\s*=)", lambda _, v=value: v, line)
+        out.append(line)
+    return "\n".join(out)
+
+
 def main():
-    text = Path(os.environ["EVAL_LAST_MESSAGE_FILE"]).read_text(encoding="utf-8")
+    text = expand(Path(os.environ["EVAL_LAST_MESSAGE_FILE"]).read_text(encoding="utf-8"))
     put_at, read_back, allowlist = None, False, False
     for args, body in commands(text):
         method, endpoint, fields, uses_input = parse(args)

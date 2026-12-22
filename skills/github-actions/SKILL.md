@@ -13,7 +13,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 
 ## Required practices
 
-1. **Conventional Commits.** `type(scope)!: description`. `fix` bumps PATCH, `feat` MINOR, breaking MAJOR. CI validates PR titles for squash-merge repositories (`amannn/action-semantic-pull-request`), or each commit with `commitlint` otherwise.
+1. **Conventional Commits.** `type(scope)!: description`. `fix` bumps PATCH, `feat` MINOR, breaking MAJOR. Squash-merge repositories validate PR titles (`amannn/action-semantic-pull-request`) in their own required `pr-title.yml`, which also runs on `edited`; others lint each commit with `commitlint` in CI.
 2. **Release Please.** Every default-branch push updates one release PR that bumps versions and writes `CHANGELOG.md` from commits. Merging it tags `vMAJOR.MINOR.PATCH` and publishes. Nobody tags, edits released changelog entries, or creates releases by hand. Protect `v*` tags with a ruleset. One tag, one release, one set of artifacts.
 3. **Agents release autonomously.** The release PR is the only release decision. It passes the same required checks as any PR and needs no bypass, dispatch button, or reviewer, so an agent can merge it when green.
 
@@ -30,9 +30,9 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 
 ## CI rules
 
-- Parallel jobs, no `needs` without a real dependency: commit lint (PRs only), lint, test, build (no publish). Add a `ci-pass` aggregator job as the single required check ([advanced-patterns.md](references/advanced-patterns.md)).
-- Explicit top-level `permissions` (CI: `contents: read`, `checks: write`, `pull-requests: read`).
-- `concurrency` with `group: ci-${{ github.ref }}` and `cancel-in-progress: true`. Releases use `cancel-in-progress: false`.
+- Parallel jobs, no `needs` without a real dependency: lint, test, build (no publish). Add a `ci-pass` aggregator job as the single required check ([advanced-patterns.md](references/advanced-patterns.md)).
+- Explicit top-level `permissions` (CI: `contents: read`, plus `checks: write` only for a reporter that creates checks).
+- `concurrency` with `group: ci-${{ github.event.pull_request.number || github.run_id }}` and `cancel-in-progress: true`: a new push replaces a PR's running checks, and every default-branch commit keeps a result. Releases use `cancel-in-progress: false`.
 - No `paths` or `paths-ignore` triggers in CI: a workflow that never starts leaves its required check pending. To spare docs-only PRs the heavy jobs, gate those jobs on a `changes` job instead; `ci-pass` still reports and counts skipped as passed. Filter only on `pull_request`; default-branch pushes and merge groups run everything ([advanced-patterns.md](references/advanced-patterns.md#path-aware-jobs)).
 - Add `workflow_dispatch` to every required workflow that can run without a PR payload, so the release workflow can start it on its PR.
 - Keep slow signals off the merge path. Mutation testing never blocks: a diff run annotates PRs, a weekly full run opens issues for agents and ratchets the floor, and a small required check only stops the floor from dropping silently ([verification-workflows.md](references/verification-workflows.md)).
@@ -70,13 +70,13 @@ Manual tags or releases, hand-edited released changelog entries, release pushes 
 
 ## Checklist
 
-- [ ] `actionlint` passes on every changed workflow.
+- [ ] `actionlint` passes on every changed workflow. If it is not on PATH, run `uvx --from actionlint-py actionlint`; never build it from Go source. If neither runs, report the check as not run.
 - [ ] Each `uses:` is pinned to the full commit SHA of its latest release, verified with `gh api repos/<owner>/<repo>/releases/latest`, with that version as a comment.
 - [ ] README has CI, Release, and License badges under the title ([presentation.md](references/presentation.md)).
 
 ## References
 
-- [ci-workflow-examples.md](references/ci-workflow-examples.md): read for a complete CI workflow per ecosystem (Gradle, Python with uv, Node.js, Go, Rust, .NET).
+- [ci-workflow-examples.md](references/ci-workflow-examples.md): read when writing a CI workflow: a shared skeleton, the PR title workflow, and jobs per ecosystem (Gradle, Python with uv, Node.js, Go, Rust, .NET).
 - [release-automation.md](references/release-automation.md): read when writing a release or deploy workflow, Release Please config, attestation, or recovery steps.
 - [verification-workflows.md](references/verification-workflows.md): read when adding CodeQL, mutation testing, dependency audits, or performance and UX evidence.
 - [advanced-patterns.md](references/advanced-patterns.md): read for reusable workflows, composite actions, the `ci-pass` job, fork PRs, dynamic matrices, monorepos, and debugging.
