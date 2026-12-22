@@ -963,11 +963,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17444,
-            "uncached": 5632,
+            "tokens": 17560,
+            "uncached": 5730,
             "runs": 3,
             "delta": 0.778,
-            "tokens_without": 14885
+            "tokens_without": 14854
           }
         },
         "project-coordinator/one-off": {
