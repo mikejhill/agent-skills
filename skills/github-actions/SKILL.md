@@ -31,7 +31,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 ## CI rules
 
 - Parallel jobs, no `needs` without a real dependency: lint, test, build (no publish). Add a `ci-pass` aggregator job as the single required check ([advanced-patterns.md](references/advanced-patterns.md)).
-- Explicit top-level `permissions` (CI: `contents: read`, plus `checks: write` for test reports).
+- Explicit top-level `permissions` (CI: `contents: read`, plus `checks: write` only for a reporter that creates checks).
 - `concurrency` with `group: ci-${{ github.event.pull_request.number || github.run_id }}` and `cancel-in-progress: true`: a new push replaces a PR's running checks, and every default-branch commit keeps a result. Releases use `cancel-in-progress: false`.
 - No `paths` or `paths-ignore` triggers in CI: a workflow that never starts leaves its required check pending. To spare docs-only PRs the heavy jobs, gate those jobs on a `changes` job instead; `ci-pass` still reports and counts skipped as passed. Filter only on `pull_request`; default-branch pushes and merge groups run everything ([advanced-patterns.md](references/advanced-patterns.md#path-aware-jobs)).
 - Add `workflow_dispatch` to every required workflow that can run without a PR payload, so the release workflow can start it on its PR.

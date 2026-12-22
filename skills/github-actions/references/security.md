@@ -5,7 +5,7 @@
 Declare explicit permissions in every workflow. Never rely on repository
 defaults. Start from zero and add only what each workflow requires.
 
-- CI: `contents: read`, plus `checks: write` for test reports
+- CI: `contents: read`, plus `checks: write` only for a reporter that creates checks
 - Release Please job: `contents: write`, `pull-requests: write`, `issues: write`; add `actions: write` only for a repository that releases as `GITHUB_TOKEN`
 - OIDC publish job: `id-token: write` and nothing else
 - PR comments: `pull-requests: write`

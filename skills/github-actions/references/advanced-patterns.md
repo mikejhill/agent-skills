@@ -26,7 +26,6 @@ on:
 
 permissions:
   contents: read
-  checks: write
 
 jobs:
   lint:
@@ -196,7 +195,7 @@ This means:
 
 | Workflow type     | Required permissions                              |
 | ----------------- | ------------------------------------------------- |
-| CI (read-only)    | `contents: read`, `checks: write`                 |
+| CI (read-only)    | `contents: read`                                  |
 | CI (PR comments)  | `contents: read`, `pull-requests: write`           |
 | Release PR        | `contents: write`, `pull-requests: write`, `issues: write` (`actions: write` only when releasing as `GITHUB_TOKEN`) |
 | OIDC publish      | `id-token: write`                                 |
