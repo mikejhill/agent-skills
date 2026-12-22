@@ -595,8 +595,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14727,
-            "uncached": 3154,
+            "tokens": 14731,
+            "uncached": 3151,
             "runs": 3
           }
         },
@@ -604,8 +604,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14753,
-            "uncached": 3159,
+            "tokens": 14755,
+            "uncached": 3169,
             "runs": 3
           }
         },
@@ -613,9 +613,42 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14837,
+            "tokens": 14835,
             "uncached": 3160,
             "runs": 3
+          }
+        },
+        "project-coordinator/small-edit": {
+          "full": {
+            "score": 0.833,
+            "fired_rate": null,
+            "tokens": 17033,
+            "uncached": 5306,
+            "runs": 3,
+            "delta": 0.833,
+            "tokens_without": 14825
+          }
+        },
+        "project-coordinator/stale-worker": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 16984,
+            "uncached": 5311,
+            "runs": 3,
+            "delta": 0.111,
+            "tokens_without": 14829
+          }
+        },
+        "project-coordinator/standing-rules": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 17019,
+            "uncached": 5313,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 14906
           }
         },
         "project-setup/app-key-pem-file": {

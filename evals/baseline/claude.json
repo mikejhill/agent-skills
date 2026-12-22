@@ -724,6 +724,17 @@
             "runs": 3
           }
         },
+        "agent-skill-standards/durable-state-location": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 52900,
+            "uncached": 15896,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 30575
+          }
+        },
         "agent-skill-standards/fix-python-bug": {
           "full": {
             "score": 1.0,
@@ -782,6 +793,66 @@
             "runs": 3,
             "delta": 0.667,
             "tokens_without": 48508
+          }
+        },
+        "project-coordinator/design-only": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 14342,
+            "uncached": 10275,
+            "runs": 3
+          }
+        },
+        "project-coordinator/one-off": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 14415,
+            "uncached": 10274,
+            "runs": 3
+          }
+        },
+        "project-coordinator/remove-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 14992,
+            "uncached": 10286,
+            "runs": 3
+          }
+        },
+        "project-coordinator/small-edit": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 18604,
+            "uncached": 13555,
+            "runs": 3,
+            "delta": 0.833,
+            "tokens_without": 14994
+          }
+        },
+        "project-coordinator/stale-worker": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 18605,
+            "uncached": 13557,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 15280
+          }
+        },
+        "project-coordinator/standing-rules": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 125168,
+            "uncached": 28296,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 15944
           }
         }
       },

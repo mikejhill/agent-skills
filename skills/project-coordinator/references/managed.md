@@ -22,7 +22,7 @@ Workers get project context inline in the brief. Write turns can also write the 
 
 `--full-access` turns the sandbox off for one turn (Codex full access, Claude bypass mode, Copilot all paths). Use it only when the user approves it for that worker, for example when a sandbox still blocks a commit or push. Otherwise route delivery to a worker whose CLI can complete it.
 
-- Default to read-only. Add `--write` to each authorized editing turn only when the parent permits workspace writes. Give every editing worker its own worktree. Keep the same working directory on reuse.
+- Default to read-only. Add `--write` to each authorized editing turn only when the parent permits workspace writes. Give every editing worker its own worktree. Keep the same working directory on reuse, so a read-only worker in the user's checkout needs a successor for edits.
 - Workers report through their final message, which starts with `DONE`, `BLOCKED`, or `REVIEW <url>`. The helper records Idle, Blocked, or Review, and records the pull request from `REVIEW <url>` or a `PR: <url>` line. A report with none of the three is recorded as Blocked and flagged; read it before deciding. A report never replaces a recorded pull request; use `record --pr` to switch. Resume a blocked worker with the answer as its next turn. Inspect reports at natural checkpoints and await outstanding command handles before declaring completion. No idle parent wake-up is assumed.
 - Queued means stored. Accepted means the worker process acknowledged the request. Check the resulting work. A rejected or unconfirmed redirect needs reconciliation. No message carries into another turn automatically.
 - Every process a worker starts ends with its turn, including background servers and builds.

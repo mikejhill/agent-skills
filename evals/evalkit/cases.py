@@ -178,6 +178,8 @@ def load_case(path: Path, skill: str) -> Case:
     graders = [load_grader(p) for p in sorted(graders_dir.glob("*.md"))] if graders_dir.is_dir() else []
     if not graders:
         raise CaseError(f"{path}: no graders/*.md")
+    if meta.get("invoke") and any(g.is_skill_check for g in graders):
+        raise CaseError(f"{path}: drop the tool_used: Skill grader; an explicit call loads the skill without a tool call")
     return Case(
         skill=skill,
         name=path.name,

@@ -530,3 +530,11 @@ def test_judge_only_case_is_not_graded_without_the_judge(tmp_path):
     text = results.summary_markdown(report)
     assert "not graded" in text and "FAIL" not in text
     assert result["fired_rate"] is None
+
+
+def test_invoke_rejects_a_skill_load_grader(tmp_path):
+    (tmp_path / "graders").mkdir()
+    (tmp_path / "prompt.md").write_text("---\nkind: outcome\ninvoke: true\n---\nDo it.\n", encoding="utf-8")
+    (tmp_path / "graders" / "g.md").write_text("---\ntype: tool_used\ntool: Skill\n---\n", encoding="utf-8")
+    with pytest.raises(cases.CaseError, match="drop the tool_used: Skill grader"):
+        cases.load_case(tmp_path, "demo")
