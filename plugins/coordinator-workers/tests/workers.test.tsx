@@ -592,6 +592,45 @@ test('a worker that needs the user is told of when its project comes back into v
   expect(state.toasts).toEqual(['one is blocked: Note of one'])
 })
 
+test('workers of the session just left cannot be acted on while the new one is read', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  state.session = '5e551011-aaaa-4bbb-8ccc-000000000002'
+  await ui.press({ key: 'ask' })
+  expect(state.prompts).toEqual([])
+  state.delay = 3000
+  await $.session.load({ source: 'clear' } as never)
+  expect(await ui.find({ key: 'ask' })).toBeUndefined()
+  expect(await words(ui)).not.toContain('one')
+  await state.clock.advance(3000)
+  await ui.unmount()
+})
+
+test('an unrelated project starts nothing after the timer has read this one', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { boards: ['demo/board.sqlite3', 'zeta/board.sqlite3'] })
+  await start($, state)
+  const ui = await band($)
+  state.boards.push('demo/board.sqlite3-wal') // Changes this board only.
+  await state.clock.advance(5000)
+  const runs = helperRuns(state)
+  expect(runs).toBe(2)
+  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
+  await state.clock.settle()
+  expect(helperRuns(state)).toBe(runs)
+  await ui.unmount()
+})
+
+test('a managed worker of the first boards is shown with Codex', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active', { harness: null, backend: 'managed', model: null })]) })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  expect(await words(ui)).toContain('CLI default (codex, managed)')
+  await ui.unmount()
+})
+
 test('a board that is gone takes the band and the pane with it', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) })
   await start($, state)

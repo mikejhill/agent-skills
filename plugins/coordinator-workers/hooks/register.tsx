@@ -75,7 +75,7 @@ async function isCovered(
   const marks = await boardMarks($, own)
   const isSame = seen?.session === session && seen.isResolvedShown === isResolvedShown && (own
     ? own.every(project => seen?.marks[project] === marks[project])
-    : JSON.stringify(seen.marks) === JSON.stringify(marks))
+    : [...new Set([...Object.keys(seen.marks), ...Object.keys(marks)])].every(project => seen?.marks[project] === marks[project]))
   // A lock can end without a change to any file.
   const isRetryDue = look === 'event' && held?.session === session && (held.problem !== null || isAnyBusy)
   if (look !== 'user' && isSame && !isRetryDue) return true
@@ -164,7 +164,15 @@ async function tick($: EngineInterface): Promise<void> {
 
 /** Looks for a board without holding up what the user did. */
 async function lookAgain($: EngineInterface): Promise<void> {
-  if ((await $.session.surface()) === 'terminal') $.clock.after(0, () => void refresh($, 'event'))
+  if ((await $.session.surface()) !== 'terminal') return
+  const session = await $.session.id()
+  const held = await read($, view)
+  if (held && held.session !== session) {
+    // The workers of the session the user just left must not be acted on from this one.
+    await update($, view, () => null)
+    await update($, page, () => LIST)
+  }
+  $.clock.after(0, () => void refresh($, 'event'))
 }
 
 async function openPull($: EngineInterface, url: string): Promise<void> {
@@ -186,7 +194,8 @@ async function copy($: EngineInterface, text: string, done: string): Promise<voi
   await tell($, copied.isCopied ? `${done}: ${text}` : `Nothing was copied. Use this: ${text}`)
 }
 
-async function askCoordinator($: EngineInterface, name: string, text: string): Promise<void> {
+async function askCoordinator($: EngineInterface, session: string, name: string, text: string): Promise<void> {
+  if ((await $.session.id()) !== session) return // Another conversation cannot answer.
   await tell($, `Asking the coordinator about ${name}`)
   await $.prompt.submit({ text, asUser: true, consent: `Pressed Ask Coordinator for ${name}` })
 }
@@ -197,7 +206,8 @@ async function show($: EngineInterface, project: string, name: string | null, fo
 }
 
 function details(worker: Worker, nowMinute: number, isStale: boolean): [string, string][] {
-  const cli = [oneLine(worker.harness ?? worker.backend), worker.backend === 'managed' ? 'managed' : 'native']
+  // The first boards had no harness. The coordinator runs their managed workers with Codex.
+  const cli = [oneLine(worker.harness ?? (worker.backend === 'managed' ? 'codex' : worker.backend)), worker.backend === 'managed' ? 'managed' : 'native']
   const rows: [string, string][] = [
     ['Status', `${oneLine(worker.status)}, updated ${ago(worker.updated, nowMinute)}`],
     ['Model', `${oneLine(worker.model) || 'CLI default'} (${cli.filter(Boolean).join(', ')})`],
@@ -305,7 +315,7 @@ export const register: Register = (on, options) => {
             {back}
             {url && <Button key="pull" label="Open PR" hotkey="o" onPress={() => openPull($, url)} />}
             {attach && <Button key="attach" label="Copy Attach Command" hotkey="c" onPress={() => copy($, attach, 'Copied')} />}
-            {text && <Button key="ask" label="Ask Coordinator" hotkey="a" onPress={() => askCoordinator($, worker.name, text)} />}
+            {text && <Button key="ask" label="Ask Coordinator" hotkey="a" onPress={() => askCoordinator($, now.session, worker.name, text)} />}
           </Box>
           {notice}
           <Text bold>{oneLine(worker.name)}</Text>
