@@ -162,7 +162,7 @@ def test_instruction_files_use_the_suffix() -> None:
 def test_instructions_apply_everywhere() -> None:
     """Instructions are always-on; path-scoped guidance belongs in a skill.
 
-    Harnesses honour applyTo globs inconsistently (agent-context:
+    Harnesses honour applyTo globs inconsistently (agent-skill-standards:
     references/instructions.md), so every instruction file uses "**".
     """
     files = [f for d in instruction_dirs() for f in sorted(d.glob("*.instructions.md"))]

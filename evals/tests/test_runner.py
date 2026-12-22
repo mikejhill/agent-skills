@@ -1,8 +1,10 @@
 """End-to-end runner test with a fake harness (no model calls)."""
 
 import importlib.util
+import io
 import json
 from pathlib import Path
+import sys
 
 from evalkit.graders import Run
 
@@ -479,3 +481,12 @@ def test_keep_marks_run_folders_and_startup_sweeps(tmp_path, monkeypatch, capsys
     assert "swept 1 abandoned run folder(s) and 1 login copy file(s)" in capsys.readouterr().out
     kept = [p for p in root.iterdir() if p.is_dir()]
     assert kept and all(json.loads((p / workspace.OWNER_FILE).read_text())["keep"] for p in kept)
+
+
+def test_summary_prints_on_a_legacy_console(monkeypatch):
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252"))
+    load_runner().tolerate_console_encoding()
+    print("\u0394 tokens")
+    sys.stdout.flush()
+    assert raw.getvalue().strip() == b"? tokens"
