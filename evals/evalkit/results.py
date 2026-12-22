@@ -190,10 +190,10 @@ def summary_markdown(report: dict) -> str:
         for c in h["cases"]:
             if c["errors_with"] and c["score_with"] is None:
                 result = "error"
-            elif c["score_with"] is None:
-                result = "not graded (needs the judge: full tier)"
             elif c["regressions"]:
                 result = "REGRESSION: " + "; ".join(c["regressions"])
+            elif c["score_with"] is None:
+                result = "not graded (needs the judge: full tier)"
             elif not c["passed"]:
                 result = "below threshold (known)" if c.get("known") else "FAIL"
             else:

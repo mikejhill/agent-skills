@@ -530,6 +530,8 @@ def test_judge_only_case_is_not_graded_without_the_judge(tmp_path):
     text = results.summary_markdown(report)
     assert "not graded" in text and "FAIL" not in text
     assert result["fired_rate"] is None
+    result["regressions"] = ["tokens 10 -> 20 (+100%)"]
+    assert "REGRESSION: tokens" in results.summary_markdown(report)
 
 
 def test_invoke_rejects_a_skill_load_grader(tmp_path):
