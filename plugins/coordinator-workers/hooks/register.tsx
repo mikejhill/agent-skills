@@ -60,17 +60,17 @@ async function isCovered(
   isResolvedShown: boolean,
   held: View | null,
 ): Promise<boolean> {
-  // The timer follows this session's own board, because other coordinators' boards change too.
-  const own = look === 'timer' ? held?.board?.project : undefined
+  // The timer follows this session's own boards, because other coordinators' boards change too.
+  const own = look === 'timer' ? held?.projects : undefined
   // Taken before the board is read, so that a change during the read counts as new.
   const marks = await boardMarks($, own)
-  const isSame = seen?.session === session && seen.isResolvedShown === isResolvedShown && (own === undefined
-    ? JSON.stringify(seen.marks) === JSON.stringify(marks)
-    : seen.marks[own] === marks[own])
+  const isSame = seen?.session === session && seen.isResolvedShown === isResolvedShown && (own
+    ? own.every(project => seen?.marks[project] === marks[project])
+    : JSON.stringify(seen.marks) === JSON.stringify(marks))
   // A lock can end without a change to any file.
   const isRetryDue = look === 'event' && held?.session === session && held.problem !== null
   if (look !== 'user' && isSame && !isRetryDue) return true
-  seen = { session, isResolvedShown, marks: own === undefined ? marks : { ...seen?.marks, ...marks } }
+  seen = { session, isResolvedShown, marks: own ? { ...seen?.marks, ...marks } : marks }
   return false
 }
 
@@ -105,11 +105,14 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
   const held = await read($, view)
   const last = held?.session === session ? held : null
   // A busy board cannot say whose it is, so the last answer stands until it can be read.
-  if (!answer.board && answer.unreadable?.length && !problem) problem = 'A coordinator board could not be read.'
+  const unreadable = answer.unreadable ?? []
+  const isShownBusy = last?.board ? unreadable.includes(last.board.project) : false
+  if (!problem && (isShownBusy || (!answer.board && unreadable.length))) problem = 'A coordinator board could not be read.'
   const nowMinute = Math.floor((await $.clock.now()) / 60_000)
+  const projects = answer.board ? [answer.board.project, ...(answer.other_projects ?? [])] : []
   const next: View = problem
-    ? { session, board: last?.board ?? null, problem, readMinute: last?.readMinute ?? nowMinute, nowMinute }
-    : { session, board: answer.board, problem: null, readMinute: nowMinute, nowMinute }
+    ? { session, board: last?.board ?? null, projects: last?.projects ?? [], problem, readMinute: last?.readMinute ?? nowMinute, nowMinute }
+    : { session, board: answer.board, projects, problem: null, readMinute: nowMinute, nowMinute }
   if (JSON.stringify(next) !== JSON.stringify(held)) await update($, view, () => next)
   const text = problem ? null : alert(last?.board ?? null, next.board)
   if (text) $.ui.toast(text, { timeoutMs: 8000 })
@@ -123,7 +126,7 @@ async function isPaneOpen($: EngineInterface): Promise<boolean> {
 
 /** Keeps the timer only while there is something to keep current. */
 async function schedule($: EngineInterface, current: View): Promise<void> {
-  const isNeeded = current.board !== null && (openWorkers(current.board).length > 0 || (await isPaneOpen($)))
+  const isNeeded = current.board !== null && (openWorkers(current.board).length > 0 || current.projects.length > 1 || (await isPaneOpen($)))
   if (!isNeeded) {
     timer?.cancel()
     timer = undefined

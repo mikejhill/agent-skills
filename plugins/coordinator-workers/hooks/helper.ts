@@ -3,13 +3,14 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Board } from '../types'
 
-export type Answer = { board: Board | null; unreadable?: string[] }
+export type Answer = { board: Board | null; unreadable?: string[]; other_projects?: string[] }
 export type Options = { helper: string; python: string }
 
 const NOT_FOUND = 'The project-coordinator skill was not found. Set Coordinator Helper in /config.'
 const OUTDATED = 'The installed project-coordinator skill is too old for this mod. Update the skill.'
 const NO_PYTHON = 'Python 3.10 or later was not found. Set Python in /config.'
 const NOT_WINDOWLESS = 'On Windows, Python in /config must be the full path of a pythonw.exe.'
+const TOO_LONG = 'The board is too large to show.'
 const OLDEST_MINOR = 10
 
 let found: { helper: string; python: string } | undefined
@@ -70,14 +71,15 @@ export async function ask(
         : ['python3', 'python']
   let problem = NO_PYTHON
   for (const python of choices) {
-    const argv = [python, '-B', helper, 'workers', session, ...(isResolvedShown ? ['--resolved'] : [])]
+    const argv = [python, '-B', '.', 'workers', session, ...(isResolvedShown ? ['--resolved'] : [])]
     let ran
     try {
-      // The helper's folder, so that nothing in the user's project can stand in for Python.
+      // Runs the helper's folder from inside it, so that nothing in the user's project can stand in for Python.
       ran = await $.process.run(argv, { cwd: helper, timeoutMs: 15_000 })
     } catch {
       continue
     }
+    if (ran.exitCode === 0 && ran.isStdoutTruncated) throw new Error(TOO_LONG)
     if (ran.exitCode === 0) {
       const answer = JSON.parse(ran.stdout) as Answer
       found = { helper, python }

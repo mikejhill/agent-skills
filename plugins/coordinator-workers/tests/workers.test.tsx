@@ -30,7 +30,7 @@ function board(workers: Worker[], more: Partial<Board> = {}): Board {
 
 type World = {
   /** What the helper prints: a board answer, or a failure with this text on standard error. */
-  answer: { board: Board | null; unreadable?: string[] } | string
+  answer: { board: Board | null; unreadable?: string[]; other_projects?: string[] } | string
   session: string
   surface: 'terminal' | 'desktop'
   platform: 'linux' | 'windows' | 'macos'
@@ -42,6 +42,8 @@ type World = {
   env: Record<string, string>
   isFolderDenied: boolean
   runs: string[][]
+  /** The folder each command ran in. */
+  folders: string[]
   live: number
   mostLive: number
   delay: number
@@ -57,7 +59,7 @@ type World = {
 function world(on: On, answer: World['answer'], more: Partial<World> = {}): World {
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', files: [`${HELPER}/__main__.py`], mark: 1,
-    boards: ['demo/board.sqlite3'], isFolderDenied: false, env: { HOME: '/home/me' }, runs: [], live: 0,
+    boards: ['demo/board.sqlite3'], isFolderDenied: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
     mostLive: 0, delay: 0, toasts: [], copied: [], prompts: [], isOpen: false, openerExit: 0,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
@@ -80,6 +82,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   on('process.run', async (_, e) => {
     const argv = [...e.argv]
     state.runs.push(argv)
+    state.folders.push(e.init?.cwd ?? '')
     if (!argv.includes('workers')) return { value: result(state.openerExit) }
     state.live += 1
     state.mostLive = Math.max(state.mostLive, state.live)
@@ -201,7 +204,8 @@ test('no board: nothing is drawn and polling stops', async ($, on) => {
 test('the helper is asked about this session, as separate arguments', async ($, on) => {
   const state = world(on, { board: null })
   await start($, state)
-  expect(state.runs).toEqual([['python3', '-B', HELPER, 'workers', SESSION]])
+  expect(state.runs).toEqual([['python3', '-B', '.', 'workers', SESSION]])
+  expect(state.folders[0]).toMatch(/project-coordinator[\\/]scripts[\\/]coordinator$/)
 })
 
 test('a board created in a turn shows up after it', async ($, on) => {
@@ -291,6 +295,26 @@ test("another coordinator's board does not wake the timer", async ($, on) => {
   expect(helperRuns(state)).toBe(1)
 })
 
+test('every project of this session wakes the timer, and the last answer stays while its board is busy', async ($, on) => {
+  const demo = { board: board([worker('one', 'Active')]), other_projects: ['second'] }
+  const second = { ...board([worker('two', 'Blocked')]), project: 'second' }
+  const state = world(on, demo, { boards: ['demo/board.sqlite3'] })
+  await start($, state)
+  const ui = await band($)
+  state.boards.push('second/board.sqlite3')
+  state.answer = { board: second, unreadable: ['demo'] }
+  await state.clock.advance(5000)
+  expect(helperRuns(state)).toBe(2)
+  expect(await words(ui)).toContain('1 Working')
+  expect(await words(ui)).toContain('Not Updating')
+  state.answer = { board: second, other_projects: ['demo'] } // The lock ended, and no file changed.
+  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
+  await state.clock.settle()
+  expect(await words(ui)).toContain('1 Waiting on You')
+  expect(await words(ui)).not.toContain('Not Updating')
+  await ui.unmount()
+})
+
 test('without any board, sessions and turns start no process', async ($, on) => {
   const state = world(on, { board: null }, { boards: [] })
   await start($, state)
@@ -312,7 +336,7 @@ test('turns start no process while no board changed', async ($, on) => {
 test('Windows runs only a pythonw.exe of 3.10 or later, never a console Python or a Store alias', async ($, on) => {
   const state = world(on, { board: null }, windows())
   await start($, state)
-  expect(state.runs).toEqual([[`${PYTHON}/pythonw.exe`, '-B', expect.any(String), 'workers', SESSION]])
+  expect(state.runs).toEqual([[`${PYTHON}/pythonw.exe`, '-B', '.', 'workers', SESSION]])
 })
 
 test('Windows without such a Python starts nothing and says so', async ($, on) => {

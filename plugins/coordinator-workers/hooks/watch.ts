@@ -32,14 +32,12 @@ async function mark($: EngineInterface, path: string): Promise<string> {
   return stat ? `${stat.size}:${stat.mtimeMs}:${stat.version ?? ''}` : ''
 }
 
-/** The marks of one project's board, or of every board. Rejects when that cannot be told. */
-export async function boardMarks($: EngineInterface, project?: string): Promise<Marks> {
+/** The marks of these projects' boards, or of every board. Rejects when that cannot be told. */
+export async function boardMarks($: EngineInterface, projects?: string[]): Promise<Marks> {
   const folder = await boardsFolder($)
-  const projects = project === undefined
-    ? (await $.fs.list(folder).catch(absent([]))).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
-    : [project]
+  const names = projects ?? (await $.fs.list(folder).catch(absent([]))).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
   const marks: Marks = {}
-  for (const name of projects) {
+  for (const name of names) {
     const board = `${folder}/${name}/board.sqlite3`
     const main = await mark($, board)
     // With write-ahead logging, a commit can change only the -wal file.

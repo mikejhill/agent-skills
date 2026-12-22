@@ -1,6 +1,7 @@
 """Show a coordinator's workers to a display without ever changing a board."""
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import sqlite3
 import sys
@@ -115,14 +116,26 @@ def test_owner_and_workers_come_from_one_snapshot(state, monkeypatch):
     path = create(state, workers=[("before", "Active")])
     read = view_module.read
 
-    def replaced(db, *args):
-        with closing(sqlite3.connect(path, timeout=0)) as other, pytest.raises(sqlite3.OperationalError):
-            other.execute("UPDATE owner SET session='other'")
-            other.commit()
-        return read(db, *args)
+    def replaced(db):
+        with pytest.raises(sqlite3.OperationalError):
+            take_over(path)
+        return read(db)
 
     monkeypatch.setattr(view_module, "read", replaced)
     assert names(view("mine"))["working"] == ["before"]
+
+
+def test_coordinator_can_write_while_workspaces_are_read(state, monkeypatch):
+    path = create(state, workers=[("one", "Active")])
+    monkeypatch.setattr(view_module, "branch", lambda workspace: take_over(path))
+    assert names(view("mine"))["working"] == ["one"]
+    assert view("mine") == {"board": None}
+
+
+def take_over(path):
+    with closing(sqlite3.connect(path, timeout=0)) as other:
+        other.execute("UPDATE owner SET session='other'")
+        other.commit()
 
 
 def test_resolved_workers_on_request(state):
@@ -135,6 +148,14 @@ def test_long_text_is_shortened(state):
     create(state, workers=[("one", "Active", {"checkpoint": "x" * 50_000})])
     text = view("mine")["board"]["groups"][3]["workers"][0]["checkpoint"]
     assert len(text) < 21_000 and text.endswith("[Shortened]")
+
+
+def test_many_long_texts_fit_one_answer(state):
+    text = {"role": "\U0001f600" * 15_000, "checkpoint": "\u65e5" * 15_000}
+    create(state, workers=[(f"w{index}", "Resolved", text) for index in range(60)])
+    result = view("mine", "--resolved")
+    assert len(result["board"]["resolved_workers"]) == 50
+    assert len(json.dumps(result, ensure_ascii=True)) < 4 * 1024 * 1024
 
 
 def test_latest_of_several_projects(state):

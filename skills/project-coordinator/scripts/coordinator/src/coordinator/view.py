@@ -9,7 +9,10 @@ import sqlite3
 from . import board
 
 FIELDS = ("name", "role", "status", "checkpoint", "updated", "harness", "backend", "model", "pr", "address", "branch")
-TEXT_LIMIT = 20_000  # Per role or checkpoint, so that one long report cannot flood a display.
+TEXT_LIMITS = (20_000, 5_000, 1_000, 200)  # Per role or checkpoint. One long report cannot flood a display.
+# Claude Code gives a mod the first 4 MiB of an answer, and JSON takes up to 12 bytes for a character.
+TEXT_BUDGET = 300_000
+SHORTENED = "\n[Shortened]"
 RESOLVED_LIMIT = 50
 # Retired was the name of Resolved before workers could be reopened.
 HIDDEN = ("Resolved", "Retired")
@@ -26,33 +29,48 @@ def workers(session, resolved=False):
                 db.row_factory = sqlite3.Row
                 db.execute("BEGIN")  # One snapshot: the owner, workers, and messages belong together.
                 if db.execute("SELECT 1 FROM owner WHERE session=?", (session,)).fetchone():
-                    matches.append(read(db, path.parent.name, resolved))
+                    matches.append((path.parent.name, *read(db)))
         except sqlite3.Error:
             unreadable.append(path.parent.name)
     # A session can own several projects. The one that changed last is the one in use.
-    matches.sort(key=lambda match: match["changed"] or "", reverse=True)
-    result = {"board": matches[0] if matches else None}
+    matches.sort(key=lambda match: match[1][0]["updated"] if match[1] else "", reverse=True)
+    result = {"board": show(*matches[0], resolved) if matches else None}
     if len(matches) > 1:
-        result["other_projects"] = [match["project"] for match in matches[1:]]
+        result["other_projects"] = [match[0] for match in matches[1:]]
     if unreadable:
         result["unreadable"] = unreadable
     return result
 
 
-def read(db, project, resolved):
+def read(db):
+    """Only the rows. An open read keeps the coordinator from writing, so everything slower waits until it is closed."""
     present = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
     columns = ",".join(name if name in present else f"NULL AS {name}" for name in (*FIELDS, "workspace"))
     rows = [dict(row) for row in db.execute(f"SELECT {columns} FROM workers ORDER BY updated DESC,name")]
-    undelivered = dict(db.execute(f"SELECT worker,count(*) FROM messages WHERE {board.HELD} GROUP BY worker").fetchall())
-    changed = rows[0]["updated"] if rows else None
+    return rows, dict(db.execute(f"SELECT worker,count(*) FROM messages WHERE {board.HELD} GROUP BY worker").fetchall())
+
+
+def show(project, rows, undelivered, resolved):
     hidden = [row for row in rows if row["status"] in HIDDEN]
+    shown = [row for row in rows if row["status"] not in HIDDEN] + (hidden[:RESOLVED_LIMIT] if resolved else [])
+    shorten(shown)
     groups = [{"key": key, "workers": [entry(row, undelivered, True) for row in rows if row["status"] in states]}
               for key, states in board.GROUPS]
-    result = {"project": project, "changed": changed, "groups": groups, "resolved": len(hidden),
-              "stale_days": board.STALE_DAYS}
+    result = {"project": project, "groups": groups, "resolved": len(hidden), "stale_days": board.STALE_DAYS}
     if resolved:
         result["resolved_workers"] = [entry(row, undelivered, False) for row in hidden[:RESOLVED_LIMIT]]
     return result
+
+
+def shorten(rows):
+    """Cut long texts, and cut them more when there are many, so that the whole answer stays within TEXT_BUDGET."""
+    for limit in TEXT_LIMITS:
+        for row in rows:
+            for name in ("role", "checkpoint"):
+                if len(row[name] or "") > limit + len(SHORTENED):
+                    row[name] = row[name][:limit] + SHORTENED
+        if sum(len(row["role"] or "") + len(row["checkpoint"] or "") for row in rows) <= TEXT_BUDGET:
+            return
 
 
 def entry(row, undelivered, is_open):
@@ -60,9 +78,6 @@ def entry(row, undelivered, is_open):
     found = {**row, "branch": (branch(row["workspace"]) if is_open else None) or row["branch"],
              "undelivered": undelivered.get(row["name"], 0)}
     del found["workspace"]
-    for name in ("role", "checkpoint"):
-        if len(found[name] or "") > TEXT_LIMIT:
-            found[name] = found[name][:TEXT_LIMIT] + "\n[Shortened]"
     return found
 
 

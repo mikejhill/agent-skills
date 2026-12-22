@@ -29,6 +29,8 @@ export type Board = {
 export type View = {
   session: string
   board: Board | null
+  /** Every project this session coordinates, the one shown first. */
+  projects: string[]
   /** Why there is no fresh answer. With a board, that board is the last good one. */
   problem: string | null
   readMinute: number

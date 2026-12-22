@@ -3,7 +3,7 @@
 A Claude Code mod that shows the workers of a [`project-coordinator`](../../skills/project-coordinator/README.md) session while you view that session in the terminal. It draws nothing in other sessions, and nothing in Claude Desktop or other apps.
 
 - **Summary above the prompt**: how many workers wait on you or are in review, landing, working, or idle. It is hidden when there are none.
-- **`/workers` pane**: every open worker with its status, time since its last checkpoint, pull request, and checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are behind a button.
+- **`/workers` pane**: every open worker with its status, time since the coordinator last recorded it, pull request, and checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are behind a button.
 - **Details**: a worker's full role and checkpoint, model, branch, pull request, and undelivered message count.
 - **Notifications**: when a worker becomes Blocked, Lost, or ready for Review.
 
