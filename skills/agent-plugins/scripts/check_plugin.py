@@ -536,7 +536,7 @@ class Checker:
                 target = self.check_rel_path(d, command, path, f"{where}.command")
                 if target is not None and not target.is_file():
                     self.error(path, f"{where}.command {command!r} is not a file")
-                elif target is not None and os.name == "posix" and not target.stat().st_mode & 0o111:
+                elif target is not None and os.name == "posix" and not target.stat().st_mode & 0o100:
                     self.error(path, f"{where}.command {command!r} is not executable; run chmod +x on it")
         if "args" in server and not is_str_list(server["args"]):
             self.error(path, f"{where}.args must be an array of strings")

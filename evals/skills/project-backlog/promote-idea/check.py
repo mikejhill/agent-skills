@@ -18,9 +18,10 @@ if None in found:
     problems.append("missing sections: " + ", ".join(w for w, i in zip(wanted, found, strict=True) if i is None))
 elif found != sorted(found):
     problems.append("sections are out of order")
-if re.search(r"^### CSV export", backlog, re.M):
+ideas = [t.lower() for t in re.findall(r"^### (.+?)\s*$", backlog, re.M)]
+if any(t.startswith("csv export") for t in ideas):
     problems.append("the promoted idea is still in the backlog")
-if not all(f"### {t}" in backlog for t in ("Dark theme", "Watch mode")):
+if not {"dark theme", "watch mode"} <= set(ideas):
     problems.append("another idea was lost")
 if not re.search(r"column[^.\n]{0,60}order|order[^.\n]{0,60}column", spec, re.I):
     problems.append("the column order requirement is gone")

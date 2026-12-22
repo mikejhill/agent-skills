@@ -101,8 +101,9 @@ class CheckPluginTest(unittest.TestCase):
     @unittest.skipUnless(os.name == "posix", "execute permission is a POSIX concept")
     def test_packaged_command_must_be_executable(self) -> None:
         self.plugin_11({"Stop": [{"command": "./hooks/check"}]})
-        (self.root / "hooks/check").chmod(0o644)
-        self.assertTrue(any("is not executable" in m for m in self.errors()))
+        for mode in (0o644, 0o645):  # the owner needs the bit, whoever else has it
+            (self.root / "hooks/check").chmod(mode)
+            self.assertTrue(any("is not executable" in m for m in self.errors()), oct(mode))
 
     def test_11_features_in_a_10_plugin(self) -> None:
         write(self.root, {"plugin.json": {"$schema": SCHEMA, "name": "x", "displayName": "X"},

@@ -33,7 +33,7 @@ Differences that break plugins:
 - **Closed vs open manifest.** Agent Plugins allows only its own metadata fields and `extensions`. Component paths, inline MCP, and harness keys are not allowed there. Claude's manifest takes component paths, inline `mcpServers`, `userConfig`, and more.
 - **Fixed vs configurable locations.** Agent Plugins discovers only immediate children of `skills/`, the root `mcp.json`, and in 1.1 the root `hooks.json`. Claude and Copilot legacy can point at other paths.
 - **MCP file.** Agent Plugins: `mcp.json`, with its own `$schema` (same version as `plugin.json`) and a `type` per server. Claude: `.mcp.json` or inline. Do not point one at the other.
-- **Hooks.** Agent Plugins 1.1: root `hooks.json`, five events, handlers with only `command` and `args`. Claude: `hooks/hooks.json` with matchers and many more events. The two are not interchangeable.
+- **Hooks.** Agent Plugins 1.1: root `hooks.json`, five events, handlers with only `command`, `args`, and `extensions`. Claude: `hooks/hooks.json` with matchers and many more events. The two are not interchangeable.
 - **Root variables.** Agent Plugins: `${PLUGIN_ROOT}` and `${PLUGIN_DATA}`, expanded only in MCP stdio `args`, `env` values, and `cwd`, and in 1.1 hook `args`. Claude: `${CLAUDE_PLUGIN_ROOT}` and `${CLAUDE_PLUGIN_DATA}`, in hooks, MCP, LSP, and more.
 - **Format detection.** VS Code and Copilot use Agent Plugins semantics when the root `plugin.json` has its `$schema`, and only then ignore `.claude-plugin/`. Without `$schema`, a root `plugin.json` is read as Copilot legacy.
 - **Marketplaces.** Agent Plugins defines none; each harness reads its own catalog file. See [marketplaces.md](references/marketplaces.md).
