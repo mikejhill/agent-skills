@@ -4,7 +4,7 @@ description: >-
   Standards for Bash and PowerShell scripts and one-liners: structure, strict
   error handling, argument parsing, validation, and output streams. Use when
   writing, refactoring, or reviewing a .sh/.bash or .ps1 script or a terminal
-  one-off.
+  one-off. Not for Python or other code that runs commands.
 ---
 
 # Shell scripts
@@ -44,7 +44,7 @@ Default to FullScript when the ask is ambiguous.
 - `#!/usr/bin/env bash`, a header comment (description, usage, changelog), then `set -euo pipefail`.
 - `readonly` constants, `local` variables in functions, integer `0`/`1` flags, named `E_*` exit codes.
 - `die`, `log_*`, `usage`, `parse_args` (`getopts` with a leading `:`, or a `case` loop when the user wants long options), and `main`, defined last.
-- Traps for `EXIT` (idempotent cleanup), `INT` (exit 130), and `TERM` (exit 143).
+- Traps for `INT` (exit 130) and `TERM` (exit 143), and for `EXIT` (idempotent cleanup) when the script creates anything it must remove or restore.
 
 **PowerShell** ([powershell.md](references/powershell.md), template [template.ps1](assets/template.ps1)):
 

@@ -56,7 +56,7 @@ Indent with tabs.
 | `while read ...; done < <(cmd)` | A failure of `cmd` is ignored | Write `cmd` to a temp file, or capture it in a variable, and check it first |
 | `cmd \| head -n 1` | `pipefail` reports 141 (SIGPIPE) when `cmd` has more output | Let `cmd` limit its own output, or read it into a variable first |
 | `((count++))` | Returns 1 when the old value is 0, and the script stops | `count=$((count + 1))` |
-| `grep` with no match | Returns 1, and the script stops | `if grep ...`, or handle status 1 apart from 2 (a real error) |
+| `grep` with no match | Returns 1, and the script stops | `grep ... \|\| [ $? -eq 1 ]`, which accepts no match and still stops on a real error (status 2). A plain `if grep` treats both alike |
 
 ## Exit codes
 
@@ -86,6 +86,7 @@ _on_terminate() { echo "${SCRIPT_NAME}: terminated." >&2; exit "${E_TERMINATED}"
 ```
 
 - `_on_exit` captures `$?` first and runs cleanup best-effort, so a cleanup failure cannot replace the real exit code.
+- Drop `_on_exit` and `cleanup` when the script has nothing to remove or restore.
 - `cleanup` is idempotent. Record temp paths from `mktemp` in state variables and remove them there.
 - Register traps at top level, after all functions and just before `main "$@"`.
 

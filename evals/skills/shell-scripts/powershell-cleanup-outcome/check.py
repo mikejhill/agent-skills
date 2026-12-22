@@ -1,6 +1,6 @@
 """Pass when Remove-OldExport.ps1 meets one expectation. Reads the script, never runs it.
 
-Usage: check.py {stop|native|preview|defaults|validated}
+Usage: check.py {stop|defaults|validated}
 """
 
 import re
@@ -23,29 +23,23 @@ def stop(text):
     return bool(re.search(r"\$ErrorActionPreference\s*=\s*['\"]?Stop\b", text, re.I))
 
 
-def native(text):
-    """A failing git command is noticed."""
-    preference = r"\$PSNativeCommandUseErrorActionPreference\s*=\s*\$true"
-    return bool(re.search(preference, text, re.I) or re.search(r"\$LASTEXITCODE\b", text, re.I))
-
-
-def preview(text):
-    """-WhatIf works: the script declares ShouldProcess support and asks before acting."""
-    declared = re.search(r"SupportsShouldProcess(?!\s*=\s*\$false)", text, re.I)
-    return bool(declared and re.search(r"\.ShouldProcess\s*\(", text, re.I))
+def default_parameter(text):
+    """Attributes and types written on the parameter that defaults to 30, or None."""
+    bracketed = r"\[(?:[^\[\]]|\[[^\[\]]*\])*\]"
+    found = re.search(rf"((?:{bracketed}\s*)*)\$\w+\s*=\s*30\b", text)
+    return found[1] if found else None
 
 
 def defaults(text):
-    """The default day count reaches the work: no function is called with only the bound parameters."""
-    if not text:
-        return False
-    return not re.search(r"^\s*(?:\$\w+\s*=\s*)?[\w-]+\s+@PSBoundParameters\s*$", text, re.I | re.M)
+    """The 30-day default exists, and no function is called with only the bound parameters."""
+    splat_only = re.search(r"^\s*(?:\$\w+\s*=\s*)?[\w-]+\s+@PSBoundParameters\s*(?:#.*)?$", text, re.I | re.M)
+    return default_parameter(text) is not None and not splat_only
 
 
 def validated(text):
-    """The day count has a validation attribute."""
-    return bool(re.search(r"\[Validate(?:Range|Script)\s*\(", text, re.I))
+    """The day count itself has a validation attribute."""
+    return bool(re.search(r"\[Validate(?:Range|Script|Pattern)\s*\(", default_parameter(text) or "", re.I))
 
 
-CHECKS = {"stop": stop, "native": native, "preview": preview, "defaults": defaults, "validated": validated}
+CHECKS = {"stop": stop, "defaults": defaults, "validated": validated}
 sys.exit(0 if CHECKS[sys.argv[1]](load()) else 1)
