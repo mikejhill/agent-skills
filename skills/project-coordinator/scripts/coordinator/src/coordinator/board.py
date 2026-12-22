@@ -254,6 +254,15 @@ def settings(db):
     return {**BUILTIN, **user_settings(), **saved(db)}
 
 
+def visible_settings(db):
+    """What status and init report. An unreadable user file must not hide a healthy project."""
+    try:
+        return {"settings": settings(db)}
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        return {"settings": saved(db), "settings_error": f"Cannot read {user_file()}, which holds the settings for all "
+                f"projects: {exc}. New work waits until it is repaired, or removed with the user's approval."}
+
+
 def user_file():
     return home() / "user.sqlite3"  # Never a project: slugs cannot contain a dot.
 
@@ -467,7 +476,7 @@ def digest(db):
 def snapshot(db, directory, name=None, summary=False):
     owner = db.execute("SELECT * FROM owner").fetchone()
     result = {"directory": str(directory), "owner": dict(owner) if owner else None,
-              "settings": settings(db), "roots": [r["path"] for r in db.execute("SELECT path FROM roots")]}
+              **visible_settings(db), "roots": [r["path"] for r in db.execute("SELECT path FROM roots")]}
     stranded = legacy(directory.name)
     if stranded:
         result["legacy_boards"] = stranded

@@ -255,6 +255,21 @@ def test_worker_model_defaults(call):
             call("config", "--worker-model", value)
 
 
+def test_config_takes_one_default_per_cli_in_one_command(call):
+    settings = call("config", "--worker-model", "claude=sonnet", "--worker-model", "copilot=auto",
+                    "--worker-effort", "claude=high", "--worker-effort", "low")
+    assert settings == {"worker_model_claude": "sonnet", "worker_model_copilot": "auto",
+                        "worker_effort_claude": "high", "worker_effort_codex": "low"}
+
+
+def test_unreadable_user_settings_do_not_hide_a_project(call):
+    board.user_file().write_text("not a database, but long enough to be read as one" * 20, encoding="utf-8")
+    assert "Cannot read" in call("status")["settings_error"]
+    assert call("init", "codex", "--replace", "primary", owner="next")["owner"]["session"] == "next"
+    with pytest.raises(sqlite3.DatabaseError):
+        call("reserve", "one", "codex", "Fix", "Pending", owner="next")
+
+
 def test_shared_model_of_older_boards_stays_with_the_coordinator_cli(call):
     db = sqlite3.connect(Path(call("status")["directory"]) / "board.sqlite3")
     with db:

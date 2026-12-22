@@ -36,9 +36,11 @@ def parser():
     cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
     cmd.add_argument("--max-workers")
     cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
-    cmd.add_argument("--worker-model", metavar="[CLI=]MODEL",
-                     help="Default for one CLI's workers (the coordinator's if unnamed); default means the CLI's own")
-    cmd.add_argument("--worker-effort", metavar="[CLI=]LEVEL", help="Default effort, scoped like --worker-model")
+    cmd.add_argument("--worker-model", metavar="[CLI=]MODEL", action="append", default=[],
+                     help="Default for one CLI's workers (the coordinator's if unnamed); default means the CLI's own. "
+                          "Repeat it for several CLIs")
+    cmd.add_argument("--worker-effort", metavar="[CLI=]LEVEL", action="append", default=[],
+                     help="Default effort, scoped and repeated like --worker-model")
     cmd.add_argument("--worktree-root")
     cmd = sub.add_parser("reserve")
     cmd.add_argument("worker")
@@ -150,8 +152,8 @@ def execute(a):
                 raise ValueError("Coordinator ID mismatch. Check status.")
             if a.action == "config":
                 changes = {"max_workers": a.max_workers, "worktree_root": a.worktree_root}
-                changes.update(board.cli_setting(kind, getattr(a, kind), owner["harness"])
-                               for kind in ("worker_model", "worker_effort") if getattr(a, kind) is not None)
+                changes.update(board.cli_setting(kind, value, owner["harness"])
+                               for kind in ("worker_model", "worker_effort") for value in getattr(a, kind))
                 return board.configure(db, changes, a.user)
             if a.action == "reserve":
                 harness = a.harness or owner["harness"]
