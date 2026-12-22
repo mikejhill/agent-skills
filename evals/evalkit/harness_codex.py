@@ -127,7 +127,7 @@ def _toml_str(s: str) -> str:
     return '"' + s.replace("\\", "/").replace('"', '\\"') + '"'
 
 
-# Latest Sol model (December 2026). Update when Codex ships a newer Sol; baselines are kept per model.
+# Always the latest Sol (December 2026). Update when Codex ships a newer Sol; baselines are kept per model.
 DEFAULT_MODEL = "gpt-6.2-sol"
 
 
@@ -198,7 +198,7 @@ class CodexHarness:
         out_path, err_path = run_dir / "trace.jsonl", run_dir / "stderr.txt"
         code, secs, timed_out = workspace.run_process(
             self._cmd(self.model, sandbox, case.network, ["-C", str(workdir)]), cwd=workdir, env=env,
-            stdin_text=case.prompt, timeout=case.timeout_seconds, stdout_path=out_path, stderr_path=err_path,
+            stdin_text=case.message(skill_dir is not None, "$"), timeout=case.timeout_seconds, stdout_path=out_path, stderr_path=err_path,
         )
         stderr = err_path.read_text(encoding="utf-8", errors="replace")
         run = parse_jsonl(out_path.read_text(encoding="utf-8", errors="replace").splitlines(), workdir, case.skill,
