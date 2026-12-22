@@ -47,20 +47,23 @@ def route(w, reply=None):
 
     Claude Code delivers by a session's current name, which a rename changes, so its workers look the name up by the
     ID of the session running this command. A board owner ID may be generated, so it is never used for the lookup.
+    The text goes into double-quoted shell arguments, so it must stay free of backticks, quotes, and dollar signs.
     """
     session = os.getenv("CLAUDE_CODE_SESSION_ID")
     if w["backend"] == "claude" and session:
-        return (f"Report to the coordinator, whose session ID is `{session}`, and also end each turn with your full "
+        return (f"Report to the coordinator, whose session ID is {session}, and also end each turn with your full "
                 "report. This replaces any earlier reporting address. Messages are delivered by session name, and a "
-                "name can change at any time. So before each report, find the entry with that `sessionId` in `claude "
-                "agents --json` and use `SendMessage` with its current `name`. If several sessions share the name, use "
-                "the address `ListAgents` shows for the one with the same working directory. Never reuse a name or "
-                "address from an earlier message. If the send fails, look the name up once more and retry. If the "
-                "coordinator is not listed or the retry fails, say so in the report and end the turn: the coordinator "
-                "collects it from your session.")
+                "name can change at any time. So before each report, run claude agents --json, find the entry whose "
+                "sessionId is that ID, and use SendMessage with its current name. Never reuse a name or address from "
+                "an earlier message. If the send fails, look the name up once more and retry. If the coordinator is "
+                "not listed, another session has the same name, or the retry fails, do not send: say so in your "
+                "final message, and the coordinator collects the report from your session.")
     if reply and w["backend"] != "managed":
-        return (f"Report to the coordinator at `{reply}` with the session messaging available to you, and also end "
+        return (f"Report to the coordinator at {reply} with the session messaging available to you, and also end "
                 "each turn with your report.")
+    if w["backend"] == "claude":
+        return ("Do not message the coordinator. Your final message of each turn is your report, and the coordinator "
+                "collects it from your session. This replaces any earlier reporting address.")
     return None
 
 
@@ -95,7 +98,8 @@ def doctor(name):
                     "the copy at once so two sessions never edit one workspace."),
             reporting=route({"backend": "claude"}),
             report=("If a worker went idle without its report arriving, read it with claude logs <short-id> while the "
-                    "worker has a status field. If its process has exited, resume it and ask for its last report."),
+                    "worker has a status field. That shows only recent output, so if the report is cut off or absent, "
+                    "ask the worker for its last report: by message, or by resume if its process has exited."),
             inspect="claude attach <short-id>",
             missing="Use a trusted interactive workspace on the same OS. Check inbound settings and permissions.",
             managed="--session-id" in flags and "--output-format" in flags,
