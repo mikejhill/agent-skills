@@ -72,7 +72,7 @@ def test_llm_majority_and_skip(tmp_path):
     score, res = graders.grade(case, make_run(tmp_path), "with", False, lambda p: next(replies), True)
     assert score == 1.0 and res[0].passed
     score, res = graders.grade(case, make_run(tmp_path), "with", False, None, False)
-    assert res[0].passed is None and score == 0.0
+    assert res[0].passed is None and score is None
 
 
 def test_parse_verdict():
