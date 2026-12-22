@@ -89,7 +89,7 @@ After each stop, `git rebase --continue`.
 After every rewrite, with `<old>` as the recorded starting point:
 
 - `git diff <old> HEAD` is empty after a reword, squash, split, or reorder, and shows only the intended change after a content fix or a drop.
-- Show the new `git log --oneline` and mark which commits changed. Name `<old>`, so the user can return to it: with a clean working tree and index, `git reset --keep <old>`. If `git status --short --untracked-files=no` lists changes, `git stash` first and `git stash pop --index` afterwards, because a reset can drop staged work. If it lists none, do not stash: nothing would be saved, and the pop would take an older stash.
+- Show the new `git log --oneline` and mark which commits changed. Name `<old>`, so the user can return to it: with a clean working tree and index, `git reset --keep <old>`. With uncommitted changes, `git stash` first, because a reset can drop staged work. Run `git stash pop --index` afterwards only if `git rev-parse -q --verify refs/stash` changed when you stashed; `git stash` can save nothing, and the pop would then take an older stash.
 - Confirm with the user before pushing.
 
 ## References

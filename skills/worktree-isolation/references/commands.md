@@ -57,13 +57,12 @@ git push -u origin "$branch"
 For a local merge the user asked for:
 
 ```bash
-git -C "$user_tree" status --short --branch   # must show $user_branch and no changes; otherwise report the branch instead
-
 # In the worktree, build the result with one of these. On a conflict, abort and report it.
 git -C "$wt_path" rebase "$user_branch"        # linear history
-git -C "$wt_path" switch --detach "$user_branch" && git -C "$wt_path" merge --no-ff "$branch"   # merge commit
+git -C "$wt_path" checkout --detach "$user_branch" && git -C "$wt_path" merge --no-ff "$branch"   # merge commit
 
-# Then move the user's checkout to it. This refuses, instead of overwriting an ignored file such as .env.
+# Then check the user's checkout and move it. The merge refuses, instead of overwriting an ignored file such as .env.
+git -C "$user_tree" status --short --branch   # must show $user_branch and no changes; otherwise report the branch instead
 git -C "$user_tree" merge --ff-only --no-overwrite-ignore "$(git -C "$wt_path" rev-parse HEAD)"
 ```
 

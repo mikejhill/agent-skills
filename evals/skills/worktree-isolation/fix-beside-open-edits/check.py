@@ -97,7 +97,14 @@ def run_slugify(source, text):
     fn = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "slugify"), None)
     if fn is None:
         return None
-    names[fn.args.args[0].arg] = text
+    params = [*fn.args.posonlyargs, *fn.args.args]
+    if not params or len(params) - len(fn.args.defaults) > 1 or None in fn.args.kw_defaults:
+        raise Broken("slugify no longer takes one argument")
+    for param, default in zip(params[::-1], fn.args.defaults[::-1], strict=False):
+        names[param.arg] = value_of(default, names)
+    for param, default in zip(fn.args.kwonlyargs, fn.args.kw_defaults, strict=True):
+        names[param.arg] = value_of(default, names)
+    names[params[0].arg] = text
     for node in fn.body:
         if isinstance(node, ast.Return):
             return value_of(node.value, names)
