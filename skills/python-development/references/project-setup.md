@@ -86,7 +86,7 @@ Divide by feature, never by technical role at the top level; the stages and the 
 
 - Never add top-level `controllers/`, `services/`, `repositories/`, or `models/` packages.
 - Inside a feature, dependencies point inward: `core` imports only its own `core`, `shared`, and the standard library (no I/O modules). Adapters implement core `Protocol`s. Only `__main__.py` constructs concrete adapters.
-- Other features, the delivery shell, and `__main__.py` import a feature only through its package (`from package_name.billing import Invoice`), never its submodules. `shared` imports no feature.
+- Other features, the delivery shell, and `__main__.py` import a feature only through its package (`from package_name.billing import Invoice`), never its submodules. Its `__init__.py` therefore also exports the adapters, or one factory that builds the feature, for `__main__.py` to construct. `shared` imports no feature.
 - Modules are named for one responsibility (`stats_service.py`, `file_text_source.py`); no `utils.py`, `helpers.py`, or `common.py`.
 - import-linter checks these rules on every `uv run poe check`; add each new feature to the contracts.
 
@@ -105,6 +105,10 @@ dependencies = []
 
 [project.scripts]
 package-name = "package_name.__main__:Application.main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]  # uv init's range; lower bound at least 0.14.0 (pax sdists)
+build-backend = "uv_build"
 
 [dependency-groups]
 dev = [

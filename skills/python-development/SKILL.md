@@ -1,11 +1,10 @@
 ---
 name: python-development
 description: >-
-  Python standards for snippets, PEP 723 scripts, and packaged projects: uv,
-  ruff, strict ty, poe, import-linter, src layout, class-based design,
-  docstrings, logging, and pytest. Use when writing, refactoring, or reviewing Python code, or
-  setting up or configuring a Python project, its dependencies, or its
-  packaging, build backend, and sdists or wheels for PyPI.
+  Python standards for snippets, scripts, and packaged projects: uv, ruff, ty,
+  poe, pytest, src layout, and class-based design. Use when writing,
+  refactoring, or reviewing Python, or when configuring a Python project, its
+  dependencies, packaging, build backend, or sdists and wheels for PyPI.
 ---
 
 # Python Development
@@ -22,12 +21,15 @@ Produce Python in one of three modes. This file holds the rules that always appl
 
 Default to **FullProject** when ambiguous. Details and guardrails: [references/modes.md](references/modes.md).
 
+**Existing repositories:** read `pyproject.toml`, the lockfile, the Python pin, and the lint, type, and test configuration first. Keep a working package manager, build backend, linter, type checker, and test runner, and match the surrounding code's structure, functions included; a narrow edit does not authorize a toolchain migration or a refactor to classes. The rules below then apply only where they fit what is there. Propose a migration separately with its impact.
+
 ## Core Rules (Script and FullProject)
 
 **Toolchain**
 
-- uv for Python versions, environments, dependencies, locking, and running (`uv add`, `uv sync`, `uv run`). Never `pip`, `venv`, `poetry`, `Pipfile`, or `requirements.txt`; uv creates and syncs the environment, never by hand.
+- uv for Python versions, environments, dependencies, locking, and running (`uv add`, `uv sync`, `uv run`). In a new project, never `pip`, `venv`, `poetry`, `Pipfile`, or `requirements.txt`; uv creates and syncs the environment, never by hand.
 - Global command-line tools install with `uv tool install`, not into a project or the system Python.
+- `uv_build>=0.14.0` as the build backend; earlier releases can write sdists that PyPI rejects, and raising the bound fixes that without changing backends.
 - ruff for linting and formatting; ty for type checking with **every rule set to error** (`[tool.ty.rules] all = "error"`).
 - import-linter for architecture contracts (`uv run poe boundaries`).
 - poe (`poethepoet`) for project tasks: `uv run poe check` must pass before delivery.
@@ -68,12 +70,12 @@ Default to **FullProject** when ambiguous. Details and guardrails: [references/m
 
 ## Procedure
 
-1. Pick the mode ([modes.md](references/modes.md)).
+1. Pick the mode ([modes.md](references/modes.md)); for an existing repository, read its toolchain first.
 2. **FullProject:** scaffold with `uv init --package --build-backend uv <name>`, add dev tools with `uv add --dev ruff ty pytest pytest-cov pytest-randomly poethepoet import-linter`, then apply the `pyproject.toml` settings from [project-setup.md](references/project-setup.md).
 3. **Script:** create the file with `uv init --script <file>.py` and add dependencies with `uv add --script <file>.py <dep>`.
 4. Write code following [code-standards.md](references/code-standards.md); copy file skeletons from [templates.md](references/templates.md).
 5. Write tests following [testing.md](references/testing.md).
-6. Verify: `uv run poe fix` then `uv run poe check` (FullProject), or the script commands in [modes.md](references/modes.md). Fix every finding before delivering; never weaken tool config to make it pass.
+6. Verify: `uv run poe fix` then `uv run poe check` (FullProject), the script commands in [modes.md](references/modes.md), or an existing repository's own checks. Fix every finding before delivering; never weaken tool config to make it pass.
 
 ## References
 

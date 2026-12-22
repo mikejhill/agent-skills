@@ -105,6 +105,10 @@ parse_args() {
 	done
 	shift $((OPTIND - 1))
 
+	if [[ ! "${limit}" =~ ^[1-9][0-9]*$ ]]; then
+		die "Option -n must be a positive integer: ${limit}" "${E_USAGE}"
+	fi
+
 	if [ $# -lt 1 ]; then
 		usage >&2
 		exit "${E_USAGE}"

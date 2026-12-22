@@ -47,7 +47,7 @@ why something failed without rerunning it.
 | Performance | `performanceTest`, then `jmh` | The budget tests are the gate. JMH is informational only: shared runners are too noisy for hard limits. |
 | End-to-end | `connectedDebugAndroidTest` on an emulator matrix | Test at minSdk, a common mid version, and targetSdk. Build the APKs before the emulator boots. Cache the AVD snapshot per API level. Set `ANDROID_SERIAL=emulator-5554`. |
 | Installer tests | (none) | Run the install scripts against fakes on every OS and shell they claim to support (section 6). |
-| Script lint | (none) | shellcheck (including `.bats` files with `--shell=bash`), PSScriptAnalyzer at `-Severity Warning,Error`, actionlint. |
+| Script lint | (none) | shellcheck (including `.bats` files with `--shell=bash`), PSScriptAnalyzer at `-Severity Warning,Error`, actionlint (section 8). |
 | Dependency review | (none) | Pull requests only: `actions/dependency-review-action`. |
 | Dependency submission | (none) | Pushes only: `gradle/actions/dependency-submission`, which feeds Dependabot alerts. |
 | Media | `captureMedia` | Default branch only. Upload the result as an artifact, so docs drift is visible. |
@@ -194,8 +194,10 @@ Installers and other user-facing scripts are product code, so test them like it.
 
 ## 8. Validating the workflows themselves
 
-- Run actionlint (it uses shellcheck on `run:` blocks when shellcheck is on PATH) locally before
-  committing, and in CI.
+- Run actionlint locally before committing, and in CI. It uses shellcheck on `run:` blocks when
+  shellcheck is on PATH. Use `actionlint` if it is on PATH, otherwise
+  `uvx --from actionlint-py actionlint`. Never build it from Go source. If neither runs, report the
+  check as not run.
 - Run every new helper script locally against real build output, for example by merging SARIF from
   a deliberately bad file. Run the installer suites locally under each shell available, before
   relying on CI.
