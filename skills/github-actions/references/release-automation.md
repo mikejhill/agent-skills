@@ -421,7 +421,7 @@ These replace the `INSERT` placeholders. Each build stages only the release deli
 ### Python (uv, PyPI via OIDC)
 
 ```yaml
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv build --out-dir release-files
       - run: uvx twine check --strict release-files/*
       - name: Sdist is a POSIX pax archive
@@ -495,7 +495,7 @@ These replace the `INSERT` placeholders. Each build stages only the release deli
 ```yaml
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           registry-url: https://registry.npmjs.org
       - run: npm ci
@@ -520,7 +520,7 @@ Use `release-type: simple` or `java` with the version in `gradle.properties` as 
 ```yaml
       - uses: actions/setup-java@v6
         with:
-          java-version: 21
+          java-version: 25
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew build
@@ -575,7 +575,7 @@ Run the binary for the runner's platform with `--version` and compare it with `V
 ```yaml
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 9.x
+          dotnet-version: 10.x
       - env:
           VERSION: ${{ steps.tag.outputs.version }}
         run: dotnet pack -c Release -p:PackageVersion=$VERSION -o release-files/

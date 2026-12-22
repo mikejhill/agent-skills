@@ -62,7 +62,7 @@ workflow commands to surface issues inline on files.
 
 ## README Badges
 
-Every project with GitHub Actions workflows include status badges
+Every project with GitHub Actions workflows includes status badges
 in the README. Badges go immediately below the top-level heading
 (`# Project Name`), before any description text.
 

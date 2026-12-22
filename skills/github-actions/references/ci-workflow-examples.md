@@ -1,42 +1,90 @@
 # CI Workflow Examples
 
-Production-ready CI workflow templates for common ecosystems. Each
-example includes all best practices from the skill: parallel jobs,
-concurrency control, timeouts, default-branch cache saving, matrix testing,
-test reporting, and commit message validation.
+One shared skeleton, plus the `lint`, `test`, and `build` jobs for each ecosystem. Paste one ecosystem's jobs into the skeleton. Check that each runtime version is still supported before copying it.
 
-## Gradle (Java/Kotlin)
+## Skeleton
 
 ```yaml
+# .github/workflows/ci.yml
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
   merge_group:
   workflow_dispatch:   # lets the release workflow start CI on its PR
 
 permissions:
   contents: read
-  checks: write
-  pull-requests: read
+  checks: write        # test reports
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # A new push to a PR replaces its running checks. Every other run has its own
+  # group, so each default-branch commit keeps a result.
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
-  commit-lint:
-    if: github.event_name == 'pull_request'
+  # INSERT: the ecosystem's lint, test, and build jobs.
+
+  markdown:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: amannn/action-semantic-pull-request@v6
+      - uses: actions/checkout@v7
+      - uses: DavidAnson/markdownlint-cli2-action@v25
+
+  ci-pass:             # the required check
+    if: always()
+    needs: [lint, test, build, markdown]   # every other job in this file
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all jobs passed
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          if [ "$FAILED" = true ]; then
+            echo "::error::A required job failed or was cancelled"
+            exit 1
+          fi
+```
+
+## PR title
+
+For repositories that squash-merge. It is a separate required check, because fixing a title fires `edited`, which CI does not listen to: inside `ci.yml` the check would stay red until the next push.
+
+```yaml
+# .github/workflows/pr-title.yml
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  merge_group:         # already checked on the PR; report success for the queue
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: amannn/action-semantic-pull-request@v6
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+```
 
+## Gradle (Java/Kotlin)
+
+```yaml
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -44,7 +92,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
-          java-version: 21
+          java-version: 25
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew detekt
@@ -57,10 +105,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        java-version: ["17", "21"]
+        java-version: ["21", "25"]
         include:
           - os: ubuntu-latest
-            java-version: "21"
+            java-version: "25"
             coverage: true
     name: "Test (${{ matrix.os }}, Java ${{ matrix.java-version }})"
     steps:
@@ -84,11 +132,6 @@ jobs:
         if: matrix.coverage
         run: ./gradlew jacocoTestReport
 
-      - name: Write summary
-        if: always()
-        run: |
-          echo "## Test Results — ${{ matrix.os }}, Java ${{ matrix.java-version }}" >> $GITHUB_STEP_SUMMARY
-
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -96,74 +139,21 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with:
-          java-version: 21
+          java-version: 25
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew build -x test
-
-  markdown:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - uses: DavidAnson/markdownlint-cli2-action@v25
-
-  ci-pass:
-    if: always()
-    needs: [commit-lint, lint, test, build, markdown]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Verify all jobs passed
-        run: |
-          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]]; then
-            echo "::error::One or more required jobs failed"
-            exit 1
-          fi
-          if [[ "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
-            echo "::error::One or more required jobs were cancelled"
-            exit 1
-          fi
 ```
 
 ## Python (UV)
 
 ```yaml
-name: CI
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  merge_group:
-  workflow_dispatch:   # lets the release workflow start CI on its PR
-
-permissions:
-  contents: read
-  checks: write
-  pull-requests: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
-jobs:
-  commit-lint:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: amannn/action-semantic-pull-request@v6
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           # Restore everywhere; save only from the default branch.
           save-cache: ${{ github.ref_name == github.event.repository.default_branch }}
@@ -179,15 +169,15 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.12", "3.13"]
+        python-version: ["3.13", "3.14"]
         include:
           - os: ubuntu-latest
-            python-version: "3.13"
+            python-version: "3.14"
             coverage: true
     name: "Test (${{ matrix.os }}, Python ${{ matrix.python-version }})"
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           # Restore everywhere; save only from the default branch.
           save-cache: ${{ github.ref_name == github.event.repository.default_branch }}
@@ -207,64 +197,13 @@ jobs:
           name: "Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})"
           path: test-results.xml
           reporter: java-junit
-
-  markdown:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - uses: DavidAnson/markdownlint-cli2-action@v25
-
-  ci-pass:
-    if: always()
-    needs: [commit-lint, lint, test, markdown]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Verify all jobs passed
-        run: |
-          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]]; then
-            echo "::error::One or more required jobs failed"
-            exit 1
-          fi
-          if [[ "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
-            echo "::error::One or more required jobs were cancelled"
-            exit 1
-          fi
 ```
+
+An application that ships no package has no `build` job: drop it from `needs`. A library adds one that runs `uv build`.
 
 ## Node.js
 
 ```yaml
-name: CI
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  merge_group:
-  workflow_dispatch:   # lets the release workflow start CI on its PR
-
-permissions:
-  contents: read
-  checks: write
-  pull-requests: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
-jobs:
-  commit-lint:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: amannn/action-semantic-pull-request@v6
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -272,7 +211,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run lint
@@ -285,10 +224,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        node-version: ["20", "22"]
+        node-version: ["24", "26"]
         include:
           - os: ubuntu-latest
-            node-version: "22"
+            node-version: "26"
             coverage: true
     name: "Test (${{ matrix.os }}, Node ${{ matrix.node-version }})"
     steps:
@@ -299,16 +238,15 @@ jobs:
           cache: npm
       - run: npm ci
 
-      # Requires jest-junit or vitest-junit-reporter configured to
-      # output JUnit XML. Configure in jest.config or vitest.config.
-      - run: npm test -- --reporter=junit --outputFile=test-results.xml
+      # Vitest. With Jest, use the jest-junit package and `reporter: jest-junit` below.
+      - run: npx vitest run --reporter=default --reporter=junit --outputFile.junit=test-results.xml
       - name: Publish test report
         if: always()
         uses: dorny/test-reporter@v3
         with:
           name: "Tests (${{ matrix.os }}, Node ${{ matrix.node-version }})"
           path: test-results.xml
-          reporter: jest-junit
+          reporter: java-junit
 
       - name: Coverage
         if: matrix.coverage
@@ -321,61 +259,15 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
-
-  ci-pass:
-    if: always()
-    needs: [commit-lint, lint, test, build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Verify all jobs passed
-        run: |
-          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]]; then
-            echo "::error::One or more required jobs failed"
-            exit 1
-          fi
-          if [[ "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
-            echo "::error::One or more required jobs were cancelled"
-            exit 1
-          fi
 ```
 
 ## Go
 
 ```yaml
-name: CI
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  merge_group:
-  workflow_dispatch:   # lets the release workflow start CI on its PR
-
-permissions:
-  contents: read
-  checks: write
-  pull-requests: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
-jobs:
-  commit-lint:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: amannn/action-semantic-pull-request@v6
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -385,9 +277,9 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10.0.0
         with:
-          version: v2.15   # the action supports only golangci-lint v2 since v7
+          version: v2.16   # the action supports only golangci-lint v2 since v7
 
   test:
     runs-on: ${{ matrix.os }}
@@ -405,17 +297,20 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go test -v -race ./...
+      - run: go run gotest.tools/gotestsum@v1.13.0 --junitfile test-results.xml -- -race ./...
 
       # Coverage only on one matrix entry to save minutes
       - name: Coverage
         if: matrix.coverage
         run: go test -coverprofile=coverage.out ./...
 
-      - name: Write summary
+      - name: Publish test report
         if: always()
-        run: |
-          echo "## Go Test Results — ${{ matrix.os }}" >> $GITHUB_STEP_SUMMARY
+        uses: dorny/test-reporter@v3
+        with:
+          name: "Tests (${{ matrix.os }})"
+          path: test-results.xml
+          reporter: java-junit
 
   build:
     runs-on: ubuntu-latest
@@ -426,57 +321,11 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go build ./...
-
-  ci-pass:
-    if: always()
-    needs: [commit-lint, lint, test, build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Verify all jobs passed
-        run: |
-          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]]; then
-            echo "::error::One or more required jobs failed"
-            exit 1
-          fi
-          if [[ "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
-            echo "::error::One or more required jobs were cancelled"
-            exit 1
-          fi
 ```
 
 ## Rust
 
 ```yaml
-name: CI
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  merge_group:
-  workflow_dispatch:   # lets the release workflow start CI on its PR
-
-permissions:
-  contents: read
-  checks: write
-  pull-requests: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
-jobs:
-  commit-lint:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: amannn/action-semantic-pull-request@v6
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -522,57 +371,13 @@ jobs:
         with:
           save-if: ${{ github.ref_name == github.event.repository.default_branch }}
       - run: cargo build --release
-
-  ci-pass:
-    if: always()
-    needs: [commit-lint, lint, test, build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Verify all jobs passed
-        run: |
-          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]]; then
-            echo "::error::One or more required jobs failed"
-            exit 1
-          fi
-          if [[ "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
-            echo "::error::One or more required jobs were cancelled"
-            exit 1
-          fi
 ```
+
+`cargo test` has no stable JUnit output. For a visible report, run the tests with cargo-nextest and its JUnit profile.
 
 ## .NET
 
 ```yaml
-name: CI
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  merge_group:
-  workflow_dispatch:   # lets the release workflow start CI on its PR
-
-permissions:
-  contents: read
-  checks: write
-  pull-requests: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
-jobs:
-  commit-lint:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: amannn/action-semantic-pull-request@v6
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -580,7 +385,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 9.x
+          dotnet-version: 10.x
       - run: dotnet format --verify-no-changes
 
   test:
@@ -595,7 +400,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 9.x
+          dotnet-version: 10.x
       - run: dotnet restore
       - run: dotnet build --no-restore
       - run: dotnet test --no-build --logger "trx;LogFileName=test-results.trx"
@@ -615,25 +420,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 9.x
+          dotnet-version: 10.x
       - run: dotnet restore
       - run: dotnet build -c Release --no-restore
       - run: dotnet pack -c Release --no-build -o dist/
-
-  ci-pass:
-    if: always()
-    needs: [commit-lint, lint, test, build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Verify all jobs passed
-        run: |
-          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]]; then
-            echo "::error::One or more required jobs failed"
-            exit 1
-          fi
-          if [[ "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
-            echo "::error::One or more required jobs were cancelled"
-            exit 1
-          fi
 ```
