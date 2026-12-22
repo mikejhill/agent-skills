@@ -1,0 +1,154 @@
+"""Show a coordinator's workers to a display without ever changing a board."""
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import sqlite3
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from coordinator import board, cli
+
+BOARDS = sorted((Path(__file__).parent / "boards").glob("*.sql"))
+
+
+@pytest.fixture
+def state(tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    return tmp_path / "state"
+
+
+def create(state, project="demo", session="mine", workers=()):
+    """A current board. Each worker is (name, status) or (name, status, column values)."""
+    folder = state / project
+    folder.mkdir(parents=True)
+    with closing(sqlite3.connect(folder / "board.sqlite3")) as db:
+        db.row_factory = sqlite3.Row
+        board.upgrade(db)
+        db.execute("INSERT INTO owner VALUES(1,?,'claude')", (session,))
+        for name, status, *extra in workers:
+            values = {"name": name, "role": f"Role of {name}", "backend": "claude", "status": status,
+                      "checkpoint": f"Note of {name}", "revision": 1, **(extra[0] if extra else {})}
+            db.execute(f"INSERT INTO workers({','.join(values)}) VALUES({','.join('?' * len(values))})",
+                       tuple(values.values()))
+        db.commit()
+    return folder / "board.sqlite3"
+
+
+def view(*args):
+    return cli.execute(cli.parser().parse_args(["workers", *args]))
+
+
+def names(result):
+    return {group["key"]: [w["name"] for w in group["workers"]] for group in result["board"]["groups"]}
+
+
+def days_ago(days):
+    return (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def test_no_state_folder_means_no_board(state):
+    assert view("mine") == {"board": None}
+    assert not state.exists()
+
+
+def test_other_sessions_board_is_not_shown(state):
+    create(state, session="other", workers=[("one", "Active")])
+    assert view("mine") == {"board": None}
+
+
+def test_every_status_lands_in_its_digest_group(state):
+    create(state, workers=[(status.lower(), status) for status in (*board.STATUSES, "Reserved", "Resolved")])
+    result = view("mine")
+    assert names(result) == {"waiting_on_you": ["blocked", "lost"], "ready_for_review": ["review"],
+                             "landing": ["landing"], "working": ["active", "reserved"], "idle": ["idle", "stopped"]}
+    assert result["board"]["resolved"] == 1 and "resolved_workers" not in result["board"]
+
+
+def test_worker_fields(state, tmp_path):
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".git" / "HEAD").write_text("ref: refs/heads/demo/one\n", encoding="utf-8")
+    path = create(state, workers=[("one", "Review", {
+        "harness": "claude", "model": "opus", "pr": "https://github.com/o/r/pull/7", "address": "id-1",
+        "updated": "2026-12-01 10:00:00", "workspace": str(repo)})])
+    with closing(sqlite3.connect(path)) as db:
+        db.executemany("INSERT INTO messages(worker,kind,body,status) VALUES('one',?,'x',?)",
+                       [("steer", "Undelivered"), ("steer", "Unverified"), ("steer", "Sent"), ("stop", "Queued")])
+        db.commit()
+    assert view("mine")["board"]["groups"][1]["workers"] == [{
+        "name": "one", "role": "Role of one", "status": "Review", "checkpoint": "Note of one",
+        "updated": "2026-12-01 10:00:00", "harness": "claude", "backend": "claude", "model": "opus",
+        "pr": "https://github.com/o/r/pull/7", "address": "id-1", "branch": "demo/one", "undelivered": 2}]
+
+
+def test_linked_worktree_branch(state, tmp_path):
+    tree, git = tmp_path / "tree", tmp_path / "repo" / ".git" / "worktrees" / "tree"
+    tree.mkdir()
+    git.mkdir(parents=True)
+    (tree / ".git").write_text(f"gitdir: {git.as_posix()}\n", encoding="utf-8")
+    (git / "HEAD").write_text("ref: refs/heads/demo/two\n", encoding="utf-8")
+    create(state, workers=[("two", "Active", {"workspace": str(tree)}),
+                           ("gone", "Active", {"workspace": str(tmp_path / "removed")})])
+    assert {w["name"]: w["branch"] for w in view("mine")["board"]["groups"][3]["workers"]} == {
+        "two": "demo/two", "gone": None}
+
+
+def test_only_workers_idle_for_a_week_are_stale(state):
+    create(state, workers=[("old", "Idle", {"updated": days_ago(8)}), ("new", "Idle", {"updated": days_ago(6)}),
+                           ("busy", "Active", {"updated": days_ago(8)})])
+    groups = {group["key"]: group["workers"] for group in view("mine")["board"]["groups"]}
+    assert {w["name"]: w.get("stale", False) for w in groups["idle"] + groups["working"]} == {
+        "old": True, "new": False, "busy": False}
+
+
+def test_resolved_workers_on_request(state):
+    create(state, workers=[("done", "Resolved", {"branch": "demo/done"}), ("open", "Active")])
+    listed = view("mine", "--resolved")["board"]
+    assert [(w["name"], w["branch"]) for w in listed["resolved_workers"]] == [("done", "demo/done")]
+
+
+def test_long_text_is_shortened(state):
+    create(state, workers=[("one", "Active", {"checkpoint": "x" * 50_000})])
+    text = view("mine")["board"]["groups"][3]["workers"][0]["checkpoint"]
+    assert len(text) < 21_000 and text.endswith("[Shortened]")
+
+
+def test_latest_of_several_projects(state):
+    create(state, "first", workers=[("a", "Idle", {"updated": days_ago(2)})])
+    create(state, "second", workers=[("b", "Idle", {"updated": days_ago(1)})])
+    result = view("mine")
+    assert result["board"]["project"] == "second" and result["other_projects"] == ["first"]
+
+
+def test_locked_board_is_named(state):
+    path = create(state, workers=[("one", "Active")])
+    with closing(sqlite3.connect(path, isolation_level=None)) as db:
+        db.execute("BEGIN EXCLUSIVE")
+        assert view("mine") == {"board": None, "unreadable": ["demo"]}
+    assert view("mine")["board"]["project"] == "demo"
+
+
+def test_missing_or_broken_board_does_not_hide_another(state):
+    create(state, workers=[("one", "Active")])
+    (state / "empty").mkdir()
+    (state / "broken").mkdir()
+    (state / "broken" / "board.sqlite3").write_text("not a database" * 100, encoding="utf-8")
+    result = view("mine")
+    assert result["board"]["project"] == "demo" and result["unreadable"] == ["broken"]
+
+
+@pytest.mark.parametrize("dump", BOARDS, ids=lambda path: path.stem)
+def test_reads_every_released_schema_unchanged(state, dump):
+    folder = state / "older"
+    folder.mkdir(parents=True)
+    path = folder / "board.sqlite3"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(dump.read_text(encoding="utf-8"))
+        owner = db.execute("SELECT session FROM owner").fetchone()[0]
+    before = path.read_bytes()
+    result = view(owner, "--resolved")
+    shown = [w["name"] for group in result["board"]["groups"] for w in group["workers"]]
+    assert {"dates", "parser"} <= {*shown, *(w["name"] for w in result["board"]["resolved_workers"])}
+    assert path.read_bytes() == before and [p.name for p in folder.iterdir()] == ["board.sqlite3"]

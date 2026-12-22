@@ -1,0 +1,44 @@
+export type Worker = {
+  name: string
+  role: string
+  status: string
+  checkpoint: string | null
+  /** When the coordinator last recorded it: UTC, as SQLite writes it. */
+  updated: string
+  harness: string | null
+  backend: string | null
+  model: string | null
+  pr: string | null
+  address: string | null
+  branch: string | null
+  undelivered: number
+  stale?: true
+}
+
+export type Group = { key: string; workers: Worker[] }
+
+export type Board = {
+  project: string
+  groups: Group[]
+  resolved: number
+  resolved_workers?: Worker[]
+}
+
+/** What the last poll found. Times are whole minutes, so that a quiet board redraws once a minute. */
+export type View = {
+  session: string
+  board: Board | null
+  /** Why there is no fresh answer. With a board, that board is the last good one. */
+  problem: string | null
+  readMinute: number
+  nowMinute: number
+}
+
+/** What the pane shows: one worker, or the list when there is none. */
+export type Page = { worker: string | null; isResolvedShown: boolean }
+
+declare module 'claude-code' {
+  interface PluginState {
+    'coordinator-workers': { view: Shaped<View | null>; page: Shaped<Page> }
+  }
+}

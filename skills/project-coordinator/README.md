@@ -31,6 +31,8 @@ When a worker has nothing left to do, the coordinator suggests resolving it and 
 
 To steer a worker yourself, open it with the command the probe lists under `attach`, then tell the coordinator so it can refresh the worker's checkpoint.
 
+In a Claude Code terminal, the [coordinator-workers](https://github.com/mikejhill/agent-skills/tree/main/plugins/coordinator-workers) plugin shows the workers above the prompt and in a `/workers` pane. It reads the board through the helper's `workers <session-id>` command, which never changes it.
+
 ### Worker Model and Approvals
 
 - Claude Code workers run on the `opus` alias, which is the latest Opus your installed Claude Code knows. Keep the CLI updated, since an old version resolves the alias to an older model. Codex and Copilot workers use their own CLI's default.

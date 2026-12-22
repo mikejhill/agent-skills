@@ -92,10 +92,29 @@ jobs:
           detailed_summary: true
           require_tests: true
 
+  plugins:
+    name: Plugins (validate, type-check, test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DISABLE_AUTOUPDATER: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm install --global @anthropic-ai/claude-code@2.1.354
+      - name: Marketplace and every plugin (same commands as the README)
+        run: |
+          claude plugin validate . --strict
+          for plugin in plugins/*/; do
+            claude plugin validate "$plugin" --strict
+            claude plugin test "$plugin"
+          done
+
   ci-pass:
     name: ci-pass
     if: always()
-    needs: [markdown, skills, lint, test]
+    needs: [markdown, skills, lint, test, plugins]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

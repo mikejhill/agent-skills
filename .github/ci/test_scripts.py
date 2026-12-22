@@ -223,6 +223,8 @@ COVERED_FILES = {
     "skills/project-coordinator/scripts/coordinator/tests/boards/3-skill-fingerprint.sql": "test_upgrade",
     "skills/project-coordinator/scripts/coordinator/tests/boards/4-resolved-workers.sql": "test_upgrade",
 }
+# Folders whose code a dedicated job checks. The plugins job type-checks and tests every mod.
+COVERED_FOLDERS = {"plugins": {".ts", ".tsx"}}
 # Outside skills/, source-code suffixes are flagged wherever they appear (compared
 # lowercased), since a script run as `deno run x.ts` needs no shebang. Inside a skill every
 # file must be covered or known data, so an unlisted language cannot slip through.
@@ -282,7 +284,7 @@ def notebook_language(path: Path) -> str:
 
 def uncovered_reason(path: Path, rel: str) -> str | None:
     """Why a tracked file is code that no CI job checks, or None if it is covered or not code."""
-    if rel in COVERED_FILES:
+    if rel in COVERED_FILES or path.suffix in COVERED_FOLDERS.get(rel.split("/")[0], ()):
         return None
     if path.suffix == ".ipynb":
         lang = notebook_language(path)

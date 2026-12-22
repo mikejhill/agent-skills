@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import adapters, board, briefs, pulls, server, skill, worktrees
+from . import adapters, board, briefs, pulls, server, skill, view, worktrees
 
 
 class Parser(argparse.ArgumentParser):
@@ -36,6 +36,9 @@ def parser():
     view.add_argument("--digest", action="store_true", help="Group workers by what needs the user")
     view.add_argument("--resolved", nargs="?", const="", metavar="TEXT",
                       help="List resolved workers, newest first, or only those that mention TEXT")
+    cmd = sub.add_parser("workers", help="Show the workers of the project a session coordinates, without changing its board")
+    cmd.add_argument("session", help="Coordinator session ID")
+    cmd.add_argument("--resolved", action="store_true", help="Also list the latest resolved workers")
     cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
     cmd.add_argument("--max-workers")
     cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
@@ -119,6 +122,8 @@ def text(value):
 def execute(a):
     if a.action == "doctor":
         return adapters.doctor(a.harness)
+    if a.action == "workers":
+        return view.workers(a.session, a.resolved)
     for field in ("assignment", "prompt", "message"):
         if getattr(a, field, None) is not None:
             setattr(a, field, text(getattr(a, field)))
