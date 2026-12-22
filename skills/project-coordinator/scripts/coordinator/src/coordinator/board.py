@@ -11,7 +11,7 @@ import sqlite3
 import sys
 import tempfile
 
-from . import skill
+from . import skill, worktrees
 
 HARNESSES = ("claude", "codex", "copilot")
 # What record accepts. Resolved is set and cleared only by resolve and reopen.
@@ -379,6 +379,13 @@ def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
         raise ValueError("Worker changed. Read status again.")
 
 
+def shared(db, w):
+    """Whether another open worker uses this worker's workspace or a folder inside it."""
+    own = Path(w["workspace"]).resolve()
+    return any(worktrees.inside(Path(row["workspace"]).resolve(), own) for row in db.execute(
+        "SELECT workspace FROM workers WHERE name!=? AND status!='Resolved'", (w["name"],)))
+
+
 def resolve(db, w, note, place=None):
     """Hide a finished worker. Its session, report, and messages stay, so reopen can bring it back."""
     if w["status"] == "Resolved":
@@ -388,11 +395,9 @@ def resolve(db, w, note, place=None):
     place = place or {}
     db.execute("""UPDATE workers SET status='Resolved', checkpoint=?, repository=coalesce(?,repository),
                branch=coalesce(?,branch), updated=CURRENT_TIMESTAMP, revision=revision+1 WHERE name=?""",
-               (note, place.get("repository"), place.get("branch"), w["name"]))
+               (f"{note}\nLast report:\n{w['checkpoint']}", place.get("repository"), place.get("branch"), w["name"]))
     result = worker(db, w["name"])
-    shared = db.execute("SELECT 1 FROM workers WHERE workspace=? AND name!=? AND status!='Resolved'",
-                        (w["workspace"], w["name"])).fetchone()
-    if place and not shared:
+    if place and not shared(db, w):
         result["remove"] = place["remove"]
     waiting = held(db, w["name"])
     if waiting:
@@ -400,12 +405,18 @@ def resolve(db, w, note, place=None):
     return result
 
 
-def reopen(db, w, note=None, restored=None):
-    """Return a resolved worker to where its recorded session can resume, or to a reservation if it never started."""
+def reopenable(db, w):
     if w["status"] != "Resolved":
         raise ValueError(f"{w['name']} is not resolved. Read its status.")
+    if not w["address"]:
+        capacity(db, w["name"])  # It becomes a reservation again.
+
+
+def reopen(db, w, note=None, restored=None):
+    """Return a resolved worker to where its recorded session can resume, or to a reservation if it never started."""
+    reopenable(db, w)
     pr, feedback = w["pr"], w["feedback"]
-    note = f"{note or 'Reopened.'}\nLast report:\n{w['checkpoint']}"
+    note = f"{note or 'Reopened.'}\nResolved with:\n{w['checkpoint']}"
     if restored and restored["base"] and pr:
         note += f"\nEarlier pull request: {pr}"  # New work on a new branch gets its own.
         pr = feedback = None
@@ -424,8 +435,11 @@ def reopen(db, w, note=None, restored=None):
     if restored:
         start = f"a new branch {restored['branch']} from {restored['base']}" if restored["base"] else restored["branch"]
         result["restored"] = restored
-        result["tell_worker"] = (f"Your worktree was removed and is back at {restored['workspace']} on {start}. "
-                                 "Files that were never committed are gone.")
+        result["tell_worker"] = (
+            f"Your worktree was removed and is back at {restored['workspace']} on {start}. Files that were never "
+            "committed are gone." if restored["recreated"] else f"Your worktree is now on {start}.")
+        if restored["base"]:
+            result["tell_worker"] += " Deliver this work in a new pull request."
     return result
 
 
@@ -526,7 +540,7 @@ def digest(db):
     return groups
 
 
-def snapshot(db, directory, name=None, summary=False, resolved=False):
+def snapshot(db, directory, name=None, summary=False, resolved=None):
     owner = db.execute("SELECT * FROM owner").fetchone()
     result = {"directory": str(directory), "owner": dict(owner) if owner else None,
               **visible_settings(db), "roots": [r["path"] for r in db.execute("SELECT path FROM roots")]}
@@ -546,9 +560,11 @@ def snapshot(db, directory, name=None, summary=False, resolved=False):
         messages = [dict(r) for r in db.execute(
             "SELECT id,kind,status FROM messages WHERE worker=? ORDER BY id DESC LIMIT 10", (name,))]
     else:
+        # resolved is None for open workers, or the text to look for in resolved ones.
         rows = [dict(r) for r in db.execute(
             """SELECT name,backend,harness,status,address,pr,revision,updated,substr(role,1,140) AS role,
             substr(checkpoint,1,240) AS checkpoint FROM workers WHERE (status='Resolved')=?
-            ORDER BY updated DESC,name LIMIT 100""", (resolved,))]
+            AND instr(lower(name||' '||role||' '||checkpoint||' '||coalesce(pr,'')),lower(?))
+            ORDER BY updated DESC,name LIMIT 100""", (resolved is not None, resolved or ""))]
         messages = []
     return {**result, "workers": rows, "recent_controls": messages, "limit": None if name else 100}

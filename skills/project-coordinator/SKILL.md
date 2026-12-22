@@ -78,8 +78,8 @@ Resolving hides a finished worker from `status` and the digest. Its session, rep
 
 - Resolve only with the user's OK. When a worker has nothing left to do, say so once with its result, then wait; a merged pull request or a `DONE` report is not an OK. A request to resolve or retire named workers is one. If the user lets you resolve some kind of worker without asking, save that as a preference.
 - To resolve, stop the worker, verify release, and run `resolve <worker> "<final result and evidence>"`. Then run the `remove` command it returns, if any, to delete the worktree. If Git refuses because of changed files, keep the worktree and tell the user. Never force it, and never delete the session or branch. Tell the user about an open pull request or undelivered messages first.
-- `status --resolved` lists resolved workers, and `status <worker>` shows one in full. Check them when a request refers to finished work.
-- When the user asks to reopen a worker, or a follow-up needs its context, run `reopen <worker> "<reason>"` and follow `next`. If its worktree is gone, add `--base origin/<branch>` for new work after a merge, or `--branch <name>` to continue unmerged work. The helper recreates it at the same path, where the session can resume. Open the follow-up with the `tell_worker` text it returns. New work that only needs the outcome goes to a fresh worker, as in the reuse rule above.
+- `status --resolved [text]` lists resolved workers, or those that mention the text, and `status <worker>` shows one in full. Check them when a request refers to finished work.
+- When the user asks to reopen a worker, or a follow-up needs its context, run `reopen <worker> "<reason>"` and follow `next`. Add `--base origin/<branch>` for new work after a merge: it starts a new branch and detaches the finished pull request. To continue unmerged work, add `--branch <name>` only if the worktree is gone. The helper recreates a removed worktree at the same path, where the session can resume. Open the follow-up with the `tell_worker` text it returns. New work that only needs the outcome goes to a fresh worker, as in the reuse rule above.
 
 ## Keep Project Context
 

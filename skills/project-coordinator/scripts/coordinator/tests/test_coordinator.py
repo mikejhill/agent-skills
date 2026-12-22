@@ -1103,9 +1103,11 @@ def test_resolved_worker_is_listed_and_reopens_in_place(call, cloned):
         call("resolve", "fix", "Again")
     state = call("status", "--digest")
     assert state["resolved"] == 1 and not any(state["digest"].values())
-    assert [(w["name"], w["checkpoint"]) for w in call("status", "--resolved")["workers"]] == [("fix", "Fixed the bug")]
+    assert [(w["name"], w["checkpoint"]) for w in call("status", "--resolved")["workers"]] == [
+        ("fix", "Fixed the bug\nLast report:\nReleased")]
+    assert call("status", "--resolved", "BUG")["workers"] and not call("status", "--resolved", "parser")["workers"]
     with pytest.raises(ValueError, match="still exists"):
-        call("reopen", "fix", "--base", "origin/main")
+        call("reopen", "fix", "--branch", "default/fix")
     back = call("reopen", "fix", "Cover tabs")
     assert (back["status"], back["address"], back["pr"]) == ("Stopped", "id-1", "https://github.com/o/r/pull/1")
     assert "Cover tabs" in back["checkpoint"] and "Fixed the bug" in back["checkpoint"] and "restored" not in back
@@ -1152,14 +1154,18 @@ def test_reopen_needs_a_repository_for_workers_older_versions_retired(call, clon
 
 def test_resolve_keeps_a_shared_worktree_and_the_users_checkout(call, cloned, tmp_path):
     _, clone, tree = cloned
-    git("-C", clone, "worktree", "add", "-q", "-b", "mine", tmp_path / "mine")
-    call("reserve", "helper", "codex", "Read", "Pending", "--workspace", str(tmp_path / "mine"))
+    mine = tmp_path / "default" / "clone" / "mine"  # Laid out like ours, but outside the worktree root.
+    git("-C", clone, "worktree", "add", "-q", "-b", "mine", mine)
+    call("reserve", "helper", "codex", "Read", "Pending", "--workspace", str(mine))
     assert "remove" not in call("resolve", "helper", "Not needed")
-    call("reserve", "next", "codex", "Follow-up", "Pending", "--workspace", str(tree))
+    (tree / "docs").mkdir()
+    call("reserve", "next", "codex", "Follow-up", "Pending", "--workspace", str(tree / "docs"))
     call("reserve", "reader", "codex", "Read", "Pending", "--workspace", str(clone))
     assert "remove" not in call("resolve", "fix", "Fixed")
     assert "remove" not in call("resolve", "reader", "Not needed")
-    assert "remove" in call("resolve", "next", "Not needed")
+    call("resolve", "next", "Not needed")
+    call("reopen", "fix")
+    assert "remove" in call("resolve", "fix", "Fixed")
     assert call("reopen", "reader")["status"] == "Reserved"
 
 
@@ -1172,3 +1178,37 @@ def test_reopened_managed_worker_continues_its_session(call, monkeypatch):
         call("run", "fix", "More")
     assert "run fix" in call("reopen", "fix")["next"]
     assert call("run", "fix", "Cover tabs")["address"] == session and seen[1] == "Cover tabs"
+
+
+def test_reopen_for_new_work_in_a_kept_worktree(call, cloned):
+    _, clone, tree = cloned
+    (tree / "draft.txt").write_text("keep", encoding="utf-8")
+    call("resolve", "fix", "Fixed")
+    call("reserve", "next", "codex", "Follow-up", "Pending", "--workspace", str(tree))
+    with pytest.raises(ValueError, match="no other open worker"):
+        call("reopen", "fix", "--base", "origin/main")
+    call("resolve", "next", "Not needed")
+    back = call("reopen", "fix", "--base", "origin/main")
+    assert back["pr"] is None and git("-C", tree, "branch", "--show-current") == "default/fix-2"
+    assert (tree / "draft.txt").is_file() and "removed" not in back["tell_worker"]
+
+
+def test_reopen_refuses_a_workspace_that_holds_other_work(call, cloned):
+    _, clone, tree = cloned
+    call("resolve", "fix", "Fixed")
+    git("-C", tree, "switch", "-q", "-c", "someone-else")
+    with pytest.raises(ValueError, match="holds other work"):
+        call("reopen", "fix")
+    git("-C", clone, "worktree", "remove", tree)
+    tree.mkdir()
+    with pytest.raises(ValueError, match="holds other work"):
+        call("reopen", "fix")
+
+
+def test_reopened_reservation_respects_the_limit(call):
+    call("reserve", "one", "codex", "Fix", "Pending")
+    call("resolve", "one", "Not needed")
+    call("reserve", "two", "codex", "Fix", "Pending")
+    call("config", "--max-workers", "1")
+    with pytest.raises(ValueError, match="capped"):
+        call("reopen", "one")

@@ -34,7 +34,8 @@ def parser():
     cmd.add_argument("worker", nargs="?")
     view = cmd.add_mutually_exclusive_group()
     view.add_argument("--digest", action="store_true", help="Group workers by what needs the user")
-    view.add_argument("--resolved", action="store_true", help="List resolved workers, newest first")
+    view.add_argument("--resolved", nargs="?", const="", metavar="TEXT",
+                      help="List resolved workers, newest first, or only those that mention TEXT")
     cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
     cmd.add_argument("--max-workers")
     cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
@@ -80,7 +81,7 @@ def parser():
     cmd.add_argument("worker")
     cmd.add_argument("note", nargs="?", help="Why it is needed again")
     how = cmd.add_mutually_exclusive_group()
-    how.add_argument("--base", help="If its worktree was removed: recreate it on a new branch from this one")
+    how.add_argument("--base", help="Start new work on a new branch from this one, recreating a removed worktree")
     how.add_argument("--branch", help="If its worktree was removed: recreate it on this existing branch")
     cmd.add_argument("--repository", type=Path, help="Needed only when the board does not know the repository")
     cmd.add_argument("--cached-base", action="store_true", help="Use the local base when fetching it fails")
@@ -159,11 +160,14 @@ def execute(a):
                                                              a.memory))
             return {**saved, **adapters.create(w, a.project, saved["message"])}
         restored = None
+        home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
+            "resolve", "reopen") else None
         if a.action == "reopen":  # Fetching can take a while, so it stays outside the transaction.
             w = board.worker(db, a.worker)
-            if w["status"] == "Resolved":
-                known = [r["path"] for r in db.execute("SELECT path FROM roots")]
-                restored = worktrees.restore(w, a.project, a.repository, a.branch, a.base, a.cached_base, known)
+            board.reopenable(db, w)
+            known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+            restored = worktrees.restore(w, a.project, home, a.repository, a.branch, a.base, a.cached_base, known,
+                                         board.shared(db, w))
         with db:
             db.execute("BEGIN IMMEDIATE")
             owner = db.execute("SELECT * FROM owner").fetchone()
@@ -198,7 +202,7 @@ def execute(a):
                     board.settle(db, w["run"])
                 return board.worker(db, a.worker)
             if a.action == "resolve":
-                return board.resolve(db, w, a.note, worktrees.locate(w["workspace"], a.project))
+                return board.resolve(db, w, a.note, worktrees.locate(w["workspace"], home))
             if a.action == "reopen":
                 return board.reopen(db, w, a.note, restored)
             if a.action == "stop":

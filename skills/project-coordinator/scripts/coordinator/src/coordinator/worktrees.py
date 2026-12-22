@@ -78,30 +78,58 @@ def removal(top, path):
     return f'git -C "{top}" worktree remove "{path}"'
 
 
-def locate(workspace, project):
-    """Where a worktree made by create came from and how to remove it, or None for any other folder."""
+def locate(workspace, home):
+    """Where a worktree made by create came from and how to remove it, or None for any other folder.
+
+    home is the project's own directory under the worktree root. The user's worktrees elsewhere are never ours to remove.
+    """
     try:
         path = Path(git(workspace, "rev-parse", "--show-toplevel")).resolve()
         own, shared = git(path, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").splitlines()
-        # The user may keep worktrees too. Those are never ours to remove.
-        if path.parent.parent.name != project:
+        if path.parent.parent != home.resolve():
             return None
         if path != Path(workspace).resolve() or Path(own).resolve() == Path(shared).resolve():
             return None
         top = git(path, "worktree", "list", "--porcelain").splitlines()[0].removeprefix("worktree ")
-        return {"repository": top, "branch": git(path, "branch", "--show-current") or None,
+        return {"repository": str(Path(top)), "branch": git(path, "branch", "--show-current") or None,
                 "remove": removal(top, path)}
     except (ValueError, OSError):
         return None
 
 
-def restore(w, project, repo=None, branch=None, base=None, cached=False, roots=()):
+def fresh_branch(top, project, worker):
+    number = 2
+    while git(top, "branch", "--list", f"{project}/{worker}-{number}"):
+        number += 1
+    return f"{project}/{worker}-{number}"
+
+
+def reuse(w, project, home, repo, branch, base, cached, shared):
+    """Check that a workspace still holds the resolved worker's work, and start a new branch there on request."""
+    found = locate(w["workspace"], home)
+    if w["repository"] and (not found or Path(found["repository"]) != Path(w["repository"])
+                            or w["branch"] and found["branch"] != w["branch"]):
+        raise ValueError(f"The workspace {w['workspace']} now holds other work than {w['branch']} of {w['repository']}. "
+                         "Reserve a successor in its own worktree instead.")
+    if repo or branch:
+        raise ValueError("The workspace still exists. Run reopen without --branch and --repository.")
+    if not base:
+        return None
+    if not found or shared:
+        raise ValueError("Only a worktree that the coordinator made and no other open worker uses can move to a new "
+                         "branch. Reserve a successor in its own worktree instead.")
+    refresh(found["repository"], base, cached)
+    target = fresh_branch(found["repository"], project, w["name"])
+    git(w["workspace"], "switch", "-c", target, base)  # Keeps uncommitted changes, or refuses when they conflict.
+    return {"workspace": w["workspace"], "branch": target, "base": base, "repository": found["repository"],
+            "recreated": False}
+
+
+def restore(w, project, home, repo=None, branch=None, base=None, cached=False, roots=(), shared=False):
     """Recreate a resolved worker's removed worktree at its old path, where its session can resume."""
     path = Path(w["workspace"])
     if path.exists():
-        if repo or branch or base:
-            raise ValueError("The workspace still exists. Run reopen without worktree options.")
-        return None
+        return reuse(w, project, home, repo, branch, base, cached, shared)
     repo = repo or w["repository"]
     old = w["branch"] or f"{project}/{w['name']}"
     if not repo or bool(branch) == bool(base):
@@ -112,10 +140,7 @@ def restore(w, project, repo=None, branch=None, base=None, cached=False, roots=(
     check_location(path, top, roots)
     if base:
         refresh(top, base, cached)
-        number = 2
-        while git(top, "branch", "--list", f"{project}/{w['name']}-{number}"):
-            number += 1
-        target = f"{project}/{w['name']}-{number}"
+        target = fresh_branch(top, project, w["name"])
         options = ["-b", target, str(path), base]
     else:
         target, options = branch, [str(path), branch]
@@ -125,7 +150,7 @@ def restore(w, project, repo=None, branch=None, base=None, cached=False, roots=(
         pass
     path.parent.mkdir(parents=True, exist_ok=True)
     git(top, "worktree", "add", *options)
-    return {"workspace": str(path), "branch": target, "base": base, "repository": str(top)}
+    return {"workspace": str(path), "branch": target, "base": base, "repository": str(top), "recreated": True}
 
 
 def create(root, repo, worker, project, branch=None, base=None, cached=False, roots=()):
