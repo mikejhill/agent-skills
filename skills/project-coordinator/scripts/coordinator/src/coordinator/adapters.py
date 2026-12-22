@@ -20,6 +20,28 @@ def probe(*cmd):
     return result.stdout
 
 
+def quoted(value):
+    """Quote one argument for POSIX shells and PowerShell alike, since either may run the command."""
+    if re.fullmatch(r"[\w.:/-]+", value):
+        return value
+    # PowerShell also ends a string at the matching curly quotes.
+    if not re.search("['\u2018-\u201b]", value):
+        return f"'{value}'"
+    if not re.search(r'[$`"!\u201c-\u201e]', value):
+        return f'"{value}"'
+    raise ValueError("The project directory, model, or effort mixes quotes with $ or ` and cannot be passed safely "
+                     "through a shell. Use a managed worker.")
+
+
+def create(w, project, message):
+    """How to start a native worker, so its mode and model never depend on a flag the coordinator must remember."""
+    options = {key: w[key] for key in ("model", "effort") if w[key]}
+    if w["backend"] != "claude":
+        return options if w["backend"] != "managed" else {}
+    flags = "".join(f" --{key} {quoted(value)}" for key, value in options.items())
+    return {"create": f"claude --bg --name {project}-{w['name']} --permission-mode auto{flags} {quoted(message)}"}
+
+
 def doctor(name):
     exe = binary(name)
     info = {"cli": name, "version": probe(exe, "--version").strip()[:100]}
@@ -31,9 +53,13 @@ def doctor(name):
             session=os.getenv("CLAUDE_CODE_SESSION_ID"),
             required=["ListAgents", "SendMessage"],
             verify="Check /list-agents or /status for a working peer address. Check inbound delivery both ways.",
-            create=("From the worker's workspace: claude --bg --name <unique-name> [--model <id>] [--effort <level>] "
-                    '"<message returned by brief>". A folder the user never trusted is refused: use a managed '
+            create=("From the worker's workspace, run the create command returned by brief as it is. It is claude --bg "
+                    "with auto mode and the reserved model. Use another --permission-mode only when the user asks for "
+                    "it. A folder the user never trusted is refused: use a managed "
                     "worker there, or ask the user to run claude in it once and accept the trust prompt."),
+            approvals=("A worker that keeps asking for approval is not in auto mode: it was created without it, or "
+                       "auto mode was unavailable. No command changes the mode of an existing session. Give its "
+                       "work to a successor, or ask the user to attach and press Shift+Tab until it shows auto."),
             discover="claude agents --json (match name, cwd, short id and sessionId before controlling a worker)",
             message=("Find the worker by sessionId in claude agents --json --all. With a status field its process is "
                      "running: SendMessage to its exact ListAgents address, since copies can share a name, and "
@@ -58,7 +84,9 @@ def doctor(name):
             verify=("Native mode only if this session exposes all four tools (settings: "
                     "sessionManagementTools.enabled). Confirm a message round trip and that an idle worker "
                     "starts a turn on a new message before relying on it. Otherwise use managed mode."),
-            create="create_session with the message returned by brief, the worker's working directory, and an explicit name",
+            create=("create_session with the message returned by brief, the worker's working directory, and an "
+                    "explicit name. Pass the model and effort that brief returns, if any. If the tool cannot take "
+                    "them, use a managed worker instead."),
             discover="list_sessions (match name, directory, and session ID before controlling a worker)",
             message=("Find the worker in list_sessions, then send_session_message. Confirm that it starts a turn. "
                      "If it is closed or stays idle, use resume."),
@@ -77,7 +105,9 @@ def doctor(name):
             default_v2=flag.group(1) if flag else "Unknown",
             required=["spawn_agent", "list_agents", "send_message", "followup_task", "wait_agent", "stop_agent"],
             verify="Inspect actual tools in this session. A launch override can differ from the CLI default.",
-            create="spawn_agent with a new task_name, fork_turns=none, and the message returned by brief. Record the returned agent ID.",
+            create=("spawn_agent with a new task_name, fork_turns=none, and the message returned by brief. "
+                    "Pass the model and effort that brief returns, if any. If the tool cannot take them, use a "
+                    "managed worker instead. Record the returned agent ID."),
             message=("followup_task to a worker in any state: it starts a turn when the worker is idle. "
                      "send_message only queues for an idle worker, so keep it for notes that can wait."),
             resume=("followup_task also wakes a finished or interrupted worker. If the target is not found, "

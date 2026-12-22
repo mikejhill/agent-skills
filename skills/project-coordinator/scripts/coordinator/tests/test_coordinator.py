@@ -216,7 +216,7 @@ def test_settings_cap_and_harness_routing(call):
     with pytest.raises(ValueError, match="Invalid"):
         call("config", "--max-workers", "zero")
     first = call("reserve", "one", "managed", "Fix", "Pending", "--harness", "copilot")
-    assert (first["harness"], first["model"]) == ("copilot", "small")
+    assert (first["harness"], first["model"]) == ("copilot", None)
     with pytest.raises(ValueError, match="capped"):
         call("reserve", "two", "managed", "Fix", "Pending")
     call("config", "--max-workers", "")
@@ -225,6 +225,81 @@ def test_settings_cap_and_harness_routing(call):
     assert call("reserve", "two", "codex", "Fix", "Pending")["harness"] == "codex"
     with pytest.raises(ValueError, match="relative|absolute"):
         call("config", "--worktree-root", "relative")
+
+
+def test_worker_model_defaults(call):
+    def model(name, harness="claude", *options, project="default"):
+        call("init", "codex", project=project)
+        return call("reserve", name, "managed", "Fix", "Pending", "--harness", harness, *options,
+                    project=project)["model"]
+
+    assert (model("a"), model("b", "codex")) == ("opus", None)
+    assert call("config", "--user") == {"all_projects": {}, "in_effect_here": {"worker_model_claude": "opus"}}
+    assert not board.user_file().exists()
+    call("config", "--user", "--worker-model", "claude=sonnet")
+    call("config", "--worker-model", "small")
+    assert (model("c"), model("d", "codex")) == ("sonnet", "small")
+    assert (model("a", project="other"), model("b", "codex", project="other")) == ("sonnet", None)
+    call("config", "--worker-model", "claude=haiku")
+    assert (model("e"), model("f", "claude", "--model", "fable")) == ("haiku", "fable")
+    assert call("config", "--user") == {
+        "all_projects": {"worker_model_claude": "sonnet"},
+        "in_effect_here": {"worker_model_claude": "haiku", "worker_model_codex": "small"}}
+    call("config", "--worker-model", "claude=default")
+    assert (model("g"), model("h", "claude", "--model", "opus")) == (None, "opus")
+    call("config", "--worker-model", "claude=")
+    call("config", "--user", "--worker-model", "claude=")
+    assert model("i") == "opus"
+    for value in ("gemini=pro", "claude=two words"):
+        with pytest.raises(ValueError, match="Name the CLI|Invalid"):
+            call("config", "--worker-model", value)
+
+
+def test_config_takes_one_default_per_cli_in_one_command(call):
+    settings = call("config", "--worker-model", "claude=sonnet", "--worker-model", "copilot=auto",
+                    "--worker-effort", "claude=high", "--worker-effort", "low")
+    assert settings == {"worker_model_claude": "sonnet", "worker_model_copilot": "auto",
+                        "worker_effort_claude": "high", "worker_effort_codex": "low"}
+
+
+def test_unreadable_user_settings_do_not_hide_a_project(call):
+    board.user_file().write_text("not a database, but long enough to be read as one" * 20, encoding="utf-8")
+    assert "Cannot read" in call("status")["settings_error"]
+    assert call("init", "codex", "--replace", "primary", owner="next")["owner"]["session"] == "next"
+    with pytest.raises(sqlite3.DatabaseError):
+        call("reserve", "one", "codex", "Fix", "Pending", owner="next")
+
+
+def test_shared_model_of_older_boards_stays_with_the_coordinator_cli(call):
+    db = sqlite3.connect(Path(call("status")["directory"]) / "board.sqlite3")
+    with db:
+        db.execute("INSERT INTO settings VALUES('worker_model','small'),('worker_effort','minimal')")
+    db.close()
+    call("init", "claude", "--replace", "primary", owner="next")
+    assert call("status")["settings"] == {
+        "worker_model_codex": "small", "worker_effort_codex": "minimal", "worker_model_claude": "opus"}
+    assert call("reserve", "one", "claude", "Fix", "Pending", owner="next")["effort"] is None
+    assert call("config", "--worker-model", "codex=", "--worker-effort", "codex=", owner="next") == {"worker_model_claude": "opus"}
+
+
+def test_native_claude_worker_starts_in_auto_mode(call):
+    call("reserve", "one", "codex", "Fix", "Pending", "--model", "small")
+    brief = call("brief", "one", "Fix it")
+    assert "create" not in brief and brief["model"] == "small"
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", "--effort", "high", project="web")
+    brief = call("brief", "one", "Fix it", project="web")
+    assert brief["create"] == ("claude --bg --name web-one --permission-mode auto --model opus --effort high "
+                               f"'{brief['message']}'")
+
+
+def test_create_command_quotes_every_argument():
+    w = {"backend": "claude", "name": "one", "model": "opus[1m]", "effort": None}
+    assert adapters.create(w, "web", "Read /a $(b)/c")["create"].endswith("--model 'opus[1m]' 'Read /a $(b)/c'")
+    assert adapters.create(w, "web", "Read /o'b/c")["create"].endswith('"Read /o\'b/c"')
+    assert adapters.create(w, "web", "Read /o\u2019b/c")["create"].endswith('"Read /o\u2019b/c"')
+    with pytest.raises(ValueError, match="managed worker"):
+        adapters.create(w, "web", "Read /o'b/$c")
 
 
 def test_brief_and_outcomes(call):

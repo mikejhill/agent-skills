@@ -35,8 +35,12 @@ def parser():
     cmd.add_argument("--digest", action="store_true", help="Group workers by what needs the user")
     cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
     cmd.add_argument("--max-workers")
-    cmd.add_argument("--worker-model")
-    cmd.add_argument("--worker-effort")
+    cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
+    cmd.add_argument("--worker-model", metavar="[CLI=]MODEL", action="append", default=[],
+                     help="Default for one CLI's workers (the coordinator's if unnamed); default means the CLI's own. "
+                          "Repeat it for several CLIs")
+    cmd.add_argument("--worker-effort", metavar="[CLI=]LEVEL", action="append", default=[],
+                     help="Default effort, scoped and repeated like --worker-model")
     cmd.add_argument("--worktree-root")
     cmd = sub.add_parser("reserve")
     cmd.add_argument("worker")
@@ -138,16 +142,19 @@ def execute(a):
                                     known)
         if a.action == "brief":
             w = board.worker(db, a.worker)
-            return briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment, a.reply,
-                                                            a.memory))
+            saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment, a.reply,
+                                                             a.memory))
+            return {**saved, **adapters.create(w, a.project, saved["message"])}
         with db:
             db.execute("BEGIN IMMEDIATE")
             owner = db.execute("SELECT * FROM owner").fetchone()
             if not owner or owner["session"] != a.owner:
                 raise ValueError("Coordinator ID mismatch. Check status.")
             if a.action == "config":
-                board.configure(db, {key: getattr(a, key) for key in board.SETTINGS})
-                return board.settings(db)
+                changes = {"max_workers": a.max_workers, "worktree_root": a.worktree_root}
+                changes.update(board.cli_setting(kind, value, owner["harness"])
+                               for kind in ("worker_model", "worker_effort") for value in getattr(a, kind))
+                return board.configure(db, changes, a.user)
             if a.action == "reserve":
                 harness = a.harness or owner["harness"]
                 if a.backend != "managed":

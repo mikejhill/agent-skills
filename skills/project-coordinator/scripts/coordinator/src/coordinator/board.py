@@ -16,8 +16,11 @@ from . import skill
 HARNESSES = ("claude", "codex", "copilot")
 STATUSES = ("Active", "Blocked", "Review", "Landing", "Idle", "Stopped", "Retired", "Lost")
 RUNNING = ("Reserved", "Active")
-SETTINGS = {"max_workers": r"[1-9][0-9]?", "worker_model": r"[\w.:/-]{1,80}",
-            "worker_effort": r"[a-z]{1,12}", "worktree_root": r".{1,400}"}
+MODEL = r"[\w.:/\[\]-]{1,80}"
+SETTINGS = {"max_workers": r"[1-9][0-9]?", **{f"worker_model_{name}": MODEL for name in HARNESSES},
+            **{f"worker_effort_{name}": r"[a-z]{1,12}" for name in HARNESSES}, "worktree_root": r".{1,400}"}
+# Used when neither the project nor the user chose. The alias follows new Opus releases as the CLI updates.
+BUILTIN = {"worker_model_claude": "opus"}
 GROUPS = (("waiting_on_you", ("Blocked", "Lost")), ("ready_for_review", ("Review",)),
           ("landing", ("Landing",)), ("working", ("Reserved", "Active")), ("idle", ("Idle", "Stopped")))
 STALE_DAYS = 7
@@ -230,28 +233,90 @@ def claim(db, session, harness, previous, root):
                 raise ValueError("Already owned. Check status and reconcile live workers before an explicit takeover.")
         current = skill.fingerprint()  # Read once: an update between two reads would go unnoticed.
         changed = bool(row) and row["session"] == session and skill.stale(db, current)
+        if row:
+            # Older boards kept one model and effort for every CLI, chosen for the coordinator's CLI at the time.
+            for key in ("worker_model", "worker_effort"):
+                db.execute("INSERT OR IGNORE INTO settings SELECT ?, value FROM settings WHERE key=?",
+                           (f"{key}_{row['harness']}", key))
+                db.execute("DELETE FROM settings WHERE key=?", (key,))
         db.execute("INSERT OR REPLACE INTO owner VALUES(1,?,?)", (session, harness))
         skill.acknowledge(db, current)
         db.execute("INSERT OR IGNORE INTO roots VALUES(?)", (str(root.resolve()),))
     return changed
 
 
-def settings(db):
+def saved(db):
     return {row["key"]: row["value"] for row in db.execute("SELECT * FROM settings")}
 
 
-def configure(db, changes):
+def settings(db):
+    """Settings in effect: the project's own, then the user's for every project, then the built-in ones."""
+    return {**BUILTIN, **user_settings(), **saved(db)}
+
+
+def visible_settings(db):
+    """What status and init report. An unreadable user file must not hide a healthy project."""
+    try:
+        return {"settings": settings(db)}
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        return {"settings": saved(db), "settings_error": f"Cannot read {user_file()}, which holds the settings for all "
+                f"projects: {exc}. New work waits until it is repaired, or removed with the user's approval."}
+
+
+def user_file():
+    return home() / "user.sqlite3"  # Never a project: slugs cannot contain a dot.
+
+
+def user_settings(changes=None):
+    """Read what the user set for every project, after saving any changes. The database serializes coordinators."""
+    path = user_file()
+    if path.is_symlink():
+        raise ValueError("Refusing linked user settings.")
+    if not changes and not path.is_file():
+        return {}
+    with closing(sqlite3.connect(path, timeout=5, isolation_level="IMMEDIATE")) as db:
+        db.row_factory = sqlite3.Row
+        with db:
+            db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+            store(db, changes or {})
+        return saved(db)
+
+
+def valid(key, value):
+    if not re.fullmatch(SETTINGS[key], value):
+        raise ValueError(f"Invalid {key}.")
+    if key == "worktree_root" and not Path(value).is_absolute():
+        raise ValueError("Use an absolute worktree root.")
+
+
+def cli_setting(kind, value, harness):
+    """Split [<cli>=]<value>. A bare value is for the coordinator's own CLI: models and efforts differ between CLIs."""
+    name, found, choice = value.partition("=")
+    if not found:
+        return f"{kind}_{harness}", value
+    if name not in HARNESSES:
+        raise ValueError(f"Name the CLI as one of {', '.join(HARNESSES)}, as in claude=opus.")
+    return f"{kind}_{name}", choice
+
+
+def configure(db, changes, user=False):
+    """Save settings for this project, or for every project of this user. An empty value clears one."""
+    changes = {key: value for key, value in changes.items() if value is not None}
     for key, value in changes.items():
-        if value is None:
-            continue
-        if value == "":
+        if value:
+            valid(key, value)
+    if user:
+        return {"all_projects": user_settings(changes), "in_effect_here": settings(db)}
+    store(db, changes)
+    return settings(db)
+
+
+def store(db, changes):
+    for key, value in changes.items():
+        if value:
+            db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (key, value))
+        else:
             db.execute("DELETE FROM settings WHERE key=?", (key,))
-            continue
-        if not re.fullmatch(SETTINGS[key], value):
-            raise ValueError(f"Invalid {key}.")
-        if key == "worktree_root" and not Path(value).is_absolute():
-            raise ValueError("Use an absolute worktree root.")
-        db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (key, value))
 
 
 def worker(db, name):
@@ -268,10 +333,14 @@ def reserve(db, args, harness):
         raise ValueError("Worker directory does not exist.")
     capacity(db)
     preset = settings(db)
+    model = args.model or preset.get(f"worker_model_{harness}")
+    effort = args.effort or preset.get(f"worker_effort_{harness}")
+    # "default" means the CLI's own choice, over any setting.
+    model, effort = (None if value == "default" else value for value in (model, effort))
     db.execute("""INSERT INTO workers(name,role,backend,harness,model,effort,workspace,status,checkpoint,revision)
                VALUES(?,?,?,?,?,?,?,?,?,1)""",
-               (args.worker, args.role, args.backend, harness, args.model or preset.get("worker_model"),
-                args.effort or preset.get("worker_effort"), str(args.workspace.resolve()), "Reserved", args.note))
+               (args.worker, args.role, args.backend, harness, model,
+                effort, str(args.workspace.resolve()), "Reserved", args.note))
 
 
 def capacity(db, joining=None, started=False):
@@ -407,7 +476,7 @@ def digest(db):
 def snapshot(db, directory, name=None, summary=False):
     owner = db.execute("SELECT * FROM owner").fetchone()
     result = {"directory": str(directory), "owner": dict(owner) if owner else None,
-              "settings": settings(db), "roots": [r["path"] for r in db.execute("SELECT path FROM roots")]}
+              **visible_settings(db), "roots": [r["path"] for r in db.execute("SELECT path FROM roots")]}
     stranded = legacy(directory.name)
     if stranded:
         result["legacy_boards"] = stranded

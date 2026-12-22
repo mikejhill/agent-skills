@@ -19,7 +19,7 @@ Use the same slug and owner on every command. Reserve the worker with backend `m
 | Claude Code | One headless print-mode run per turn, created with a fixed session ID and resumed by it | Plan mode | Auto mode |
 | Copilot | One headless piped-prompt run per turn, created with a fixed session ID and resumed by it | File writes, shell, memory, and built-in MCP servers denied; deny rules override saved approvals. MCP servers you added yourself stay available | All tools allowed; unapproved paths and URLs are still denied, never prompted |
 
-Workers get project context inline in the brief. Write turns can also write the project's `files/` directory for deliverables, never the board, instructions, or memory. Model and effort set at `reserve` or with `config` apply to every turn.
+Workers get project context inline in the brief. Write turns can also write the project's `files/` directory for deliverables, never the board, instructions, or memory. Model and effort come from `reserve`, then the project's `config`, then `config --user`, and apply to every turn. Each CLI has its own defaults.
 
 `--full-access` turns the sandbox off for one turn (Codex full access, Claude bypass mode, Copilot all paths). Use it only when the user approves it for that worker, for example when a sandbox still blocks a commit or push. Otherwise route delivery to a worker whose CLI can complete it.
 
