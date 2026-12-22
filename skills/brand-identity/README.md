@@ -11,8 +11,9 @@ Loads automatically when the agent names a project or creates or reviews its log
 
 ## Requirements
 
-- An SVG-to-PNG renderer (for example `resvg`, Inkscape, or a headless browser) to export rasters.
+- An SVG renderer (for example `resvg`, Inkscape, or a headless browser) to check the artwork and export rasters.
+- Network access to check whether a name is taken. The agent sends candidate names to package registries, GitHub, and web search.
 
 ## Results
 
-`docs/brand/` with the master SVG, wordmarks, exports, and a `README.md` describing them, plus a themed logo at the top of the project README.
+`docs/brand/` with the master SVG, wordmarks, the exports the project needs, and a `README.md` describing them, plus a themed logo at the top of the project README. You choose the name; the agent recommends one. Free on a registry does not mean cleared as a trademark.
