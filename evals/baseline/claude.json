@@ -5,44 +5,84 @@
       "cli_version": "2.1.353",
       "updated": "2026-12-21",
       "cases": {
-        "agent-context/durable-state-location": {
+        "agent-skill-standards/create-skill": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 51056,
-            "uncached": 15085,
-            "runs": 3,
-            "delta": 1.0,
-            "tokens_without": 15455
+            "tokens": 73937,
+            "uncached": 17267,
+            "runs": 3
           }
         },
-        "agent-context/fix-python-bug": {
+        "agent-skill-standards/durable-state-location": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 51978,
+            "uncached": 15607,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 15402
+          }
+        },
+        "agent-skill-standards/fix-python-bug": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 44495,
+            "tokens": 44490,
             "uncached": 10408,
             "runs": 3
           }
         },
-        "agent-context/review-skill": {
+        "agent-skill-standards/refine-skill": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 70352,
-            "uncached": 15704,
+            "tokens": 54892,
+            "uncached": 17304,
+            "runs": 3,
+            "delta": 0.2,
+            "tokens_without": 43934
+          }
+        },
+        "agent-skill-standards/review-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 74998,
+            "uncached": 17209,
             "runs": 3
           }
         },
-        "agent-context/skill-scratch-location": {
+        "agent-skill-standards/skill-scratch-location": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 52610,
-            "uncached": 16286,
+            "tokens": 53643,
+            "uncached": 16906,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 15230
+            "tokens_without": 15387
+          }
+        },
+        "agent-skill-standards/write-agents-md": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 70134,
+            "uncached": 15112,
+            "runs": 3
+          }
+        },
+        "agent-skill-standards/write-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 101582,
+            "uncached": 19095,
+            "runs": 3,
+            "delta": 0.778,
+            "tokens_without": 46387
           }
         },
         "cross-harness/codex-second-opinion": {

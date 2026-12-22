@@ -6,12 +6,12 @@ This repository is a feature library for other workspaces, not a project workspa
 
 | Feature type       | Location                   | File pattern                      |
 | ------------------ | -------------------------- | --------------------------------- |
-| Skills             | `skills/<name>/`           | `SKILL.md`, `README.md`, `INTENT.md` (see `agent-context`) |
+| Skills             | `skills/<name>/`           | `SKILL.md`, `README.md`, `INTENT.md` (see `agent-skill-standards`) |
 | Instructions       | `instructions/`            | `<name>.instructions.md`          |
 | Agents             | `agents/`                  | `<name>.agent.md`                 |
 | Prompts            | `prompts/`                 | `<name>.prompt.md`                |
 | One-harness items  | `harnesses/<harness>/<kind>/` | Same as the root kind folder   |
-| Intent files       | Alongside the feature      | `INTENT.md` or `<name>.intent.md` (see `agent-context`) |
+| Intent files       | Alongside the feature      | `INTENT.md` or `<name>.intent.md` (see `agent-skill-standards`) |
 
 ## Rules
 

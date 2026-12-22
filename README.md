@@ -11,7 +11,7 @@ The library is a [SkillSinc](https://github.com/mikejhill/skillsinc) source: Ski
 
 | Directory       | Contents                                                     |
 | --------------- | ------------------------------------------------------------ |
-| `skills/`       | One folder per skill: `SKILL.md`, `README.md`, `INTENT.md`, and optional `references/`, `scripts/`, `assets/` (standards: `skills/agent-context`) |
+| `skills/`       | One folder per skill: `SKILL.md`, `README.md`, `INTENT.md`, and optional `references/`, `scripts/`, `assets/` (standards: `skills/agent-skill-standards`) |
 | `instructions/` | Always-on instruction files (`<name>.instructions.md`) |
 | `agents/`       | Custom agent definitions (`<name>.agent.md`)                 |
 | `prompts/`      | Explicit, repeatable prompt files (`<name>.prompt.md`)       |
@@ -99,7 +99,7 @@ Without SkillSinc, copy a skill folder into your harness's skills directory (for
 
 | Job | What it checks |
 | --- | --- |
-| Skill format | Every skill (`skills/` and `harnesses/*/skills/`) against the [skills-ref](https://github.com/agentskills/agentskills/tree/main/skills-ref) reference validator and the `agent-context` checker |
+| Skill format | Every skill (`skills/` and `harnesses/*/skills/`) against the [skills-ref](https://github.com/agentskills/agentskills/tree/main/skills-ref) reference validator and the `agent-skill-standards` checker |
 | Code lint | Python (ruff), shell (shellcheck), PowerShell (PSScriptAnalyzer), YAML (yamllint), and workflows (actionlint) |
 | Markdown lint | markdownlint-cli2 with [.markdownlint-cli2.jsonc](.markdownlint-cli2.jsonc) |
 | Tests | Layout checks for `harnesses/` and always-on instruction scope, eval case-file checks and runner unit tests, skill unit tests and script smoke tests on Linux (Python 3.10 and latest), Windows, and macOS |
@@ -113,7 +113,7 @@ Run them locally from the repository root (needs Python 3.11+, Node.js, and Powe
 
 ```bash
 pip install -r .github/ci/requirements.txt -r .github/ci/requirements-test.txt
-python .github/ci/check_skills.py   # skills-ref + agent-context checker on skills/ and harnesses/*/skills/
+python .github/ci/check_skills.py   # skills-ref + agent-skill-standards checker on skills/ and harnesses/*/skills/
 .github/ci/lint.sh   # ruff, shellcheck, PSScriptAnalyzer, yamllint, actionlint (same as CI)
 npx markdownlint-cli2
 python -m pytest

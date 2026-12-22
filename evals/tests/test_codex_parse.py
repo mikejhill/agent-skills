@@ -244,3 +244,71 @@ def test_home_needs_no_sandbox_files(tmp_path, monkeypatch):
     home = harness_codex.CodexHarness()._home(tmp_path / "run")
     assert 'sandbox = "unelevated"' in (home / "config.toml").read_text()
     assert not (home / ".sandbox").exists() and not (home / ".sandbox-secrets").exists()
+
+
+def _chain(command, output, code=1):
+    return json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": command,
+                                                          "aggregated_output": output, "exit_code": code}})
+
+
+OTHER_MD = "---\nname: other\ndescription: Something else.\n---\n\n# Other\n"
+REPO_READ = "cat .agents/skills/demo-skill/SKILL.md"
+
+
+def test_read_chained_with_a_failing_command_fires(tmp_path):
+    body = _body(tmp_path)
+    for command in (f"{REPO_READ}; git log -1", f"bash -lc '{REPO_READ} && rg nothing .'",
+                    "cd .agents/skills/demo-skill && cat SKILL.md && false"):
+        run = parse_jsonl([_chain(command, SKILL_MD + "fatal: no commits\n")], tmp_path, "demo-skill", body)
+        assert len(_fired(run)) == 1 and run.user_skill_reads == 0, command
+
+
+def test_failed_chain_needs_output_evidence(tmp_path):
+    body = _body(tmp_path)
+    for output in ("cat: SKILL.md: No such file or directory", "", _head(9)):
+        assert not _fired(parse_jsonl([_chain(f"{REPO_READ}; false", output)], tmp_path, "demo-skill", body)), output
+    assert not _fired(parse_jsonl([_cmd(REPO_READ, 1)], tmp_path, "demo-skill", body))
+    assert not _fired(parse_jsonl([_chain(f"{REPO_READ}; false", SKILL_MD)], tmp_path, "demo-skill"))
+
+
+def test_user_folder_reads_never_fire(tmp_path):
+    body = _body(tmp_path)
+    for command in ("cat ~/.agents/skills/demo-skill/SKILL.md", "cd ~/.agents/skills/demo-skill && cat SKILL.md",
+                    "cd ~/.agents/skills && cat demo-skill/SKILL.md",
+                    "cd ~/.agents/skills; cd ./demo-skill; cat ./SKILL.md",
+                    'cat "$HOME"/.agents/skills/demo-skill/SKILL.md',
+                    "cd ~ && cat .agents/skills/demo-skill/SKILL.md",
+                    "cd ~/.agents/skills/other; cd ..; cat ./demo-skill/SKILL.md",
+                    "cd ~/.agents/skills/demo-skill/references && cd .. && cat SKILL.md",
+                    # The run's copy may have been skipped, so the user's copy explains the output.
+                    f"cat ~/.agents/skills/demo-skill/SKILL.md && false && {REPO_READ}",
+                    "Set-Location $HOME\\.codex\\skills\\demo-skill; Get-Content SKILL.md"):
+        for code in (0, 1):
+            run = parse_jsonl([_chain(command, SKILL_MD, code)], tmp_path, "demo-skill", body)
+            assert not _fired(run) and run.user_skill_reads == 1, (command, code)
+
+
+def test_mixed_reads_count_as_the_users(tmp_path):
+    """Output cannot say whose copy it shows, so a mixed command is never a use of the skill."""
+    body = _body(tmp_path)
+    user_read = "cat ~/.agents/skills/demo-skill/SKILL.md"
+    for command in (f"{REPO_READ}; {user_read}; false", f"{user_read} && false && {REPO_READ}",
+                    f"head -n 1 .agents/skills/demo-skill/SKILL.md; {user_read}; false",
+                    "head -n 5 .agents/skills/demo-skill/SKILL.md; "
+                    "rg -C 30 'Usage|Reviews' ~/.agents/skills/demo-skill/SKILL.md; false",
+                    "rg -n -e 'cd' -e 'name:' ~/.agents/skills/demo-skill/SKILL.md"):
+        run = parse_jsonl([_chain(command, SKILL_MD)], tmp_path, "demo-skill", body)
+        assert not _fired(run) and run.user_skill_reads == 1, command
+    other = parse_jsonl([_chain("cat ~/.agents/skills/other/SKILL.md; false", OTHER_MD)], tmp_path, "demo-skill", body)
+    assert other.user_skill_reads == 1
+
+
+def test_listing_the_user_folder_is_not_a_read(tmp_path):
+    body = _body(tmp_path)
+    for command in (f"{REPO_READ}; ls ~/.agents/skills/none", f"ls ~/.agents/skills | head; {REPO_READ}"):
+        for code in (0, 1):
+            run = parse_jsonl([_chain(command, SKILL_MD, code)], tmp_path, "demo-skill", body)
+            assert _fired(run) and run.user_skill_reads == 0, (command, code)
+    for command in ("cd ~/.agents/skills && ls | head", "cd ~/.agents/skills && rg --files | grep 'SKILL.md$'"):
+        run = parse_jsonl([_chain(command, "demo-skill/SKILL.md\n", 0)], tmp_path, "demo-skill", body)
+        assert not _fired(run) and run.user_skill_reads == 0, command
