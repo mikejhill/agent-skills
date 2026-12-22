@@ -95,8 +95,9 @@ and each fix is new code for the next round to question.
   every round so the configured default applies throughout. A different model
   changes what counts as a repeat and makes rounds hard to compare. If the model is
   rejected mid-loop, stop and tell the user instead of switching.
-- **Cap the rounds.** At most 3 rounds, unless the user or their instructions set a
-  different cap. A round is one review plus the fixes for its confirmed findings.
+- **Cap the rounds.** At most 3 rounds, unless the user or their instructions give a
+  different number. "Until it's clean" or "keep going" is a goal, not a number: tell the
+  user the cap up front, stop there, and offer to continue. A round is one review plus the fixes for its confirmed findings.
 - **Review the current code each round.** Never reuse an earlier round's
   `--commit SHA`: it reviews the old snapshot. With uncommitted fixes, use
   `--uncommitted`. With committed fixes, use `--commit <fix sha>` for the fixes alone,
