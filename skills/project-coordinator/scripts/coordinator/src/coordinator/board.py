@@ -163,16 +163,22 @@ def move(old, new):
     shutil.rmtree(old)
 
 
+def private(directory):
+    """Whether only this user can reach a folder. Windows keeps the state folder private by its location."""
+    if os.name == "nt":
+        return True
+    info = directory.stat()
+    return info.st_uid == os.getuid() and not info.st_mode & 0o077
+
+
 def connect(directory, create=False):
     if create:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = directory / "board.sqlite3"
     if directory.is_symlink() or path.is_symlink():
         raise ValueError("Refusing linked project state.")
-    if os.name != "nt" and directory.exists():
-        info = directory.stat()
-        if info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise ValueError("Project state must be private to its owner.")
+    if directory.exists() and not private(directory):
+        raise ValueError("Project state must be private to its owner.")
     if create:
         for name, text in (("MEMORY.md", MEMORY), ("INSTRUCTIONS.md", INSTRUCTIONS)):
             seed(directory / name, text)

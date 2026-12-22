@@ -29,6 +29,8 @@ def workers(session, resolved=False):
         try:
             if folder.is_symlink() or not stat.S_ISREG(path.lstat().st_mode):
                 continue
+            if not board.private(folder):  # The coordinator refuses it too.
+                continue
             changed = written(path)  # Before the board is opened, which can create an empty log.
             with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=1)) as db:
                 db.row_factory = sqlite3.Row

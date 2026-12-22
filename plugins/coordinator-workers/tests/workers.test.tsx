@@ -556,6 +556,42 @@ test('a worker turns stale while the board stays the same', async ($, on) => {
   await ui.unmount()
 })
 
+test('a board taken over goes away although an unrelated one is busy', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  const ui = await band($)
+  write(state, { board: null, unreadable: ['unrelated'] })
+  await state.clock.advance(5000)
+  expect(await words(ui)).not.toContain('Working')
+  await ui.unmount()
+})
+
+test('a project that vanished is read about once, not on every tick', async ($, on) => {
+  const demo = board([worker('one', 'Active')])
+  const state = world(on, { board: demo, other_projects: ['second'] }, { boards: ['demo/board.sqlite3', 'second/board.sqlite3'] })
+  await start($, state)
+  const ui = await band($)
+  state.boards.pop()
+  state.answer = { board: null, unreadable: ['demo'] }
+  await state.clock.advance(5000)
+  expect(helperRuns(state)).toBe(2)
+  await state.clock.advance(30_000)
+  expect(helperRuns(state)).toBe(2)
+  await ui.unmount()
+})
+
+test('a worker that needs the user is told of when its project comes back into view', async ($, on) => {
+  const demo = (status: string) => ({ board: board([worker('one', status)]), other_projects: ['second'] })
+  const state = world(on, demo('Active'))
+  await start($, state)
+  write(state, { board: { ...board([worker('two', 'Active')]), project: 'second' }, other_projects: ['demo'] })
+  await state.clock.advance(5000)
+  expect(state.toasts).toEqual([])
+  write(state, demo('Blocked'))
+  await state.clock.advance(5000)
+  expect(state.toasts).toEqual(['one is blocked: Note of one'])
+})
+
 test('a board that is gone takes the band and the pane with it', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) })
   await start($, state)
@@ -637,7 +673,7 @@ test('the detail view shows the whole record and goes back', async ($, on) => {
 })
 
 test('resolved workers are off until asked for', async ($, on) => {
-  const open = board([worker('one', 'Active')], { resolved: 1 })
+  const open = board([worker('one', 'Active')], { resolved: 11 })
   const state = world(on, { board: open })
   await start($, state)
   const ui = await pane($)
@@ -646,6 +682,7 @@ test('resolved workers are off until asked for', async ($, on) => {
   await ui.press({ key: 'resolved' })
   expect(state.runs.at(-1)).toContain('--resolved')
   expect(await ui.find({ key: 'worker:done' })).toBeDefined()
+  expect(await words(ui)).toContain('10 more not shown')
   await ui.press({ key: 'resolved' })
   expect(await ui.find({ key: 'worker:done' })).toBeUndefined()
   await ui.unmount()

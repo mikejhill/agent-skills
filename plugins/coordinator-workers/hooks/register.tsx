@@ -2,7 +2,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Page, View, Worker } from '../types'
+import type { Board, Page, View, Worker } from '../types'
 import {
   GROUP_LABELS, STATUS_COLORS, age, alert, attachCommand, clean, cut, findWorker, isStale, oneLine, openWorkers, pullLabel,
   pullUrl, question,
@@ -37,6 +37,8 @@ let wanted: Look | undefined
 let seen: { session: string; isResolvedShown: boolean; marks: Marks } | undefined
 /** Some board could not be read. It can be this session's too, so the next turn looks again. */
 let isAnyBusy = false
+/** The last board of each project of this session, to tell which workers changed after another was shown. */
+let lastBoards: { session: string; boards: Map<string, Board> } | undefined
 let isBandCollapsed = false
 
 /** Looks now, or once more after the look under way. Two never overlap. */
@@ -77,7 +79,8 @@ async function isCovered(
   // A lock can end without a change to any file.
   const isRetryDue = look === 'event' && held?.session === session && (held.problem !== null || isAnyBusy)
   if (look !== 'user' && isSame && !isRetryDue) return true
-  seen = { session, isResolvedShown, marks: own ? { ...seen?.marks, ...marks } : marks }
+  const others = Object.entries(seen?.marks ?? {}).filter(([project]) => !own?.includes(project))
+  seen = { session, isResolvedShown, marks: own ? { ...Object.fromEntries(others), ...marks } : marks }
   return false
 }
 
@@ -111,10 +114,10 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
   }
   const held = await read($, view)
   const last = held?.session === session ? held : null
-  // A busy board cannot say whose it is, so the last answer stands until it can be read.
   const unreadable = answer.unreadable ?? []
-  const isShownBusy = last?.board ? unreadable.includes(last.board.project) : false
-  if (!problem && (isShownBusy || (!answer.board && unreadable.length))) problem = 'A coordinator board could not be read.'
+  // A busy board cannot say whose it is, so the last answer stands until it can be read.
+  const isUnsure = last?.board ? unreadable.includes(last.board.project) : !answer.board && unreadable.length > 0
+  if (!problem && isUnsure) problem = 'A coordinator board could not be read.'
   const nowMinute = Math.floor((await $.clock.now()) / 60_000)
   const busy = (last?.projects ?? []).filter(project => unreadable.includes(project))
   isAnyBusy = unreadable.length > 0
@@ -123,7 +126,11 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
     ? { session, board: last?.board ?? null, projects: last?.projects ?? [], problem, readMinute: last?.readMinute ?? nowMinute, nowMinute }
     : { session, board: answer.board, projects, problem: null, readMinute: nowMinute, nowMinute }
   if (JSON.stringify(next) !== JSON.stringify(held)) await update($, view, () => next)
-  const text = problem ? null : alert(last?.board ?? null, next.board)
+  if (lastBoards?.session !== session) {
+    lastBoards = { session, boards: new Map(last?.board ? [[last.board.project, last.board]] : []) }
+  }
+  const text = !problem && next.board ? alert(lastBoards.boards.get(next.board.project) ?? null, next.board) : null
+  if (!problem && next.board) lastBoards.boards.set(next.board.project, next.board)
   if (text) await tell($, text, 8000)
   if (!next.board && (await isPaneOpen($))) await $.ui.close({ id: PANE })
   await schedule($, next)
@@ -356,7 +363,9 @@ export const register: Register = (on, options) => {
     }
     // Groups come most urgent first, so a very long list loses its idle and resolved workers.
     const listed = new Set(groups.flatMap(group => group.workers).slice(0, LIST_LIMIT))
-    const left = groups.reduce((sum, group) => sum + group.workers.length, 0) - listed.size
+    // The helper sends only the newest resolved workers.
+    const unsent = isResolvedShown && board.resolved_workers ? board.resolved - board.resolved_workers.length : 0
+    const left = all.length - listed.size + Math.max(0, unsent)
     return (
       <Box flexDirection="column">
         <Text wrap="truncate-end"><Text bold>{oneLine(board.project)}</Text><Text dimColor>  Tab moves, Enter opens, Esc closes</Text></Text>

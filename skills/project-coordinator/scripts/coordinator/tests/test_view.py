@@ -25,7 +25,7 @@ def state(tmp_path, monkeypatch):
 def create(state, project="demo", session="mine", workers=()):
     """A current board. Each worker is (name, status) or (name, status, column values)."""
     folder = state / project
-    folder.mkdir(parents=True)
+    folder.mkdir(mode=0o700, parents=True)
     with closing(sqlite3.connect(folder / "board.sqlite3")) as db:
         db.row_factory = sqlite3.Row
         board.upgrade(db)
@@ -234,10 +234,17 @@ def test_locked_board_is_named(state):
 def test_missing_or_broken_board_does_not_hide_another(state):
     create(state, workers=[("one", "Active")])
     (state / "empty").mkdir()
-    (state / "broken").mkdir()
+    (state / "broken").mkdir(mode=0o700)
     (state / "broken" / "board.sqlite3").write_text("not a database" * 100, encoding="utf-8")
     result = view("mine")
     assert result["board"]["project"] == "demo" and result["unreadable"] == ["broken"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such modes")
+def test_board_others_can_reach_is_refused(state):
+    create(state, workers=[("one", "Active")])
+    create(state, "shared", workers=[("two", "Active")]).parent.chmod(0o755)
+    assert view("mine")["board"]["project"] == "demo" and "other_projects" not in view("mine")
 
 
 def test_closed_project_folder_is_named(state, monkeypatch):
@@ -258,7 +265,7 @@ def test_closed_project_folder_is_named(state, monkeypatch):
 @pytest.mark.parametrize("dump", BOARDS, ids=lambda path: path.stem)
 def test_reads_every_released_schema_unchanged(state, dump):
     folder = state / "older"
-    folder.mkdir(parents=True)
+    folder.mkdir(mode=0o700, parents=True)
     path = folder / "board.sqlite3"
     with closing(sqlite3.connect(path)) as db:
         db.executescript(dump.read_text(encoding="utf-8"))
