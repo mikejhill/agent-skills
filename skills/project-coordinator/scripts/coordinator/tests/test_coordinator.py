@@ -48,7 +48,7 @@ def test_recovery_and_ownership(call):
         call("status", project="../outside")
 
 
-def test_worker_identity_and_retirement(call):
+def test_worker_identity_and_resolution(call):
     for name in ("one", "two"):
         call("reserve", name, "codex", "Inspect clock", "Pending")
     with pytest.raises(sqlite3.IntegrityError):
@@ -61,9 +61,9 @@ def test_worker_identity_and_retirement(call):
     call("record", "one", "2", "Idle", "Ready")
     call("record", "one", "3", "Active", "Follow-up")
     call("record", "one", "4", "Stopped", "Released")
-    call("record", "one", "5", "Retired", "Final")
+    call("resolve", "one", "Final")
     assert [w["name"] for w in call("status")["workers"]] == ["two"]
-    with pytest.raises(ValueError, match="Retired"):
+    with pytest.raises(ValueError, match="Run reopen one first"):
         call("record", "one", "6", "Active", "Stale")
 
 
@@ -554,7 +554,7 @@ def test_successor_takes_over_undelivered_messages(call, monkeypatch):
     seen = prompts(call, monkeypatch)
     call("reserve", "old", "managed", "Fix bug", "Pending", "--harness", "claude")
     call("send", "old", "Cover leap years")
-    call("record", "old", "1", "Retired", "Gone")
+    assert call("resolve", "old", "Gone")["undelivered"]
     with pytest.raises(ValueError, match="successor"):
         call("send", "old", "More")
     assert call("status")["undelivered"]
@@ -1068,3 +1068,107 @@ def test_worktree_base_in_single_branch_clone(call, tmp_path):
     call("config", "--worktree-root", str(tmp_path / "trees"))
     made = call("worktree", "fix", str(clone), "--base", "origin/release")
     assert git("-C", made["workspace"], "rev-parse", "HEAD") == git("-C", str(origin), "rev-parse", "release")
+
+
+def git(*args):
+    return server.subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *map(str, args)],
+                                 check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def cloned(call, tmp_path):
+    """A clone with an origin, worktrees outside it, and a stopped native worker in one of them."""
+    origin, clone = tmp_path / "origin", tmp_path / "clone"
+    git("init", "-q", "-b", "main", origin)
+    git("-C", origin, "commit", "-q", "--allow-empty", "-m", "one")
+    git("clone", "-q", origin.as_uri(), clone)
+    call("config", "--worktree-root", str(tmp_path / "trees"))
+    made = call("worktree", "fix", str(clone))
+    call("reserve", "fix", "codex", "Fix bug", "Pending", "--workspace", made["workspace"])
+    call("record", "fix", "1", "Stopped", "Merged", "--address", "id-1", "--pr", "https://github.com/o/r/pull/1",
+         "--feedback", "c1")
+    return origin, clone, Path(made["workspace"])
+
+
+def test_resolved_worker_is_listed_and_reopens_in_place(call, cloned):
+    call("record", "fix", "2", "Active", "Follow-up")
+    with pytest.raises(ValueError, match="still running"):
+        call("resolve", "fix", "Done")
+    with pytest.raises(ValueError, match="not resolved"):
+        call("reopen", "fix")
+    call("record", "fix", "3", "Stopped", "Released")
+    assert "resolved" not in call("status") and not call("status", "--resolved")["workers"]
+    call("resolve", "fix", "Fixed the bug")
+    with pytest.raises(ValueError, match="already resolved"):
+        call("resolve", "fix", "Again")
+    state = call("status", "--digest")
+    assert state["resolved"] == 1 and not any(state["digest"].values())
+    assert [(w["name"], w["checkpoint"]) for w in call("status", "--resolved")["workers"]] == [("fix", "Fixed the bug")]
+    with pytest.raises(ValueError, match="still exists"):
+        call("reopen", "fix", "--base", "origin/main")
+    back = call("reopen", "fix", "Cover tabs")
+    assert (back["status"], back["address"], back["pr"]) == ("Stopped", "id-1", "https://github.com/o/r/pull/1")
+    assert "Cover tabs" in back["checkpoint"] and "Fixed the bug" in back["checkpoint"] and "restored" not in back
+    assert [w["name"] for w in call("status")["workers"]] == ["fix"]
+
+
+def test_reopen_recreates_a_removed_worktree_for_new_work(call, cloned):
+    origin, clone, tree = cloned
+    remove = call("resolve", "fix", "Fixed")["remove"]
+    assert str(tree) in remove
+    git("-C", clone, "worktree", "remove", tree)
+    git("-C", origin, "commit", "-q", "--allow-empty", "-m", "two")
+    with pytest.raises(ValueError, match="--branch default/fix"):
+        call("reopen", "fix")
+    assert call("status", "fix")["workers"][0]["status"] == "Resolved"
+    back = call("reopen", "fix", "--base", "origin/main")
+    assert back["workspace"] == str(tree) and back["branch"] == "default/fix-2" and "default/fix-2" in back["tell_worker"]
+    assert git("-C", tree, "rev-parse", "HEAD") == git("-C", origin, "rev-parse", "main")
+    # The merged pull request must not keep marking the new work as finished.
+    assert back["pr"] is None and back["feedback"] is None and "pull/1" in back["checkpoint"]
+
+
+def test_reopen_continues_an_unmerged_branch(call, cloned):
+    _, clone, tree = cloned
+    git("-C", tree, "commit", "-q", "--allow-empty", "-m", "unmerged")
+    head = git("-C", tree, "rev-parse", "HEAD")
+    call("resolve", "fix", "Paused")
+    board.shutil.rmtree(tree)  # Git still has the worktree on record.
+    back = call("reopen", "fix", "--branch", "default/fix")
+    assert git("-C", tree, "rev-parse", "HEAD") == head
+    assert back["pr"] == "https://github.com/o/r/pull/1" and back["restored"]["branch"] == "default/fix"
+    assert call("resolve", "fix", "Paused again")["repository"] == str(clone)
+
+
+def test_reopen_needs_a_repository_for_workers_older_versions_retired(call, cloned):
+    _, clone, tree = cloned
+    git("-C", clone, "worktree", "remove", tree)
+    with sqlite3.connect(Path(call("status")["directory"]) / "board.sqlite3") as db:
+        db.execute("UPDATE workers SET status='Retired'")
+    with pytest.raises(ValueError, match="--repository"):
+        call("reopen", "fix", "--base", "origin/main")
+    assert call("reopen", "fix", "--base", "origin/main", "--repository", str(clone))["status"] == "Stopped"
+
+
+def test_resolve_keeps_a_shared_worktree_and_the_users_checkout(call, cloned, tmp_path):
+    _, clone, tree = cloned
+    git("-C", clone, "worktree", "add", "-q", "-b", "mine", tmp_path / "mine")
+    call("reserve", "helper", "codex", "Read", "Pending", "--workspace", str(tmp_path / "mine"))
+    assert "remove" not in call("resolve", "helper", "Not needed")
+    call("reserve", "next", "codex", "Follow-up", "Pending", "--workspace", str(tree))
+    call("reserve", "reader", "codex", "Read", "Pending", "--workspace", str(clone))
+    assert "remove" not in call("resolve", "fix", "Fixed")
+    assert "remove" not in call("resolve", "reader", "Not needed")
+    assert "remove" in call("resolve", "next", "Not needed")
+    assert call("reopen", "reader")["status"] == "Reserved"
+
+
+def test_reopened_managed_worker_continues_its_session(call, monkeypatch):
+    seen = prompts(call, monkeypatch)
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "claude")
+    session = call("run", "fix", "Brief")["address"]
+    call("resolve", "fix", "Fixed")
+    with pytest.raises(ValueError, match="Run reopen fix first"):
+        call("run", "fix", "More")
+    assert "run fix" in call("reopen", "fix")["next"]
+    assert call("run", "fix", "Cover tabs")["address"] == session and seen[1] == "Cover tabs"

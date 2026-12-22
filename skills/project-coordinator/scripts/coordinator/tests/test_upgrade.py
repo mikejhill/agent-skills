@@ -215,3 +215,12 @@ def test_unknown_option_points_at_the_skill(capsys):
     with pytest.raises(SystemExit):
         cli.parser().parse_args(["removed-command"])
     assert capsys.readouterr().err.count(str(skill.SKILL)) == 2
+
+
+def test_retired_workers_become_resolved_and_can_reopen(call, tmp_path):
+    folder = restore(BOARDS[1], tmp_path)
+    with closing(sqlite3.connect(folder / "board.sqlite3")) as db, db:
+        db.execute("UPDATE workers SET status='Retired', workspace=? WHERE name='dates'", (str(tmp_path),))
+    assert [worker["name"] for worker in call("init", "codex")["workers"]] == ["parser"]
+    assert [worker["name"] for worker in call("status", "--resolved")["workers"]] == ["dates"]
+    assert call("reopen", "dates")["address"] == "id-1"

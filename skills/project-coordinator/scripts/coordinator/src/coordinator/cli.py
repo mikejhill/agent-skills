@@ -32,7 +32,9 @@ def parser():
             cmd.add_argument("--legacy", help="Legacy board directory to adopt when several share the slug")
     cmd = sub.add_parser("status")
     cmd.add_argument("worker", nargs="?")
-    cmd.add_argument("--digest", action="store_true", help="Group workers by what needs the user")
+    view = cmd.add_mutually_exclusive_group()
+    view.add_argument("--digest", action="store_true", help="Group workers by what needs the user")
+    view.add_argument("--resolved", action="store_true", help="List resolved workers, newest first")
     cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
     cmd.add_argument("--max-workers")
     cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
@@ -71,6 +73,17 @@ def parser():
     cmd.add_argument("--pr", help="Pull request URL the worker owns")
     cmd.add_argument("--feedback", help="Comma-separated feedback IDs from prs that were routed")
     cmd.add_argument("--abandoned-run", help="Exact run ID after verifying its process has exited")
+    cmd = sub.add_parser("resolve", help="Hide a finished, stopped worker once the user agrees; reopen undoes it")
+    cmd.add_argument("worker")
+    cmd.add_argument("note", help="Final result and evidence")
+    cmd = sub.add_parser("reopen", help="Bring a resolved worker back in its original session")
+    cmd.add_argument("worker")
+    cmd.add_argument("note", nargs="?", help="Why it is needed again")
+    how = cmd.add_mutually_exclusive_group()
+    how.add_argument("--base", help="If its worktree was removed: recreate it on a new branch from this one")
+    how.add_argument("--branch", help="If its worktree was removed: recreate it on this existing branch")
+    cmd.add_argument("--repository", type=Path, help="Needed only when the board does not know the repository")
+    cmd.add_argument("--cached-base", action="store_true", help="Use the local base when fetching it fails")
     sub.add_parser("prs", help="Check every worker pull request and suggest the next step")
     for name, purpose in (("run", "Run one managed local turn, resuming the recorded session if present"),
                           ("deliver", "Run the turn that delivers a managed worker's undelivered messages")):
@@ -127,7 +140,7 @@ def execute(a):
         check = mine and not a.legacy_board
         if a.action == "status":
             return {**(skill.notice(db) if check else {}),
-                    **board.snapshot(db, directory, a.worker, a.digest)}
+                    **board.snapshot(db, directory, a.worker, a.digest, a.resolved)}
         if not mine:
             board.displaced(directory, a.owner)
             raise ValueError("Coordinator ID mismatch. Check status.")
@@ -145,6 +158,12 @@ def execute(a):
             saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment, a.reply,
                                                              a.memory))
             return {**saved, **adapters.create(w, a.project, saved["message"])}
+        restored = None
+        if a.action == "reopen":  # Fetching can take a while, so it stays outside the transaction.
+            w = board.worker(db, a.worker)
+            if w["status"] == "Resolved":
+                known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+                restored = worktrees.restore(w, a.project, a.repository, a.branch, a.base, a.cached_base, known)
         with db:
             db.execute("BEGIN IMMEDIATE")
             owner = db.execute("SELECT * FROM owner").fetchone()
@@ -178,6 +197,10 @@ def execute(a):
                 if w["run"]:
                     board.settle(db, w["run"])
                 return board.worker(db, a.worker)
+            if a.action == "resolve":
+                return board.resolve(db, w, a.note, worktrees.locate(w["workspace"], a.project))
+            if a.action == "reopen":
+                return board.reopen(db, w, a.note, restored)
             if a.action == "stop":
                 return {**(skill.notice(db) if check else {}), **board.stop(db, w)}
             if a.action in ("send", "steer"):

@@ -27,6 +27,8 @@ def run(db, w, prompt, access, seconds, roots=(), brief=None):
 
     access is read, write, or full; roots are extra paths the worker may use; brief wraps a first prompt.
     """
+    if w["status"] == "Resolved":
+        raise ValueError(f"{w['name']} is resolved. Run reopen {w['name']} first.")
     if w["backend"] != "managed" or w["run"] or w["status"] not in ("Reserved", "Blocked", "Review", "Landing", "Idle", "Stopped"):
         raise ValueError("Use a reserved or inactive managed worker.")
     if w["status"] != "Reserved" and not w["address"]:

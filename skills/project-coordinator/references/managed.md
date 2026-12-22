@@ -9,9 +9,9 @@ Use the same slug and owner on every command. Reserve the worker with backend `m
 | Create or continue | `run <worker> "<assignment>" [--memory <subject>...]` in a nonblocking shell task. Retain its handle. The first turn wraps the assignment in the full brief. Later turns resume the recorded session with only the follow-up. |
 | Inspect | `status <worker>` shows the session address, current run, latest report, pull request, and recent control receipts. |
 | Message | `send <worker> "<instruction>"` in any state. A live Codex turn receives it at once. A live Claude Code or Copilot turn cannot be steered, so the same `run` command delivers it in a follow-up turn when the current one ends; to redirect sooner, `stop` the turn, then `deliver`. For an inactive worker, `deliver <worker>` starts the turn that delivers it, with the same options as `run`. |
-| Hand over | `send <successor> --from <worker>` moves a lost or retired worker's undelivered messages to its successor. |
+| Hand over | `send <successor> --from <worker>` moves a lost or resolved worker's undelivered messages to its successor. |
 | Stop | `stop <worker>` during a live turn. The helper ends the worker's whole process tree. Await the original command and verify release. For an idle worker the process already exited. |
-| Retire | Once the command has exited, record Retired with the final evidence. Preserve the session. |
+| Resolve | With the user's OK and once the command has exited, `resolve <worker> "<final result>"`. The session stays, so `reopen <worker>` followed by `run` continues it. |
 
 | Worker CLI | Turn | Read-only (default) | `--write` |
 | --- | --- | --- | --- |
