@@ -125,7 +125,7 @@ function parseArgs(argv) {
 function extractMermaidBlocks(markdownContent) {
   const blocks = [];
   let open = null;
-  let listColumn = 0; // where the current list item's content starts; 0 outside a list
+  const lists = []; // the column where the content of each enclosing list item starts
   const close = () => {
     if (open.mermaid) blocks.push(open.lines.join("\n"));
     open = null;
@@ -152,10 +152,15 @@ function extractMermaidBlocks(markdownContent) {
     // A fence can follow quote markers and list markers on its own line.
     const [, quotePart = "", listPart] = /^((?:\s*>)+ ?)?((?:\s|(?:[-*+]|\d{1,9}[.)])\s)*)/.exec(line);
     const rest = line.slice(quotePart.length + listPart.length);
-    if (/\S/.test(listPart)) listColumn = listPart.length;
-    else if (rest !== "" && listPart === "") listColumn = 0;
+    if (rest !== "" || /\S/.test(listPart)) {
+      // Less indentation than an item's content means that the item ended.
+      const indent = /^\s*/.exec(listPart)[0].length;
+      while (lists.length && lists.at(-1) > indent) lists.pop();
+      if (/\S/.test(listPart)) lists.push(listPart.length);
+    }
+    const container = lists.at(-1) ?? 0;
     // Four spaces make an indented code block, unless they indent a list item's content.
-    if (!listColumn && listPart.replace(/\t/g, "    ").length > 3) continue;
+    if (!container && listPart.replace(/\t/g, "    ").length > 3) continue;
     const fence = /^(`{3,}|~{3,})\s*(.*?)\s*$/.exec(rest);
     if (!fence || (fence[1][0] === "`" && fence[2].includes("`"))) continue;
     open = {
@@ -163,7 +168,7 @@ function extractMermaidBlocks(markdownContent) {
       length: fence[1].length,
       quotes: quotePart.split(">").length - 1,
       indent: listPart.length,
-      container: Math.min(listColumn, listPart.length),
+      container,
       mermaid: /^mermaid(\s|$)/i.test(fence[2]),
       lines: [],
     };
@@ -234,8 +239,9 @@ function runMmdc(inputPath, outputPath, opts) {
 // ---------------------------------------------------------------------------
 
 function reportFailure(what, error) {
-  const details = error.stderr ? `\n${String(error.stderr).trim()}` : "";
-  console.error(`Error: could not export ${what}.${details}`);
+  // Without stderr (not captured, or the CLI never started), the message says what failed.
+  const details = error.stderr?.toString().trim() || error.message;
+  console.error(`Error: could not export ${what}.\n${details}`);
 }
 
 function main() {

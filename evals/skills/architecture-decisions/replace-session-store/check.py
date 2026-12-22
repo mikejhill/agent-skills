@@ -25,5 +25,7 @@ after = iter([line.strip() for line in (folder / OLD).read_text(encoding="utf-8"
              if (folder / OLD).exists() else [])
 if not all(line in after for line in before):
     problems.append("the content of 0002 was changed or removed")
+if (folder / OLD).exists() and not re.search(r"^Status:\s*\S", (folder / OLD).read_text(encoding="utf-8"), re.M):
+    problems.append("0002 has no status")
 print("\n".join(problems) or "ok")
 sys.exit(1 if problems else 0)
