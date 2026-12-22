@@ -166,6 +166,50 @@
             "tokens_without": 93628
           }
         },
+        "handoff/another-agent-continues": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 145252,
+            "uncached": 14258,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 182094
+          }
+        },
+        "handoff/pause-same-chat": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 16987,
+            "uncached": 2999,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 16893
+          }
+        },
+        "handoff/status-report-for-manager": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 88529,
+            "uncached": 7904,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 87590
+          }
+        },
+        "handoff/stopping-for-today": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 79477,
+            "uncached": 6678,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 74344
+          }
+        },
         "html-report/compare-hosting": {
           "full": {
             "score": 1.0,
@@ -250,48 +294,37 @@
             "runs": 3
           }
         },
-        "handoff/another-agent-continues": {
+        "user-facing-design/cli-doctor-labels": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 145252,
-            "uncached": 14258,
+            "tokens": 160748,
+            "uncached": 6872,
             "runs": 3,
-            "delta": 1.0,
-            "tokens_without": 182094
+            "delta": 0.5,
+            "tokens_without": 109699
           }
         },
-        "handoff/pause-same-chat": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 16987,
-            "uncached": 2999,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 16893
-          }
-        },
-        "handoff/status-report-for-manager": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 88529,
-            "uncached": 7904,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 87590
-          }
-        },
-        "handoff/stopping-for-today": {
+        "user-facing-design/review-cli-labels": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 79477,
-            "uncached": 6678,
+            "tokens": 35584,
+            "uncached": 4567,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 74344
+            "tokens_without": 16969
+          }
+        },
+        "user-facing-design/variable-rename": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 87094,
+            "uncached": 3734,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 86387
           }
         }
       }
@@ -505,6 +538,35 @@
             "runs": 3,
             "delta": 0.667,
             "tokens_without": 15169
+          }
+        },
+        "docs-pages-and-runbooks/explain-with-comment": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 75372,
+            "uncached": 3888,
+            "runs": 3
+          }
+        },
+        "docs-pages-and-runbooks/key-rotation-runbook": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 134593,
+            "uncached": 14098,
+            "runs": 3,
+            "delta": 0.2,
+            "tokens_without": 106474
+          }
+        },
+        "docs-pages-and-runbooks/reorganize-docs": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 48422,
+            "uncached": 5403,
+            "runs": 3
           }
         },
         "efficient-tool-calls/slow-query": {
@@ -1361,6 +1423,26 @@
             "runs": 3,
             "delta": 0.857,
             "tokens_without": 61648
+          }
+        },
+        "user-facing-design/sync-panel-messages": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 119214,
+            "uncached": 7540,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 79185
+          }
+        },
+        "user-facing-design/variable-rename": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 106640,
+            "uncached": 4141,
+            "runs": 3
           }
         },
         "worktree-isolation/fix-beside-open-edits": {
