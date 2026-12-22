@@ -34,8 +34,10 @@ from . import workspace
 from .graders import Run
 
 NAME = "claude"
-DEFAULT_MODEL = "sonnet"
-DEFAULT_JUDGE_MODEL = "sonnet"
+# Latest Sonnet model (December 2026). Update when a newer Sonnet ships. The full ID, not the
+# `sonnet` alias, because what the alias means depends on the installed CLI version.
+DEFAULT_MODEL = "claude-sonnet-5-6"
+DEFAULT_JUDGE_MODEL = DEFAULT_MODEL
 NETWORK_TOOLS = ("WebFetch", "WebSearch")
 HOOK_SCRIPT = Path(__file__).with_name("instructions_hook.py")
 INSTRUCTIONS_LOG = "instructions"  # folder: one file per hook event
