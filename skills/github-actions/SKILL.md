@@ -70,7 +70,7 @@ Manual tags or releases, hand-edited released changelog entries, release pushes 
 
 ## Checklist
 
-- [ ] `actionlint` passes on every changed workflow.
+- [ ] `actionlint` passes on every changed workflow. If it is not on PATH, run `uvx --from actionlint-py actionlint`; never build it from Go source. If neither runs, report the check as not run.
 - [ ] Each `uses:` is pinned to the full commit SHA of its latest release, verified with `gh api repos/<owner>/<repo>/releases/latest`, with that version as a comment.
 - [ ] README has CI, Release, and License badges under the title ([presentation.md](references/presentation.md)).
 
