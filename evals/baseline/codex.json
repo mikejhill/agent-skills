@@ -1071,11 +1071,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17350,
-            "uncached": 5615,
+            "tokens": 17360,
+            "uncached": 5634,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 14934
+            "tokens_without": 14919
           }
         },
         "project-setup/actions-policy": {

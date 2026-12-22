@@ -826,11 +826,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 125168,
-            "uncached": 28296,
+            "tokens": 20121,
+            "uncached": 14246,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 15944
+            "tokens_without": 16194
           }
         },
         "project-setup/actions-policy": {
