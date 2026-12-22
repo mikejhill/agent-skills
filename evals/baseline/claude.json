@@ -802,6 +802,17 @@
             "tokens_without": 16133
           }
         },
+        "project-coordinator/worker-defaults": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 42208,
+            "uncached": 16534,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 50968
+          }
+        },
         "project-setup/actions-policy": {
           "full": {
             "score": 1.0,
