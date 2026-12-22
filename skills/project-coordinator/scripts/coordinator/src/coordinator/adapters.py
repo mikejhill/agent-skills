@@ -24,7 +24,8 @@ def quoted(value):
     """Quote one argument for POSIX shells and PowerShell alike, since either may run the command."""
     if re.fullmatch(r"[\w.:/-]+", value):
         return value
-    if "'" not in value:
+    # PowerShell also ends a string at the matching curly quotes.
+    if not re.search("['\u2018-\u201b]", value):
         return f"'{value}'"
     if not re.search(r'[$`"!\u201c-\u201e]', value):
         return f'"{value}"'

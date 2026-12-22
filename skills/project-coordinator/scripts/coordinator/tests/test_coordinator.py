@@ -258,11 +258,13 @@ def test_worker_model_defaults(call):
 def test_shared_model_of_older_boards_stays_with_the_coordinator_cli(call):
     db = sqlite3.connect(Path(call("status")["directory"]) / "board.sqlite3")
     with db:
-        db.execute("INSERT INTO settings VALUES('worker_model','small')")
+        db.execute("INSERT INTO settings VALUES('worker_model','small'),('worker_effort','minimal')")
     db.close()
     call("init", "claude", "--replace", "primary", owner="next")
-    assert call("status")["settings"] == {"worker_model_codex": "small", "worker_model_claude": "opus"}
-    assert call("config", "--worker-model", "codex=", owner="next") == {"worker_model_claude": "opus"}
+    assert call("status")["settings"] == {
+        "worker_model_codex": "small", "worker_effort_codex": "minimal", "worker_model_claude": "opus"}
+    assert call("reserve", "one", "claude", "Fix", "Pending", owner="next")["effort"] is None
+    assert call("config", "--worker-model", "codex=", "--worker-effort", "codex=", owner="next") == {"worker_model_claude": "opus"}
 
 
 def test_native_claude_worker_starts_in_auto_mode(call):
@@ -280,6 +282,7 @@ def test_create_command_quotes_every_argument():
     w = {"backend": "claude", "name": "one", "model": "opus[1m]", "effort": None}
     assert adapters.create(w, "web", "Read /a $(b)/c")["create"].endswith("--model 'opus[1m]' 'Read /a $(b)/c'")
     assert adapters.create(w, "web", "Read /o'b/c")["create"].endswith('"Read /o\'b/c"')
+    assert adapters.create(w, "web", "Read /o\u2019b/c")["create"].endswith('"Read /o\u2019b/c"')
     with pytest.raises(ValueError, match="managed worker"):
         adapters.create(w, "web", "Read /o'b/$c")
 

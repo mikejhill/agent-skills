@@ -38,7 +38,7 @@ def parser():
     cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
     cmd.add_argument("--worker-model", metavar="[CLI=]MODEL",
                      help="Default for one CLI's workers (the coordinator's if unnamed); default means the CLI's own")
-    cmd.add_argument("--worker-effort")
+    cmd.add_argument("--worker-effort", metavar="[CLI=]LEVEL", help="Default effort, scoped like --worker-model")
     cmd.add_argument("--worktree-root")
     cmd = sub.add_parser("reserve")
     cmd.add_argument("worker")
@@ -148,10 +148,9 @@ def execute(a):
             if not owner or owner["session"] != a.owner:
                 raise ValueError("Coordinator ID mismatch. Check status.")
             if a.action == "config":
-                changes = {key: getattr(a, key) for key in ("max_workers", "worker_effort", "worktree_root")}
-                if a.worker_model is not None:
-                    key, model = board.model_setting(a.worker_model, owner["harness"])
-                    changes[key] = model
+                changes = {"max_workers": a.max_workers, "worktree_root": a.worktree_root}
+                changes.update(board.cli_setting(kind, getattr(a, kind), owner["harness"])
+                               for kind in ("worker_model", "worker_effort") if getattr(a, kind) is not None)
                 return board.configure(db, changes, a.user)
             if a.action == "reserve":
                 harness = a.harness or owner["harness"]

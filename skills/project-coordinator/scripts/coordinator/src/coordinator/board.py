@@ -18,7 +18,7 @@ STATUSES = ("Active", "Blocked", "Review", "Landing", "Idle", "Stopped", "Retire
 RUNNING = ("Reserved", "Active")
 MODEL = r"[\w.:/\[\]-]{1,80}"
 SETTINGS = {"max_workers": r"[1-9][0-9]?", **{f"worker_model_{name}": MODEL for name in HARNESSES},
-            "worker_effort": r"[a-z]{1,12}", "worktree_root": r".{1,400}"}
+            **{f"worker_effort_{name}": r"[a-z]{1,12}" for name in HARNESSES}, "worktree_root": r".{1,400}"}
 # Used when neither the project nor the user chose. The alias follows new Opus releases as the CLI updates.
 BUILTIN = {"worker_model_claude": "opus"}
 GROUPS = (("waiting_on_you", ("Blocked", "Lost")), ("ready_for_review", ("Review",)),
@@ -222,10 +222,11 @@ def claim(db, session, harness, previous, root):
         current = skill.fingerprint()  # Read once: an update between two reads would go unnoticed.
         changed = bool(row) and row["session"] == session and skill.stale(db, current)
         if row:
-            # Older boards kept one model for every CLI. It was chosen for the CLI of the coordinator at the time.
-            db.execute("INSERT OR IGNORE INTO settings SELECT ?, value FROM settings WHERE key='worker_model'",
-                       (f"worker_model_{row['harness']}",))
-            db.execute("DELETE FROM settings WHERE key='worker_model'")
+            # Older boards kept one model and effort for every CLI, chosen for the coordinator's CLI at the time.
+            for key in ("worker_model", "worker_effort"):
+                db.execute("INSERT OR IGNORE INTO settings SELECT ?, value FROM settings WHERE key=?",
+                           (f"{key}_{row['harness']}", key))
+                db.execute("DELETE FROM settings WHERE key=?", (key,))
         db.execute("INSERT OR REPLACE INTO owner VALUES(1,?,?)", (session, harness))
         skill.acknowledge(db, current)
         db.execute("INSERT OR IGNORE INTO roots VALUES(?)", (str(root.resolve()),))
@@ -267,14 +268,14 @@ def valid(key, value):
         raise ValueError("Use an absolute worktree root.")
 
 
-def model_setting(value, harness):
-    """Split [<cli>=]<model>. A bare model is for the coordinator's own CLI, since names differ between them."""
-    name, found, model = value.partition("=")
+def cli_setting(kind, value, harness):
+    """Split [<cli>=]<value>. A bare value is for the coordinator's own CLI: models and efforts differ between CLIs."""
+    name, found, choice = value.partition("=")
     if not found:
-        return f"worker_model_{harness}", value
+        return f"{kind}_{harness}", value
     if name not in HARNESSES:
         raise ValueError(f"Name the CLI as one of {', '.join(HARNESSES)}, as in claude=opus.")
-    return f"worker_model_{name}", model
+    return f"{kind}_{name}", choice
 
 
 def configure(db, changes, user=False):
@@ -312,11 +313,13 @@ def reserve(db, args, harness):
     capacity(db)
     preset = settings(db)
     model = args.model or preset.get(f"worker_model_{harness}")
-    model = None if model == "default" else model  # The CLI's own default, over any setting.
+    effort = args.effort or preset.get(f"worker_effort_{harness}")
+    # "default" means the CLI's own choice, over any setting.
+    model, effort = (None if value == "default" else value for value in (model, effort))
     db.execute("""INSERT INTO workers(name,role,backend,harness,model,effort,workspace,status,checkpoint,revision)
                VALUES(?,?,?,?,?,?,?,?,?,1)""",
                (args.worker, args.role, args.backend, harness, model,
-                args.effort or preset.get("worker_effort"), str(args.workspace.resolve()), "Reserved", args.note))
+                effort, str(args.workspace.resolve()), "Reserved", args.note))
 
 
 def capacity(db, joining=None, started=False):
