@@ -293,6 +293,22 @@ def test_native_claude_worker_starts_in_auto_mode(call):
                                f"'{brief['message']}'")
 
 
+def test_claude_worker_finds_the_coordinator_by_session_id(call):
+    session = "0f8b2c1e-1111-4222-8333-444455556666"
+    call("init", "claude", project="web", owner=session)
+    call("reserve", "one", "claude", "Fix", "Pending", project="web", owner=session)
+    brief = call("brief", "one", "Fix it", "--reply", "old-name", project="web", owner=session)
+    text = Path(brief["path"]).read_text(encoding="utf-8")
+    assert session in text and "claude agents --json" in text and "old-name" not in text
+
+
+def test_reporting_route_without_a_session_lookup():
+    session = "0f8b2c1e-1111-4222-8333-444455556666"
+    assert "`coord`" in briefs.reporting({"backend": "claude"}, "generated-id", "coord")
+    assert "`coord`" in briefs.reporting({"backend": "codex"}, session, "coord")
+    assert briefs.reporting({"backend": "managed"}, session) == "Your final message of each turn is your report."
+
+
 def test_create_command_quotes_every_argument():
     w = {"backend": "claude", "name": "one", "model": "opus[1m]", "effort": None}
     assert adapters.create(w, "web", "Read /a $(b)/c")["create"].endswith("--model 'opus[1m]' 'Read /a $(b)/c'")

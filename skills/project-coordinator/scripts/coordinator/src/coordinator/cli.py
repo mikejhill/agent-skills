@@ -63,7 +63,8 @@ def parser():
     cmd = sub.add_parser("brief", help="Write a native worker's full brief to a file")
     cmd.add_argument("worker")
     cmd.add_argument("assignment", help="Text, or - to read it from stdin")
-    cmd.add_argument("--reply", help="Coordinator reply address for native messaging")
+    cmd.add_argument("--reply", help="Coordinator reply address, for a harness whose addresses never "
+                     "change. Claude Code workers look the coordinator up by its session ID instead")
     cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files to include, by stem")
     cmd = sub.add_parser("record")
     cmd.add_argument("worker")
@@ -157,7 +158,7 @@ def execute(a):
         if a.action == "brief":
             w = board.worker(db, a.worker)
             saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment, a.reply,
-                                                             a.memory))
+                                                             a.memory, owner["session"]))
             return {**saved, **adapters.create(w, a.project, saved["message"])}
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (

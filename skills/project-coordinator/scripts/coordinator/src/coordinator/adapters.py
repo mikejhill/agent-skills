@@ -62,8 +62,8 @@ def doctor(name):
                        "work to a successor, or ask the user to attach and press Shift+Tab until it shows auto."),
             discover="claude agents --json (match name, cwd, short id and sessionId before controlling a worker)",
             message=("Find the worker by sessionId in claude agents --json --all. With a status field its process is "
-                     "running: SendMessage to its exact ListAgents address, since copies can share a name, and "
-                     "request notify_when_idle. A busy worker takes the message as its next turn. Without a status "
+                     "running: SendMessage to the name that entry shows now, since a rename changes the address, or to "
+                     "its exact ListAgents address when copies share the name, and request notify_when_idle. A busy worker takes the message as its next turn. Without a status "
                      "field its process has exited: use resume. If a send fails while the status is there, do not "
                      "resume, which could start a second copy: check its inbound settings, or stop it and verify first."),
             stop="claude stop <short-id> then verify via claude agents --json --all",
@@ -71,6 +71,8 @@ def doctor(name):
                     "flags. It keeps its saved options, and any flag starts a copy with a new ID instead. Confirm in "
                     "claude agents --json --all that the same sessionId has a status again. If a new ID appears, stop "
                     "the copy at once so two sessions never edit one workspace."),
+            report=("If a worker went idle without its report arriving, read it with claude logs <short-id> while the "
+                    "worker has a status field. If its process has exited, resume it and ask for its last report."),
             inspect="claude attach <short-id>",
             missing="Use a trusted interactive workspace on the same OS. Check inbound settings and permissions.",
             managed="--session-id" in flags and "--output-format" in flags,
