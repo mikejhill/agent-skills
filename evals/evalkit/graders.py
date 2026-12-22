@@ -181,13 +181,18 @@ def _judge_evidence(run: Run, focus) -> str:
 
 def parse_verdict(text: str) -> tuple[bool | None, str]:
     """Pull {"pass": bool, "reason": str} out of a judge reply."""
-    for m in re.finditer(r"\{[^{}]*\}", text or "", re.S):
+    # Decode from each brace, so a reason that quotes braces (`[0-9]{0,8}`) stays inside its string.
+    for m in re.finditer(r"\{", text or ""):
         try:
-            obj = json.loads(m.group(0))
+            obj, _ = json.JSONDecoder(strict=False).raw_decode(text, m.start())
         except ValueError:
             continue
         if isinstance(obj, dict) and isinstance(obj.get("pass"), bool):
             return obj["pass"], str(obj.get("reason", ""))
+    # A quoted regex such as `\d` is an invalid JSON escape: use the verdict when only one is given.
+    verdicts = set(re.findall(r'"pass"\s*:\s*(true|false)\b', text or ""))
+    if len(verdicts) == 1:
+        return verdicts == {"true"}, (text or "").strip()[:300]
     return None, f"unparseable verdict: {(text or '')[:120]!r}"
 
 

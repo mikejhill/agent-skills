@@ -29,6 +29,7 @@ Default to **FullProject** when ambiguous. Details and guardrails: [references/m
 
 - uv for Python versions, environments, dependencies, locking, and running (`uv add`, `uv sync`, `uv run`). In a new project, never `pip`, `venv`, `poetry`, `Pipfile`, or `requirements.txt`; uv creates and syncs the environment, never by hand.
 - Global command-line tools install with `uv tool install`, not into a project or the system Python.
+- `uv_build>=0.14.0` as the build backend; earlier releases can write sdists that PyPI rejects, and raising the bound fixes that without changing backends.
 - ruff for linting and formatting; ty for type checking with **every rule set to error** (`[tool.ty.rules] all = "error"`).
 - import-linter for architecture contracts (`uv run poe boundaries`).
 - poe (`poethepoet`) for project tasks: `uv run poe check` must pass before delivery.

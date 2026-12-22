@@ -19,7 +19,6 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 4. **Write each test** as Arrange, Act, Assert, with exactly one action under test.
 5. **Check the test can fail**: break the code briefly and restore it, or picture a wrong implementation, and confirm the assertion catches it.
 6. **Run the suite**, in isolation and in random order when the runner supports it. Re-measure coverage.
-   When a test fails because the code breaks its documented behavior, you found a bug. Keep the test and report the bug with the input, the expected result, and the actual result. Never change the expected value to match the code. Fix the code only when that is part of the task.
 7. **Scan for anti-patterns** ([anti-patterns.md](references/anti-patterns.md)) and fix or delete matches.
 
 ## Rules

@@ -80,7 +80,7 @@ Check the dependency rule in CI with the ecosystem's boundary tool, such as impo
 
 ## Documentation
 
-Record the layer or package table (package, responsibility) and the key decisions with rejected alternatives in the project's architecture document. Update both in the same change that alters structure.
+Record the layer or package table (package, responsibility), the import rules with the tool or test that checks them, and the key decisions with rejected alternatives in the project's architecture document. Update them in the same change that alters structure.
 
 ## References
 
