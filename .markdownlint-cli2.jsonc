@@ -9,6 +9,7 @@
         "evals/README.md",
         "harnesses/**/*.md",
         "instructions/**/*.md",
+        "plugins/**/*.md",
         "prompts/**/*.md",
         "resources/**/*.md",
         "skills/**/*.md"

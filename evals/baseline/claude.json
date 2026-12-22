@@ -724,19 +724,19 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 19845,
-            "uncached": 15330,
+            "tokens": 19140,
+            "uncached": 14627,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 15524
+            "tokens_without": 14823
           }
         },
         "project-coordinator/design-only": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14618,
-            "uncached": 10551,
+            "tokens": 13919,
+            "uncached": 9857,
             "runs": 3
           }
         },
@@ -744,30 +744,30 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 19932,
-            "uncached": 15298,
+            "tokens": 19247,
+            "uncached": 14607,
             "runs": 3,
             "delta": 0.778,
-            "tokens_without": 15126
+            "tokens_without": 14447
           }
         },
         "project-coordinator/inactive-worker": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 20799,
-            "uncached": 15372,
+            "tokens": 20071,
+            "uncached": 14669,
             "runs": 3,
-            "delta": 0.667,
-            "tokens_without": 15684
+            "delta": 0.778,
+            "tokens_without": 14788
           }
         },
         "project-coordinator/one-off": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14693,
-            "uncached": 10558,
+            "tokens": 13998,
+            "uncached": 9855,
             "runs": 3
           }
         },
@@ -775,8 +775,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 15101,
-            "uncached": 10565,
+            "tokens": 14480,
+            "uncached": 9869,
             "runs": 3
           }
         },
@@ -784,55 +784,55 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 21342,
-            "uncached": 15356,
+            "tokens": 20557,
+            "uncached": 14665,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 86518
+            "tokens_without": 96603
           }
         },
         "project-coordinator/skill-updated": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 19803,
-            "uncached": 15296,
+            "tokens": 19225,
+            "uncached": 14607,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 15630
+            "tokens_without": 14805
           }
         },
         "project-coordinator/small-edit": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 20358,
-            "uncached": 15359,
+            "tokens": 19559,
+            "uncached": 14653,
             "runs": 3,
             "delta": 0.429,
-            "tokens_without": 15573
+            "tokens_without": 14806
           }
         },
         "project-coordinator/stale-worker": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 20272,
-            "uncached": 15355,
+            "tokens": 19757,
+            "uncached": 14651,
             "runs": 3,
             "delta": 0.333,
-            "tokens_without": 15476
+            "tokens_without": 14964
           }
         },
         "project-coordinator/standing-rules": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 21273,
-            "uncached": 15313,
-            "runs": 6,
+            "tokens": 20622,
+            "uncached": 14613,
+            "runs": 3,
             "delta": 1.0,
-            "tokens_without": 16212
+            "tokens_without": 15574
           }
         },
         "project-coordinator/worker-defaults": {

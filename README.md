@@ -16,6 +16,7 @@ The library is a [SkillSinc](https://github.com/mikejhill/skillsinc) source: Ski
 | `agents/`       | Custom agent definitions (`<name>.agent.md`)                 |
 | `prompts/`      | Explicit, repeatable prompt files (`<name>.prompt.md`)       |
 | `harnesses/<harness>/` | Items for one harness only, in the same kind folders (`skills/`, `instructions/`, `agents/`, `prompts/`); see [Harness-specific items](#harness-specific-items) |
+| `plugins/`      | Claude Code plugins, installed from this repository's marketplace instead of SkillSinc; see [Plugins](#plugins) |
 | `evals/`        | Behavioral evals for skills (trigger, no-trigger, outcome) and their runner; not distributed. See [Evals](#evals) |
 
 ## Usage
@@ -93,6 +94,19 @@ skillsinc status   # remote check and error state for each source
 
 Without SkillSinc, copy a skill folder into your harness's skills directory (for example `~/.claude/skills/` or `~/.agents/skills/`).
 
+### Plugins
+
+SkillSinc does not distribute plugins, so Claude Code installs them from this repository, which is also a marketplace named `mikejhill`:
+
+```bash
+claude plugin marketplace add mikejhill/agent-skills
+claude plugin install coordinator-workers@mikejhill
+```
+
+| Plugin | What it does |
+| --- | --- |
+| [coordinator-workers](plugins/coordinator-workers/README.md) | Shows a `project-coordinator` session's workers in the terminal |
+
 ## Checks
 
 [CI](.github/workflows/ci.yml) runs on every pull request and on `main`. The `ci-pass` job aggregates the others; it and `pr-title` ([pr-title.yml](.github/workflows/pr-title.yml)) are the required checks for merging.
@@ -103,6 +117,7 @@ Without SkillSinc, copy a skill folder into your harness's skills directory (for
 | Code lint | Python (ruff), shell (shellcheck), PowerShell (PSScriptAnalyzer), YAML (yamllint), and workflows (actionlint) |
 | Markdown lint | markdownlint-cli2 with [.markdownlint-cli2.jsonc](.markdownlint-cli2.jsonc) |
 | Tests | Layout checks for `harnesses/` and always-on instruction scope, eval case-file checks and runner unit tests, skill unit tests and script smoke tests on Linux (Python 3.10 and latest), Windows, and macOS |
+| Plugins | `claude plugin validate --strict` on the marketplace and each plugin, which also type-checks mods, and `claude plugin test` |
 | Action pins | Every `owner/repo@vN` in a skill doc matches the trusted-actions table (`skills/github-actions/references/actions.md`) |
 | Language coverage | Fails when a skill adds a script in a language no job lints or tests (for example Go or TypeScript); add a job for it first |
 | PR title | Conventional Commits |
@@ -117,6 +132,9 @@ python .github/ci/check_skills.py   # skills-ref + agent-skill-standards checker
 .github/ci/lint.sh   # ruff, shellcheck, PSScriptAnalyzer, yamllint, actionlint (same as CI)
 npx markdownlint-cli2
 python -m pytest
+claude plugin validate . --strict   # the marketplace; then for each plugin:
+claude plugin validate plugins/coordinator-workers --strict
+claude plugin test plugins/coordinator-workers
 ```
 
 ## Evals
