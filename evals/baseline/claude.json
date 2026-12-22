@@ -36,8 +36,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 55335,
-            "uncached": 18643,
+            "tokens": 57712,
+            "uncached": 19055,
             "runs": 3
           }
         },
@@ -45,19 +45,19 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 52900,
-            "uncached": 15896,
+            "tokens": 54018,
+            "uncached": 16305,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 30575
+            "tokens_without": 31222
           }
         },
         "agent-skill-standards/fix-python-bug": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 45432,
-            "uncached": 10722,
+            "tokens": 46266,
+            "uncached": 10996,
             "runs": 3
           }
         },
@@ -65,19 +65,19 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 56125,
-            "uncached": 17670,
+            "tokens": 57241,
+            "uncached": 18057,
             "runs": 3,
             "delta": 0.2,
-            "tokens_without": 60323
+            "tokens_without": 61326
           }
         },
         "agent-skill-standards/review-skill": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 55140,
-            "uncached": 17320,
+            "tokens": 56272,
+            "uncached": 17733,
             "runs": 3
           }
         },
@@ -85,19 +85,30 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 53144,
-            "uncached": 15939,
+            "tokens": 54118,
+            "uncached": 16276,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 15647
+            "tokens_without": 15826
+          }
+        },
+        "agent-skill-standards/vague-skill-name": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 52611,
+            "uncached": 15207,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 15803
           }
         },
         "agent-skill-standards/write-agents-md": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 72415,
-            "uncached": 16054,
+            "tokens": 72946,
+            "uncached": 15866,
             "runs": 3
           }
         },
@@ -105,11 +116,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 85402,
-            "uncached": 21269,
+            "tokens": 86449,
+            "uncached": 21438,
             "runs": 3,
             "delta": 0.667,
-            "tokens_without": 48508
+            "tokens_without": 75470
           }
         },
         "architecture-decisions/quick-comparison": {
@@ -755,17 +766,28 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14342,
-            "uncached": 10275,
+            "tokens": 14621,
+            "uncached": 10554,
             "runs": 3
+          }
+        },
+        "project-coordinator/inactive-worker": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 19654,
+            "uncached": 14269,
+            "runs": 3,
+            "delta": 0.889,
+            "tokens_without": 15652
           }
         },
         "project-coordinator/one-off": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14415,
-            "uncached": 10274,
+            "tokens": 14696,
+            "uncached": 10554,
             "runs": 3
           }
         },
@@ -773,8 +795,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14992,
-            "uncached": 10286,
+            "tokens": 15201,
+            "uncached": 10566,
             "runs": 3
           }
         },
@@ -782,22 +804,22 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 18727,
-            "uncached": 13679,
+            "tokens": 19355,
+            "uncached": 14253,
             "runs": 3,
-            "delta": 0.619,
-            "tokens_without": 15010
+            "delta": 0.429,
+            "tokens_without": 15514
           }
         },
         "project-coordinator/stale-worker": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 18605,
-            "uncached": 13557,
+            "tokens": 19336,
+            "uncached": 14256,
             "runs": 3,
             "delta": 0.333,
-            "tokens_without": 15280
+            "tokens_without": 15620
           }
         },
         "project-coordinator/standing-rules": {

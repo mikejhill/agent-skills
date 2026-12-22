@@ -14,7 +14,7 @@ Run only when the user explicitly invokes it. Make this conversation the coordin
 
 ## Activate
 
-Use the absolute helper path from any directory. Use `py -3` or `python` on Windows in place of `python3`. Replace placeholders with values and quote arguments for the active shell. Pass `-` for an assignment, prompt, or message to read it from stdin, and pipe any text with backticks, `$`, quotes, or several lines through a literal heredoc or here-string. The helper returns JSON.
+Use the absolute helper path from any directory. Use `py -3` or `python` on Windows in place of `python3`. Replace placeholders with values and quote arguments for the active shell. Pass `-` for an assignment, prompt, or message to read it from stdin, and pipe any text with backticks, `$`, quotes, or several lines through a literal heredoc or here-string. The helper returns JSON. This skill and `<command> --help` cover its use; do not read its source.
 
 ```text
 python3 -B "<skill-dir>/scripts/coordinator" doctor <claude|codex|copilot>
