@@ -119,7 +119,8 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
     : { session, board: answer.board, projects, problem: null, readMinute: nowMinute, nowMinute }
   if (JSON.stringify(next) !== JSON.stringify(held)) await update($, view, () => next)
   const text = problem ? null : alert(last?.board ?? null, next.board)
-  if (text) $.ui.toast(text, { timeoutMs: 8000 })
+  // A toast goes to every attached surface, and this mod is for the terminal only.
+  if (text && (await $.session.surfaces()).every(surface => surface === 'terminal')) $.ui.toast(text, { timeoutMs: 8000 })
   if (!next.board && (await isPaneOpen($))) await $.ui.close({ id: PANE })
   await schedule($, next)
 }

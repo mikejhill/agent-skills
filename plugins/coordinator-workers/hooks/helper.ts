@@ -10,7 +10,9 @@ const NOT_FOUND = 'The project-coordinator skill was not found. Set Coordinator 
 const OUTDATED = 'The installed project-coordinator skill is too old for this mod. Update the skill.'
 const NO_PYTHON = 'Python 3.10 or later was not found. Set Python in /config.'
 const NOT_WINDOWLESS = 'On Windows, Python in /config must be the full path of a pythonw.exe, not a Microsoft Store alias.'
+const NO_ANSWER = 'The project-coordinator helper did not answer in time.'
 const TOO_LONG = 'The board is too large to show.'
+const TIMEOUT_MS = 15_000
 const OLDEST_MINOR = 10
 const STORE_ALIAS = /[\\/]WindowsApps([\\/]|$)/i
 
@@ -74,11 +76,14 @@ export async function ask(
   let problem = NO_PYTHON
   for (const python of choices) {
     const argv = [python, '-B', '.', 'workers', session, ...(isResolvedShown ? ['--resolved'] : [])]
+    const started = await $.clock.now()
     let ran
     try {
       // Runs the helper's folder from inside it, so that nothing in the user's project can stand in for Python.
-      ran = await $.process.run(argv, { cwd: helper, timeoutMs: 15_000 })
+      ran = await $.process.run(argv, { cwd: helper, timeoutMs: TIMEOUT_MS })
     } catch {
+      // A Python that cannot start fails at once. The error does not say which of the two it was.
+      if ((await $.clock.now()) - started >= TIMEOUT_MS) throw new Error(NO_ANSWER)
       continue
     }
     if (ran.exitCode === 0 && ran.isStdoutTruncated) throw new Error(TOO_LONG)

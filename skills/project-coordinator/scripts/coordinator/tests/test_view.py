@@ -186,6 +186,15 @@ def test_latest_of_several_projects_by_any_change(state):
         assert [result["board"]["project"], *result["other_projects"]] == [("first", "second")[index] for index in order]
 
 
+def test_empty_log_does_not_make_a_board_the_latest(state):
+    older, newer = [create(state, project, workers=[(project, "Idle")]) for project in ("older", "newer")]
+    os.utime(older, (1_700_000_000, 1_700_000_000))
+    os.utime(newer, (1_800_000_000, 1_800_000_000))
+    older.with_name("board.sqlite3-wal").touch()
+    assert view_module.written(older) == 1_700_000_000 * 10**9
+    assert view("mine")["board"]["project"] == "newer"
+
+
 def test_resolved_workers_are_only_counted_until_asked_for(state):
     create(state, workers=[("open", "Active"), *((f"done-{index}", "Resolved") for index in range(60))])
     rows, hidden, count, _ = read_rows(state / "demo" / "board.sqlite3", False)

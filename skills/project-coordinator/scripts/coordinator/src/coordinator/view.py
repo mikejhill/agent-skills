@@ -22,14 +22,15 @@ def workers(session, resolved=False):
     """The board this session coordinates, or board: None. Unreadable boards are named, since one could be the match."""
     matches, unreadable = [], []
     for path in sorted(board.home().glob("*/board.sqlite3")):
-        if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
-            continue
         try:
+            if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+                continue
+            changed = written(path)  # Before the board is opened, which can create an empty log.
             with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=1)) as db:
                 db.row_factory = sqlite3.Row
                 db.execute("BEGIN")  # One snapshot: the owner, workers, and messages belong together.
                 if db.execute("SELECT 1 FROM owner WHERE session=?", (session,)).fetchone():
-                    matches.append((written(path), path.parent.name, *read(db, resolved)))
+                    matches.append((changed, path.parent.name, *read(db, resolved)))
         except (sqlite3.Error, OSError):
             unreadable.append(path.parent.name)
     # A session can own several projects. The one that changed last is the one in use.
@@ -57,7 +58,8 @@ def read(db, resolved):
 def written(path):
     """When a board last changed. The workers' own times miss messages."""
     log = path.with_name(f"{path.name}-wal")
-    return max(file.stat().st_mtime_ns for file in (path, log) if file.exists())
+    return max(file.stat().st_mtime_ns for file in (path, log)
+               if file == path or (file.exists() and file.stat().st_size))
 
 
 def show(project, rows, hidden, count, undelivered, resolved):

@@ -41,6 +41,10 @@ type World = {
   boards: string[]
   env: Record<string, string>
   isFolderDenied: boolean
+  /** A project whose board file cannot be looked at. */
+  denied: string
+  isRemoteAttached: boolean
+  isHung: boolean
   runs: string[][]
   /** The folder each command ran in. */
   folders: string[]
@@ -59,13 +63,14 @@ type World = {
 function world(on: On, answer: World['answer'], more: Partial<World> = {}): World {
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', files: [`${HELPER}/__main__.py`], mark: 1,
-    boards: ['demo/board.sqlite3'], isFolderDenied: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
+    boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
     mostLive: 0, delay: 0, toasts: [], copied: [], prompts: [], isOpen: false, openerExit: 0,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
   mock.env(on, state.env)
   on('session.id', () => ({ value: state.session }))
   on('session.surface', () => ({ value: state.surface }))
+  on('session.surfaces', () => ({ value: state.isRemoteAttached ? [state.surface, 'mobile'] : [state.surface] }))
   on('session.info', () => ({ value: { transcriptPath: '', platform: state.platform } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   // Only the engine can answer with a session. The mod looks again whatever the answer.
@@ -76,6 +81,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   on('fs.list', (_, e) => (state.isFolderDenied ? { deny: 'EPERM' } : { value: listing(state, slashes(e.path)) }))
   on('fs.stat', (_, e) => {
     const path = slashes(e.path)
+    if (state.denied && path.includes(`/${state.denied}/`)) return { deny: `${e.path} failed: EPERM` }
     if (!state.boards.some(file => path.endsWith(`agent-skills/project-coordinator/${file}`))) return { deny: `${e.path} failed: ENOENT` }
     return { value: { kind: 'file', size: 4096, mtimeMs: state.mark, isLink: false } }
   })
@@ -84,6 +90,10 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     state.runs.push(argv)
     state.folders.push(e.init?.cwd ?? '')
     if (!argv.includes('workers')) return { value: result(state.openerExit) }
+    if (state.isHung) {
+      await state.clock.sleep(15_000)
+      return { deny: 'stopped' }
+    }
     state.live += 1
     state.mostLive = Math.max(state.mostLive, state.live)
     const said = state.answer
@@ -455,6 +465,36 @@ test('a boards folder that cannot be read keeps the last data, marked', async ($
   await state.clock.advance(5000)
   expect(await words(ui)).not.toContain('Not Updating')
   await ui.unmount()
+})
+
+test('a project that cannot be looked at does not hide the others', async ($, on) => {
+  const answer = { board: board([worker('one', 'Active')]), unreadable: ['closed'] }
+  const state = world(on, answer, { boards: ['closed/board.sqlite3', 'demo/board.sqlite3'], denied: 'closed' })
+  await start($, state)
+  const ui = await band($)
+  expect(await words(ui)).toContain('1 Working')
+  expect(await words(ui)).not.toContain('Not Updating')
+  await ui.unmount()
+})
+
+test('a helper that does not answer in time is not taken for a missing Python', async ($, on) => {
+  const state = world(on, { board: null }, { isHung: true })
+  await start($, state)
+  await state.clock.advance(15_000)
+  const typed = typeWorkers($)
+  await state.clock.advance(15_000)
+  const { text } = await typed
+  expect(text).toContain('did not answer in time')
+  expect(text).not.toContain('Python')
+})
+
+test('no toast while another surface is attached, since it would go there too', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { isRemoteAttached: true })
+  await start($, state)
+  write(state, { board: board([worker('one', 'Blocked')]) })
+  await state.clock.advance(5000)
+  expect(helperRuns(state)).toBe(2)
+  expect(state.toasts).toEqual([])
 })
 
 test('long reports in every worker still draw', async ($, on) => {

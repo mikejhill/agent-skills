@@ -32,16 +32,20 @@ async function mark($: EngineInterface, path: string): Promise<string> {
   return stat ? `${stat.size}:${stat.mtimeMs}:${stat.version ?? ''}` : ''
 }
 
-/** The marks of these projects' boards, or of every board. Rejects when that cannot be told. */
+/** The marks of these projects' boards, or of every board. Rejects only when the folder of boards cannot be read. */
 export async function boardMarks($: EngineInterface, projects?: string[]): Promise<Marks> {
   const folder = await boardsFolder($)
   const names = projects ?? (await $.fs.list(folder).catch(absent([]))).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
   const marks: Marks = {}
   for (const name of names) {
     const board = `${folder}/${name}/board.sqlite3`
-    const main = await mark($, board)
-    // With write-ahead logging, a commit can change only the -wal file.
-    if (main) marks[name] = `${main}|${await mark($, `${board}-wal`)}`
+    try {
+      const main = await mark($, board)
+      // With write-ahead logging, a commit can change only the -wal file.
+      if (main) marks[name] = `${main}|${await mark($, `${board}-wal`)}`
+    } catch {
+      marks[name] = 'unknown' // One closed folder must not hide the other boards. The helper says what it can read.
+    }
   }
   return marks
 }
