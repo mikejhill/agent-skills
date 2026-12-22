@@ -36,7 +36,7 @@ The release PR is the batching point and the release decision. An agent may merg
     { "type": "fix", "section": "Bug Fixes" },
     { "type": "perf", "section": "Performance" },
     { "type": "revert", "section": "Reverts" },
-    { "type": "docs", "section": "Documentation" },
+    { "type": "docs", "section": "Documentation", "hidden": true },
     { "type": "build", "section": "Build System", "hidden": true },
     { "type": "ci", "section": "Continuous Integration", "hidden": true },
     { "type": "refactor", "section": "Refactoring", "hidden": true },
@@ -58,6 +58,7 @@ The release PR is the batching point and the release decision. An agent may merg
 
 - `pull-request-title-pattern` keeps the release PR title valid for the PR-title check.
 - `draft` with `force-tag-creation` makes Release Please create the tag and a draft release. The workflow attaches files and then publishes the release, which works with immutable releases (they reject assets added after publication). Check both keys against the installed release-please version.
+- Any type without `"hidden": true` cuts a release. Keep `docs` hidden: documentation changes then ship with the next `feat` or `fix`, and only breaking ones appear in the changelog.
 - Release Please owns `CHANGELOG.md`. Do not hand-edit released entries or keep an `[Unreleased]` section.
 - Force a version with a commit footer `Release-As: 1.0.0`.
 
