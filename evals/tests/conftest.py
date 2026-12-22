@@ -18,4 +18,5 @@ def private_work_root(tmp_path_factory, monkeypatch):
     if os.name != "nt":
         root.chmod(0o700)
     monkeypatch.setenv("EVALS_WORK_ROOT", str(root))
+    monkeypatch.setattr("evalkit.workspace.MIN_FREE_BYTES", 0)  # fake runs need no disk space
     return root

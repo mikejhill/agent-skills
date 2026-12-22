@@ -229,8 +229,9 @@ def scored_in(g: Grader, arm: str, two_arm: bool, all_excluded: bool) -> bool:
     return not excluded
 
 
-def grade(case: Case, run: Run, arm: str, two_arm: bool, judge, use_judge: bool) -> tuple[float, list]:
-    """Return (score, grader results). Unscored or skipped graders do not affect the score."""
+def grade(case: Case, run: Run, arm: str, two_arm: bool, judge, use_judge: bool) -> tuple[float | None, list]:
+    """Return (score, grader results). Unscored or skipped graders do not affect the score, and a
+    run with nothing left to score (all graders need the judge, which is off) has no score."""
     all_excluded = all(g.arm == "with-only" or g.is_skill_check for g in case.graders) and not any(
         g.arm == "both" for g in case.graders
     )
@@ -262,5 +263,5 @@ def grade(case: Case, run: Run, arm: str, two_arm: bool, judge, use_judge: bool)
             results.append(GraderResult(g.name, g.type, bool(ok), scored, g.weight, detail))
     counted = [r for r in results if r.scored and r.passed is not None]
     total = sum(r.weight for r in counted)
-    score = sum(r.weight for r in counted if r.passed) / total if total else 0.0
+    score = sum(r.weight for r in counted if r.passed) / total if total else None
     return score, results
