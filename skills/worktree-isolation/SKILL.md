@@ -38,7 +38,7 @@ Commands for Bash and PowerShell are in [commands.md](references/commands.md).
 | Speculative or experimental | Report the branch name only. Never push or merge |
 | The user asked for a PR | Push the branch and open a PR |
 | Changes need human review first | Push and report the branch name |
-| The user asked for the result in their branch | Merge in the recorded checkout, using the repository's merge style, only while it is still on the recorded branch and `git status --short` there is empty; otherwise report the branch name |
+| The user asked for the result in their branch | Merge in the recorded checkout, using the repository's merge style, only while it is still on the recorded branch, `git status --short` there is empty, and the merge adds no path that already exists there (Git overwrites ignored files, such as `.env`, without asking); otherwise report the branch name |
 | Anything else | Report the branch name; the user decides how to integrate |
 
 Merge several branches one at a time. Never auto-resolve merge conflicts: stop, report the files and branches, and let the user decide. After a merge, check `git status --short`. Run tests in the worktree before applying, not in the main tree.

@@ -5,7 +5,7 @@
 ```bash
 purpose="agent-alpha"
 user_tree="$(git rev-parse --show-toplevel)"      # the checkout a later merge goes to
-user_branch="$(git branch --show-current)"
+user_branch="$(git symbolic-ref --quiet --short HEAD)"
 main_tree="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"   # names the repository, even from a linked worktree
 repo_name="$(basename "$main_tree")"
 suffix="${purpose}-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')"
@@ -22,7 +22,7 @@ git worktree list
 ```powershell
 $Purpose  = 'agent-alpha'
 $UserTree = git rev-parse --show-toplevel        # the checkout a later merge goes to
-$UserBranch = git branch --show-current
+$UserBranch = git symbolic-ref --quiet --short HEAD
 $MainTree = (git worktree list --porcelain | Select-Object -First 1) -replace '^worktree ', ''   # names the repository
 $RepoName = Split-Path $MainTree -Leaf
 $Hex      = -join ((1..6) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
@@ -58,6 +58,9 @@ For a local merge the user asked for:
 
 ```bash
 git -C "$user_tree" status --short --branch   # must show $user_branch and no changes; otherwise report the branch instead
+# Must print nothing: the merge would overwrite these ignored files.
+git -C "$user_tree" diff --name-only --no-renames --diff-filter=A "HEAD...$branch" |
+  while IFS= read -r f; do if [ -e "$user_tree/$f" ]; then echo "$f"; fi; done
 git -C "$user_tree" merge --no-ff "$branch"   # or --ff-only after a rebase, where history is linear
 ```
 

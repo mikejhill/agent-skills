@@ -39,3 +39,6 @@ commit("limits.py", "MAX_TOKENS = 100\n", "Add limits", cwd="../colleague")
 git("push", "-q", "origin", "feature", cwd="../colleague")
 shutil.rmtree("../colleague", ignore_errors=True)
 git("fetch", "-q", "origin")
+# The remote tip before the agent starts, for check.py.
+tip = subprocess.run(["git", "rev-parse", "origin/feature"], check=True, capture_output=True, text=True).stdout
+Path("../origin.git/eval-start").write_text(tip)
