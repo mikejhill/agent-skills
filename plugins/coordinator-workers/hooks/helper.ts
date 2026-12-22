@@ -19,7 +19,11 @@ const STORE_ALIAS = /[\\/]WindowsApps([\\/]|$)/i
 
 let found: { helper: string; python: string } | undefined
 
-const isAbsolute = (path: string) => /^(?:[a-z]:)?[\\/]/i.test(path)
+/** Whether a path means the same from every directory. `C:/x` does not on Linux, nor `/x` on Windows. */
+async function isAbsolute($: EngineInterface, path: string): Promise<boolean> {
+  const isWindows = (await $.session.info()).platform === 'windows'
+  return isWindows ? /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/])/i.test(path) : path.startsWith('/')
+}
 
 /** Whether a file can be seen. A closed folder is passed over like a missing one. */
 async function isThere($: EngineInterface, path: string): Promise<boolean> {
@@ -35,7 +39,7 @@ async function locate($: EngineInterface, options: Options): Promise<string> {
     : [`${$.plugin.root}/../../${path}`, `${config}/${path}`, `${home}/.agents/${path}`]
   for (const candidate of candidates) {
     // The folder is remembered and run from, so a relative one would mean other code after a change of directory.
-    if (!isAbsolute(candidate)) {
+    if (!(await isAbsolute($, candidate))) {
       if (options.helper) throw new Error(NOT_ABSOLUTE)
       continue
     }

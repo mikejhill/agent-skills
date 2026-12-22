@@ -393,6 +393,15 @@ test('a relative helper folder is refused, since it would change with the direct
   expect(state.runs).toEqual([])
 })
 
+for (const [platform, helper] of [['linux', 'C:/tools/coordinator'], ['windows', '/tools/coordinator']] as const) {
+  test(`on ${platform}, ${helper} is not a full path`, { options: { helper } }, async ($, on) => {
+    const state = world(on, { board: null }, { platform, files: [`${helper}/__main__.py`] })
+    await start($, state)
+    expect((await typeWorkers($)).text).toContain('must be a full path')
+    expect(state.runs).toEqual([])
+  })
+}
+
 test('a closed folder in PATH does not hide a later Python', async ($, on) => {
   const state = world(on, { board: null }, { ...windows(), closedFolder: 'C:/Old/' })
   await start($, state)
@@ -520,6 +529,17 @@ test('long reports in every worker still draw', async ($, on) => {
   const ui = await pane($)
   expect((await words(ui)).length).toBeLessThan(10_000)
   expect(await ui.findAll({ type: 'Button' })).toHaveLength(12)
+  await ui.unmount()
+})
+
+test('a very long list draws its most urgent workers and counts the rest', async ($, on) => {
+  const idle = Array.from({ length: 300 }, (_, index) => worker(`idle-${index}`.padEnd(48, 'x'), 'Idle', { checkpoint: 'x'.repeat(500), undelivered: 3 }))
+  const state = world(on, { board: board([...idle, worker('stuck', 'Blocked')]) })
+  await start($, state)
+  const ui = await pane($)
+  expect(await ui.find({ key: 'worker:stuck' })).toBeDefined()
+  expect(await ui.findAll({ type: 'Button' })).toHaveLength(75)
+  expect(await words(ui)).toContain('226 more not shown')
   await ui.unmount()
 })
 

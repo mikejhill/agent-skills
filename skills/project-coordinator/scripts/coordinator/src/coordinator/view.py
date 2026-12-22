@@ -63,9 +63,12 @@ def read(db, resolved):
 
 def written(path):
     """When a board last changed. The workers' own times miss messages."""
-    log = path.with_name(f"{path.name}-wal")
-    return max(file.stat().st_mtime_ns for file in (path, log)
-               if file == path or (file.exists() and file.stat().st_size))
+    changed = path.stat().st_mtime_ns
+    try:
+        log = path.with_name(f"{path.name}-wal").stat()
+    except FileNotFoundError:  # SQLite removes it at any time.
+        return changed
+    return max(changed, log.st_mtime_ns) if log.st_size else changed
 
 
 def show(project, rows, hidden, count, undelivered, resolved):

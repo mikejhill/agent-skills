@@ -186,6 +186,21 @@ def test_latest_of_several_projects_by_any_change(state):
         assert [result["board"]["project"], *result["other_projects"]] == [("first", "second")[index] for index in order]
 
 
+def test_log_that_vanishes_does_not_hide_its_board(state, monkeypatch):
+    path = create(state, workers=[("one", "Active")])
+    path.with_name("board.sqlite3-wal").touch()
+    look = Path.stat
+
+    def removed_first(target, **options):
+        if target.name.endswith("-wal"):
+            target.unlink(missing_ok=True)
+        return look(target, **options)
+
+    monkeypatch.setattr(Path, "stat", removed_first)
+    assert view_module.written(path) == look(path).st_mtime_ns
+    assert names(view("mine"))["working"] == ["one"]
+
+
 def test_empty_log_does_not_make_a_board_the_latest(state):
     older, newer = [create(state, project, workers=[(project, "Idle")]) for project in ("older", "newer")]
     os.utime(older, (1_700_000_000, 1_700_000_000))

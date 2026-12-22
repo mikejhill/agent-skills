@@ -25,6 +25,11 @@ const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null,
 const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-1' })
 
 let settings: Options = { helper: '', python: '' }
+/** The most workers a list draws. A drawing of over 100,000 characters is refused whole. */
+const LIST_LIMIT = 75
+/** The most characters of a checkpoint in a list. */
+const NOTE_LIMIT = 200
+
 let timer: Timer | undefined
 let polling: Promise<void> | undefined
 let wanted: Look | undefined
@@ -323,7 +328,7 @@ export const register: Register = (on, options) => {
     const row = (worker: Worker) => {
       const flags = [isStale(board, worker, now.nowMinute) && 'Stale', worker.undelivered && `${worker.undelivered} Undelivered`].filter(Boolean)
       // A drawing has a size limit, which a few long reports would exceed.
-      const note = cut(oneLine(worker.checkpoint), e.props.bodyColumns)
+      const note = cut(oneLine(worker.checkpoint), Math.min(e.props.bodyColumns, NOTE_LIMIT))
       const rest = (
         <Text wrap="truncate-end">
           {flags.length > 0 && <Text color="warning">{flags.join(', ')}  </Text>}
@@ -349,6 +354,9 @@ export const register: Register = (on, options) => {
         </Box>
       )
     }
+    // Groups come most urgent first, so a very long list loses its idle and resolved workers.
+    const listed = new Set(groups.flatMap(group => group.workers).slice(0, LIST_LIMIT))
+    const left = groups.reduce((sum, group) => sum + group.workers.length, 0) - listed.size
     return (
       <Box flexDirection="column">
         <Text wrap="truncate-end"><Text bold>{oneLine(board.project)}</Text><Text dimColor>  Tab moves, Enter opens, Esc closes</Text></Text>
@@ -357,9 +365,10 @@ export const register: Register = (on, options) => {
         {groups.map(group => (
           <Box flexDirection="column">
             <Text bold>{group.label} ({group.workers.length})</Text>
-            {group.workers.map(row)}
+            {group.workers.filter(worker => listed.has(worker)).map(row)}
           </Box>
         ))}
+        {left > 0 && <Text dimColor>{left} more not shown. Ask the coordinator about them.</Text>}
         {board.resolved > 0 && (
           <Button
             key="resolved"
