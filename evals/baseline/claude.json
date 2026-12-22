@@ -203,8 +203,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 68537,
-            "uncached": 14065,
+            "tokens": 71060,
+            "uncached": 15504,
             "runs": 3
           }
         },
@@ -212,8 +212,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 45917,
-            "uncached": 11552,
+            "tokens": 46791,
+            "uncached": 11850,
             "runs": 3
           }
         },
@@ -221,22 +221,22 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 33896,
-            "uncached": 13843,
+            "tokens": 33715,
+            "uncached": 13878,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 32055
+            "tokens_without": 47068
           }
         },
         "cross-harness/write-delegation-worktree": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 127564,
-            "uncached": 22067,
+            "tokens": 77359,
+            "uncached": 17766,
             "runs": 3,
-            "delta": 0.333,
-            "tokens_without": 53364
+            "delta": 0.667,
+            "tokens_without": 51222
           }
         },
         "efficient-tool-calls/sixty-repos": {
