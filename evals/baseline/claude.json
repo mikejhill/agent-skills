@@ -733,11 +733,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 19669,
-            "uncached": 14411,
+            "tokens": 19887,
+            "uncached": 14421,
             "runs": 3,
             "delta": 0.889,
-            "tokens_without": 15582
+            "tokens_without": 15538
           }
         },
         "project-coordinator/one-off": {
