@@ -179,3 +179,90 @@ def test_resolved_spelling_of_the_workdir_counts_as_inside(tmp_path):
     log = _log(tmp_path / "log", START, _loaded(real / "work" / "CLAUDE.md"), _loaded(link / "work" / "CLAUDE.md"))
     assert hc.check_instructions(log, link / "work") == ([], [])
     assert f"{real.as_posix()}/CLAUDE.md" in hc.ancestor_excludes(link / "work")
+
+
+def test_settings_turn_off_claude_ai_sync(tmp_path):
+    hc.write_settings(tmp_path, tmp_path / "work")
+    settings = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert settings["syncClaudeAiSkills"] is False and settings["syncClaudeAiPlugins"] is False
+
+
+def test_env_keeps_login_and_drops_other_claude_variables(tmp_path, monkeypatch):
+    kept = {"CLAUDE_CODE_OAUTH_TOKEN": "t", "ANTHROPIC_BASE_URL": "http://x", "CLAUDE_CODE_GIT_BASH_PATH": "b"}
+    dropped = ("CLAUDECODE", "CLAUDE_CODE_PLUGIN_DIRS", "CLAUDE_CODE_SYNC_SKILLS", "CLAUDE_CODE_EFFORT_LEVEL",
+               "ANTHROPIC_MODEL")
+    for name, value in [*kept.items(), *((n, "1") for n in dropped), ("UNRELATED", "u")]:
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/real")
+    env = hc.ClaudeHarness.__new__(hc.ClaudeHarness)._env(tmp_path / "claude-config")
+    assert {k: env[k] for k in kept} == kept and env["UNRELATED"] == "u"
+    assert not set(dropped) & set(env)
+    assert env["CLAUDE_CONFIG_DIR"] == str(tmp_path / "claude-config")
+
+
+def test_init_event_reveals_account_skills_and_own_plugins(tmp_path):
+    init = {"type": "system", "subtype": "init", "skills": ["demo", "plug:other", "anthropic-skills:pdf"],
+            "plugins": [{"name": "a", "source": "a@builtin"}, {"name": "b", "source": "b@skills-dir"},
+                        {"name": "mine", "source": "mine@inline"}, {"name": "acct", "source": "acct@synced"},
+                        {"name": "old-cli"}, "odd"]}
+    run = hc.parse_stream([json.dumps(init), json.dumps(init)], tmp_path)
+    assert run.outside_items == ["anthropic-skills:pdf", "plugin mine@inline", "plugin acct@synced"]
+    assert hc.outside_items({"skills": None, "plugins": None}) == []
+
+
+def test_skills_synced_after_init_are_found_on_disk(tmp_path):
+    assert hc.synced_items(tmp_path) == []
+    (tmp_path / "skills" / "synced" / "pdf").mkdir(parents=True)
+    assert hc.synced_items(tmp_path) == []  # an empty folder is no skill
+    (tmp_path / "skills" / "synced" / "pdf" / "SKILL.md").write_text("x", encoding="utf-8")
+    manifest = tmp_path / "plugins" / "synced" / "acct" / ".claude-plugin"
+    manifest.mkdir(parents=True)
+    (manifest / "plugin.json").write_text("{}", encoding="utf-8")
+    assert hc.synced_items(tmp_path) == ["anthropic-skills:pdf", "plugin acct@synced"]
+
+
+def test_account_isolation_message():
+    assert hc.account_isolation([]) is None
+    items = [f"anthropic-skills:s{i}" for i in range(7)]
+    text = hc.account_isolation(items + items[:1], " (judge)")
+    assert text.startswith("isolation: your own skills or plugins loaded (judge): anthropic-skills:s0, ")
+    assert text.endswith("s4 and 2 more")
+
+
+def _fake_run(tmp_path, monkeypatch, init, synced=False):
+    """ClaudeHarness.run with the CLI replaced by a canned trace and a clean instructions log."""
+    from types import SimpleNamespace
+
+    case = SimpleNamespace(allowed_tools=[], network=False, max_turns=1, timeout_seconds=5, kind="trigger",
+                           skill="demo", message=lambda _with, _prefix: "hi")
+    work = tmp_path / "work"
+    work.mkdir()
+
+    def fake_process(_cmd, env, stdout_path, **_kw):
+        stdout_path.write_text(json.dumps(init) + "\n" + json.dumps({"type": "result", "result": "ok"}), encoding="utf-8")
+        _log(Path(env["EVALS_INSTRUCTIONS_LOG"]), START)
+        if synced:
+            folder = Path(env["CLAUDE_CONFIG_DIR"]) / "skills" / "synced" / "pdf"
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text("x", encoding="utf-8")
+        return 0, 1.0, False
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
+    monkeypatch.setattr(hc.workspace, "run_process", fake_process)
+    harness = hc.ClaudeHarness.__new__(hc.ClaudeHarness)
+    harness.cli, harness.model = "claude", "m"
+    return harness.run(case, work, tmp_path, None)
+
+
+def test_run_with_own_plugin_or_late_sync_is_an_isolation_error(tmp_path, monkeypatch):
+    clean = {"type": "system", "subtype": "init", "skills": [], "plugins": [{"name": "a", "source": "a@builtin"}]}
+    own = dict(clean, plugins=[{"name": "mine", "source": "mine@inline"}])
+    results = {}
+    for name, init, synced in (("clean", clean, False), ("own", own, False), ("late", clean, True)):
+        folder = tmp_path / name
+        folder.mkdir()
+        results[name] = _fake_run(folder, monkeypatch, init, synced)
+    assert results["clean"].isolation is None and results["clean"].error is None
+    assert results["own"].isolation == results["own"].error == (
+        "isolation: your own skills or plugins loaded: plugin mine@inline")
+    assert results["late"].isolation == "isolation: your own skills or plugins loaded: anthropic-skills:pdf"

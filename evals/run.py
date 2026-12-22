@@ -282,6 +282,8 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
                     kind = "instructions"  # the user's own CLAUDE.md, AGENTS.md, or rules loaded
                 elif "instruction check unverified" in rec["isolation"]:
                     kind = "unverified"
+                elif "your own skills or plugins loaded" in rec["isolation"]:
+                    kind = "account"  # synced from claude.ai, or passed on by the runner's environment
                 else:
                     kind = "contaminated" if "own skill folders" in rec["isolation"] or arm == "with" else "leak"
                 problems.append({"case": cid, "kind": kind, "arm": arm, "error": rec["isolation"]})
