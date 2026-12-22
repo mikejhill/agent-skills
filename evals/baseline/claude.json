@@ -795,6 +795,82 @@
             "tokens_without": 48508
           }
         },
+        "architecture-decisions/quick-comparison": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 14451,
+            "uncached": 10363,
+            "runs": 3
+          }
+        },
+        "architecture-decisions/record-the-reasons": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 71412,
+            "uncached": 15700,
+            "runs": 3
+          }
+        },
+        "architecture-decisions/replace-session-store": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 104254,
+            "uncached": 17456,
+            "runs": 3,
+            "delta": 0.167,
+            "tokens_without": 73136
+          }
+        },
+        "brand-identity/pick-a-name": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 32353,
+            "uncached": 12495,
+            "runs": 3
+          }
+        },
+        "brand-identity/rename-package": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 64391,
+            "uncached": 12363,
+            "runs": 3
+          }
+        },
+        "mermaid-diagrams/chart-image-script": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 54424,
+            "uncached": 14963,
+            "runs": 3
+          }
+        },
+        "mermaid-diagrams/fix-broken-diagram": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 32128,
+            "uncached": 13088,
+            "runs": 3
+          }
+        },
+        "mermaid-diagrams/support-ticket-sequence": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 119495,
+            "uncached": 21938,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 53236
+          }
+        },
         "project-coordinator/design-only": {
           "full": {
             "score": 1.0,
@@ -854,9 +930,38 @@
             "delta": 1.0,
             "tokens_without": 15944
           }
+        },
+        "technical-documentation/add-docstring": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 61900,
+            "uncached": 11492,
+            "runs": 3
+          }
+        },
+        "technical-documentation/key-rotation-runbook": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 79318,
+            "uncached": 17957,
+            "runs": 3,
+            "delta": 0.2,
+            "tokens_without": 52960
+          }
+        },
+        "technical-documentation/reorganize-docs": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 50942,
+            "uncached": 14415,
+            "runs": 3
+          }
         }
       },
-      "cli_version": "2.1.353",
+      "cli_version": "2.1.354",
       "updated": "2026-12-21"
     }
   }

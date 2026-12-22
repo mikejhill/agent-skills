@@ -4,7 +4,7 @@ description: >-
   Technical writing and project documentation: READMEs, guides, runbooks,
   specs, reports, and the structure of a docs folder. Use when writing,
   reviewing, or reorganizing any of these, including step-by-step instructions
-  for people to follow.
+  for people to follow. Not for docstrings or code comments.
 ---
 
 # Technical documentation
