@@ -1271,11 +1271,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 404979,
-            "uncached": 49590,
+            "tokens": 274769,
+            "uncached": 52795,
             "runs": 3,
             "delta": 0.167,
-            "tokens_without": 105305
+            "tokens_without": 81208
           }
         },
         "mermaid-diagrams/chart-image-script": {

@@ -833,11 +833,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 249266,
-            "uncached": 23502,
+            "tokens": 272261,
+            "uncached": 24393,
             "runs": 3,
             "delta": 0.167,
-            "tokens_without": 67035
+            "tokens_without": 66494
           }
         },
         "java-development/gradle-cli-setup-trigger": {
