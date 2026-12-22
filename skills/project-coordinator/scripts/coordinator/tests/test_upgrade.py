@@ -121,6 +121,22 @@ def test_old_board_waits_for_its_running_turn(call, tmp_path):
     with pytest.raises(ValueError, match="Wait for its run command"):
         call("init", "codex")
     assert folder.is_dir()
+    invoke = cli.parser().parse_args(["--legacy-board", str(folder), "--owner", "primary", "--project", "moved",
+                                      "stop", "parser"])
+    assert cli.execute(invoke)["delivery"] == "Queued"
+
+
+def test_unreadable_skill_refuses_work_but_not_status_or_stop(call, tmp_path, monkeypatch):
+    call("init", "codex")
+    call("reserve", "dates", "managed", "Fix dates", "Pending")
+    with closing(sqlite3.connect(tmp_path / "state" / "moved" / "board.sqlite3")) as db, db:
+        db.execute("UPDATE workers SET run='turn', status='Active'")
+    monkeypatch.setattr(skill, "SKILL", tmp_path / "absent" / "SKILL.md")
+    for args in (("prs",), ("init", "codex")):
+        with pytest.raises(ValueError, match="Cannot read"):
+            call(*args)
+    assert "skill_unreadable" in call("status")
+    assert call("stop", "dates")["delivery"] == "Queued"
 
 
 def test_own_board_is_adopted_among_several(call, tmp_path):
@@ -146,7 +162,8 @@ def test_fingerprint_covers_instructions_only(tmp_path, monkeypatch):
     reference.write_bytes(b"Recover first\n")
     assert skill.fingerprint() != first
     main.unlink()
-    assert skill.fingerprint() is None
+    with pytest.raises(ValueError, match="Cannot read"):
+        skill.fingerprint()
 
 
 def test_shipped_helper_finds_its_skill():

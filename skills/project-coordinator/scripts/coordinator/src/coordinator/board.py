@@ -95,7 +95,8 @@ def adopt(directory, source, session, harness, previous):
             row = db.execute("SELECT * FROM owner").fetchone()
             if db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
                 raise ValueError(f"The legacy board {old} has a managed turn running. Wait for its run "
-                                 "command to finish, then run init again. If that command has already exited, "
+                                 "command to finish, or end it with --legacy-board <path> stop <worker>, then run "
+                                 "init again. If that command has already exited, "
                                  "reconcile the worker with --legacy-board first.")
             if row and (row["session"], row["harness"]) != (session, harness) and previous != row["session"]:
                 raise ValueError(f"The legacy board {old} has another owner. Check it with --legacy-board, then "

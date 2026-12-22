@@ -22,7 +22,7 @@ def parser():
     p.add_argument("--root", type=Path, default=Path.cwd())
     p.add_argument("--project", default="default")
     p.add_argument("--owner", help="Stable coordinator session ID")
-    p.add_argument("--legacy-board", help="Operate status or record on a legacy board before adopting it")
+    p.add_argument("--legacy-board", help="Operate status, record, or stop on a legacy board before adopting it")
     sub = p.add_subparsers(dest="action", required=True)
     for name in ("doctor", "init"):
         cmd = sub.add_parser(name)
@@ -106,8 +106,8 @@ def execute(a):
             setattr(a, field, text(getattr(a, field)))
     directory = board.project(a.project)
     if a.legacy_board:
-        if a.action not in ("status", "record") or str(Path(a.legacy_board)) not in board.legacy(a.project):
-            raise ValueError("Use --legacy-board only with status or record, on one of this slug's legacy boards.")
+        if a.action not in ("status", "record", "stop") or str(Path(a.legacy_board)) not in board.legacy(a.project):
+            raise ValueError("Use --legacy-board only with status, record, or stop, on one of this slug's legacy boards.")
         directory = Path(a.legacy_board)
     if a.action != "status" and not a.owner:
         raise ValueError("Pass --owner with your coordinator session ID before the command.")
@@ -120,13 +120,13 @@ def execute(a):
         owner = db.execute("SELECT * FROM owner").fetchone()
         mine = owner and owner["session"] == a.owner
         # A legacy board is only reconciled here, and init records the skill once it is adopted.
-        changed = mine and not a.legacy_board and skill.stale(db)
+        check = mine and not a.legacy_board
         if a.action == "status":
-            return {**({"skill_changed": skill.NOTICE} if changed else {}),
+            return {**(skill.notice(db) if check else {}),
                     **board.snapshot(db, directory, a.worker, a.digest)}
         if not mine:
             raise ValueError("Coordinator ID mismatch. Check status.")
-        if changed and a.action != "stop":  # Ending a turn must never wait for an upgrade.
+        if check and a.action != "stop" and skill.stale(db):  # Ending a turn must never wait for an upgrade.
             raise ValueError(skill.REFUSED)
         if a.action == "prs":
             return {"pulls": pulls.inspect(db)}
@@ -171,7 +171,7 @@ def execute(a):
                     board.settle(db, w["run"])
                 return board.worker(db, a.worker)
             if a.action == "stop":
-                return {**({"skill_changed": skill.NOTICE} if changed else {}), **board.stop(db, w)}
+                return {**(skill.notice(db) if check else {}), **board.stop(db, w)}
             if a.action in ("send", "steer"):
                 if not a.message and not a.source:
                     raise ValueError("Pass a message, or --from a worker with undelivered messages.")
