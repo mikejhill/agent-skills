@@ -1,4 +1,5 @@
 """Local project board for Windows, Linux, and macOS. Only the coordinator assigns work."""
+from contextlib import closing
 from datetime import datetime, timezone
 import errno
 import json
@@ -9,6 +10,8 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+
+from . import skill
 
 HARNESSES = ("claude", "codex", "copilot")
 STATUSES = ("Active", "Blocked", "Review", "Landing", "Idle", "Stopped", "Retired", "Lost")
@@ -52,12 +55,12 @@ def worktree_home():
     return env_root("XDG_DATA_HOME", Path.home() / ".local" / "share") / "agent-worktrees"
 
 
-def legacy(name):
-    """Boards the cache layout kept per slug and root, before projects were keyed by slug alone."""
+def legacy(name=None):
+    """Boards the cache layout kept per slug and root, before projects were keyed by slug alone. No name: any slug."""
     base = legacy_home()
     if not base.is_dir():
         return []
-    pattern = re.compile(re.escape(name) + r"-[0-9a-f]{20}")
+    pattern = re.compile((re.escape(name) if name else r"[a-z0-9][a-z0-9-]{0,47}") + r"-[0-9a-f]{20}")
     # On Windows current and legacy boards share a parent; project() refuses slugs ending in this hash.
     return sorted(str(p) for p in base.iterdir()
                   if pattern.fullmatch(p.name) and p.is_dir() and not p.is_symlink())
@@ -72,12 +75,21 @@ def project(name):
 def adopt(directory, source, session, harness, previous):
     """Move this slug's legacy board into place, after the same ownership checks as init."""
     if directory.exists():
+        if not previous and not owned(directory, session, harness):
+            displaced(directory, session)
         return
     found = legacy(directory.name)
     if source:
-        if str(Path(source)) not in found:
+        # A session whose slug another coordinator took first brings its own board under a new slug.
+        if str(Path(source)) not in found and not (
+                str(Path(source)) in legacy() and owned(Path(source), session, harness)):
             raise ValueError("That legacy board is not one of this slug's. Check status for candidates.")
         found = [str(Path(source))]
+    if len(found) > 1:
+        # Older versions kept one board per slug and folder. This session's own board needs no question.
+        claims = {path: owned(Path(path), session, harness) for path in found}
+        mine = [path for path, claim in claims.items() if claim]
+        found = mine if len(mine) == 1 and None not in claims.values() else found
     if len(found) > 1:
         raise ValueError("Several legacy boards share this slug. Pass --legacy with one of: " + "; ".join(found))
     if not found:
@@ -88,14 +100,40 @@ def adopt(directory, source, session, harness, previous):
         try:
             row = db.execute("SELECT * FROM owner").fetchone()
             if db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
-                raise ValueError(f"The legacy board {old} has a managed turn running. Reconcile it with "
-                                 "--legacy-board before migrating.")
+                raise ValueError(f"The legacy board {old} has a managed turn running. Wait for its run "
+                                 "command to finish, or end it with --legacy-board <path> stop <worker>, then run "
+                                 "init again. If that command has already exited, "
+                                 "reconcile the worker with --legacy-board first.")
             if row and (row["session"], row["harness"]) != (session, harness) and previous != row["session"]:
                 raise ValueError(f"The legacy board {old} has another owner. Check it with --legacy-board, then "
                                  "pass --replace.")
         finally:
             db.close()
     move(old, directory)
+
+
+def displaced(directory, session):
+    """Point a session at its own old board when another coordinator already upgraded under the same slug."""
+    mine = [path for path in legacy(directory.name) if owned(Path(path), session)]
+    if mine:
+        raise ValueError(f"Another coordinator now uses the slug {directory.name}. This session's own board is still at "
+                         f"{mine[0]}. Pick an unused slug, run init with --project <new slug> and --legacy <that path>, "
+                         "and use the new slug from then on. Tell the user the new slug.")
+
+
+def owned(directory, session, harness=None):
+    """Whether this session owns a board, or None when the board cannot be read."""
+    path = directory / "board.sqlite3"
+    if path.is_symlink():
+        return None
+    if not path.is_file():
+        return False
+    try:
+        with closing(sqlite3.connect(path, timeout=5)) as db:
+            return db.execute("SELECT 1 FROM owner WHERE session=? AND harness=coalesce(?,harness)",
+                              (session, harness)).fetchone() is not None
+    except sqlite3.Error:
+        return None
 
 
 def move(old, new):
@@ -140,6 +178,9 @@ def connect(directory, create=False):
                 raise ValueError(f"Refusing a linked {name} directory.")
             sub.mkdir(mode=0o700, exist_ok=True)
     if not create and not path.is_file():
+        if legacy(directory.name):
+            # A coordinator from before boards moved still looks for its project here.
+            raise ValueError(f"This project's board is still where an older version kept it. {skill.REFUSED}")
         raise ValueError("No project here. Check the slug or run init.")
     db = sqlite3.connect(path, timeout=5, isolation_level="IMMEDIATE")
     db.row_factory = sqlite3.Row
@@ -158,6 +199,7 @@ def upgrade(db):
             id INTEGER PRIMARY KEY, worker TEXT, run TEXT, kind TEXT, body TEXT, status TEXT);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS roots (path TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS skill (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT);
         CREATE UNIQUE INDEX IF NOT EXISTS address_idx ON workers(backend,address) WHERE address IS NOT NULL;
     """)
     columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
@@ -179,14 +221,19 @@ def seed(path, text):
 
 
 def claim(db, session, harness, previous, root):
+    """Take or keep ownership. Returns whether this owner last ran init with other skill instructions."""
     with db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM owner").fetchone()
         if row and (row["session"], row["harness"]) != (session, harness):
             if previous != row["session"] or db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
                 raise ValueError("Already owned. Check status and reconcile live workers before an explicit takeover.")
+        current = skill.fingerprint()  # Read once: an update between two reads would go unnoticed.
+        changed = bool(row) and row["session"] == session and skill.stale(db, current)
         db.execute("INSERT OR REPLACE INTO owner VALUES(1,?,?)", (session, harness))
+        skill.acknowledge(db, current)
         db.execute("INSERT OR IGNORE INTO roots VALUES(?)", (str(root.resolve()),))
+    return changed
 
 
 def settings(db):

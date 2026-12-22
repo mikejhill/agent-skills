@@ -7,17 +7,22 @@ import sqlite3
 import subprocess
 import sys
 
-from . import adapters, board, briefs, pulls, server, worktrees
+from . import adapters, board, briefs, pulls, server, skill, worktrees
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        super().error(f"{message}\nIf the skill told you to run this, it may have changed: read {skill.SKILL} again.")
 
 
 def parser():
-    p = argparse.ArgumentParser(description="Maintain one coordinator per project slug.",
+    p = Parser(description="Maintain one coordinator per project slug.",
                                 epilog="Example: --project migration --owner abc init codex")
     p.add_argument("--version", action="version", version="2.0.0")
     p.add_argument("--root", type=Path, default=Path.cwd())
     p.add_argument("--project", default="default")
     p.add_argument("--owner", help="Stable coordinator session ID")
-    p.add_argument("--legacy-board", help="Operate status or record on a legacy board before adopting it")
+    p.add_argument("--legacy-board", help="Operate status, record, or stop on a legacy board before adopting it")
     sub = p.add_subparsers(dest="action", required=True)
     for name in ("doctor", "init"):
         cmd = sub.add_parser(name)
@@ -101,8 +106,8 @@ def execute(a):
             setattr(a, field, text(getattr(a, field)))
     directory = board.project(a.project)
     if a.legacy_board:
-        if a.action not in ("status", "record") or str(Path(a.legacy_board)) not in board.legacy(a.project):
-            raise ValueError("Use --legacy-board only with status or record, on one of this slug's legacy boards.")
+        if a.action not in ("status", "record", "stop") or str(Path(a.legacy_board)) not in board.legacy(a.project):
+            raise ValueError("Use --legacy-board only with status, record, or stop, on one of this slug's legacy boards.")
         directory = Path(a.legacy_board)
     if a.action != "status" and not a.owner:
         raise ValueError("Pass --owner with your coordinator session ID before the command.")
@@ -110,13 +115,20 @@ def execute(a):
         board.adopt(directory, a.legacy, a.owner, a.harness, a.replace)
     with closing(board.connect(directory, a.action == "init")) as db:
         if a.action == "init":
-            board.claim(db, a.owner, a.harness, a.replace, a.root)
-            return board.snapshot(db, directory)
-        if a.action == "status":
-            return board.snapshot(db, directory, a.worker, a.digest)
+            changed = board.claim(db, a.owner, a.harness, a.replace, a.root)
+            return {**({"skill_changed": skill.ADOPTED} if changed else {}), **board.snapshot(db, directory)}
         owner = db.execute("SELECT * FROM owner").fetchone()
-        if not owner or owner["session"] != a.owner:
+        mine = owner and owner["session"] == a.owner
+        # A legacy board is only reconciled here, and init records the skill once it is adopted.
+        check = mine and not a.legacy_board
+        if a.action == "status":
+            return {**(skill.notice(db) if check else {}),
+                    **board.snapshot(db, directory, a.worker, a.digest)}
+        if not mine:
+            board.displaced(directory, a.owner)
             raise ValueError("Coordinator ID mismatch. Check status.")
+        if check and a.action != "stop" and skill.stale(db):  # Ending a turn must never wait for an upgrade.
+            raise ValueError(skill.REFUSED)
         if a.action == "prs":
             return {"pulls": pulls.inspect(db)}
         if a.action == "worktree":
@@ -160,7 +172,7 @@ def execute(a):
                     board.settle(db, w["run"])
                 return board.worker(db, a.worker)
             if a.action == "stop":
-                return board.stop(db, w)
+                return {**(skill.notice(db) if check else {}), **board.stop(db, w)}
             if a.action in ("send", "steer"):
                 if not a.message and not a.source:
                     raise ValueError("Pass a message, or --from a worker with undelivered messages.")

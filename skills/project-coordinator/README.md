@@ -25,6 +25,10 @@ Messages reach workers that have gone idle or stopped: the coordinator checks th
 
 To steer a worker yourself, open it with the command the probe lists under `attach`, then tell the coordinator so it can refresh the worker's checkpoint.
 
+### Updates
+
+Update the skill at any time, even while coordinators are running. Each one notices at its next command, rereads the skill, upgrades its board, and carries on with the same workers. An idle coordinator does this when you next use it. This also covers coordinators started before the check existed. You are asked only when an old project has several boards and none can be matched to the session.
+
 ## Requirements
 
 - Python 3.10+ with SQLite, Git, and a signed-in local CLI with permission to run the helper and write user state. Pull request tracking needs a signed-in GitHub CLI.

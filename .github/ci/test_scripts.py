@@ -217,6 +217,10 @@ COVERED_SHEBANG = re.compile(r"^#!.*\b(ba|da|k)?sh\b")
 COVERED_FILES = {
     "skills/mermaid-diagrams/scripts/mermaid-export.mjs": "test_mermaid_export",
     "evals/skills/user-facing-design/sync-panel-messages/workspace/app.js": "test_eval_sync_panel_fixture_parses",
+    # Database dumps that these tests load and upgrade.
+    "skills/project-coordinator/scripts/coordinator/tests/boards/1-first.sql": "test_upgrade",
+    "skills/project-coordinator/scripts/coordinator/tests/boards/2-durable-state.sql": "test_upgrade",
+    "skills/project-coordinator/scripts/coordinator/tests/boards/3-skill-fingerprint.sql": "test_upgrade",
 }
 # Outside skills/, source-code suffixes are flagged wherever they appear (compared
 # lowercased), since a script run as `deno run x.ts` needs no shebang. Inside a skill every
