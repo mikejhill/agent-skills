@@ -2,6 +2,7 @@
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -115,10 +116,14 @@ def test_reopened_worker_shows_the_branch_it_is_on_now(state, tmp_path):
     git = tmp_path / "repo" / ".git"
     git.mkdir(parents=True)
     (git / "HEAD").write_text("ref: refs/heads/demo/next\n", encoding="utf-8")
+    loose = tmp_path / "loose" / ".git"
+    loose.mkdir(parents=True)
+    (loose / "HEAD").write_text("0123456789abcdef0123456789abcdef01234567\n", encoding="utf-8")
     create(state, workers=[("back", "Active", {"branch": "demo/first", "workspace": str(git.parent)}),
-                           ("gone", "Active", {"branch": "demo/kept", "workspace": str(tmp_path / "removed")})])
+                           ("gone", "Active", {"branch": "demo/kept", "workspace": str(tmp_path / "removed")}),
+                           ("loose", "Active", {"branch": "demo/first", "workspace": str(loose.parent)})])
     assert {w["name"]: w["branch"] for w in view("mine")["board"]["groups"][3]["workers"]} == {
-        "back": "demo/next", "gone": "demo/kept"}
+        "back": "demo/next", "gone": "demo/kept", "loose": None}
 
 
 def test_display_gets_the_stale_limit(state):
@@ -130,10 +135,10 @@ def test_owner_and_workers_come_from_one_snapshot(state, monkeypatch):
     path = create(state, workers=[("before", "Active")])
     read = view_module.read
 
-    def replaced(db):
+    def replaced(db, *args):
         with pytest.raises(sqlite3.OperationalError):
             take_over(path)
-        return read(db)
+        return read(db, *args)
 
     monkeypatch.setattr(view_module, "read", replaced)
     assert names(view("mine"))["working"] == ["before"]
@@ -172,11 +177,26 @@ def test_many_long_texts_fit_one_answer(state):
     assert len(json.dumps(result, ensure_ascii=True)) < 4 * 1024 * 1024
 
 
-def test_latest_of_several_projects(state):
-    create(state, "first", workers=[("a", "Idle", {"updated": days_ago(2)})])
-    create(state, "second", workers=[("b", "Idle", {"updated": days_ago(1)})])
-    result = view("mine")
-    assert result["board"]["project"] == "second" and result["other_projects"] == ["first"]
+def test_latest_of_several_projects_by_any_change(state):
+    boards = [create(state, project, workers=[(project, "Idle")]) for project in ("first", "second")]
+    for order in ((0, 1), (1, 0)):
+        for age, index in enumerate(order):
+            os.utime(boards[index], (1_800_000_000 - age * 60, 1_800_000_000 - age * 60))
+        result = view("mine")
+        assert [result["board"]["project"], *result["other_projects"]] == [("first", "second")[index] for index in order]
+
+
+def test_resolved_workers_are_only_counted_until_asked_for(state):
+    create(state, workers=[("open", "Active"), *((f"done-{index}", "Resolved") for index in range(60))])
+    rows, hidden, count, _ = read_rows(state / "demo" / "board.sqlite3", False)
+    assert ([row["name"] for row in rows], hidden, count) == (["open"], [], 60)
+    assert len(view("mine", "--resolved")["board"]["resolved_workers"]) == 50
+
+
+def read_rows(path, resolved):
+    with closing(sqlite3.connect(path)) as db:
+        db.row_factory = sqlite3.Row
+        return view_module.read(db, resolved)
 
 
 def test_locked_board_is_named(state):

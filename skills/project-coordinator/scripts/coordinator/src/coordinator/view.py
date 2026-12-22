@@ -29,36 +29,44 @@ def workers(session, resolved=False):
                 db.row_factory = sqlite3.Row
                 db.execute("BEGIN")  # One snapshot: the owner, workers, and messages belong together.
                 if db.execute("SELECT 1 FROM owner WHERE session=?", (session,)).fetchone():
-                    matches.append((path.parent.name, *read(db)))
-        except sqlite3.Error:
+                    matches.append((written(path), path.parent.name, *read(db, resolved)))
+        except (sqlite3.Error, OSError):
             unreadable.append(path.parent.name)
     # A session can own several projects. The one that changed last is the one in use.
-    matches.sort(key=lambda match: match[1][0]["updated"] if match[1] else "", reverse=True)
-    result = {"board": show(*matches[0], resolved) if matches else None}
+    matches.sort(key=lambda match: match[0], reverse=True)
+    result = {"board": show(*matches[0][1:], resolved) if matches else None}
     if len(matches) > 1:
-        result["other_projects"] = [match[0] for match in matches[1:]]
+        result["other_projects"] = [match[1] for match in matches[1:]]
     if unreadable:
         result["unreadable"] = unreadable
     return result
 
 
-def read(db):
+def read(db, resolved):
     """Only the rows. An open read keeps the coordinator from writing, so everything slower waits until it is closed."""
     present = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
     columns = ",".join(name if name in present else f"NULL AS {name}" for name in (*FIELDS, "workspace"))
-    rows = [dict(row) for row in db.execute(f"SELECT {columns} FROM workers ORDER BY updated DESC,name")]
-    return rows, dict(db.execute(f"SELECT worker,count(*) FROM messages WHERE {board.HELD} GROUP BY worker").fetchall())
+    query = f"SELECT {columns} FROM workers WHERE status {{}} IN (?,?) ORDER BY updated DESC,name LIMIT ?"
+    rows = [dict(row) for row in db.execute(query.format("NOT"), (*HIDDEN, -1))]
+    hidden = [dict(row) for row in db.execute(query.format(""), (*HIDDEN, RESOLVED_LIMIT if resolved else 0))]
+    count = db.execute("SELECT count(*) FROM workers WHERE status IN (?,?)", HIDDEN).fetchone()[0]
+    undelivered = db.execute(f"SELECT worker,count(*) FROM messages WHERE {board.HELD} GROUP BY worker").fetchall()
+    return rows, hidden, count, dict(undelivered)
 
 
-def show(project, rows, undelivered, resolved):
-    hidden = [row for row in rows if row["status"] in HIDDEN]
-    shown = [row for row in rows if row["status"] not in HIDDEN] + (hidden[:RESOLVED_LIMIT] if resolved else [])
-    shorten(shown)
+def written(path):
+    """When a board last changed. The workers' own times miss messages."""
+    log = path.with_name(f"{path.name}-wal")
+    return max(file.stat().st_mtime_ns for file in (path, log) if file.exists())
+
+
+def show(project, rows, hidden, count, undelivered, resolved):
+    shorten([*rows, *hidden])
     groups = [{"key": key, "workers": [entry(row, undelivered, True) for row in rows if row["status"] in states]}
               for key, states in board.GROUPS]
-    result = {"project": project, "groups": groups, "resolved": len(hidden), "stale_days": board.STALE_DAYS}
+    result = {"project": project, "groups": groups, "resolved": count, "stale_days": board.STALE_DAYS}
     if resolved:
-        result["resolved_workers"] = [entry(row, undelivered, False) for row in hidden[:RESOLVED_LIMIT]]
+        result["resolved_workers"] = [entry(row, undelivered, False) for row in hidden]
     return result
 
 
@@ -75,14 +83,15 @@ def shorten(rows):
 
 def entry(row, undelivered, is_open):
     # The board stores a branch when a worker is resolved. A reopened worker can have moved on from it.
-    found = {**row, "branch": (branch(row["workspace"]) if is_open else None) or row["branch"],
+    current = branch(row["workspace"]) if is_open else None
+    found = {**row, "branch": row["branch"] if current is None else current or None,
              "undelivered": undelivered.get(row["name"], 0)}
     del found["workspace"]
     return found
 
 
 def branch(workspace):
-    """The checked-out branch of a workspace, read from its files because a display cannot start Git for every worker."""
+    """The checked-out branch of a workspace, "" for none, or None if unknown. Git is not started for every worker."""
     try:
         if remote(workspace):
             return None
@@ -94,9 +103,9 @@ def branch(workspace):
         head = (git / "HEAD").read_text(encoding="utf-8").strip()
     except (OSError, TypeError, UnicodeDecodeError):
         return None
-    return head.removeprefix("ref: refs/heads/") if head.startswith("ref: refs/heads/") else None
+    return head.removeprefix("ref: refs/heads/") if head.startswith("ref: refs/heads/") else ""
 
 
 def remote(path):
     """Whether Windows would look for this path on another machine, which a display must never wait for."""
-    return PureWindowsPath(path).drive.startswith("\\\\")
+    return PureWindowsPath(str(path)).drive.startswith("\\\\")

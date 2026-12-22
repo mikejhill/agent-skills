@@ -334,6 +334,17 @@ test('a busy second project stays watched and is read again after a turn', async
   await ui.unmount()
 })
 
+test('a board that was busy from the start is read again after a turn', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]), unreadable: ['second'] })
+  await start($, state)
+  const ui = await band($)
+  state.answer = { board: { ...board([worker('two', 'Blocked')]), project: 'second' }, other_projects: ['demo'] }
+  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
+  await state.clock.settle()
+  expect(await words(ui)).toContain('1 Waiting on You')
+  await ui.unmount()
+})
+
 test('an open worker never turns into the same name in another project', async ($, on) => {
   const state = world(on, { board: board([worker('parser', 'Review')]), other_projects: ['second'] })
   await start($, state)

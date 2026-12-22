@@ -30,7 +30,7 @@ let polling: Promise<void> | undefined
 let wanted: Look | undefined
 /** What the last read covered. */
 let seen: { session: string; isResolvedShown: boolean; marks: Marks } | undefined
-/** Another project of this session could not be read, so the one shown may not be the latest. */
+/** Some board could not be read. It can be this session's too, so the next turn looks again. */
 let isAnyBusy = false
 let isBandCollapsed = false
 
@@ -112,7 +112,7 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
   if (!problem && (isShownBusy || (!answer.board && unreadable.length))) problem = 'A coordinator board could not be read.'
   const nowMinute = Math.floor((await $.clock.now()) / 60_000)
   const busy = (last?.projects ?? []).filter(project => unreadable.includes(project))
-  isAnyBusy = busy.length > 0
+  isAnyBusy = unreadable.length > 0
   const projects = answer.board ? [answer.board.project, ...(answer.other_projects ?? []), ...busy] : []
   const next: View = problem
     ? { session, board: last?.board ?? null, projects: last?.projects ?? [], problem, readMinute: last?.readMinute ?? nowMinute, nowMinute }
