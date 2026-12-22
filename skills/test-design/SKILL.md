@@ -9,7 +9,7 @@ description: >-
 
 # Test design
 
-Write tests that each prove one behavior and, on failure, say exactly what broke. Frameworks and commands come from whatever language standards the user has. This skill supplies the design rules.
+Write tests that each prove one behavior and, on failure, say exactly what broke. Frameworks and commands come from whatever language standards the user has. This skill supplies the design rules. In an existing suite, keep its framework, layout, and naming style.
 
 ## Workflow
 
@@ -17,8 +17,9 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 2. **Measure a baseline** when coverage tooling exists, and list the gaps ([coverage.md](references/coverage.md)).
 3. **List equivalence classes** per input: typical valid, boundary, and invalid. Plan one test per class per code path.
 4. **Write each test** as Arrange, Act, Assert, with exactly one action under test.
-5. **Check the test can fail**: picture a wrong implementation and confirm the assertion catches it.
+5. **Check the test can fail**: break the code briefly and restore it, or picture a wrong implementation, and confirm the assertion catches it.
 6. **Run the suite**, in isolation and in random order when the runner supports it. Re-measure coverage.
+   When a test fails because the code breaks its documented behavior, you found a bug. Keep the test and report the bug with the input, the expected result, and the actual result. Never change the expected value to match the code. Fix the code only when that is part of the task.
 7. **Scan for anti-patterns** ([anti-patterns.md](references/anti-patterns.md)) and fix or delete matches.
 
 ## Rules
@@ -42,7 +43,7 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 **Assertions**
 
 - Use the most specific assertion: exact values over truthiness, specific error types over "it failed".
-- Give each assertion a message with what was tested, the expected value, and the actual value, so the failure is clear without opening the test.
+- A failure is clear without opening the test: what was tested, the expected value, and the actual value. Many runners print the values themselves; add an assertion message where the runner does not, or where the values do not say what they mean.
 - Assert on observable behavior, not internals such as private state or call counts on non-critical collaborators.
 
 **Isolation**
@@ -62,7 +63,7 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 - Every public interface gets a success test and one test per documented error.
 - Test boundaries explicitly: zero, one, min, max, empty, null, and off-by-one.
 - Negative tests assert the documented error, not just "no crash".
-- Targets: 90%+ lines for core logic, 70%+ for CLI or UI orchestration. A number alone is not a pass; shallow assertions at 95% are worse than rigorous ones at 80%.
+- Aim for 90%+ lines in core logic and 70%+ in CLI or UI orchestration; the floor the tooling enforces is in [required-gates.md](references/required-gates.md). A number alone is not a pass; shallow assertions at 95% are worse than rigorous ones at 80%.
 
 **Required gates**
 

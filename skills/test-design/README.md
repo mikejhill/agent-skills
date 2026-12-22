@@ -13,4 +13,4 @@ It pairs with the language skills, which supply the test runner and commands.
 
 ## Results
 
-Tests follow Arrange-Act-Assert with descriptive names and diagnostic assertion messages. Coverage targets are 90%+ for core logic and 70%+ for CLI or UI orchestration.
+Tests follow Arrange-Act-Assert with descriptive names and failures that explain themselves. A test that exposes a bug is kept and reported, not adjusted to pass. Coverage targets are 90%+ for core logic and 70%+ for CLI or UI orchestration.
