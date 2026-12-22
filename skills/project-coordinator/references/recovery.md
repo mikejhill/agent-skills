@@ -9,4 +9,14 @@ Read this after compaction, a restart, or an unexpected disconnect.
 5. A managed run ID locks the worker until the process exits. An abandoned run requires evidence that its helper and worker process have exited. After confirming the old owner is also gone, use its recorded owner ID with `record <worker> <revision> Lost "<evidence>" --abandoned-run <run-id>` before takeover. If that worker still has a verified session and recoverable workspace, record Stopped with the evidence before resuming. Messages the abandoned run did not confirm return to `undelivered` for the next turn. Never clear a live lock, retry an Unconfirmed stop blindly, or use a stale process ID to terminate a session.
 6. Report recovered, missing, and blocked work. Continue only the outstanding authorized scope.
 
+## After a skill update
+
+The board records which version of these instructions its owner last loaded with `init`. A mismatch means that you are working from outdated ones.
+
+1. Read `SKILL.md` and the references you use from disk again, at the path in the notice. They replace what you loaded before.
+2. Run `init` with the same slug, owner, and harness, and without `--replace`. It upgrades the board, moves one from an older location, and records the new version. Never run it only to silence the notice.
+3. If `init` says that a managed turn is running on an older board, wait for that `run` command to finish, then repeat it. If it lists several boards, ask the user which one is this project's.
+4. Compare the returned owner and workers with the ones you know. If any are missing, stop dispatch and tell the user.
+5. Repeat the refused command if the new instructions still call for it. Tell the user in one line that the coordinator picked up the update.
+
 If the board is unavailable, stop dispatch. Restore the project state or reconstruct it from verified work and session identities with the user. An empty board is no proof that previous workers have stopped.

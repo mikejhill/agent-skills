@@ -10,6 +10,8 @@ import sqlite3
 import sys
 import tempfile
 
+from . import skill
+
 HARNESSES = ("claude", "codex", "copilot")
 STATUSES = ("Active", "Blocked", "Review", "Landing", "Idle", "Stopped", "Retired", "Lost")
 RUNNING = ("Reserved", "Active")
@@ -79,6 +81,10 @@ def adopt(directory, source, session, harness, previous):
             raise ValueError("That legacy board is not one of this slug's. Check status for candidates.")
         found = [str(Path(source))]
     if len(found) > 1:
+        # Older versions kept one board per slug and folder. This session's own board needs no question.
+        mine = [path for path in found if owned(Path(path), session, harness)]
+        found = mine if len(mine) == 1 else found
+    if len(found) > 1:
         raise ValueError("Several legacy boards share this slug. Pass --legacy with one of: " + "; ".join(found))
     if not found:
         return
@@ -88,14 +94,28 @@ def adopt(directory, source, session, harness, previous):
         try:
             row = db.execute("SELECT * FROM owner").fetchone()
             if db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
-                raise ValueError(f"The legacy board {old} has a managed turn running. Reconcile it with "
-                                 "--legacy-board before migrating.")
+                raise ValueError(f"The legacy board {old} has a managed turn running. Wait for its run "
+                                 "command to finish, then run init again. If that command has already exited, "
+                                 "reconcile the worker with --legacy-board first.")
             if row and (row["session"], row["harness"]) != (session, harness) and previous != row["session"]:
                 raise ValueError(f"The legacy board {old} has another owner. Check it with --legacy-board, then "
                                  "pass --replace.")
         finally:
             db.close()
     move(old, directory)
+
+
+def owned(directory, session, harness):
+    path = directory / "board.sqlite3"
+    if path.is_symlink() or not path.is_file():
+        return False
+    db = sqlite3.connect(path, timeout=5)
+    try:
+        return db.execute("SELECT 1 FROM owner WHERE session=? AND harness=?", (session, harness)).fetchone() is not None
+    except sqlite3.Error:
+        return False
+    finally:
+        db.close()
 
 
 def move(old, new):
@@ -140,6 +160,9 @@ def connect(directory, create=False):
                 raise ValueError(f"Refusing a linked {name} directory.")
             sub.mkdir(mode=0o700, exist_ok=True)
     if not create and not path.is_file():
+        if legacy(directory.name):
+            # A coordinator from before boards moved still looks for its project here.
+            raise ValueError(f"This project's board is still where an older version kept it. {skill.REFUSED}")
         raise ValueError("No project here. Check the slug or run init.")
     db = sqlite3.connect(path, timeout=5, isolation_level="IMMEDIATE")
     db.row_factory = sqlite3.Row
@@ -158,6 +181,7 @@ def upgrade(db):
             id INTEGER PRIMARY KEY, worker TEXT, run TEXT, kind TEXT, body TEXT, status TEXT);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
         CREATE TABLE IF NOT EXISTS roots (path TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS skill (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT);
         CREATE UNIQUE INDEX IF NOT EXISTS address_idx ON workers(backend,address) WHERE address IS NOT NULL;
     """)
     columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
@@ -179,14 +203,18 @@ def seed(path, text):
 
 
 def claim(db, session, harness, previous, root):
+    """Take or keep ownership. Returns whether this owner last ran init with other skill instructions."""
     with db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM owner").fetchone()
         if row and (row["session"], row["harness"]) != (session, harness):
             if previous != row["session"] or db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
                 raise ValueError("Already owned. Check status and reconcile live workers before an explicit takeover.")
+        changed = bool(row) and row["session"] == session and skill.stale(db)
         db.execute("INSERT OR REPLACE INTO owner VALUES(1,?,?)", (session, harness))
+        skill.acknowledge(db)
         db.execute("INSERT OR IGNORE INTO roots VALUES(?)", (str(root.resolve()),))
+    return changed
 
 
 def settings(db):

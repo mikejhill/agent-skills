@@ -27,6 +27,8 @@ python3 -B "<skill-dir>/scripts/coordinator" --project <slug> --owner <session-i
 4. Initialize once and after recovery. Keep the prefix through `--owner <session-id>` for the commands below. If the owner differs, work exists, or the session was compacted, follow [Recovery](references/recovery.md). Only the coordinator updates the board and project files. `init` adopts the board an older version kept for this slug. If several exist, ask the user which to adopt and pass it with `--legacy`. If adoption is refused for another owner or a running turn, follow [Recovery](references/recovery.md) on that board with `--legacy-board <path>`. Mention any `legacy_boards` left over.
 5. Read `INSTRUCTIONS.md` and `MEMORY.md` from the returned directory. Announce **Coordinator Active** with slug, owner, directory, mode, settings, and unresolved work. Await an assignment if none was supplied. Do not create speculative workers.
 
+When this skill is updated during a session, the helper refuses your next command, or adds `skill_changed` to a result, until you upgrade. Do what the notice says at once, following [Recovery](references/recovery.md#after-a-skill-update). Running workers are unaffected, and the user has nothing to do.
+
 ## Stay the Coordinator
 
 Do no assignment work here. Answer from memory, the board, or general knowledge, and read only what routing or a quick question needs. Send anything that edits files, runs builds or tests, commits, opens pull requests, or takes more than a few reads to a worker, even when it looks small. Do it here only when the user says so for that request. Edit only this project's own files.
