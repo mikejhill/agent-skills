@@ -331,6 +331,35 @@
     },
     "gpt-6.2-sol": {
       "cases": {
+        "agent-plugins/marketplace-two-harnesses": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 121338,
+            "uncached": 22538,
+            "runs": 3
+          }
+        },
+        "agent-plugins/two-harness-package": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 210128,
+            "uncached": 18539,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 142166
+          }
+        },
+        "agent-plugins/vite-plugin": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 76527,
+            "uncached": 4143,
+            "runs": 3
+          }
+        },
         "agent-skill-standards/create-skill": {
           "full": {
             "score": 1.0,
@@ -409,6 +438,35 @@
             "runs": 3,
             "delta": 0.667,
             "tokens_without": 52453
+          }
+        },
+        "cross-harness/codex-second-opinion": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 69329,
+            "uncached": 7164,
+            "runs": 3
+          }
+        },
+        "cross-harness/write-delegation-worktree": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 71132,
+            "uncached": 7720,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 15123
+          }
+        },
+        "efficient-tool-calls/slow-query": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 15045,
+            "uncached": 3241,
+            "runs": 3
           }
         },
         "github-actions/dependabot-auto-merge": {
@@ -530,9 +588,20 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 185798,
-            "uncached": 17563,
+            "tokens": 186792,
+            "uncached": 16992,
             "runs": 3
+          }
+        },
+        "handoff/file-and-link": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 68567,
+            "uncached": 7107,
+            "runs": 3,
+            "delta": 0.75,
+            "tokens_without": 60936
           }
         },
         "handoff/pause-same-chat": {
@@ -557,8 +626,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 90627,
-            "uncached": 8221,
+            "tokens": 90232,
+            "uncached": 8306,
             "runs": 3
           }
         },
@@ -589,6 +658,55 @@
             "tokens": 14942,
             "uncached": 3074,
             "runs": 3
+          }
+        },
+        "meta-workspace/cross-project-report": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 83159,
+            "uncached": 6442,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 61990
+          }
+        },
+        "meta-workspace/one-off-spreadsheet": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 104126,
+            "uncached": 6914,
+            "runs": 3
+          }
+        },
+        "project-backlog/idea-for-later": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 63154,
+            "uncached": 4855,
+            "runs": 3
+          }
+        },
+        "project-backlog/openapi-response": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 60402,
+            "uncached": 3911,
+            "runs": 3
+          }
+        },
+        "project-backlog/promote-idea": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 84778,
+            "uncached": 6808,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 62324
           }
         },
         "project-coordinator/design-only": {
@@ -771,6 +889,17 @@
             "tokens": 78375,
             "uncached": 4907,
             "runs": 3
+          }
+        },
+        "refinement-tribunal/worse-second-round": {
+          "full": {
+            "score": 0.8,
+            "fired_rate": null,
+            "tokens": 32781,
+            "uncached": 5149,
+            "runs": 3,
+            "delta": 0.533,
+            "tokens_without": 15041
           }
         },
         "software-architecture/feature-vs-role-trigger": {
