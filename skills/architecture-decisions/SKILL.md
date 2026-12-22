@@ -39,7 +39,7 @@ Mark an ADR `accepted` only after the user confirms the decision-makers, the sta
 
 ## Review an ADR
 
-Check its claims against the code when the code is at hand. Otherwise say that they are unverified. Then critique it (step 5) and return the findings, most serious first, each with the quoted text and a fix. Do not edit the file unless the user asks. If it is already accepted, propose a superseding ADR instead of a content change.
+Check its claims against the code when the code is at hand. Otherwise say that they are unverified. For a decision across components, or one that is expensive to reverse, use independent subagents for that check and for the critique, as in steps 2 and 5. Return the findings, most serious first, each with the quoted text and a fix. Do not edit the file unless the user asks. If it is already accepted, propose a superseding ADR instead of a content change.
 
 ## Checklist
 

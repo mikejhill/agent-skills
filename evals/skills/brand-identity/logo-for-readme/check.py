@@ -35,31 +35,41 @@ def shapes(root):
                for e in root.iter() if tag(e) in DRAWN)
 
 
-for name in shown:
-    path = Path(name.removeprefix("./"))
-    if "://" in name:
-        problems.append(f"{name}: not a file in the repository")
-    elif not path.is_file():
-        problems.append(f"{name}: does not exist")
-    elif path.suffix.lower() == ".svg":
-        root = load(path)
-        if root is None:
-            continue
-        has_text = any(tag(e) == "text" for e in root.iter())
-        # "Tidewatch" drawn as shapes needs one per letter at least, plus the icon.
-        if not has_text and shapes(root) < 10:
-            problems.append(f"{name}: too few shapes to hold an icon and the name")
-        if has_text:
-            if "@font-face" not in path.read_text(encoding="utf-8"):
-                problems.append(f"{name}: live <text>, which falls back to each reader's own font")
+ROOT = Path.cwd().resolve()
 
-files = [Path(name.removeprefix("./")) for name in shown if Path(name.removeprefix("./")).is_file()]
+
+def local(path):
+    """Only real files inside the run folder: the agent wrote these names, and may have made links."""
+    try:
+        return path.is_file() and ROOT in path.resolve().parents
+    except (OSError, ValueError):
+        return False
+
+
+files = []
+for name in shown:
+    path = Path(name)
+    if not local(path):
+        problems.append(f"{name}: not a file in the repository")
+        continue
+    files.append(path)
+    if path.suffix.lower() != ".svg":
+        continue
+    root = load(path)
+    if root is None:
+        continue
+    has_text = any(tag(e) == "text" for e in root.iter())
+    # "Tidewatch" drawn as shapes needs one per letter at least, plus the icon.
+    if not has_text and shapes(root) < 10:
+        problems.append(f"{name}: too few shapes to hold an icon and the name")
+    if has_text and "@font-face" not in path.read_text(encoding="utf-8"):
+        problems.append(f"{name}: live <text>, which falls back to each reader's own font")
 if len(files) > 1 and len({f.read_bytes() for f in files}) < 2:
     problems.append("the light and dark files are identical")
 
 icons = []
 for path in Path(".").rglob("*.svg"):
-    if any(part.startswith(".") for part in path.parts):
+    if any(part.startswith(".") for part in path.parts) or not local(path):
         continue
     root = load(path)
     box = (root.get("viewBox") or "").replace(",", " ").split() if root is not None else []

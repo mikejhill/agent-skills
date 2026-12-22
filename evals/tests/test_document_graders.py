@@ -42,6 +42,9 @@ MESSAGES = [
     ("Bot->>Customer: Ticket #35;4812 closed", "", False),
     ("we answer in one day", "we answer in two days", False),
     ("Refund sent#59; close #35;4812", "#35;4812", False),
+    ("#35;4812 closed", "&35;4812 closed", False),
+    ("Bot->>Customer: Ticket", "Note over Bot: Ticket", False),
+    ("Bot->>Customer: Ticket", "Bot->>Ops Team: Ticket", False),
     ("opened#59; we", "opened#59;<br/>we", True),
 ])
 def test_support_ticket_grader(tmp_path, old, new, ok):
@@ -83,6 +86,20 @@ def test_logo_grader(tmp_path, wordmark, dark, icon_box, icon, ok):
         f'<picture><source media="(prefers-color-scheme: dark)" srcset="{dark}"><img alt="T" src="light.svg">'
         f'</picture>\n\n{readme.read_text(encoding="utf-8")}', encoding="utf-8")
     assert grade(case, work) is ok
+
+
+def test_logo_grader_stays_in_the_run_folder(tmp_path):
+    case = SKILLS / "brand-identity/logo-for-readme"
+    work = start(case, tmp_path)
+    good = SVG.format(box="0 0 240 64", body=LETTERS)
+    (work / "icon.svg").write_text(SVG.format(box="0 0 64 64", body=ICON), encoding="utf-8")
+    (work / "light.svg").write_text(good, encoding="utf-8")
+    (tmp_path / "dark.svg").write_text(good.replace("<svg", '<svg id="d"'), encoding="utf-8")
+    for dark in ("../dark.svg", str(tmp_path / "dark.svg")):
+        (work / "README.md").write_text(
+            f'<picture><source media="(prefers-color-scheme: dark)" srcset="{dark}"><img src="light.svg"></picture>',
+            encoding="utf-8")
+        assert not grade(case, work)
 
 
 @pytest.mark.parametrize(("change", "ok"), [

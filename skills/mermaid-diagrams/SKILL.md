@@ -56,7 +56,7 @@ Some of these fail to parse. The ones marked *silent* render a wrong diagram wit
 | Flowchart | A label starting with `1.` or `-` shows "Unsupported markdown: list" on Mermaid 11 (*silent*) | `Step 1: Build` |
 | Flowchart | `\n` in a label (*silent*) | `<br/>` |
 | Flowchart | A trailing comment: `A --> B %% note` | The comment on its own line |
-| Sequence | `;` in a message ends the statement | A comma or a second message |
+| Sequence | `;` in a message ends the statement | `#59;` |
 | Sequence | `#` in a message cuts off the rest: `issue #42` (*silent*) | `#35;42` |
 | Sequence | A participant named `end` | `participant finish as End` |
 | State | Spaces in a state name make separate states (*silent*); hyphens fail | `state "In Progress" as in_progress` |

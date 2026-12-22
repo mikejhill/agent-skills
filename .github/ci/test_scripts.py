@@ -164,6 +164,7 @@ def test_mermaid_export(tmp_path: Path) -> None:
 
     doc = tmp_path / "doc.md"
     doc.write_text(
+        "```text\n> ```\n    ```\n```\n\n    ```mermaid\n    indented code\n    ```\n\n"
         "````markdown\n```mermaid\nexample only\n```\n````\n\n- item\n\n  ```mermaid\n  mindmap\n    root\n  ```\n\n"
         "```mermaid\nBROKEN\n```\n\n~~~mermaid\nflowchart LR\n~~~\n\n"
         "1. ```mermaid\n   mindmap\n     - top\n   ```\n\n> - ```mermaid\n>   pie\n>   ```\n", encoding="utf-8")

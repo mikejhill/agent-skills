@@ -20,6 +20,7 @@ A name that says what the project does, and one editable icon from which every o
 
    | Where | Check |
    | --- | --- |
+   | The registry the project publishes to (crates.io, NuGet, Maven Central, ...) | An exact lookup of the name there. PyPI and npm are the examples below |
    | PyPI | `https://pypi.org/pypi/<name>/json`: 404 means nothing is published under it. PyPI treats `-`, `_`, `.`, and case as the same, and can still refuse a name that is too similar to another |
    | npm | `https://registry.npmjs.org/<name>`: 404 means nothing is published under it. A scoped name (`@owner/name`) avoids most clashes |
    | GitHub | The owner's repositories, and a repository search for the name |

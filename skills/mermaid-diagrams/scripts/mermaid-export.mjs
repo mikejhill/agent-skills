@@ -118,37 +118,56 @@ function parseArgs(argv) {
 
 /**
  * Return the source of every mermaid fence. Follows the CommonMark rules that matter here: a
- * fence is three or more backticks or tildes, it closes on a fence of the same character that is
- * at least as long, and a fence inside another one (a documentation example) is only text.
+ * fence is three or more backticks or tildes, and it closes on a fence of the same character, at
+ * least as long, in the same block quote. Anything else inside it is only text, so a documentation
+ * example that shows a fence is not exported.
  */
 function extractMermaidBlocks(markdownContent) {
   const blocks = [];
   let open = null;
+  let inList = false;
+  const close = () => {
+    if (open.mermaid) blocks.push(open.lines.join("\n"));
+    open = null;
+  };
   for (const line of markdownContent.split(/\r?\n/)) {
-    // Fences also sit in block quotes and list items, where one can start on the marker's own line.
-    // A closing fence never follows a list marker.
-    const prefix = open ? /^[\s>]*/ : /^(?:[\s>]|(?:[-*+]|\d{1,9}[.)])\s)*/;
-    const lead = prefix.exec(line)[0];
-    const fence = /^(`{3,}|~{3,})\s*(.*?)\s*$/.exec(line.slice(lead.length));
-    if (!open) {
-      if (fence && !(fence[1][0] === "`" && fence[2].includes("`"))) {
-        open = {
-          char: fence[1][0],
-          length: fence[1].length,
-          prefix: lead.length,
-          mermaid: /^mermaid(\s|$)/i.test(fence[2]),
-          lines: [],
-        };
+    if (open) {
+      // Remove the opening fence's own quote markers. Fewer of them means that the quote ended.
+      const quote = new RegExp(open.quotes ? `^(?:\\s*>){${open.quotes}} ?` : "^").exec(line);
+      if (!quote) {
+        close();
+      } else {
+        const text = line.slice(quote[0].length);
+        const indent = /^\s*/.exec(text)[0].length;
+        const fence = /^\s*(`{3,}|~{3,})\s*$/.exec(text);
+        if (fence && fence[1][0] === open.char && fence[1].length >= open.length && indent <= open.indent + 3) {
+          close();
+        } else {
+          // Drop the fence's own indentation, keeping any deeper indentation (mindmaps need it).
+          open.lines.push(text.slice(Math.min(indent, open.indent)));
+        }
+        continue;
       }
-    } else if (fence && fence[2] === "" && fence[1][0] === open.char && fence[1].length >= open.length) {
-      if (open.mermaid) blocks.push(open.lines.join("\n"));
-      open = null;
-    } else {
-      // Drop the fence's own indentation, keeping any deeper indentation (mindmaps need it).
-      open.lines.push(line.slice(Math.min(lead.length, open.prefix)));
     }
+    // A fence can follow quote markers and list markers on its own line.
+    const [, quotePart = "", listPart] = /^((?:\s*>)+ ?)?((?:\s|(?:[-*+]|\d{1,9}[.)])\s)*)/.exec(line);
+    const rest = line.slice(quotePart.length + listPart.length);
+    if (/\S/.test(listPart)) inList = true;
+    else if (rest !== "" && listPart === "") inList = false;
+    // Four spaces make an indented code block, unless they indent a list item's content.
+    if (!inList && listPart.replace(/\t/g, "    ").length > 3) continue;
+    const fence = /^(`{3,}|~{3,})\s*(.*?)\s*$/.exec(rest);
+    if (!fence || (fence[1][0] === "`" && fence[2].includes("`"))) continue;
+    open = {
+      char: fence[1][0],
+      length: fence[1].length,
+      quotes: quotePart.split(">").length - 1,
+      indent: listPart.length,
+      mermaid: /^mermaid(\s|$)/i.test(fence[2]),
+      lines: [],
+    };
   }
-  if (open?.mermaid) blocks.push(open.lines.join("\n")); // an unclosed fence runs to the end
+  if (open) close(); // an unclosed fence runs to the end
   return blocks;
 }
 
