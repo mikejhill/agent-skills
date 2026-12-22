@@ -867,6 +867,17 @@
             "runs": 3
           }
         },
+        "java-development/sha-pinned-gradle-ci": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 480361,
+            "uncached": 24060,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 217329
+          }
+        },
         "java-development/strict-build-outcome": {
           "full": {
             "score": 1.0,
@@ -1305,6 +1316,17 @@
             "runs": 3
           }
         },
+        "software-architecture/source-tree-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 86585,
+            "uncached": 7060,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 47124
+          }
+        },
         "technical-documentation/explain-with-comment": {
           "full": {
             "score": 1.0,
@@ -1341,6 +1363,17 @@
             "tokens": 49137,
             "uncached": 5977,
             "runs": 3
+          }
+        },
+        "test-design/test-policy-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 68054,
+            "uncached": 6874,
+            "runs": 3,
+            "delta": 0.833,
+            "tokens_without": 61026
           }
         },
         "test-design/weak-tests-trigger": {

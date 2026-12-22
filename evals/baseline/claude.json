@@ -597,11 +597,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 138714,
-            "uncached": 26543,
+            "tokens": 138710,
+            "uncached": 26519,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 85749
+            "tokens_without": 81073
           }
         },
         "java-development/strict-build-outcome": {
@@ -1093,11 +1093,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 76971,
-            "uncached": 17163,
+            "tokens": 76035,
+            "uncached": 16714,
             "runs": 3,
-            "delta": 0.556,
-            "tokens_without": 49695
+            "delta": 0.667,
+            "tokens_without": 50142
           }
         },
         "technical-documentation/add-docstring": {
@@ -1151,11 +1151,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 74540,
-            "uncached": 16077,
+            "tokens": 74707,
+            "uncached": 16205,
             "runs": 3,
-            "delta": 0.333,
-            "tokens_without": 49061
+            "delta": 0.417,
+            "tokens_without": 48890
           }
         },
         "test-design/weak-tests-trigger": {
