@@ -1,4 +1,5 @@
 """Local project board for Windows, Linux, and macOS. Only the coordinator assigns work."""
+from contextlib import closing
 from datetime import datetime, timezone
 import errno
 import json
@@ -15,7 +16,7 @@ from . import skill
 HARNESSES = ("claude", "codex", "copilot")
 STATUSES = ("Active", "Blocked", "Review", "Landing", "Idle", "Stopped", "Retired", "Lost")
 RUNNING = ("Reserved", "Active")
-MODEL = r"[\w.:/-]{1,80}"
+MODEL = r"[\w.:/\[\]-]{1,80}"
 SETTINGS = {"max_workers": r"[1-9][0-9]?", **{f"worker_model_{name}": MODEL for name in HARNESSES},
             "worker_effort": r"[a-z]{1,12}", "worktree_root": r".{1,400}"}
 # Used when neither the project nor the user chose. The alias follows new Opus releases as the CLI updates.
@@ -220,39 +221,43 @@ def claim(db, session, harness, previous, root):
                 raise ValueError("Already owned. Check status and reconcile live workers before an explicit takeover.")
         current = skill.fingerprint()  # Read once: an update between two reads would go unnoticed.
         changed = bool(row) and row["session"] == session and skill.stale(db, current)
+        if row:
+            # Older boards kept one model for every CLI. It was chosen for the CLI of the coordinator at the time.
+            db.execute("INSERT OR IGNORE INTO settings SELECT ?, value FROM settings WHERE key='worker_model'",
+                       (f"worker_model_{row['harness']}",))
+            db.execute("DELETE FROM settings WHERE key='worker_model'")
         db.execute("INSERT OR REPLACE INTO owner VALUES(1,?,?)", (session, harness))
         skill.acknowledge(db, current)
         db.execute("INSERT OR IGNORE INTO roots VALUES(?)", (str(root.resolve()),))
     return changed
 
 
+def saved(db):
+    return {row["key"]: row["value"] for row in db.execute("SELECT * FROM settings")}
+
+
 def settings(db):
     """Settings in effect: the project's own, then the user's for every project, then the built-in ones."""
-    own = {row["key"]: row["value"] for row in db.execute("SELECT * FROM settings")}
-    # Older boards kept one model for every CLI. It was chosen for the coordinator's own.
-    shared, owner = own.pop("worker_model", None), db.execute("SELECT harness FROM owner").fetchone()
-    if shared and owner:
-        own.setdefault(f"worker_model_{owner['harness']}", shared)
-    return {**BUILTIN, **user_settings(), **own}
+    return {**BUILTIN, **user_settings(), **saved(db)}
 
 
 def user_file():
-    return home() / "settings.json"  # Never a project: slugs cannot contain a dot.
+    return home() / "user.sqlite3"  # Never a project: slugs cannot contain a dot.
 
 
-def user_settings():
+def user_settings(changes=None):
+    """Read what the user set for every project, after saving any changes. The database serializes coordinators."""
     path = user_file()
     if path.is_symlink():
         raise ValueError("Refusing linked user settings.")
-    try:
-        saved = json.loads(path.read_text(encoding="utf-8"))
-        for key, value in saved.items():
-            valid(key, value)
-    except FileNotFoundError:
+    if not changes and not path.is_file():
         return {}
-    except (AttributeError, KeyError, TypeError, ValueError) as exc:
-        raise ValueError(f"Cannot use {path}: {exc} Correct or delete it.") from None
-    return saved
+    with closing(sqlite3.connect(path, timeout=5, isolation_level="IMMEDIATE")) as db:
+        db.row_factory = sqlite3.Row
+        with db:
+            db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+            store(db, changes or {})
+        return saved(db)
 
 
 def valid(key, value):
@@ -279,20 +284,13 @@ def configure(db, changes, user=False):
         if value:
             valid(key, value)
     if user:
-        saved = {key: value for key, value in {**user_settings(), **changes}.items() if value}
-        handle, staged = tempfile.mkstemp(prefix=".settings-", dir=home())
-        try:
-            with open(handle, "w", encoding="utf-8") as out:
-                json.dump(saved, out, indent=2)
-            os.replace(staged, user_file())
-        except BaseException:
-            Path(staged).unlink(missing_ok=True)
-            raise
-        return
-    harness = db.execute("SELECT harness FROM owner").fetchone()["harness"]
+        return {"all_projects": user_settings(changes), "in_effect_here": settings(db)}
+    store(db, changes)
+    return settings(db)
+
+
+def store(db, changes):
     for key, value in changes.items():
-        if key == f"worker_model_{harness}":
-            db.execute("DELETE FROM settings WHERE key='worker_model'")
         if value:
             db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (key, value))
         else:

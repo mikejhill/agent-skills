@@ -20,12 +20,25 @@ def probe(*cmd):
     return result.stdout
 
 
+def quoted(value):
+    """Quote one argument for POSIX shells and PowerShell alike, since either may run the command."""
+    if re.fullmatch(r"[\w.:/-]+", value):
+        return value
+    if "'" not in value:
+        return f"'{value}'"
+    if not re.search(r'[$`"!\u201c-\u201e]', value):
+        return f'"{value}"'
+    raise ValueError("The project directory, model, or effort mixes quotes with $ or ` and cannot be passed safely "
+                     "through a shell. Use a managed worker.")
+
+
 def create(w, project, message):
-    """The exact command that starts a native worker, so its mode and model never depend on a retyped flag."""
+    """How to start a native worker, so its mode and model never depend on a flag the coordinator must remember."""
+    options = {key: w[key] for key in ("model", "effort") if w[key]}
     if w["backend"] != "claude":
-        return None
-    options = "".join(f" --{key} {w[key]}" for key in ("model", "effort") if w[key])
-    return f'claude --bg --name {project}-{w["name"]} --permission-mode auto{options} "{message}"'
+        return options if w["backend"] != "managed" else {}
+    flags = "".join(f" --{key} {quoted(value)}" for key, value in options.items())
+    return {"create": f"claude --bg --name {project}-{w['name']} --permission-mode auto{flags} {quoted(message)}"}
 
 
 def doctor(name):
@@ -70,7 +83,9 @@ def doctor(name):
             verify=("Native mode only if this session exposes all four tools (settings: "
                     "sessionManagementTools.enabled). Confirm a message round trip and that an idle worker "
                     "starts a turn on a new message before relying on it. Otherwise use managed mode."),
-            create="create_session with the message returned by brief, the worker's working directory, and an explicit name",
+            create=("create_session with the message returned by brief, the worker's working directory, and an "
+                    "explicit name. Pass the model and effort that brief returns, if any. If the tool cannot take "
+                    "them, use a managed worker instead."),
             discover="list_sessions (match name, directory, and session ID before controlling a worker)",
             message=("Find the worker in list_sessions, then send_session_message. Confirm that it starts a turn. "
                      "If it is closed or stays idle, use resume."),
@@ -89,7 +104,9 @@ def doctor(name):
             default_v2=flag.group(1) if flag else "Unknown",
             required=["spawn_agent", "list_agents", "send_message", "followup_task", "wait_agent", "stop_agent"],
             verify="Inspect actual tools in this session. A launch override can differ from the CLI default.",
-            create="spawn_agent with a new task_name, fork_turns=none, and the message returned by brief. Record the returned agent ID.",
+            create=("spawn_agent with a new task_name, fork_turns=none, and the message returned by brief. "
+                    "Pass the model and effort that brief returns, if any. If the tool cannot take them, use a "
+                    "managed worker instead. Record the returned agent ID."),
             message=("followup_task to a worker in any state: it starts a turn when the worker is idle. "
                      "send_message only queues for an idle worker, so keep it for notes that can wait."),
             resume=("followup_task also wakes a finished or interrupted worker. If the target is not found, "

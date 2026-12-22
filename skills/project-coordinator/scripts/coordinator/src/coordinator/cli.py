@@ -141,8 +141,7 @@ def execute(a):
             w = board.worker(db, a.worker)
             saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment, a.reply,
                                                              a.memory))
-            create = adapters.create(w, a.project, saved["message"])
-            return {**saved, **({"create": create} if create else {})}
+            return {**saved, **adapters.create(w, a.project, saved["message"])}
         with db:
             db.execute("BEGIN IMMEDIATE")
             owner = db.execute("SELECT * FROM owner").fetchone()
@@ -153,8 +152,7 @@ def execute(a):
                 if a.worker_model is not None:
                     key, model = board.model_setting(a.worker_model, owner["harness"])
                     changes[key] = model
-                board.configure(db, changes, a.user)
-                return board.settings(db)
+                return board.configure(db, changes, a.user)
             if a.action == "reserve":
                 harness = a.harness or owner["harness"]
                 if a.backend != "managed":

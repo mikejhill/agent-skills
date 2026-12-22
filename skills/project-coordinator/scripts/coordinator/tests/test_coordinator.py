@@ -234,12 +234,17 @@ def test_worker_model_defaults(call):
                     project=project)["model"]
 
     assert (model("a"), model("b", "codex")) == ("opus", None)
-    assert call("config", "--user", "--worker-model", "claude=sonnet")["worker_model_claude"] == "sonnet"
+    assert call("config", "--user") == {"all_projects": {}, "in_effect_here": {"worker_model_claude": "opus"}}
+    assert not board.user_file().exists()
+    call("config", "--user", "--worker-model", "claude=sonnet")
     call("config", "--worker-model", "small")
     assert (model("c"), model("d", "codex")) == ("sonnet", "small")
     assert (model("a", project="other"), model("b", "codex", project="other")) == ("sonnet", None)
     call("config", "--worker-model", "claude=haiku")
     assert (model("e"), model("f", "claude", "--model", "fable")) == ("haiku", "fable")
+    assert call("config", "--user") == {
+        "all_projects": {"worker_model_claude": "sonnet"},
+        "in_effect_here": {"worker_model_claude": "haiku", "worker_model_codex": "small"}}
     call("config", "--worker-model", "claude=default")
     assert (model("g"), model("h", "claude", "--model", "opus")) == (None, "opus")
     call("config", "--worker-model", "claude=")
@@ -248,9 +253,6 @@ def test_worker_model_defaults(call):
     for value in ("gemini=pro", "claude=two words"):
         with pytest.raises(ValueError, match="Name the CLI|Invalid"):
             call("config", "--worker-model", value)
-    board.user_file().write_text('{"worker_model_claude": 5}', encoding="utf-8")
-    with pytest.raises(ValueError, match="Correct or delete"):
-        call("status")
 
 
 def test_shared_model_of_older_boards_stays_with_the_coordinator_cli(call):
@@ -258,18 +260,28 @@ def test_shared_model_of_older_boards_stays_with_the_coordinator_cli(call):
     with db:
         db.execute("INSERT INTO settings VALUES('worker_model','small')")
     db.close()
-    settings = call("status")["settings"]
-    assert (settings["worker_model_codex"], settings["worker_model_claude"]) == ("small", "opus")
-    assert "worker_model_codex" not in call("config", "--worker-model", "")
+    call("init", "claude", "--replace", "primary", owner="next")
+    assert call("status")["settings"] == {"worker_model_codex": "small", "worker_model_claude": "opus"}
+    assert call("config", "--worker-model", "codex=", owner="next") == {"worker_model_claude": "opus"}
 
 
 def test_native_claude_worker_starts_in_auto_mode(call):
-    assert "create" not in call("brief", call("reserve", "one", "codex", "Fix", "Pending")["name"], "Fix it")
+    call("reserve", "one", "codex", "Fix", "Pending", "--model", "small")
+    brief = call("brief", "one", "Fix it")
+    assert "create" not in brief and brief["model"] == "small"
     call("init", "claude", project="web")
     call("reserve", "one", "claude", "Fix", "Pending", "--effort", "high", project="web")
     brief = call("brief", "one", "Fix it", project="web")
     assert brief["create"] == ("claude --bg --name web-one --permission-mode auto --model opus --effort high "
-                               f'"{brief["message"]}"')
+                               f"'{brief['message']}'")
+
+
+def test_create_command_quotes_every_argument():
+    w = {"backend": "claude", "name": "one", "model": "opus[1m]", "effort": None}
+    assert adapters.create(w, "web", "Read /a $(b)/c")["create"].endswith("--model 'opus[1m]' 'Read /a $(b)/c'")
+    assert adapters.create(w, "web", "Read /o'b/c")["create"].endswith('"Read /o\'b/c"')
+    with pytest.raises(ValueError, match="managed worker"):
+        adapters.create(w, "web", "Read /o'b/$c")
 
 
 def test_brief_and_outcomes(call):
