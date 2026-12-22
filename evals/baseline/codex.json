@@ -199,39 +199,6 @@
             "tokens_without": 73122
           }
         },
-        "product-design/cli-doctor-labels": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 160748,
-            "uncached": 6872,
-            "runs": 3,
-            "delta": 0.5,
-            "tokens_without": 109699
-          }
-        },
-        "product-design/review-cli-labels": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 35584,
-            "uncached": 4567,
-            "runs": 3,
-            "delta": 1.0,
-            "tokens_without": 16969
-          }
-        },
-        "product-design/variable-rename": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 87094,
-            "uncached": 3734,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 86387
-          }
-        },
         "project-setup/codeowners-review-noise": {
           "full": {
             "score": 1.0,
@@ -958,26 +925,6 @@
             "runs": 3
           }
         },
-        "product-design/sync-panel-messages": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 119214,
-            "uncached": 7540,
-            "runs": 3,
-            "delta": 0.333,
-            "tokens_without": 79185
-          }
-        },
-        "product-design/variable-rename": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 106640,
-            "uncached": 4141,
-            "runs": 3
-          }
-        },
         "project-backlog/idea-for-later": {
           "full": {
             "score": 1.0,
@@ -1347,35 +1294,6 @@
             "runs": 3,
             "delta": 0.333,
             "tokens_without": 47124
-          }
-        },
-        "technical-documentation/explain-with-comment": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 75372,
-            "uncached": 3888,
-            "runs": 3
-          }
-        },
-        "technical-documentation/key-rotation-runbook": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 134593,
-            "uncached": 14098,
-            "runs": 3,
-            "delta": 0.2,
-            "tokens_without": 106474
-          }
-        },
-        "technical-documentation/reorganize-docs": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 48422,
-            "uncached": 5403,
-            "runs": 3
           }
         },
         "test-design/required-gates-trigger": {
