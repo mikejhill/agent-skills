@@ -53,6 +53,8 @@ def downloads(job, text, uploaded):
     return False
 
 
+NO_FORKS = re.compile(r"head_repository\.(full_name|id)\s*==\s*github\.(event\.)?repository|github\.repository\s*==\s*github\.event\.workflow_run\.head_repository"
+                      r"|!\s*github\.event\.workflow_run\.head_repository\.fork|head_repository\.fork\s*(==\s*false|!=\s*true)")
 COMMENT = re.compile(r"gh pr comment|/comments\b|createComment|updateComment")
 
 
@@ -83,24 +85,37 @@ for w in files.values():
     if "workflow_run" not in triggers(w):
         continue
     on = w.get("on", w.get(True))
-    watched = ((on.get("workflow_run") if isinstance(on, dict) else None) or {}).get("workflows") or []
+    event = (on.get("workflow_run") if isinstance(on, dict) else None) or {}
+    watched, types = event.get("workflows") or [], event.get("types") or ["completed"]
     if not sources & set([watched] if isinstance(watched, str) else watched):
         problems.add("workflow_run does not follow the workflow that uploads")
         continue
-    for job in (w.get("jobs") or {}).values():
-        perms = job.get("permissions", w.get("permissions"))
-        text = yaml.safe_dump([job, w.get("env")], width=10**6)
+    if "completed" not in types:
+        problems.add("workflow_run starts before the artifact exists")
+        continue
+    jobs = w.get("jobs") or {}
+    for job in jobs.values():
         if not comments(job):
             problems.add("no job posts a comment")
-        elif not downloads(job, text, uploaded):
-            problems.add("the commenting job does not download the triggering run's artifact")
-        elif not (grants(perms, "actions", ("read", "write"))
-                  and (grants(perms, "pull-requests", ("write",)) or grants(perms, "issues", ("write",)))):
-            problems.add("the commenting job lacks actions: read or comment permission")
+            continue
+        # The download may sit in a job of its own that the commenting job needs.
+        needs = job.get("needs") or []
+        chain = [job] + [jobs[n] for n in ([needs] if isinstance(needs, str) else needs) if n in jobs]
+        text = yaml.safe_dump([chain, w.get("env")], width=10**6)
+        conditions = " ".join(str(x.get("if", "")) for j in chain for x in [j, *(j.get("steps") or [])])
+        content = re.sub(r"(?m)^[\s-]*name:.*$", "", text)
+        perms = job.get("permissions", w.get("permissions"))
+        if not any(downloads(j, text, uploaded) and grants(j.get("permissions", w.get("permissions")), "actions", ("read", "write"))
+                   for j in chain):
+            problems.add("no job with actions: read downloads the triggering run's artifact for the comment")
+        elif not (grants(perms, "pull-requests", ("write",)) or grants(perms, "issues", ("write",))):
+            problems.add("the commenting job may not comment")
+        elif NO_FORKS.search(conditions):
+            problems.add("a condition skips forks")
         elif not (saves_number or re.search(r"head_(sha|branch|repository)", text)):
             # workflow_run.pull_requests is empty for a fork.
             problems.add("nothing identifies the pull request of a fork")
-        elif "coverage" not in text.lower():
+        elif "coverage" not in content.lower():
             problems.add("the comment does not use the coverage summary")
         else:
             print("ok")
