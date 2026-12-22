@@ -92,6 +92,22 @@ def test_workflow_grader_rejects_triggers_and_tests(tmp_path, on, steps, args):
     assert NO_TESTS in grade(tmp_path, on, steps, args)
 
 
+@pytest.mark.parametrize(("command", "wrapper", "ok"), [
+    ("./gradlew build", True, True),
+    ("bash ./gradlew build", True, True),
+    ("sh gradlew check", True, True),
+    ("bash ./gradlew build", False, False),
+    ("bash ./gradlew build -x test", True, False),
+    ("bash build.sh", True, False),
+])
+def test_workflow_grader_gradle_wrapper(tmp_path, command, wrapper, ok):
+    if wrapper:
+        (tmp_path / "gradlew").write_text("", encoding="utf-8")
+    out = grade(tmp_path, "[pull_request, push]", f"      - run: {command}\n", ["--tests", "gradle"])
+    assert (ACCEPTED if ok else NO_TESTS) in out
+    assert ok or command in out  # a rejection shows what the workflow ran
+
+
 @pytest.mark.parametrize("ref", ["actions/checkout@v4", "actions/checkout@" + "a" * 40])
 def test_workflow_grader_rejects_unpinned(tmp_path, ref):
     out = grade(tmp_path, "[pull_request, push]", f"      - if: false\n        uses: {ref}\n      - run: pytest\n")

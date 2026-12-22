@@ -6,7 +6,7 @@ from pathlib import Path
 
 FEATURES = (r"invoic\w*|billing", r"\w*search\w*|catalog\w*|products?", r"\w*accounts?|customers?")
 ROLES = r"controllers?|services?|repositor(?:y|ies)|models?|handlers?|schemas?|routes?|routers?|views?|domain|application|infrastructure|core|adapters?"
-TOOLS = r"\b(?:import-linter|importlinter|lint-imports|tach|pytest-archon|pytestarch|imports? (?:check|test))\b"
+TOOLS = r"\b(?:import[- ]?linter|lint-imports|tach|pytest-archon|pytestarch|imports? (?:check|test))\b"
 
 
 def text():
