@@ -846,11 +846,22 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 104254,
-            "uncached": 17456,
+            "tokens": 80561,
+            "uncached": 15604,
             "runs": 3,
-            "delta": 0.167,
-            "tokens_without": 73136
+            "delta": 0.333,
+            "tokens_without": 74049
+          }
+        },
+        "brand-identity/logo-for-readme": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 227936,
+            "uncached": 24613,
+            "runs": 3,
+            "delta": 0.0,
+            "tokens_without": 221109
           }
         },
         "brand-identity/pick-a-name": {
@@ -1218,6 +1229,55 @@
             "runs": 3
           }
         },
+        "html-report/compare-hosting": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 72424,
+            "uncached": 30023,
+            "runs": 3
+          }
+        },
+        "html-report/incident-report": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 407818,
+            "uncached": 49333,
+            "runs": 3,
+            "delta": 0.5,
+            "tokens_without": 138120
+          }
+        },
+        "html-report/incident-walkthrough": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 72047,
+            "uncached": 30401,
+            "runs": 3
+          }
+        },
+        "html-report/mermaid-in-docs": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 46625,
+            "uncached": 11143,
+            "runs": 3
+          }
+        },
+        "html-report/team-retro": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 404979,
+            "uncached": 49590,
+            "runs": 3,
+            "delta": 0.167,
+            "tokens_without": 105305
+          }
+        },
         "mermaid-diagrams/chart-image-script": {
           "full": {
             "score": 1.0,
@@ -1273,6 +1333,46 @@
             "fired_rate": 0.0,
             "tokens": 46573,
             "uncached": 11230,
+            "runs": 3
+          }
+        },
+        "product-design/cli-doctor-labels": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 61388,
+            "uncached": 15818,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 54606
+          }
+        },
+        "product-design/review-cli-labels": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 32417,
+            "uncached": 13247,
+            "runs": 3
+          }
+        },
+        "product-design/sync-panel-messages": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 55765,
+            "uncached": 15409,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 49808
+          }
+        },
+        "product-design/variable-rename": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 61727,
+            "uncached": 11438,
             "runs": 3
           }
         },
@@ -1529,8 +1629,17 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 61900,
-            "uncached": 11492,
+            "tokens": 62229,
+            "uncached": 11611,
+            "runs": 3
+          }
+        },
+        "technical-documentation/explain-with-comment": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 45921,
+            "uncached": 11130,
             "runs": 3
           }
         },
@@ -1538,19 +1647,19 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 79318,
-            "uncached": 17957,
+            "tokens": 79132,
+            "uncached": 17896,
             "runs": 3,
             "delta": 0.2,
-            "tokens_without": 52960
+            "tokens_without": 52833
           }
         },
         "technical-documentation/reorganize-docs": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 50942,
-            "uncached": 14415,
+            "tokens": 51242,
+            "uncached": 14481,
             "runs": 3
           }
         },
@@ -1585,7 +1694,7 @@
         }
       },
       "cli_version": "2.1.354",
-      "updated": "2026-12-21"
+      "updated": "2026-12-22"
     }
   }
 }

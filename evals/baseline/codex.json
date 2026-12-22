@@ -458,6 +458,28 @@
             "runs": 3
           }
         },
+        "architecture-decisions/replace-session-store": {
+          "full": {
+            "score": 0.833,
+            "fired_rate": 1.0,
+            "tokens": 110123,
+            "uncached": 9419,
+            "runs": 3,
+            "delta": 0.833,
+            "tokens_without": 61754
+          }
+        },
+        "brand-identity/logo-for-readme": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 155752,
+            "uncached": 10824,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 174690
+          }
+        },
         "brand-identity/pick-a-name": {
           "full": {
             "score": 1.0,
@@ -769,6 +791,55 @@
             "runs": 3
           }
         },
+        "html-report/compare-hosting": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 355888,
+            "uncached": 25263,
+            "runs": 3
+          }
+        },
+        "html-report/incident-report": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 356599,
+            "uncached": 23643,
+            "runs": 3,
+            "delta": 0.5,
+            "tokens_without": 66929
+          }
+        },
+        "html-report/incident-walkthrough": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 362474,
+            "uncached": 26911,
+            "runs": 3
+          }
+        },
+        "html-report/mermaid-in-docs": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 60610,
+            "uncached": 3914,
+            "runs": 3
+          }
+        },
+        "html-report/team-retro": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 249266,
+            "uncached": 23502,
+            "runs": 3,
+            "delta": 0.167,
+            "tokens_without": 67035
+          }
+        },
         "java-development/gradle-cli-setup-trigger": {
           "full": {
             "score": 1.0,
@@ -844,6 +915,26 @@
             "fired_rate": 1.0,
             "tokens": 104126,
             "uncached": 6914,
+            "runs": 3
+          }
+        },
+        "product-design/sync-panel-messages": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 119214,
+            "uncached": 7540,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 79185
+          }
+        },
+        "product-design/variable-rename": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 106640,
+            "uncached": 4141,
             "runs": 3
           }
         },
@@ -1136,23 +1227,32 @@
             "runs": 3
           }
         },
+        "technical-documentation/explain-with-comment": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 75372,
+            "uncached": 3888,
+            "runs": 3
+          }
+        },
         "technical-documentation/key-rotation-runbook": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 137855,
-            "uncached": 10145,
+            "tokens": 134593,
+            "uncached": 14098,
             "runs": 3,
             "delta": 0.2,
-            "tokens_without": 85851
+            "tokens_without": 106474
           }
         },
         "technical-documentation/reorganize-docs": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 48251,
-            "uncached": 5372,
+            "tokens": 48422,
+            "uncached": 5403,
             "runs": 3
           }
         },
@@ -1234,7 +1334,7 @@
         }
       },
       "cli_version": "0.177.4",
-      "updated": "2026-12-21"
+      "updated": "2026-12-22"
     },
     "gpt-6.3-astra": {
       "cases": {
