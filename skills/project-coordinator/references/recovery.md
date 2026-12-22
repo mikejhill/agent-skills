@@ -16,7 +16,7 @@ The board records which version of these instructions its owner last loaded with
 1. Read `SKILL.md` and the references you use from disk again, at the path in the notice. They replace what you loaded before.
 2. Run `init` with the same slug, owner, and harness, and without `--replace`. It upgrades the board, moves one from an older location, and records the new version. Never run it only to silence the notice.
 3. If `init` says that a managed turn is running on an older board, wait for that `run` command to finish, or end the turn with `--legacy-board <path>` before `stop <worker>`, then repeat it. If it lists several boards, ask the user which one is this project's. If another coordinator already took the slug, it names your own board: pick an unused slug and pass that board with `--legacy`.
-4. Compare the returned owner and workers with the ones you know. The list omits retired workers and stops at 100, so look up any that seem missing with `status <worker>`. If one is really gone, stop dispatch and tell the user.
+4. Compare the returned owner and workers with the ones you know. The list omits resolved workers, called Retired in older versions, and stops at 100. Look up any that seem missing with `status --resolved` or `status <worker>`. If one is really gone, stop dispatch and tell the user.
 5. Repeat the refused command if the new instructions still call for it. Tell the user in one line that the coordinator picked up the update.
 
 If the board is unavailable, stop dispatch. Restore the project state or reconstruct it from verified work and session identities with the user. An empty board is no proof that previous workers have stopped.

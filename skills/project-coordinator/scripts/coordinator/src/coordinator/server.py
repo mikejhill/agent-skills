@@ -27,6 +27,8 @@ def run(db, w, prompt, access, seconds, roots=(), brief=None):
 
     access is read, write, or full; roots are extra paths the worker may use; brief wraps a first prompt.
     """
+    if w["status"] == "Resolved":
+        raise ValueError(f"{w['name']} is resolved. Run reopen {w['name']} first.")
     if w["backend"] != "managed" or w["run"] or w["status"] not in ("Reserved", "Blocked", "Review", "Landing", "Idle", "Stopped"):
         raise ValueError("Use a reserved or inactive managed worker.")
     if w["status"] != "Reserved" and not w["address"]:
@@ -154,6 +156,8 @@ def finish(db, w, token, result, report, pr, reports, follow):
         note = report
         if result == "Lost" and reports:
             note = "\n\n".join([report, "[Coordinator: reports completed earlier in this run]", *reports])
+        elif result == "Lost":  # A successor needs the last report when the session cannot resume.
+            note = f"{report}\n\n[Coordinator: checkpoint before this run]\n{current['checkpoint'][:8000]}"
         reports.append(report)
         board.update(db, current, result, note, pr=pr)
         # A stop can miss the end of its turn. It still means no further turn.

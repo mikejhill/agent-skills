@@ -45,9 +45,10 @@ def routed_changes(data, seen):
 
 def assess(data, fresh=(), seen=None):
     if data["state"] == "MERGED":
-        return "merged", "Verify the merge, remove the worktree, and retire the worker."
+        return "merged", ("Verify the merge and record Idle. Suggest resolving the worker once, then wait for the "
+                          "user's OK.")
     if data["state"] == "CLOSED":
-        return "closed", "Ask the user whether the work is abandoned before retiring the worker."
+        return "closed", "Ask the user whether the work is abandoned and the worker can be resolved."
     if data.get("mergeStateStatus") == "DIRTY":
         return "conflict", "Start a follow-up turn on the owning worker to merge the base branch."
     ci = checks(data.get("statusCheckRollup"))
@@ -112,7 +113,7 @@ def in_merge_queue(host, owner, repo, number):
 
 def inspect(db):
     rows = db.execute("""SELECT name,status,pr,feedback FROM workers
-                      WHERE pr IS NOT NULL AND status!='Retired'""").fetchall()
+                      WHERE pr IS NOT NULL AND status!='Resolved'""").fetchall()
     report = []
     for row in rows:
         entry = {"worker": row["name"], "status": row["status"], "pr": row["pr"]}

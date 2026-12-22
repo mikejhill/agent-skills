@@ -11,10 +11,11 @@ import sqlite3
 import sys
 import tempfile
 
-from . import skill
+from . import skill, worktrees
 
 HARNESSES = ("claude", "codex", "copilot")
-STATUSES = ("Active", "Blocked", "Review", "Landing", "Idle", "Stopped", "Retired", "Lost")
+# What record accepts. Resolved is set and cleared only by resolve and reopen.
+STATUSES = ("Active", "Blocked", "Review", "Landing", "Idle", "Stopped", "Lost")
 RUNNING = ("Reserved", "Active")
 MODEL = r"[\w.:/\[\]-]{1,80}"
 SETTINGS = {"max_workers": r"[1-9][0-9]?", **{f"worker_model_{name}": MODEL for name in HARNESSES},
@@ -206,9 +207,11 @@ def upgrade(db):
         CREATE UNIQUE INDEX IF NOT EXISTS address_idx ON workers(backend,address) WHERE address IS NOT NULL;
     """)
     columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
-    for column in ("harness", "model", "effort", "pr", "feedback"):
+    for column in ("harness", "model", "effort", "pr", "feedback", "repository", "branch"):
         if column not in columns:
             db.execute(f"ALTER TABLE workers ADD COLUMN {column} TEXT")
+    if db.execute("SELECT 1 FROM workers WHERE status='Retired'").fetchone():
+        db.execute("UPDATE workers SET status='Resolved' WHERE status='Retired'")  # Its name before reopen existed.
     db.commit()
 
 
@@ -354,26 +357,92 @@ def capacity(db, joining=None, started=False):
 
 
 def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
-    if w["status"] == "Retired":
-        raise ValueError("Retired workers cannot receive work.")
+    if w["status"] == "Resolved":
+        raise ValueError(f"{w['name']} is resolved. Run reopen {w['name']} first.")
     if status in RUNNING and w["status"] not in RUNNING:
         capacity(db, w["name"])
     elif status in RUNNING and w["status"] == "Reserved" and not w["run"]:
         capacity(db, w["name"], started=True)  # The limit may have dropped since the reservation.
-    if not (address or w["address"]) and status not in ("Reserved", "Lost", "Retired"):
+    if not (address or w["address"]) and status not in ("Reserved", "Lost"):
         raise ValueError("Supply a verified session address.")
-    switched = pr and w["pr"] and pr != w["pr"]
+    # An empty pr detaches a finished one, so new work can get its own.
+    owned_pr = w["pr"] if pr is None else pr or None
+    switched = w["pr"] and owned_pr != w["pr"]
     seen = set() if switched else set(json.loads(w["feedback"] or "[]"))
     seen |= {item.strip() for item in (feedback or "").split(",") if item.strip()}
     cursor = json.dumps(sorted(seen)) if seen else None
-    if status in ("Review", "Landing") and not (pr or w["pr"]):
+    if status in ("Review", "Landing") and not owned_pr:
         raise ValueError("Record the pull request URL with --pr.")
     result = db.execute("""UPDATE workers SET status=?, checkpoint=?, address=coalesce(?,address), run=?,
-                         pr=coalesce(?,pr), feedback=?, updated=CURRENT_TIMESTAMP,
+                         pr=?, feedback=?, updated=CURRENT_TIMESTAMP,
                          revision=revision+1 WHERE name=? AND revision=?""",
-                        (status, note, address, run, pr, cursor, w["name"], w["revision"]))
+                        (status, note, address, run, owned_pr, cursor, w["name"], w["revision"]))
     if not result.rowcount:
         raise ValueError("Worker changed. Read status again.")
+
+
+def shared(db, w):
+    """Whether another open worker uses this worker's workspace or a folder inside it."""
+    own = Path(w["workspace"]).resolve()
+    return any(worktrees.inside(Path(row["workspace"]).resolve(), own) for row in db.execute(
+        "SELECT workspace FROM workers WHERE name!=? AND status!='Resolved'", (w["name"],)))
+
+
+def resolve(db, w, note, place=None):
+    """Hide a finished worker. Its session, report, and messages stay, so reopen can bring it back."""
+    if w["status"] == "Resolved":
+        raise ValueError(f"{w['name']} is already resolved.")
+    if w["run"] or w["status"] == "Active" or (w["status"] == "Reserved" and w["address"]):
+        raise ValueError("The worker is still running. Stop it, verify release, and record Stopped before resolving it.")
+    place = place or {}
+    db.execute("""UPDATE workers SET status='Resolved', checkpoint=?, repository=coalesce(?,repository),
+               branch=coalesce(?,branch), updated=CURRENT_TIMESTAMP, revision=revision+1 WHERE name=?""",
+               (f"{note}\nLast report:\n{w['checkpoint']}", place.get("repository"), place.get("branch"), w["name"]))
+    result = worker(db, w["name"])
+    if place and not shared(db, w):
+        result.update({key: place[key] for key in ("remove", "keep", "ignored") if key in place})
+    waiting = held(db, w["name"])
+    if waiting:
+        result["undelivered"] = waiting
+    return result
+
+
+def reopenable(db, w):
+    if w["status"] != "Resolved":
+        raise ValueError(f"{w['name']} is not resolved. Read its status.")
+    if not w["address"]:
+        capacity(db, w["name"])  # It becomes a reservation again.
+
+
+def reopen(db, w, note=None, restored=None):
+    """Return a resolved worker to where its recorded session can resume, or to a reservation if it never started."""
+    reopenable(db, w)
+    pr, feedback = w["pr"], w["feedback"]
+    note = f"{note or 'Reopened.'}\nResolved with:\n{w['checkpoint']}"
+    if restored and restored["base"] and pr:
+        note += f"\nEarlier pull request: {pr}"  # New work on a new branch gets its own.
+        pr = feedback = None
+    db.execute("""UPDATE workers SET status=?, checkpoint=?, pr=?, feedback=?, branch=coalesce(?,branch),
+               repository=coalesce(?,repository), updated=CURRENT_TIMESTAMP, revision=revision+1 WHERE name=?""",
+               ("Stopped" if w["address"] else "Reserved", note, pr, feedback, restored and restored["branch"],
+                restored and restored["repository"], w["name"]))
+    result = worker(db, w["name"])
+    if not w["address"]:
+        result["next"] = "It never started a session. Start it like a new worker."
+    elif w["backend"] == "managed":
+        result["next"] = f"Continue its session with run {w['name']} \"<follow-up>\" [--write]."
+    else:
+        result["next"] = ("Record it Active, then continue its session with the probe's resume operation. If the session "
+                          "cannot be resumed, record it Lost and give its last report to a successor.")
+    if restored:
+        start = f"a new branch {restored['branch']} from {restored['base']}" if restored["base"] else restored["branch"]
+        result["restored"] = restored
+        result["tell_worker"] = (
+            f"Your worktree was removed and is back at {restored['workspace']} on {start}. Files that were never "
+            "committed are gone." if restored["recreated"] else f"Your worktree is now on {start}.")
+        if restored["base"]:
+            result["tell_worker"] += " Deliver this work in a new pull request."
+    return result
 
 
 def stopping(db, run):
@@ -395,9 +464,9 @@ def send(db, w, text=None, source=None):
     """Store a message for a managed worker in any state. A live turn or the next one delivers it."""
     if w["backend"] != "managed":
         raise ValueError("Native worker. Check its live state, then use the probe's message or resume operation.")
-    if w["status"] == "Retired":
-        raise ValueError(f"Retired workers cannot receive work. Reserve a successor, then send <successor> "
-                         f"--from {w['name']} for anything undelivered.")
+    if w["status"] == "Resolved":
+        raise ValueError(f"{w['name']} is resolved. Run reopen {w['name']} first, or reserve a successor and send "
+                         f"<successor> --from {w['name']} for anything undelivered.")
     live = w["run"] and (w["harness"] or "codex") == "codex" and not stopping(db, w["run"])
     result = {"delivery": "Queued" if live else "Undelivered"}
     if source:
@@ -430,7 +499,7 @@ def send(db, w, text=None, source=None):
 
 
 def held(db, name=None):
-    """Messages no worker has confirmed, oldest first, including those of retired and lost workers."""
+    """Messages no worker has confirmed, oldest first, including those of resolved and lost workers."""
     return [dict(r) for r in db.execute(
         f"SELECT id,worker,status,body FROM messages WHERE {HELD} AND (? IS NULL OR worker=?) ORDER BY id",
         (name, name))]
@@ -462,7 +531,7 @@ def age_days(stamp, now=None):
 def digest(db):
     rows = [dict(r) for r in db.execute(
         """SELECT name,status,pr,updated,substr(checkpoint,1,200) AS checkpoint FROM workers
-        WHERE status!='Retired' ORDER BY updated DESC,name""")]
+        WHERE status!='Resolved' ORDER BY updated DESC,name""")]
     groups = {key: [] for key, _ in GROUPS}
     for row in rows:
         for key, states in GROUPS:
@@ -473,7 +542,7 @@ def digest(db):
     return groups
 
 
-def snapshot(db, directory, name=None, summary=False):
+def snapshot(db, directory, name=None, summary=False, resolved=None):
     owner = db.execute("SELECT * FROM owner").fetchone()
     result = {"directory": str(directory), "owner": dict(owner) if owner else None,
               **visible_settings(db), "roots": [r["path"] for r in db.execute("SELECT path FROM roots")]}
@@ -483,6 +552,9 @@ def snapshot(db, directory, name=None, summary=False):
     waiting = held(db, name)
     if waiting:
         result["undelivered"] = waiting if name else [{**row, "body": row["body"][:200]} for row in waiting]
+    hidden = db.execute("SELECT count(*) FROM workers WHERE status='Resolved'").fetchone()[0]
+    if hidden:
+        result["resolved"] = hidden
     if summary:
         return {**result, "digest": digest(db)}
     if name:
@@ -490,9 +562,11 @@ def snapshot(db, directory, name=None, summary=False):
         messages = [dict(r) for r in db.execute(
             "SELECT id,kind,status FROM messages WHERE worker=? ORDER BY id DESC LIMIT 10", (name,))]
     else:
+        # resolved is None for open workers, or the text to look for in resolved ones.
         rows = [dict(r) for r in db.execute(
-            """SELECT name,backend,harness,status,address,pr,revision,substr(role,1,140) AS role,
-            substr(checkpoint,1,240) AS checkpoint FROM workers WHERE status!='Retired'
-            ORDER BY updated DESC,name LIMIT 100""")]
+            """SELECT name,backend,harness,status,address,pr,revision,updated,substr(role,1,140) AS role,
+            substr(checkpoint,1,240) AS checkpoint FROM workers WHERE (status='Resolved')=?
+            AND instr(lower(name||' '||role||' '||checkpoint||' '||coalesce(pr,'')),lower(?))
+            ORDER BY updated DESC,name LIMIT 100""", (resolved is not None, resolved or ""))]
         messages = []
     return {**result, "workers": rows, "recent_controls": messages, "limit": None if name else 100}

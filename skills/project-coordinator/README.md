@@ -19,9 +19,15 @@ Things to tell it, which it saves for the project:
 - How to run the project: "at most two workers at once", "propose workers before starting them", "use a smaller model for workers". Add "for all my projects" to make a setting the default everywhere.
 - "What needs me?" for a digest of blocked work, pull requests ready for review, and work in progress.
 
-Workers open pull requests for concrete changes and own them until they merge: the coordinator checks them and sends failing checks or review comments back to the owning worker. Say "Retire the workers" to release them, or "End coordination" to close the project session. To recover in a fresh chat, invoke again and ask to resume the same slug.
+Workers open pull requests for concrete changes and own them until they merge: the coordinator checks them and sends failing checks or review comments back to the owning worker. Say "End coordination" to close the project session. To recover in a fresh chat, invoke again and ask to resume the same slug.
 
 Messages reach workers that have gone idle or stopped: the coordinator checks the session first, wakes it with the message, or hands the message to a successor. Undelivered messages stay on the board and appear in the digest.
+
+When a worker has nothing left to do, the coordinator suggests resolving it and waits for your OK, as Claude Projects does with threads:
+
+- "Resolve the parser worker" hides it from the lists and removes its worktree. Its session, branch, and last report stay. To skip the question, say something like "resolve workers without asking once their pull request merges".
+- "What have we resolved?" lists the resolved workers.
+- "Reopen the parser worker and have it cover tabs too" continues its original session, with a new worktree if the old one was removed. A session that the CLI has since deleted cannot continue, so a new worker takes over from its last report.
 
 To steer a worker yourself, open it with the command the probe lists under `attach`, then tell the coordinator so it can refresh the worker's checkpoint.
 
@@ -49,6 +55,6 @@ Update the skill at any time, even while coordinators are running. Each one noti
 
 Each project keeps a SQLite board, `INSTRUCTIONS.md`, a `MEMORY.md` index with subject files in `memory/`, and deliverables in `files/`. They live in the user state directory under `agent-skills/project-coordinator/<slug>/`: `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS, and `${XDG_STATE_HOME:-~/.local/state}` on Linux. Settings for all projects are in `user.sqlite3` beside the project directories. The helper reports the exact directory and adopts a project's board from the older cache location on first use; when several repositories had boards under one slug, it asks which to adopt.
 
-Worker worktrees go under `${XDG_DATA_HOME:-~/.local/share}/agent-worktrees/<slug>/<repository>/<worker>` unless `config --worktree-root` names another absolute path. The coordinator removes each one after its pull request merges.
+Worker worktrees go under `${XDG_DATA_HOME:-~/.local/share}/agent-worktrees/<slug>/<repository>/<worker>` unless `config --worktree-root` names another absolute path. The coordinator removes each one when you agree to resolve its worker, unless it holds uncommitted changes.
 
 Workers consume account usage, use the CLI's configured model services, and can modify authorized workspaces and push branches. Reports and session IDs persist locally in plaintext. Permission prompts may require your action. No service restarts the coordinator after exit, and nothing wakes a worker when CI or a review changes: the coordinator checks at its own checkpoints.

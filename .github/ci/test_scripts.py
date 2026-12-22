@@ -221,6 +221,7 @@ COVERED_FILES = {
     "skills/project-coordinator/scripts/coordinator/tests/boards/1-first.sql": "test_upgrade",
     "skills/project-coordinator/scripts/coordinator/tests/boards/2-durable-state.sql": "test_upgrade",
     "skills/project-coordinator/scripts/coordinator/tests/boards/3-skill-fingerprint.sql": "test_upgrade",
+    "skills/project-coordinator/scripts/coordinator/tests/boards/4-resolved-workers.sql": "test_upgrade",
 }
 # Outside skills/, source-code suffixes are flagged wherever they appear (compared
 # lowercased), since a script run as `deno run x.ts` needs no shebang. Inside a skill every

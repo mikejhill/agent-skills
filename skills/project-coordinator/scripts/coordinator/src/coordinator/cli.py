@@ -32,7 +32,10 @@ def parser():
             cmd.add_argument("--legacy", help="Legacy board directory to adopt when several share the slug")
     cmd = sub.add_parser("status")
     cmd.add_argument("worker", nargs="?")
-    cmd.add_argument("--digest", action="store_true", help="Group workers by what needs the user")
+    view = cmd.add_mutually_exclusive_group()
+    view.add_argument("--digest", action="store_true", help="Group workers by what needs the user")
+    view.add_argument("--resolved", nargs="?", const="", metavar="TEXT",
+                      help="List resolved workers, newest first, or only those that mention TEXT")
     cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
     cmd.add_argument("--max-workers")
     cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
@@ -68,9 +71,20 @@ def parser():
     cmd.add_argument("status", choices=board.STATUSES)
     cmd.add_argument("note")
     cmd.add_argument("--address")
-    cmd.add_argument("--pr", help="Pull request URL the worker owns")
+    cmd.add_argument("--pr", help="Pull request URL the worker owns, or none to detach a finished one")
     cmd.add_argument("--feedback", help="Comma-separated feedback IDs from prs that were routed")
     cmd.add_argument("--abandoned-run", help="Exact run ID after verifying its process has exited")
+    cmd = sub.add_parser("resolve", help="Hide a finished, stopped worker once the user agrees; reopen undoes it")
+    cmd.add_argument("worker")
+    cmd.add_argument("note", help="Final result and evidence")
+    cmd = sub.add_parser("reopen", help="Bring a resolved worker back in its original session")
+    cmd.add_argument("worker")
+    cmd.add_argument("note", nargs="?", help="Why it is needed again")
+    how = cmd.add_mutually_exclusive_group()
+    how.add_argument("--base", help="Start new work on a new branch from this one, recreating a removed worktree")
+    how.add_argument("--branch", help="If its worktree was removed: recreate it on this existing branch")
+    cmd.add_argument("--repository", type=Path, help="Needed only when the board does not know the repository")
+    cmd.add_argument("--cached-base", action="store_true", help="Use the local base when fetching it fails")
     sub.add_parser("prs", help="Check every worker pull request and suggest the next step")
     for name, purpose in (("run", "Run one managed local turn, resuming the recorded session if present"),
                           ("deliver", "Run the turn that delivers a managed worker's undelivered messages")):
@@ -127,7 +141,7 @@ def execute(a):
         check = mine and not a.legacy_board
         if a.action == "status":
             return {**(skill.notice(db) if check else {}),
-                    **board.snapshot(db, directory, a.worker, a.digest)}
+                    **board.snapshot(db, directory, a.worker, a.digest, a.resolved)}
         if not mine:
             board.displaced(directory, a.owner)
             raise ValueError("Coordinator ID mismatch. Check status.")
@@ -145,6 +159,24 @@ def execute(a):
             saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment, a.reply,
                                                              a.memory))
             return {**saved, **adapters.create(w, a.project, saved["message"])}
+        restored = None
+        home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
+            "resolve", "reopen") else None
+        if a.action == "reopen":  # Fetching can take a while, so it stays outside the transaction.
+            w = board.worker(db, a.worker)
+            board.reopenable(db, w)
+            known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+
+            def check():
+                now = db.execute("SELECT session FROM owner").fetchone()
+                if board.worker(db, a.worker)["revision"] != w["revision"] or now["session"] != a.owner:
+                    raise ValueError("Worker changed. Read status again.")
+                if board.shared(db, w):
+                    raise ValueError("Another open worker uses this workspace. Reserve a successor in its own worktree "
+                                     "instead.")
+
+            restored = worktrees.restore(w, a.project, home, a.repository, a.branch, a.base, a.cached_base, known,
+                                         check)
         with db:
             db.execute("BEGIN IMMEDIATE")
             owner = db.execute("SELECT * FROM owner").fetchone()
@@ -174,10 +206,14 @@ def execute(a):
                     raise ValueError("Managed worker still owns this turn.")
                 if a.address and w["address"] and a.address != w["address"]:
                     raise ValueError("New identity requires a new worker record.")
-                board.update(db, w, a.status, a.note, a.address, pr=a.pr, feedback=a.feedback)
+                board.update(db, w, a.status, a.note, a.address, pr="" if a.pr == "none" else a.pr, feedback=a.feedback)
                 if w["run"]:
                     board.settle(db, w["run"])
                 return board.worker(db, a.worker)
+            if a.action == "resolve":
+                return board.resolve(db, w, a.note, worktrees.locate(w["workspace"], home))
+            if a.action == "reopen":
+                return board.reopen(db, w, a.note, restored)
             if a.action == "stop":
                 return {**(skill.notice(db) if check else {}), **board.stop(db, w)}
             if a.action in ("send", "steer"):
