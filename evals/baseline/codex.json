@@ -524,8 +524,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 69329,
-            "uncached": 7164,
+            "tokens": 78824,
+            "uncached": 7232,
             "runs": 3
           }
         },
@@ -533,11 +533,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 71132,
-            "uncached": 7720,
+            "tokens": 71601,
+            "uncached": 7902,
             "runs": 3,
-            "delta": 0.333,
-            "tokens_without": 15123
+            "delta": 0.667,
+            "tokens_without": 15169
           }
         },
         "efficient-tool-calls/slow-query": {

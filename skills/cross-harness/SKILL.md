@@ -97,10 +97,20 @@ read-only. `--fix` and `--post` still work as follow-up steps.
 Before relaying findings, check each one against the code. Say which you confirmed,
 which you refuted and why, and fix only what the user asked for. Posting and fixing
 change things outside the conversation, so do either only when the user or their
-instructions ask. For repeated rounds, keep the same model and effort in every
-round, and pass neither unless the user named one. Stop after 3 rounds, or sooner when a round finds nothing confirmed that blocks
-shipping or only repeats findings you already declined. At the end, list each finding
-still open with your own verdict on it (confirmed, refuted, or unclear). Details: [reviews](references/reviews.md).
+instructions ask.
+
+For repeated rounds:
+
+- Keep the same model and effort in every round, and pass neither unless the user named
+  one.
+- Stop after 3 rounds. Only a number from the user or their instructions changes that:
+  "until it's clean" is a goal, not a cap, so stop at 3 and offer to continue.
+- Stop sooner when a round finds nothing confirmed that blocks shipping, or only repeats
+  findings you already declined.
+- At the end, list each finding still open with your own verdict on it (confirmed,
+  refuted, or unclear).
+
+Details: [reviews](references/reviews.md).
 
 ## Tasks
 
