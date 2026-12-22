@@ -1,6 +1,6 @@
 # agent-plugins
 
-Standards for packaging agent context as installable plugins and publishing them in marketplaces, across the open Agent Plugins 1.0 format, Claude Code's plugin format, and harness extensions for GitHub Copilot and Codex. Includes a checker for manifests and catalogs.
+Standards for packaging agent context as installable plugins and publishing them in marketplaces, across the open Agent Plugins format (1.0 and 1.1), Claude Code's plugin format, and harness extensions for GitHub Copilot and Codex. Includes a checker for manifests and catalogs.
 
 ## Use
 
@@ -8,7 +8,7 @@ Loads automatically when an agent creates, converts, or reviews a plugin or mark
 
 - "Package the release skills in this library as a plugin for Claude Code and Copilot."
 - "Add a marketplace so Codex users can install our plugins."
-- "Convert this Claude plugin to Agent Plugins 1.0."
+- "Convert this Claude plugin to the Agent Plugins format."
 
 Run the checker on a plugin folder or a marketplace root. `<skill-dir>` is the folder holding this skill's `SKILL.md`.
 
@@ -28,5 +28,4 @@ The agent writes plugin manifests, `mcp.json`, and catalog files in the library 
 
 ## Notes
 
-- Plugin formats and harness support change often. Facts are dated (last checked 2026-11-25) and link to the source docs; verify anything critical before relying on it.
-- Codex marketplace details came partly from summaries of its docs and are marked for verification.
+- Plugin formats and harness support change often. Facts are dated (last checked 2026-12-22) and link to the source docs; verify anything critical before relying on it.
