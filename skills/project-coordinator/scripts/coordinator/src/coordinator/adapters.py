@@ -63,8 +63,8 @@ def doctor(name):
             discover="claude agents --json (match name, cwd, short id and sessionId before controlling a worker)",
             message=("Find the worker by sessionId in claude agents --json --all. With a status field its process is "
                      "running: SendMessage to the name that entry shows now, since a rename changes the address, or to "
-                     "its exact ListAgents address when copies share the name, and request notify_when_idle. A busy worker takes the message as its next turn. Without a status "
-                     "field its process has exited: use resume. If a send fails while the status is there, do not "
+                     "its exact ListAgents address when copies share the name, and request notify_when_idle. A busy "
+                     "worker takes the message as its next turn. Without a status field its process has exited: use resume. If a send fails while the status is there, do not "
                      "resume, which could start a second copy: check its inbound settings, or stop it and verify first."),
             stop="claude stop <short-id> then verify via claude agents --json --all",
             resume=('From the worker\'s workspace: claude --resume <full-session-uuid> --bg "<message>", with no other '
