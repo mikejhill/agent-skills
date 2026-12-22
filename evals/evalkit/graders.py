@@ -149,7 +149,7 @@ def _command(g: Grader, run: Run, case: Case) -> tuple[bool | None, str]:
     try:
         proc = subprocess.run(
             cmd, shell=True, cwd=run.workdir, env=env, capture_output=True, text=True,
-            timeout=int(g.options.get("timeout_seconds", 60)),
+            timeout=int(g.options.get("timeout_seconds", 60)), creationflags=workspace.NO_WINDOW,
         )
     except subprocess.TimeoutExpired:
         return False, "command timed out"
