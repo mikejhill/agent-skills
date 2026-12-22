@@ -68,6 +68,7 @@ A worker owns its pull request until it merges, unless the user says otherwise. 
 | Can merge on its own | Record Landing |
 | Merged | Verify it, record Idle, and suggest [resolving](#resolve-and-reopen) the worker |
 
+- Before giving new work to a worker whose pull request merged, record it with `--pr none` and have it start a new branch and pull request.
 - After routing feedback, record every listed ID with `--feedback` so none returns.
 - Nothing wakes you when CI or a review changes. While a pull request is open, use the harness's own timer or scheduled wake-up, if it has one, to run `prs` again at growing intervals.
 - Merge only when the user or project instructions allow it.
@@ -77,7 +78,7 @@ A worker owns its pull request until it merges, unless the user says otherwise. 
 Resolving hides a finished worker from `status` and the digest. Its session, report, and undelivered messages stay. Stopping only ends its process and needs no approval.
 
 - Resolve only with the user's OK. When a worker has nothing left to do, say so once with its result, then wait; a merged pull request or a `DONE` report is not an OK. A request to resolve or retire named workers is one. If the user lets you resolve some kind of worker without asking, save that as a preference.
-- To resolve, stop the worker, verify release, and run `resolve <worker> "<final result and evidence>"`. Then run the `remove` command it returns, if any, to delete the worktree. If Git refuses because of changed files, keep the worktree and tell the user. Never force it, and never delete the session or branch. Tell the user about an open pull request or undelivered messages first.
+- To resolve, stop the worker, verify release, and run `resolve <worker> "<final result and evidence>"`. Then run the `remove` command it returns, if any, to delete the worktree. If it returns `keep`, or Git refuses because of changed files, keep the worktree and tell the user. Never force it, and never delete the session or branch. Tell the user about an open pull request or undelivered messages first.
 - `status --resolved [text]` lists resolved workers, or those that mention the text, and `status <worker>` shows one in full. Check them when a request refers to finished work.
 - When the user asks to reopen a worker, or a follow-up needs its context, run `reopen <worker> "<reason>"` and follow `next`. Add `--base origin/<branch>` for new work after a merge: it starts a new branch and detaches the finished pull request. To continue unmerged work, add `--branch <name>` only if the worktree is gone. The helper recreates a removed worktree at the same path, where the session can resume. Open the follow-up with the `tell_worker` text it returns. New work that only needs the outcome goes to a fresh worker, as in the reuse rule above.
 

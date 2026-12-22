@@ -81,7 +81,8 @@ def removal(top, path):
 def locate(workspace, home):
     """Where a worktree made by create came from and how to remove it, or None for any other folder.
 
-    home is the project's own directory under the worktree root. The user's worktrees elsewhere are never ours to remove.
+    home is the project's own directory under the worktree root. Only the coordinator puts worktrees there, so the
+    user's own ones elsewhere are never offered for removal. Git still refuses to remove one with changed files.
     """
     try:
         path = Path(git(workspace, "rev-parse", "--show-toplevel")).resolve()
@@ -91,8 +92,11 @@ def locate(workspace, home):
         if path != Path(workspace).resolve() or Path(own).resolve() == Path(shared).resolve():
             return None
         top = git(path, "worktree", "list", "--porcelain").splitlines()[0].removeprefix("worktree ")
-        return {"repository": str(Path(top)), "branch": git(path, "branch", "--show-current") or None,
-                "remove": removal(top, path)}
+        branch = git(path, "branch", "--show-current") or None
+        # Without a branch, removal could leave commits that nothing refers to.
+        end = {"remove": removal(top, path)} if branch else {
+            "keep": f"{path} is not on a branch. Create one there before removing it, or its commits could be lost."}
+        return {"repository": str(Path(top)), "branch": branch, **end}
     except (ValueError, OSError):
         return None
 
@@ -136,6 +140,8 @@ def restore(w, project, home, repo=None, branch=None, base=None, cached=False, r
         raise ValueError(f"The workspace {path} was removed. Pass --base origin/<branch> to start new work on a new "
                          f"branch, or --branch {old} to continue unmerged work on that one."
                          + ("" if repo else " Also pass --repository with the path of its repository."))
+    if not w["repository"] and path.parent.parent != home.resolve():
+        raise ValueError(f"{path} was not a worktree the coordinator made. Reserve a successor in its own worktree instead.")
     top = Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
     check_location(path, top, roots)
     if base:
@@ -144,12 +150,13 @@ def restore(w, project, home, repo=None, branch=None, base=None, cached=False, r
         options = ["-b", target, str(path), base]
     else:
         target, options = branch, [str(path), branch]
-    try:
-        git(top, "worktree", "remove", str(path))  # Clears the record left when only the folder was deleted.
-    except ValueError:
-        pass
+        for entry in git(top, "worktree", "list", "--porcelain").split("\n\n"):
+            lines = entry.splitlines()
+            if f"branch refs/heads/{branch}" in lines and Path(lines[0].removeprefix("worktree ")).resolve() != path.resolve():
+                raise ValueError(f"{branch} is checked out in {lines[0].removeprefix('worktree ')}.")
     path.parent.mkdir(parents=True, exist_ok=True)
-    git(top, "worktree", "add", *options)
+    # Force replaces the record Git keeps when only the folder was deleted. It never replaces an existing folder.
+    git(top, "worktree", "add", "--force", *options)
     return {"workspace": str(path), "branch": target, "base": base, "repository": str(top), "recreated": True}
 
 

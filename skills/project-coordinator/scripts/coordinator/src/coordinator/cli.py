@@ -71,7 +71,7 @@ def parser():
     cmd.add_argument("status", choices=board.STATUSES)
     cmd.add_argument("note")
     cmd.add_argument("--address")
-    cmd.add_argument("--pr", help="Pull request URL the worker owns")
+    cmd.add_argument("--pr", help="Pull request URL the worker owns, or none to detach a finished one")
     cmd.add_argument("--feedback", help="Comma-separated feedback IDs from prs that were routed")
     cmd.add_argument("--abandoned-run", help="Exact run ID after verifying its process has exited")
     cmd = sub.add_parser("resolve", help="Hide a finished, stopped worker once the user agrees; reopen undoes it")
@@ -197,7 +197,7 @@ def execute(a):
                     raise ValueError("Managed worker still owns this turn.")
                 if a.address and w["address"] and a.address != w["address"]:
                     raise ValueError("New identity requires a new worker record.")
-                board.update(db, w, a.status, a.note, a.address, pr=a.pr, feedback=a.feedback)
+                board.update(db, w, a.status, a.note, a.address, pr="" if a.pr == "none" else a.pr, feedback=a.feedback)
                 if w["run"]:
                     board.settle(db, w["run"])
                 return board.worker(db, a.worker)

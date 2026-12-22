@@ -365,16 +365,18 @@ def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
         capacity(db, w["name"], started=True)  # The limit may have dropped since the reservation.
     if not (address or w["address"]) and status not in ("Reserved", "Lost"):
         raise ValueError("Supply a verified session address.")
-    switched = pr and w["pr"] and pr != w["pr"]
+    # An empty pr detaches a finished one, so new work can get its own.
+    owned_pr = w["pr"] if pr is None else pr or None
+    switched = w["pr"] and owned_pr != w["pr"]
     seen = set() if switched else set(json.loads(w["feedback"] or "[]"))
     seen |= {item.strip() for item in (feedback or "").split(",") if item.strip()}
     cursor = json.dumps(sorted(seen)) if seen else None
-    if status in ("Review", "Landing") and not (pr or w["pr"]):
+    if status in ("Review", "Landing") and not owned_pr:
         raise ValueError("Record the pull request URL with --pr.")
     result = db.execute("""UPDATE workers SET status=?, checkpoint=?, address=coalesce(?,address), run=?,
-                         pr=coalesce(?,pr), feedback=?, updated=CURRENT_TIMESTAMP,
+                         pr=?, feedback=?, updated=CURRENT_TIMESTAMP,
                          revision=revision+1 WHERE name=? AND revision=?""",
-                        (status, note, address, run, pr, cursor, w["name"], w["revision"]))
+                        (status, note, address, run, owned_pr, cursor, w["name"], w["revision"]))
     if not result.rowcount:
         raise ValueError("Worker changed. Read status again.")
 
@@ -398,7 +400,7 @@ def resolve(db, w, note, place=None):
                (f"{note}\nLast report:\n{w['checkpoint']}", place.get("repository"), place.get("branch"), w["name"]))
     result = worker(db, w["name"])
     if place and not shared(db, w):
-        result["remove"] = place["remove"]
+        result.update({key: place[key] for key in ("remove", "keep") if key in place})
     waiting = held(db, w["name"])
     if waiting:
         result["undelivered"] = waiting

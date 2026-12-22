@@ -1212,3 +1212,35 @@ def test_reopened_reservation_respects_the_limit(call):
     call("config", "--max-workers", "1")
     with pytest.raises(ValueError, match="capped"):
         call("reopen", "one")
+
+
+def test_detached_worktree_is_not_offered_for_removal(call, cloned):
+    git("-C", cloned[2], "checkout", "-q", "--detach")
+    result = call("resolve", "fix", "Fixed")
+    assert "remove" not in result and "not on a branch" in result["keep"]
+
+
+def test_reopen_never_recreates_the_users_checkout(call, cloned, tmp_path):
+    gone = tmp_path / "mine"
+    gone.mkdir()
+    call("reserve", "reader", "codex", "Read", "Pending", "--workspace", str(gone))
+    call("resolve", "reader", "Read it")
+    gone.rmdir()
+    with pytest.raises(ValueError, match="not a worktree the coordinator made"):
+        call("reopen", "reader", "--base", "origin/main", "--repository", str(cloned[1]))
+
+
+def test_reopen_refuses_a_branch_checked_out_elsewhere(call, cloned, tmp_path):
+    _, clone, tree = cloned
+    call("resolve", "fix", "Fixed")
+    git("-C", clone, "worktree", "remove", tree)
+    git("-C", clone, "worktree", "add", "-q", tmp_path / "elsewhere", "default/fix")
+    with pytest.raises(ValueError, match="checked out in"):
+        call("reopen", "fix", "--branch", "default/fix")
+
+
+def test_finished_pull_request_can_be_detached(call, cloned):
+    w = call("record", "fix", "2", "Idle", "Merged", "--pr", "none")
+    assert w["pr"] is None and w["feedback"] is None
+    with pytest.raises(ValueError, match="--pr"):
+        call("record", "fix", "3", "Review", "Opened")
