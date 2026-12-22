@@ -26,7 +26,9 @@ python evals/run.py --skill git-history --harness claude --tier full --update-ba
 | `--update-baseline` | Write results to `evals/baseline/<harness>.json` for cases that completed in every arm, passed the threshold, and held or improved on their current baseline (score, fired rate, and tokens within +20%). A run whose results report more than one model writes nothing |
 | `--accept` | With `--update-baseline`, also write results below the threshold or the current baseline (the owner accepts a known weakness) |
 | `--allow-unsandboxed` | Let Codex run `git_write` cases with `danger-full-access`; without it those runs error |
-| `--keep` | Keep temp run directories for debugging |
+| `--keep` | Keep temp run directories for debugging, without the temporary CLI homes. Nothing deletes them later, so select a few cases and remove the folders when done. Traces and final messages are saved in `evals/results/` without it |
+
+A run starts only while the scratch drive has at least 5 GB free. Below that, the remaining runs are recorded as errors, so their cases never reach the baseline.
 
 Exit codes: `0` passed, `1` a case regressed or scored below the threshold (unless its accepted baseline was itself below the threshold: then it is reported as `below threshold (known)`), `2` some runs errored (rate limit, auth, isolation) and nothing failed, `3` bad case files or options.
 

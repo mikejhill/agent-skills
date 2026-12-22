@@ -34,6 +34,7 @@ from evalkit import graders, results, workspace  # noqa: E402
 
 HARNESSES = ("claude", "codex")
 DEFAULT_JOBS = 3
+LEFTOVERS: list = []  # run folders that could not be deleted yet
 STOP = threading.Event()  # set on Ctrl+C: queued runs are skipped, runs in progress finish
 # Run errors that a parallel run's token refresh can cause; such a run is retried once with a fresh login copy.
 AUTH_ERROR = re.compile(r"(\b401\b|unauthori[sz]ed|authenticat|oauth|invalid_grant|refresh token|"
@@ -177,8 +178,10 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
         record.update(score=None, error=f"runner: {type(exc).__name__}: {exc}", graders=[])
     finally:
         workspace.kill_strays(run_dir)
-        if not keep:
-            workspace.remove_tree(run_dir)
+        if keep:
+            workspace.trim_kept(run_dir)
+        elif not workspace.discard_tree(run_dir):
+            LEFTOVERS.append(run_dir)
     return record
 
 
@@ -253,6 +256,11 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
         case, arm, i, canary = t
         if STOP.is_set():
             return case.id, arm, {"arm": arm, "run": i, "score": None, "graders": [], "error": "cancelled"}, canary
+        problem = workspace.low_disk()
+        if problem:
+            rec = {"arm": arm, "run": i, "score": None, "graders": [], "error": problem}
+            progress(harness.name, case, rec, "leak check" if canary else None)
+            return case.id, arm, rec, canary
         # Grading compares arms only when the case has a without arm; the judge runs in every full-tier run.
         two_arm = len(results.arms_for(case.kind, full)) > 1
         # The leak check is unscored: no graders or judge, only the adapter's isolation evidence
@@ -363,7 +371,7 @@ def main(argv=None) -> int:
                     help="with --update-baseline, also write results below the threshold or the current baseline")
     ap.add_argument("--allow-unsandboxed", action="store_true",
                     help="let Codex run git_write cases with danger-full-access (otherwise they error)")
-    ap.add_argument("--keep", action="store_true", help="keep temp run directories")
+    ap.add_argument("--keep", action="store_true", help="keep temp run directories (without the CLI homes); delete them yourself afterwards")
     ap.add_argument("--list", action="store_true", help="list selected cases and exit")
     ap.add_argument("--allow-missing", action="store_true",
                     help="with --changed, skip changed skills that have no cases instead of failing")
@@ -433,6 +441,12 @@ def main(argv=None) -> int:
     print()
     print(summary)
     print(f"results: {out_dir}")
+    stuck = [p for p in LEFTOVERS if not workspace.discard_tree(p, waits=())]
+    LEFTOVERS.clear()
+    for path in stuck:
+        print(f"warning: could not delete {path} (in use?); the next run tries again", file=sys.stderr)
+    if args.keep:
+        print(f"kept run folders are in {workspace.temp_root()}; delete them when you are done")
     return exit_code
 
 

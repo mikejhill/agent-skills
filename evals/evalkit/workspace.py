@@ -444,6 +444,37 @@ def kill_strays(path: Path) -> None:
         subprocess.run(["pkill", "-9", "-f", "--", needle], capture_output=True, timeout=30)
 
 
+CLI_HOMES = ("codex-home", "claude-config")
+MIN_FREE_BYTES = 5 * 1024**3  # room for the default 6 parallel runs (Codex runs reach about 440 MB each)
+
+
+def low_disk(root: Path | None = None) -> str | None:
+    """Why no new run may start, or None while the scratch drive has room."""
+    free = shutil.disk_usage(root or temp_root()).free
+    if free >= MIN_FREE_BYTES:
+        return None
+    return f"low disk space: {free / 1024**3:.1f} GB free, {MIN_FREE_BYTES / 1024**3:.0f} GB needed to start a run"
+
+
+def trim_kept(run: Path) -> None:
+    """Drop the temporary CLI homes from a kept run folder. They hold copies of the CLI's own
+    files (Codex copies its 390 MB executable there), not evidence about the run."""
+    for name in CLI_HOMES:
+        if _plain_dir(run / name):
+            discard_tree(run / name)
+
+
+def discard_tree(path: Path, waits: tuple = (0.2, 1, 3)) -> bool:
+    """Remove a folder, trying again while Windows still locks files of a process that just ended."""
+    for wait in (*waits, None):
+        remove_tree(path)
+        if not path.exists():
+            return True
+        if wait is not None:
+            time.sleep(wait)
+    return False
+
+
 def remove_tree(path: Path) -> None:
     def onerror(func, p, _exc):
         try:

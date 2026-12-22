@@ -483,6 +483,7 @@ def test_keep_marks_run_folders_and_startup_sweeps(tmp_path, monkeypatch, capsys
     assert not stale.exists()
     assert "swept 1 abandoned run folder(s) and 1 login copy file(s)" in capsys.readouterr().out
     kept = [p for p in root.iterdir() if p.is_dir()]
+    assert not any((p / "codex-home").exists() for p in kept)
     assert kept and all(json.loads((p / workspace.OWNER_FILE).read_text())["keep"] for p in kept)
 
 
@@ -540,3 +541,45 @@ def test_invoke_rejects_a_skill_load_grader(tmp_path):
     (tmp_path / "graders" / "g.md").write_text("---\ntype: tool_used\ntool: Skill\n---\n", encoding="utf-8")
     with pytest.raises(cases.CaseError, match="drop the tool_used: Skill grader"):
         cases.load_case(tmp_path, "demo")
+
+
+def test_low_disk_starts_no_run(tmp_path, monkeypatch):
+    from evalkit import workspace
+
+    run = load_runner()
+    monkeypatch.setattr(run, "make_harness", lambda name, args: FakeHarness())
+    monkeypatch.setattr(run, "execute", lambda *a, **k: pytest.fail("a run started"))
+    monkeypatch.setattr(workspace, "MIN_FREE_BYTES", 1 << 80)
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--out", str(out)])
+    assert code == 2
+    assert "low disk space" in (out / "results.json").read_text(encoding="utf-8")
+
+
+def test_discard_tree_retries_a_locked_folder(tmp_path, monkeypatch):
+    from evalkit import workspace
+
+    folder = tmp_path / "run"
+    folder.mkdir()
+    real, calls = workspace.remove_tree, []
+
+    def locked_once(path):
+        calls.append(path)
+        if len(calls) > 1:
+            real(path)
+
+    monkeypatch.setattr(workspace, "remove_tree", locked_once)
+    assert workspace.discard_tree(folder, waits=(0,)) and len(calls) == 2
+    folder.mkdir()
+    monkeypatch.setattr(workspace, "remove_tree", lambda path: None)
+    assert not workspace.discard_tree(folder, waits=(0,))
+
+
+def test_trim_kept_drops_only_the_cli_homes(tmp_path):
+    from evalkit import workspace
+
+    for name in ("codex-home", "claude-config", "work"):
+        (tmp_path / name).mkdir()
+    workspace.trim_kept(tmp_path)
+    assert [p.name for p in tmp_path.iterdir()] == ["work"]
