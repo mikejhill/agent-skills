@@ -58,12 +58,12 @@ def worktree_home():
     return env_root("XDG_DATA_HOME", Path.home() / ".local" / "share") / "agent-worktrees"
 
 
-def legacy(name):
-    """Boards the cache layout kept per slug and root, before projects were keyed by slug alone."""
+def legacy(name=None):
+    """Boards the cache layout kept per slug and root, before projects were keyed by slug alone. No name: any slug."""
     base = legacy_home()
     if not base.is_dir():
         return []
-    pattern = re.compile(re.escape(name) + r"-[0-9a-f]{20}")
+    pattern = re.compile((re.escape(name) if name else r"[a-z0-9][a-z0-9-]{0,47}") + r"-[0-9a-f]{20}")
     # On Windows current and legacy boards share a parent; project() refuses slugs ending in this hash.
     return sorted(str(p) for p in base.iterdir()
                   if pattern.fullmatch(p.name) and p.is_dir() and not p.is_symlink())
@@ -78,10 +78,14 @@ def project(name):
 def adopt(directory, source, session, harness, previous):
     """Move this slug's legacy board into place, after the same ownership checks as init."""
     if directory.exists():
+        if not previous and not owned(directory, session, harness):
+            displaced(directory, session)
         return
     found = legacy(directory.name)
     if source:
-        if str(Path(source)) not in found:
+        # A session whose slug another coordinator took first brings its own board under a new slug.
+        if str(Path(source)) not in found and not (
+                str(Path(source)) in legacy() and owned(Path(source), session, harness)):
             raise ValueError("That legacy board is not one of this slug's. Check status for candidates.")
         found = [str(Path(source))]
     if len(found) > 1:
@@ -111,20 +115,28 @@ def adopt(directory, source, session, harness, previous):
     move(old, directory)
 
 
-def owned(directory, session, harness):
+def displaced(directory, session):
+    """Point a session at its own old board when another coordinator already upgraded under the same slug."""
+    mine = [path for path in legacy(directory.name) if owned(Path(path), session)]
+    if mine:
+        raise ValueError(f"Another coordinator now uses the slug {directory.name}. This session's own board is still at "
+                         f"{mine[0]}. Pick an unused slug, run init with --project <new slug> and --legacy <that path>, "
+                         "and use the new slug from then on. Tell the user the new slug.")
+
+
+def owned(directory, session, harness=None):
     """Whether this session owns a board, or None when the board cannot be read."""
     path = directory / "board.sqlite3"
     if path.is_symlink():
         return None
     if not path.is_file():
         return False
-    db = sqlite3.connect(path, timeout=5)
     try:
-        return db.execute("SELECT 1 FROM owner WHERE session=? AND harness=?", (session, harness)).fetchone() is not None
+        with closing(sqlite3.connect(path, timeout=5)) as db:
+            return db.execute("SELECT 1 FROM owner WHERE session=? AND harness=coalesce(?,harness)",
+                              (session, harness)).fetchone() is not None
     except sqlite3.Error:
         return None
-    finally:
-        db.close()
 
 
 def move(old, new):

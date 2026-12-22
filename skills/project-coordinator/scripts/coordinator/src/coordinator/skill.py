@@ -26,6 +26,8 @@ def fingerprint():
         for path in [SKILL, *sorted({*folder.glob("*.md"), *(folder / name for name in linked)})]:
             # A checkout may rewrite line endings without changing the instructions.
             content = path.read_bytes().replace(b"\r\n", b"\n")
+            if not content.decode("utf-8").strip():
+                raise ValueError(UNREADABLE)
             digest.update(f"{path.name}\0{len(content)}\0".encode() + content)
     except (OSError, UnicodeDecodeError):
         raise ValueError(UNREADABLE) from None
