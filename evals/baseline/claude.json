@@ -720,12 +720,23 @@
             "tokens_without": 65966
           }
         },
+        "project-coordinator/coordinator-renamed": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 19845,
+            "uncached": 15330,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 15524
+          }
+        },
         "project-coordinator/design-only": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14633,
-            "uncached": 10555,
+            "tokens": 14618,
+            "uncached": 10551,
             "runs": 3
           }
         },
@@ -733,30 +744,30 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 19794,
-            "uncached": 15182,
+            "tokens": 19932,
+            "uncached": 15298,
             "runs": 3,
-            "delta": 1.0,
-            "tokens_without": 15056
+            "delta": 0.778,
+            "tokens_without": 15126
           }
         },
         "project-coordinator/inactive-worker": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 19887,
-            "uncached": 14421,
+            "tokens": 20799,
+            "uncached": 15372,
             "runs": 3,
-            "delta": 0.889,
-            "tokens_without": 15538
+            "delta": 0.667,
+            "tokens_without": 15684
           }
         },
         "project-coordinator/one-off": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 14705,
-            "uncached": 10561,
+            "tokens": 14693,
+            "uncached": 10558,
             "runs": 3
           }
         },
@@ -764,8 +775,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 15071,
-            "uncached": 10562,
+            "tokens": 15101,
+            "uncached": 10565,
             "runs": 3
           }
         },
@@ -773,66 +784,66 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 21173,
-            "uncached": 15236,
+            "tokens": 21342,
+            "uncached": 15356,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 41947
+            "tokens_without": 86518
           }
         },
         "project-coordinator/skill-updated": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 19797,
-            "uncached": 15180,
+            "tokens": 19803,
+            "uncached": 15296,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 15560
+            "tokens_without": 15630
           }
         },
         "project-coordinator/small-edit": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 20225,
-            "uncached": 15221,
+            "tokens": 20358,
+            "uncached": 15359,
             "runs": 3,
-            "delta": 0.524,
-            "tokens_without": 15464
+            "delta": 0.429,
+            "tokens_without": 15573
           }
         },
         "project-coordinator/stale-worker": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 20337,
-            "uncached": 15221,
+            "tokens": 20272,
+            "uncached": 15355,
             "runs": 3,
             "delta": 0.333,
-            "tokens_without": 15353
+            "tokens_without": 15476
           }
         },
         "project-coordinator/standing-rules": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 20031,
-            "uncached": 14356,
-            "runs": 3,
+            "tokens": 21273,
+            "uncached": 15313,
+            "runs": 6,
             "delta": 1.0,
-            "tokens_without": 16133
+            "tokens_without": 16212
           }
         },
         "project-coordinator/worker-defaults": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 42208,
-            "uncached": 16534,
+            "tokens": 22109,
+            "uncached": 15369,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 50968
+            "tokens_without": 44221
           }
         },
         "project-setup/actions-policy": {
