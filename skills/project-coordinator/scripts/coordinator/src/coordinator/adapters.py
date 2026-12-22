@@ -20,6 +20,14 @@ def probe(*cmd):
     return result.stdout
 
 
+def create(w, project, message):
+    """The exact command that starts a native worker, so its mode and model never depend on a retyped flag."""
+    if w["backend"] != "claude":
+        return None
+    options = "".join(f" --{key} {w[key]}" for key in ("model", "effort") if w[key])
+    return f'claude --bg --name {project}-{w["name"]} --permission-mode auto{options} "{message}"'
+
+
 def doctor(name):
     exe = binary(name)
     info = {"cli": name, "version": probe(exe, "--version").strip()[:100]}
@@ -31,9 +39,13 @@ def doctor(name):
             session=os.getenv("CLAUDE_CODE_SESSION_ID"),
             required=["ListAgents", "SendMessage"],
             verify="Check /list-agents or /status for a working peer address. Check inbound delivery both ways.",
-            create=("From the worker's workspace: claude --bg --name <unique-name> [--model <id>] [--effort <level>] "
-                    '"<message returned by brief>". A folder the user never trusted is refused: use a managed '
+            create=("From the worker's workspace, run the create command returned by brief as it is. It is claude --bg "
+                    "with auto mode and the reserved model. Use another --permission-mode only when the user asks for "
+                    "it. A folder the user never trusted is refused: use a managed "
                     "worker there, or ask the user to run claude in it once and accept the trust prompt."),
+            approvals=("A worker that keeps asking for approval is not in auto mode: it was created without it, or "
+                       "auto mode was unavailable. No command changes the mode of an existing session. Give its "
+                       "work to a successor, or ask the user to attach and press Shift+Tab until it shows auto."),
             discover="claude agents --json (match name, cwd, short id and sessionId before controlling a worker)",
             message=("Find the worker by sessionId in claude agents --json --all. With a status field its process is "
                      "running: SendMessage to its exact ListAgents address, since copies can share a name, and "

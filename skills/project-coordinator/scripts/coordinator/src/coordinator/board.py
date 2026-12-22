@@ -15,8 +15,11 @@ from . import skill
 HARNESSES = ("claude", "codex", "copilot")
 STATUSES = ("Active", "Blocked", "Review", "Landing", "Idle", "Stopped", "Retired", "Lost")
 RUNNING = ("Reserved", "Active")
-SETTINGS = {"max_workers": r"[1-9][0-9]?", "worker_model": r"[\w.:/-]{1,80}",
+MODEL = r"[\w.:/-]{1,80}"
+SETTINGS = {"max_workers": r"[1-9][0-9]?", **{f"worker_model_{name}": MODEL for name in HARNESSES},
             "worker_effort": r"[a-z]{1,12}", "worktree_root": r".{1,400}"}
+# Used when neither the project nor the user chose. The alias follows new Opus releases as the CLI updates.
+BUILTIN = {"worker_model_claude": "opus"}
 GROUPS = (("waiting_on_you", ("Blocked", "Lost")), ("ready_for_review", ("Review",)),
           ("landing", ("Landing",)), ("working", ("Reserved", "Active")), ("idle", ("Idle", "Stopped")))
 STALE_DAYS = 7
@@ -224,21 +227,76 @@ def claim(db, session, harness, previous, root):
 
 
 def settings(db):
-    return {row["key"]: row["value"] for row in db.execute("SELECT * FROM settings")}
+    """Settings in effect: the project's own, then the user's for every project, then the built-in ones."""
+    own = {row["key"]: row["value"] for row in db.execute("SELECT * FROM settings")}
+    # Older boards kept one model for every CLI. It was chosen for the coordinator's own.
+    shared, owner = own.pop("worker_model", None), db.execute("SELECT harness FROM owner").fetchone()
+    if shared and owner:
+        own.setdefault(f"worker_model_{owner['harness']}", shared)
+    return {**BUILTIN, **user_settings(), **own}
 
 
-def configure(db, changes):
+def user_file():
+    return home() / "settings.json"  # Never a project: slugs cannot contain a dot.
+
+
+def user_settings():
+    path = user_file()
+    if path.is_symlink():
+        raise ValueError("Refusing linked user settings.")
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        for key, value in saved.items():
+            valid(key, value)
+    except FileNotFoundError:
+        return {}
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"Cannot use {path}: {exc} Correct or delete it.") from None
+    return saved
+
+
+def valid(key, value):
+    if not re.fullmatch(SETTINGS[key], value):
+        raise ValueError(f"Invalid {key}.")
+    if key == "worktree_root" and not Path(value).is_absolute():
+        raise ValueError("Use an absolute worktree root.")
+
+
+def model_setting(value, harness):
+    """Split [<cli>=]<model>. A bare model is for the coordinator's own CLI, since names differ between them."""
+    name, found, model = value.partition("=")
+    if not found:
+        return f"worker_model_{harness}", value
+    if name not in HARNESSES:
+        raise ValueError(f"Name the CLI as one of {', '.join(HARNESSES)}, as in claude=opus.")
+    return f"worker_model_{name}", model
+
+
+def configure(db, changes, user=False):
+    """Save settings for this project, or for every project of this user. An empty value clears one."""
+    changes = {key: value for key, value in changes.items() if value is not None}
     for key, value in changes.items():
-        if value is None:
-            continue
-        if value == "":
+        if value:
+            valid(key, value)
+    if user:
+        saved = {key: value for key, value in {**user_settings(), **changes}.items() if value}
+        handle, staged = tempfile.mkstemp(prefix=".settings-", dir=home())
+        try:
+            with open(handle, "w", encoding="utf-8") as out:
+                json.dump(saved, out, indent=2)
+            os.replace(staged, user_file())
+        except BaseException:
+            Path(staged).unlink(missing_ok=True)
+            raise
+        return
+    harness = db.execute("SELECT harness FROM owner").fetchone()["harness"]
+    for key, value in changes.items():
+        if key == f"worker_model_{harness}":
+            db.execute("DELETE FROM settings WHERE key='worker_model'")
+        if value:
+            db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (key, value))
+        else:
             db.execute("DELETE FROM settings WHERE key=?", (key,))
-            continue
-        if not re.fullmatch(SETTINGS[key], value):
-            raise ValueError(f"Invalid {key}.")
-        if key == "worktree_root" and not Path(value).is_absolute():
-            raise ValueError("Use an absolute worktree root.")
-        db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (key, value))
 
 
 def worker(db, name):
@@ -255,9 +313,11 @@ def reserve(db, args, harness):
         raise ValueError("Worker directory does not exist.")
     capacity(db)
     preset = settings(db)
+    model = args.model or preset.get(f"worker_model_{harness}")
+    model = None if model == "default" else model  # The CLI's own default, over any setting.
     db.execute("""INSERT INTO workers(name,role,backend,harness,model,effort,workspace,status,checkpoint,revision)
                VALUES(?,?,?,?,?,?,?,?,?,1)""",
-               (args.worker, args.role, args.backend, harness, args.model or preset.get("worker_model"),
+               (args.worker, args.role, args.backend, harness, model,
                 args.effort or preset.get("worker_effort"), str(args.workspace.resolve()), "Reserved", args.note))
 
 

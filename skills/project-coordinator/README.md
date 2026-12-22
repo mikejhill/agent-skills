@@ -16,7 +16,7 @@ Then send ordinary follow-ups such as "Have the worker that isolated the date bu
 Things to tell it, which it saves for the project:
 
 - Standing rules for every worker, such as the branch to start from or the checks to run. They go in `INSTRUCTIONS.md`.
-- How to run the project: "at most two workers at once", "propose workers before starting them", "use a smaller model for workers".
+- How to run the project: "at most two workers at once", "propose workers before starting them", "use a smaller model for workers". Add "for all my projects" to make a setting the default everywhere.
 - "What needs me?" for a digest of blocked work, pull requests ready for review, and work in progress.
 
 Workers open pull requests for concrete changes and own them until they merge: the coordinator checks them and sends failing checks or review comments back to the owning worker. Say "Retire the workers" to release them, or "End coordination" to close the project session. To recover in a fresh chat, invoke again and ask to resume the same slug.
@@ -24,6 +24,14 @@ Workers open pull requests for concrete changes and own them until they merge: t
 Messages reach workers that have gone idle or stopped: the coordinator checks the session first, wakes it with the message, or hands the message to a successor. Undelivered messages stay on the board and appear in the digest.
 
 To steer a worker yourself, open it with the command the probe lists under `attach`, then tell the coordinator so it can refresh the worker's checkpoint.
+
+### Worker Model and Approvals
+
+- Claude Code workers run on the `opus` alias, which is the latest Opus your installed Claude Code knows. Keep the CLI updated, since an old version resolves the alias to an older model. Codex and Copilot workers use their own CLI's default.
+- Change the default by telling the coordinator, for example "use Sonnet for Claude workers in all my projects". A choice for one worker beats the project's, which beats the one for all projects.
+- Claude Code workers start in auto mode. Managed workers use it for turns that edit and plan mode for read-only turns. If auto mode is unavailable, Claude Code falls back to asking for approval.
+- A worker already waiting on approvals keeps its mode. Attach to it and press Shift+Tab until it shows auto, or tell the coordinator to replace it.
+- The coordinator is your own session, so its model and mode come from your CLI settings.
 
 ### Updates
 
@@ -39,7 +47,7 @@ Update the skill at any time, even while coordinators are running. Each one noti
 
 ## Results and Side Effects
 
-Each project keeps a SQLite board, `INSTRUCTIONS.md`, a `MEMORY.md` index with subject files in `memory/`, and deliverables in `files/`. They live in the user state directory under `agent-skills/project-coordinator/<slug>/`: `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS, and `${XDG_STATE_HOME:-~/.local/state}` on Linux. The helper reports the exact directory and adopts a project's board from the older cache location on first use; when several repositories had boards under one slug, it asks which to adopt.
+Each project keeps a SQLite board, `INSTRUCTIONS.md`, a `MEMORY.md` index with subject files in `memory/`, and deliverables in `files/`. They live in the user state directory under `agent-skills/project-coordinator/<slug>/`: `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS, and `${XDG_STATE_HOME:-~/.local/state}` on Linux. Settings for all projects are in `settings.json` beside the project directories. The helper reports the exact directory and adopts a project's board from the older cache location on first use; when several repositories had boards under one slug, it asks which to adopt.
 
 Worker worktrees go under `${XDG_DATA_HOME:-~/.local/share}/agent-worktrees/<slug>/<repository>/<worker>` unless `config --worktree-root` names another absolute path. The coordinator removes each one after its pull request merges.
 

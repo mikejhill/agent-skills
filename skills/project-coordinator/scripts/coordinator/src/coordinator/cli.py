@@ -35,7 +35,9 @@ def parser():
     cmd.add_argument("--digest", action="store_true", help="Group workers by what needs the user")
     cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
     cmd.add_argument("--max-workers")
-    cmd.add_argument("--worker-model")
+    cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
+    cmd.add_argument("--worker-model", metavar="[CLI=]MODEL",
+                     help="Default for one CLI's workers (the coordinator's if unnamed); default means the CLI's own")
     cmd.add_argument("--worker-effort")
     cmd.add_argument("--worktree-root")
     cmd = sub.add_parser("reserve")
@@ -137,15 +139,21 @@ def execute(a):
                                     known)
         if a.action == "brief":
             w = board.worker(db, a.worker)
-            return briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment, a.reply,
-                                                            a.memory))
+            saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment, a.reply,
+                                                             a.memory))
+            create = adapters.create(w, a.project, saved["message"])
+            return {**saved, **({"create": create} if create else {})}
         with db:
             db.execute("BEGIN IMMEDIATE")
             owner = db.execute("SELECT * FROM owner").fetchone()
             if not owner or owner["session"] != a.owner:
                 raise ValueError("Coordinator ID mismatch. Check status.")
             if a.action == "config":
-                board.configure(db, {key: getattr(a, key) for key in board.SETTINGS})
+                changes = {key: getattr(a, key) for key in ("max_workers", "worker_effort", "worktree_root")}
+                if a.worker_model is not None:
+                    key, model = board.model_setting(a.worker_model, owner["harness"])
+                    changes[key] = model
+                board.configure(db, changes, a.user)
                 return board.settings(db)
             if a.action == "reserve":
                 harness = a.harness or owner["harness"]
