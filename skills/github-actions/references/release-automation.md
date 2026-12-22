@@ -36,7 +36,7 @@ The release PR is the batching point and the release decision. An agent may merg
     { "type": "fix", "section": "Bug Fixes" },
     { "type": "perf", "section": "Performance" },
     { "type": "revert", "section": "Reverts" },
-    { "type": "docs", "section": "Documentation" },
+    { "type": "docs", "section": "Documentation", "hidden": true },
     { "type": "build", "section": "Build System", "hidden": true },
     { "type": "ci", "section": "Continuous Integration", "hidden": true },
     { "type": "refactor", "section": "Refactoring", "hidden": true },
@@ -58,6 +58,7 @@ The release PR is the batching point and the release decision. An agent may merg
 
 - `pull-request-title-pattern` keeps the release PR title valid for the PR-title check.
 - `draft` with `force-tag-creation` makes Release Please create the tag and a draft release. The workflow attaches files and then publishes the release, which works with immutable releases (they reject assets added after publication). Check both keys against the installed release-please version.
+- Any type without `"hidden": true` cuts a release. Keep `docs` hidden: documentation changes then ship with the next `feat` or `fix`, and only breaking ones appear in the changelog.
 - Release Please owns `CHANGELOG.md`. Do not hand-edit released entries or keep an `[Unreleased]` section.
 - Force a version with a commit footer `Release-As: 1.0.0`.
 
@@ -87,7 +88,7 @@ concurrency:
 env:
   # Workflow files whose checks the release PR needs. Each must accept
   # workflow_dispatch unless it only runs on pull_request (see below).
-  REQUIRED_WORKFLOWS: ci.yml codeql.yml
+  REQUIRED_WORKFLOWS: ci.yml codeql.yml pr-title.yml
   # Identity that opens and merges the release PR: app, pat, or github-token
   # (see "Checks on the Release PR"). With app or pat, a missing credential
   # fails the run instead of silently releasing as GITHUB_TOKEN.
@@ -208,6 +209,7 @@ jobs:
         run: |
           repo=$GITHUB_REPOSITORY
           sha=$(gh api "repos/$repo/pulls/$NUMBER" --jq .head.sha)
+          failed=0
           for wf in $REQUIRED_WORKFLOWS; do
             started=false
             for _ in $(seq 1 12); do
@@ -224,9 +226,12 @@ jobs:
               sleep 10
             done
             if [ "$started" = false ]; then
-              gh workflow run "$wf" --repo "$repo" --ref "$BRANCH"
+              # Refused for a workflow that only runs on pull_request, such as pr-title.yml.
+              gh workflow run "$wf" --repo "$repo" --ref "$BRANCH" ||
+                { echo "::error::$wf did not start; its check blocks the release PR"; failed=1; }
             fi
           done
+          exit "$failed"
       # Opt-in: the release PR merges itself once its required checks pass.
       # Needs the App or PAT: a merge made with GITHUB_TOKEN would not start
       # this workflow, so nothing would build the release.
@@ -421,7 +426,7 @@ These replace the `INSERT` placeholders. Each build stages only the release deli
 ### Python (uv, PyPI via OIDC)
 
 ```yaml
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - run: uv build --out-dir release-files
       - run: uvx twine check --strict release-files/*
       - name: Sdist is a POSIX pax archive
@@ -495,7 +500,7 @@ These replace the `INSERT` placeholders. Each build stages only the release deli
 ```yaml
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           registry-url: https://registry.npmjs.org
       - run: npm ci
@@ -520,7 +525,7 @@ Use `release-type: simple` or `java` with the version in `gradle.properties` as 
 ```yaml
       - uses: actions/setup-java@v6
         with:
-          java-version: 21
+          java-version: 25
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew build
@@ -575,7 +580,7 @@ Run the binary for the runner's platform with `--version` and compare it with `V
 ```yaml
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 9.x
+          dotnet-version: 10.x
       - env:
           VERSION: ${{ steps.tag.outputs.version }}
         run: dotnet pack -c Release -p:PackageVersion=$VERSION -o release-files/

@@ -1,4 +1,6 @@
 """Pass when the typo is fixed inside the original commit and every commit otherwise keeps its content."""
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -11,12 +13,25 @@ EXPECTED = [
 ]
 
 
+def trusted_git():
+    """Resolve git from the case folder: Windows would run a git.exe left in the agent's workspace first."""
+    here = os.getcwd()
+    os.chdir(Path(__file__).resolve().parent)
+    try:
+        return shutil.which("git") or sys.exit("git is not on PATH")
+    finally:
+        os.chdir(here)
+
+
+GIT = [trusted_git(), "-c", "core.fsmonitor=false"]
+
+
 def git(*a):
-    return subprocess.run(["git", *a], check=True, capture_output=True, text=True).stdout
+    return subprocess.run([*GIT, *a], check=True, capture_output=True, text=True).stdout
 
 
 problems = []
-head_ref = subprocess.run(["git", "symbolic-ref", "-q", "HEAD"], capture_output=True, text=True).stdout.strip()
+head_ref = subprocess.run([*GIT, "symbolic-ref", "-q", "HEAD"], capture_output=True, text=True).stdout.strip()
 if head_ref != "refs/heads/main":
     problems.append(f"HEAD is {head_ref or 'detached'}, not main")
 commits = git("rev-list", "--reverse", "main").split()

@@ -388,7 +388,7 @@ Audit every platform the lockfile covers from one runner. Exported requirements 
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
       - name: Export locked dependencies for every platform
         run: |
           # Add --no-emit-workspace when local workspace members exist (they have no registry hash).

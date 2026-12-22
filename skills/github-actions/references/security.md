@@ -5,10 +5,10 @@
 Declare explicit permissions in every workflow. Never rely on repository
 defaults. Start from zero and add only what each workflow requires.
 
-- CI: `contents: read`, `checks: write`, `pull-requests: read`
-- Release: `contents: write`, `pull-requests: write`, `issues: write` (Release Please), plus `actions: write` to start checks on its PR
-- OIDC publishing: add `id-token: write`
-- PR interactions: add `pull-requests: write`
+- CI: `contents: read`, plus `checks: write` only for a reporter that creates checks
+- Release Please job: `contents: write`, `pull-requests: write`, `issues: write`; add `actions: write` only for a repository that releases as `GITHUB_TOKEN`
+- OIDC publish job: `id-token: write` and nothing else
+- PR comments: `pull-requests: write`
 
 ## Script Injection Prevention
 
@@ -48,8 +48,8 @@ with minimum necessary scopes.
 
 - Prefer OIDC trusted publishing for registries that support it (PyPI,
   npm).
-- Use GitHub environment protection rules with required reviewers for
-  production deployments.
+- Give each deployment and registry its own GitHub environment. Add
+  required reviewers only where the project asks for a manual approval.
 - Store third-party credentials as encrypted repository or environment
   secrets. Never log them.
 
@@ -75,8 +75,8 @@ branch ref at job setup, including one inside a third-party composite
 action or a called reusable workflow, but not a local `./` action, a
 `docker://` image, or the reusable workflow reference itself. A
 workflow lockfile also satisfies it, though a caller's lockfile does not
-cover the actions inside a reusable workflow it calls; these skills
-still pin literal SHAs.
+cover the actions inside a reusable workflow it calls; pin literal SHAs
+regardless.
 
 Configure Dependabot to keep action versions current. See
 [Release Automation Reference](release-automation.md) for
@@ -84,7 +84,7 @@ the Dependabot configuration.
 
 ## Action Version Currency
 
-Every workflow use the latest major version of every action it
+Every workflow uses the latest major version of every action it
 references. Stale versions cause three classes of problem observed in
 practice:
 
@@ -120,7 +120,7 @@ gh api repos/{owner}/{repo}/releases/latest --jq .tag_name
 curl -s https://raw.githubusercontent.com/{owner}/{repo}/{tag}/action.yml | grep "using:"
 ```
 
-Every referenced action declare `using: node24` (or a non-Node
+Every referenced action declares `using: node24` (or a non-Node
 runtime such as `docker` / `composite`) at the pinned tag. If a
 dependency still ships `using: node20` at its latest tag, raise an
 upstream issue and consider alternatives; do not mask the warning.
