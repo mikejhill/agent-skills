@@ -53,7 +53,7 @@ Indent with tabs.
 | Case | What happens | Do |
 | --- | --- | --- |
 | `f \|\| die ...`, `if f; then`, `! f` | `set -e` is off in all of `f`, so its early failures are skipped | Test single commands this way. In a function called like this, end each step that can fail with `\|\| return` |
-| `while read ...; done < <(cmd)` | A failure of `cmd` is ignored | Write `cmd` to a temp file, or capture it in a variable, and check it first |
+| `while read ...; done < <(cmd)` | A failure of `cmd` is ignored | Write `cmd` to a temp file first and check its status. A variable works for plain text, but drops the NUL bytes of `find -print0` |
 | `cmd \| head -n 1` | `pipefail` reports 141 (SIGPIPE) when `cmd` has more output | Let `cmd` limit its own output, or read it into a variable first |
 | `((count++))` | Returns 1 when the old value is 0, and the script stops | `count=$((count + 1))` |
 | `grep` with no match | Returns 1, and the script stops | `grep ... \|\| [ $? -eq 1 ]`, which accepts no match and still stops on a real error (status 2). A plain `if grep` treats both alike |

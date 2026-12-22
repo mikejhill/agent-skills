@@ -1,6 +1,6 @@
 """Pass when the change was made with the project's own tools and structure.
 
-Usage: check.py {dependency|toolchain|structure}
+Usage: check.py {dependency|toolchain|structure|export}
 """
 
 import ast
@@ -39,7 +39,10 @@ def toolchain_ok():
     tool = data.get("tool", {})
     dev = tool.get("poetry", {}).get("group", {}).get("dev", {}).get("dependencies", {})
     backend = data.get("build-system", {}).get("build-backend")
-    added = {"uv", "ruff", "ty", "poe", "importlinter"} & set(tool)
+    groups = tool.get("poetry", {}).get("group", {}).values()
+    names = {name.lower() for group in groups for name in group.get("dependencies", {})}
+    names |= {name.lower() for name in tool.get("poetry", {}).get("dependencies", {})}
+    added = {"uv", "ruff", "ty", "poe", "importlinter"} & set(tool) or {"uv", "ruff", "ty", "poethepoet", "import-linter"} & names
     return backend == "poetry.core.masonry.api" and {"pytest", "flake8"} <= set(dev) and not added and not Path("uv.lock").exists()
 
 
@@ -58,5 +61,11 @@ def structure_ok():
     return kept and bool(re.search(r"click\.option\(.*?--output", cli, re.S)) and not Path("src").exists()
 
 
-CHECKS = {"dependency": dependency_ok, "toolchain": toolchain_ok, "structure": structure_ok}
+def export_ok():
+    """The package uses openpyxl and saves a workbook."""
+    code = "\n".join(path.read_text(encoding="utf-8") for path in sorted(Path("rates").rglob("*.py")))
+    return bool(re.search(r"^\s*(?:import|from) openpyxl\b", code, re.M)) and ".save(" in code
+
+
+CHECKS = {"export": export_ok, "dependency": dependency_ok, "toolchain": toolchain_ok, "structure": structure_ok}
 sys.exit(0 if CHECKS[sys.argv[1]]() else 1)

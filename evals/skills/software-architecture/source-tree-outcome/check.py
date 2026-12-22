@@ -5,8 +5,8 @@ import sys
 from pathlib import Path
 
 FEATURES = (r"invoic\w*|billing", r"\w*search\w*|catalog\w*|products?", r"\w*accounts?|customers?")
-ROLES = r"controllers?|services?|repositor(?:y|ies)|models?|handlers?|schemas?|routes?|routers?|views?|domain|application|infrastructure"
-TOOLS = r"import-linter|importlinter|lint-imports|tach|pytest-archon|pytestarch|imports? (?:check|test)"
+ROLES = r"controllers?|services?|repositor(?:y|ies)|models?|handlers?|schemas?|routes?|routers?|views?|domain|application|infrastructure|core|adapters?"
+TOOLS = r"\b(?:import-linter|importlinter|lint-imports|tach|pytest-archon|pytestarch|imports? (?:check|test))\b"
 
 
 def text():
@@ -38,15 +38,22 @@ def folders():
 
 
 def feature_paths():
-    """Shallowest folder for each expected feature, or [] when one is missing."""
-    found = sorted(folders(), key=len)
-    paths = [next((path for path in found if re.fullmatch(pattern, path[-1])), None) for pattern in FEATURES]
-    return paths if all(paths) else []
+    """The folders of the shallowest parent that holds every expected feature, or [] when none does.
+
+    Test trees mirror the source, so they are left out.
+    """
+    found = sorted(path for path in folders() if not {"test", "tests"} & set(path))
+    for parent in sorted({path[:-1] for path in found}, key=lambda path: (len(path), path)):
+        children = [path for path in found if path[:-1] == parent]
+        matches = [next((path for path in children if re.fullmatch(p, path[-1])), None) for p in FEATURES]
+        if all(matches):
+            return matches
+    return []
 
 
 def features():
     """Each capability is a folder, and all share one parent."""
-    return len({path[:-1] for path in feature_paths()}) == 1
+    return bool(feature_paths())
 
 
 def no_roles():
@@ -54,10 +61,9 @@ def no_roles():
     paths = feature_paths()
     if not paths:
         return False
-    parents = {path[:-1] for path in paths}
-    above = {name for parent in parents for name in parent}
-    beside = {path[-1] for path in folders() if path[:-1] in parents}
-    return not any(re.fullmatch(ROLES, name) for name in above | beside)
+    parent = paths[0][:-1]
+    beside = {path[-1] for path in folders() if path[:-1] == parent}
+    return not any(re.fullmatch(ROLES, name) for name in beside.union(parent))
 
 
 def enforced():
