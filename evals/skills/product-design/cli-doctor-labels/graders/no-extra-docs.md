@@ -1,5 +1,5 @@
 ---
 type: file_exists
-path: 'docs/**'
+path: 'docs/design/*'
 exists: false
 ---

@@ -11,7 +11,7 @@ description: >-
 
 Match the work to the request:
 
-- **New project or product direction:** write the philosophy first, then the UX contract. Every later decision (scope, architecture, UX, naming) should trace to a principle.
+- **New project or product direction:** write the philosophy first, then, for a tool with users, the UX contract. Every later decision (scope, architecture, UX, naming) should trace to a principle.
 - **New or changed command, screen, or message:** read the philosophy and UX contract if the project has them, then apply the Experience, Visual or CLI, and Interface Text rules. Update the contract if there is one. Do not add these documents to a project that lacks them unless the user asks.
 
 ## Philosophy
