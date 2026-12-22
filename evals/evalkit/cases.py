@@ -3,14 +3,14 @@
 A case directory holds:
 
 - prompt.md: frontmatter (kind, runs, max_turns, timeout_seconds, allowed_tools, tags,
-  network, scaffold_script) and a body that is the user's message;
+  network, scaffold_script, invoke) and a body that is the user's message;
 - graders/<name>.md: frontmatter (type, weight, arm, plus type options) and, for `llm`
   graders, a body that is the rubric;
 - workspace/ (optional): files copied into the run's working directory.
 
 The layout and grader names follow Claude Code's `claude plugin eval` case format so the
-same cases can run there too; `kind`, `network`, `git_write`, `scaffold_script`, `workspace/`, and the
-`command` grader are this repository's additions.
+same cases can run there too; `kind`, `network`, `git_write`, `invoke`, `scaffold_script`, `workspace/`,
+and the `command` grader are this repository's additions.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ GRADER_TYPES = ("tool_used", "regex", "file_exists", "llm", "command")
 ARMS = ("default", "both", "with-only")
 PROMPT_KEYS = {
     "kind", "runs", "max_turns", "timeout_seconds", "allowed_tools", "tags", "network",
-    "scaffold_script", "description", "git_write",
+    "scaffold_script", "description", "git_write", "invoke",
 }
 GRADER_KEYS = {
     "tool_used": {"tool", "input_match", "min", "max"},
@@ -72,6 +72,7 @@ class Case:
     network: bool
     scaffold_script: Path | None
     git_write: bool = False
+    invoke: bool = False
     graders: list = field(default_factory=list)
 
     @property
@@ -82,6 +83,11 @@ class Case:
     def workspace(self) -> Path | None:
         ws = self.path / "workspace"
         return ws if ws.is_dir() else None
+
+    def message(self, installed: bool, sigil: str) -> str:
+        """The user's message. An `invoke` case starts with the harness's explicit call
+        (`/name` or `$name`), but only in the arm that has the skill installed."""
+        return f"{sigil}{self.skill} {self.prompt}" if self.invoke and installed else self.prompt
 
 
 def _read(path: Path) -> tuple[dict, str]:
@@ -154,9 +160,11 @@ def load_case(path: Path, skill: str) -> Case:
         val = meta.get(key, DEFAULTS[key])
         if not isinstance(val, int) or isinstance(val, bool) or val < 1:
             raise CaseError(f"{prompt_file}: {key} must be a positive integer")
-    for key in ("network", "git_write"):
+    for key in ("network", "git_write", "invoke"):
         if key in meta and not isinstance(meta[key], bool):
             raise CaseError(f"{prompt_file}: {key} must be true or false")
+    if meta.get("invoke") and kind != "outcome":
+        raise CaseError(f"{prompt_file}: invoke needs kind: outcome; the other kinds test whether the skill loads itself")
     for key in ("allowed_tools", "tags"):
         if key in meta and not (isinstance(meta[key], list) and all(isinstance(x, str) for x in meta[key])):
             raise CaseError(f"{prompt_file}: {key} must be a list of names")
@@ -184,6 +192,7 @@ def load_case(path: Path, skill: str) -> Case:
         network=meta.get("network", False),
         scaffold_script=scaffold_path,
         git_write=meta.get("git_write", False),
+        invoke=meta.get("invoke", False),
         graders=graders,
     )
 

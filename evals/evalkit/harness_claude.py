@@ -188,7 +188,7 @@ class ClaudeHarness:
         before = workspace.snapshot(workdir)
         out_path, err_path = run_dir / "trace.jsonl", run_dir / "stderr.txt"
         code, secs, timed_out = workspace.run_process(
-            cmd, cwd=workdir, env=self._env(cfg), stdin_text=case.prompt,
+            cmd, cwd=workdir, env=self._env(cfg), stdin_text=case.message(skill_dir is not None, "/"),
             timeout=case.timeout_seconds, stdout_path=out_path, stderr_path=err_path,
         )
         run = parse_stream(out_path.read_text(encoding="utf-8", errors="replace").splitlines(), workdir)

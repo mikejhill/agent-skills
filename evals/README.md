@@ -51,7 +51,7 @@ evals/skills/<skill>/<case>/
   scaffold.py          optional setup script (named by scaffold_script)
 ```
 
-The layout and grader types follow Claude Code's `claude plugin eval` format. This repository adds `kind`, `network`, `git_write`, `scaffold_script`, `workspace/`, and the `command` grader.
+The layout and grader types follow Claude Code's `claude plugin eval` format. This repository adds `kind`, `network`, `git_write`, `invoke`, `scaffold_script`, `workspace/`, and the `command` grader.
 
 `prompt.md` frontmatter:
 
@@ -64,6 +64,7 @@ The layout and grader types follow Claude Code's `claude plugin eval` format. Th
 | `allowed_tools` | `[]` | Claude tool names to pre-approve; others are denied. Codex always runs `workspace-write` in the disposable run folder |
 | `network` | `false` | Allow web access (Claude `WebFetch`/`WebSearch`; Codex sandbox network) |
 | `git_write` | `false` | The case commits or rewrites history. Codex keeps `.git` read-only under `workspace-write`, so these cases need `--allow-unsandboxed` and run Codex with `danger-full-access` (in the run folder, with your user rights) |
+| `invoke` | `false` | Outcome cases only: start the with-skill message with an explicit call (`/name` in Claude Code, `$name` in Codex). The without-skill arm gets the plain message. Needed for a skill with `disable-model-invocation: true` |
 | `scaffold_script` | none | A `.py` in the case folder, run in the workdir before the agent |
 | `tags` | `[]` | Selection tags; `slow` is skipped by default |
 
@@ -79,7 +80,7 @@ Grader types (frontmatter `type`; optional `weight`, and `arm: both` or `with-on
 
 Rules the CI checks enforce:
 
-- Every skill with cases has at least one `trigger` and one `no-trigger` case. A skill with `disable-model-invocation: true` has only `no-trigger` cases.
+- Every skill with cases has at least one `trigger` and one `no-trigger` case. A skill with `disable-model-invocation: true` has `no-trigger` cases and may have `outcome` cases with `invoke: true`.
 - Regexes (`pattern`, `input_match`) must compile; a bad one fails case loading, before any model call.
 - Prompts never contain the skill's name; write them the way a user would ask.
 - Trigger cases carry a `tool_used: Skill` grader for their skill; no-trigger cases use `min: 0`, `max: 0`, `arm: both`.

@@ -6,6 +6,9 @@ import json
 from pathlib import Path
 import sys
 
+import pytest
+
+from evalkit import cases
 from evalkit.graders import Run
 
 EVALS = Path(__file__).resolve().parents[1]
@@ -490,3 +493,21 @@ def test_summary_prints_on_a_legacy_console(monkeypatch):
     print("\u0394 tokens")
     sys.stdout.flush()
     assert raw.getvalue().strip() == b"? tokens"
+
+
+@pytest.mark.parametrize("invoke, installed, expected", [
+    (True, True, "/demo Do it."), (True, False, "Do it."), (False, True, "Do it."),
+])
+def test_invoke_calls_the_skill_only_where_it_is_installed(tmp_path, invoke, installed, expected):
+    case_dir = tmp_path / "demo-case"
+    (case_dir / "graders").mkdir(parents=True)
+    flag = "invoke: true\n" if invoke else ""
+    (case_dir / "prompt.md").write_text(f"---\nkind: outcome\n{flag}---\nDo it.\n", encoding="utf-8")
+    (case_dir / "graders" / "g.md").write_text("---\ntype: regex\npattern: x\n---\n", encoding="utf-8")
+    assert cases.load_case(case_dir, "demo").message(installed, "/") == expected
+
+
+def test_invoke_is_only_for_outcome_cases(tmp_path):
+    (tmp_path / "prompt.md").write_text("---\nkind: no-trigger\ninvoke: true\n---\nDo it.\n", encoding="utf-8")
+    with pytest.raises(cases.CaseError, match="invoke needs kind: outcome"):
+        cases.load_case(tmp_path, "demo")
