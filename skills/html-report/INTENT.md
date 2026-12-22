@@ -34,3 +34,4 @@ incidents, status) faster than prose.
   and a new sample (3D pipeline, live chunking demo, linked what-if).
 - 2026-11-08: [agent] Standard Light/Auto/Dark switch (Auto default, pre-paint, persisted, R.theme API); linter enforces it.
 - 2026-11-22: [agent] Migrated to the `skill-development` standard: shorter description, reference index with read-when triggers, script commands resolved from `<skill-dir>`, README, and a Requirements section reconstructed from the goals and log.
+- 2026-12-22: [agent] Reviewed for the owner's request to refine every skill. Resolved a conflict between "at least one what-if control" and "no invented data": without numbers to model, the control acts on the real content. Aligned the checklist with `SKILL.md` (prose length, script paths), and added handling of sensitive source details and an honest report when no browser is available.

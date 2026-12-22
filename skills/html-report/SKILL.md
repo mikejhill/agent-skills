@@ -23,12 +23,14 @@ Ship **one `.html` file** that works like a small interactive site. Within ten s
 
 **Minimum per report:** a hero answer (verdict, KPIs, ask) + **one signature interactive** (the centrepiece the reader plays with) + **≥ 3 interactive visuals** + **≥ 1 what-if control** (slider/toggle driving a model or projection) + linked views where data overlaps.
 
+When the source has no numbers to model, make the what-if control act on the real content: scrub the timeline, switch an option on or off, or filter by cause. Never invent a formula, a rate, or a projection to give a slider something to do.
+
 ## Non-negotiables
 
 1. **One file, zero network.** Libraries are inlined by `scripts/build_report.py` from `assets/vendor/`. No CDNs, no `fetch`, no web fonts. Opens from disk, email, chat.
 2. **Answer first.** The first screen gives the headline, 3–5 KPIs, the decision needed, and a visual.
 3. **Show, don't tell.** Every section leads with a visual or widget. Prose is at most 2 lines per block. Visible text stays under ~1,500 words.
-4. **Real content only.** Numbers come from the work. Estimates, schematic layouts and illustrative demos are **labelled as such**. Never invent data to make a chart look full; pick a different visual.
+4. **Real content only.** Numbers come from the work. Estimates, schematic layouts and illustrative demos are **labelled as such**. Never invent data to make a chart look full; pick a different visual. The file is made to be passed around, so leave out credentials and personal details found in the sources, and say what you left out.
 5. **Light / Auto / Dark theme switch, Auto by default.** Every report keeps the template's three-way switch (`[data-theme-switch]`). Auto follows the OS live. Light and Dark override it and persist. Every chart and scene re-colours on change via `R.onTheme`. Don't remove the switch or hard-code colours. Standard implementation: `references/design-system.md` → *Theme*.
 6. **Degrades, never breaks.** No WebGL means a fallback note plus 2D. No JS means the content and tables are still readable. 360px to desktop, `prefers-reduced-motion` respected.
 
@@ -50,7 +52,7 @@ Include only what you use. A d3-only report is about 330 KB, and everything toge
 3. **Pick the rest:** recipe per report type in `references/report-types.md`. d3 charts in `references/d3-recipes.md`, 3D in `references/three-recipes.md`, static components in `references/components.md`.
 4. **Write `report.src.html`** from `assets/template.html`. Keep the `<script data-vendor="…">` placeholders you need. Page code goes in the last `<script>`, after the helpers. Use the `R` runtime for tokens, theme changes, tooltips, the WebGL check, visibility and escaping.
 5. **Build:** `python3 "<skill-dir>/scripts/build_report.py" report.src.html report.html` (Windows: `py -3`).
-6. **Verify:** `python3 "<skill-dir>/scripts/check_report.py" report.html`. Then, if any headless browser is available, load the page at 1280px and 390px in light and dark. Check for console errors, horizontal scroll, and blank canvases, and click every control once. Look at the screenshots and fix what's clipped, empty, cramped or unreadable.
+6. **Verify:** `python3 "<skill-dir>/scripts/check_report.py" report.html`. Then, if any headless browser is available, load the page at 1280px and 390px in light and dark. Check for console errors, horizontal scroll, and blank canvases, and click every control once. Look at the screenshots and fix what's clipped, empty, cramped or unreadable. With no browser, say that the page was linted but not seen.
 7. **Deliver** the built file path plus a 1–3 line summary. Keep `.src.html` beside it for edits. Never paste HTML into chat.
 
 ## Design rules for visuals
