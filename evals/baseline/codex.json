@@ -540,6 +540,15 @@
             "tokens_without": 15169
           }
         },
+        "docs-pages-and-runbooks/add-docstring": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 75386,
+            "uncached": 3825,
+            "runs": 3
+          }
+        },
         "docs-pages-and-runbooks/explain-with-comment": {
           "full": {
             "score": 1.0,
@@ -553,19 +562,28 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 134593,
-            "uncached": 14098,
+            "tokens": 132679,
+            "uncached": 15501,
             "runs": 3,
             "delta": 0.2,
-            "tokens_without": 106474
+            "tokens_without": 85466
           }
         },
         "docs-pages-and-runbooks/reorganize-docs": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 48422,
-            "uncached": 5403,
+            "tokens": 48475,
+            "uncached": 5627,
+            "runs": 3
+          }
+        },
+        "docs-pages-and-runbooks/tool-readme": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 121515,
+            "uncached": 7513,
             "runs": 3
           }
         },
@@ -1425,23 +1443,52 @@
             "tokens_without": 61648
           }
         },
+        "user-facing-design/cli-doctor-labels": {
+          "full": {
+            "score": 0.889,
+            "fired_rate": 0.667,
+            "tokens": 127797,
+            "uncached": 8187,
+            "runs": 3,
+            "delta": 0.222,
+            "tokens_without": 76796
+          }
+        },
+        "user-facing-design/project-philosophy": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 51176,
+            "uncached": 6543,
+            "runs": 3
+          }
+        },
+        "user-facing-design/review-cli-labels": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 31643,
+            "uncached": 5163,
+            "runs": 3
+          }
+        },
         "user-facing-design/sync-panel-messages": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 119214,
-            "uncached": 7540,
+            "tokens": 104696,
+            "uncached": 7279,
             "runs": 3,
             "delta": 0.333,
-            "tokens_without": 79185
+            "tokens_without": 78923
           }
         },
         "user-facing-design/variable-rename": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 106640,
-            "uncached": 4141,
+            "tokens": 76004,
+            "uncached": 4005,
             "runs": 3
           }
         },

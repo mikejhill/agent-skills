@@ -243,8 +243,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 62229,
-            "uncached": 11611,
+            "tokens": 62087,
+            "uncached": 11561,
             "runs": 3
           }
         },
@@ -252,8 +252,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 45921,
-            "uncached": 11130,
+            "tokens": 45870,
+            "uncached": 11141,
             "runs": 3
           }
         },
@@ -261,19 +261,28 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 79132,
-            "uncached": 17896,
+            "tokens": 78448,
+            "uncached": 17606,
             "runs": 3,
             "delta": 0.2,
-            "tokens_without": 52833
+            "tokens_without": 52598
           }
         },
         "docs-pages-and-runbooks/reorganize-docs": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 51242,
-            "uncached": 14481,
+            "tokens": 51144,
+            "uncached": 14455,
+            "runs": 3
+          }
+        },
+        "docs-pages-and-runbooks/tool-readme": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 53685,
+            "uncached": 14550,
             "runs": 3
           }
         },
@@ -1191,19 +1200,28 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 61388,
-            "uncached": 15818,
+            "tokens": 60665,
+            "uncached": 15325,
             "runs": 3,
             "delta": 0.333,
-            "tokens_without": 54606
+            "tokens_without": 54029
+          }
+        },
+        "user-facing-design/project-philosophy": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 55807,
+            "uncached": 15442,
+            "runs": 3
           }
         },
         "user-facing-design/review-cli-labels": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 32417,
-            "uncached": 13247,
+            "tokens": 32213,
+            "uncached": 13129,
             "runs": 3
           }
         },
@@ -1211,19 +1229,19 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 55765,
-            "uncached": 15409,
+            "tokens": 55956,
+            "uncached": 15513,
             "runs": 3,
             "delta": 0.333,
-            "tokens_without": 49808
+            "tokens_without": 49951
           }
         },
         "user-facing-design/variable-rename": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 61727,
-            "uncached": 11438,
+            "tokens": 61736,
+            "uncached": 11440,
             "runs": 3
           }
         },
