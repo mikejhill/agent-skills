@@ -94,7 +94,7 @@ Plugins are plain directories, not archives.
 
 - Events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`. Each holds a non-empty array of handlers.
 - A handler has only `command` (one token: a bare name or `./` path), optional `args`, and optional `extensions`. There is no matcher, `type`, or timeout: the handler reads the event as JSON on stdin and decides whether it applies.
-- Tool names differ per client. Match on the event's optional `tool_profile` (`shell`, `file.read`, `file.modify`, `web.fetch`, `web.search`, `mcp`), and let the call through when it is absent.
+- Tool names differ per client. Match on the event's optional `tool_profile` (`shell`, `file.read`, `file.modify`, `web.fetch`, `web.search`, `mcp`). It may be absent, so decide what an unclassified call gets: an advisory hook lets it through; an enforcement hook inspects the tool name and input itself, and denies what it cannot classify.
 - A handler runs in the plugin root. Its JSON result on stdout counts only on exit 0; a non-zero exit is a failed handler, not a denial. To block a prompt or tool call, exit 0 with `{"decision": "deny", "reason": "..."}`.
 
 ## Variables

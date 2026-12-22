@@ -37,7 +37,7 @@ specs/
 
 ## Archive
 
-- Archive only once the spec is executed or dropped. Move (not copy) `specs/<slug>/` to `specs/archive/<slug>/`. On a name clash, ask the user. Then fix relative links into and out of the moved folder.
+- Archive only once the spec is executed or dropped. Move (not copy) `specs/<slug>/` to `specs/archive/<slug>/`. On a name clash, ask the user. Then fix the moved spec's own relative links, and links to it from the backlog and active specs. Leave other archived specs and files outside `specs/` alone; report links there that broke.
 - For a dropped spec, add a one-line note at the top of `spec.md` saying why.
 - Never delete archived specs.
 

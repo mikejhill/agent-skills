@@ -48,7 +48,7 @@ List the harnesses the plugin must load in, asking if unknown, then pick the lay
 | Claude Code only | Claude format only |
 | Claude Code and Agent Plugins clients (default for a public library) | Agent Plugins core plus `.claude-plugin/plugin.json`, sharing `skills/` |
 
-Declare spec version 1.0.0 unless the plugin needs a 1.1.0 feature (portable hooks, `extensions` on an MCP server) and every target supports 1.1.0. A client rejects the whole plugin when it does not support the declared version.
+Declare spec version 1.0.0 unless the plugin needs a 1.1.0 feature (portable hooks, `extensions` on an MCP server) and every target that reads the root manifest supports 1.1.0 (Claude Code does not read it). Such a client rejects the whole plugin when it does not support the declared version.
 
 Put each harness-only component where only that harness reads it: an extension namespace (`com.github.copilot/`, `extensions.com.openai`) and Claude's own folders. The same agent usually needs a copy per harness, because frontmatter and tool names differ. So does a hook, unless the five portable 1.1 events cover it and Claude Code is not a target. Watch for default paths that two harnesses share: Codex and Claude both read `hooks/hooks.json`.
 
