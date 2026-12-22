@@ -29,12 +29,6 @@ When a worker has nothing left to do, the coordinator suggests resolving it and 
 - "What have we resolved?" lists the resolved workers.
 - "Reopen the parser worker and have it cover tabs too" continues its original session, with a new worktree if the old one was removed. A session that the CLI has since deleted cannot continue, so a new worker takes over from its last report.
 
-When a worker has nothing left to do, the coordinator suggests resolving it and waits for your OK, as Claude Projects does with threads:
-
-- "Resolve the parser worker" hides it from the lists and removes its worktree. Its session, branch, and last report stay. To skip the question, say something like "resolve workers without asking once their pull request merges".
-- "What have we resolved?" lists the resolved workers.
-- "Reopen the parser worker and have it cover tabs too" continues its original session, with a new worktree if the old one was removed. A session that the CLI has since deleted cannot continue, so a new worker takes over from its last report.
-
 To steer a worker yourself, open it with the command the probe lists under `attach`, then tell the coordinator so it can refresh the worker's checkpoint.
 
 ### Worker Model and Approvals
