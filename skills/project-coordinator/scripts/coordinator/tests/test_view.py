@@ -9,6 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from coordinator import board, cli
+from coordinator import view as view_module
 
 BOARDS = sorted((Path(__file__).parent / "boards").glob("*.sql"))
 
@@ -95,12 +96,33 @@ def test_linked_worktree_branch(state, tmp_path):
         "two": "demo/two", "gone": None}
 
 
-def test_only_workers_idle_for_a_week_are_stale(state):
-    create(state, workers=[("old", "Idle", {"updated": days_ago(8)}), ("new", "Idle", {"updated": days_ago(6)}),
-                           ("busy", "Active", {"updated": days_ago(8)})])
-    groups = {group["key"]: group["workers"] for group in view("mine")["board"]["groups"]}
-    assert {w["name"]: w.get("stale", False) for w in groups["idle"] + groups["working"]} == {
-        "old": True, "new": False, "busy": False}
+def test_reopened_worker_shows_the_branch_it_is_on_now(state, tmp_path):
+    git = tmp_path / "repo" / ".git"
+    git.mkdir(parents=True)
+    (git / "HEAD").write_text("ref: refs/heads/demo/next\n", encoding="utf-8")
+    create(state, workers=[("back", "Active", {"branch": "demo/first", "workspace": str(git.parent)}),
+                           ("gone", "Active", {"branch": "demo/kept", "workspace": str(tmp_path / "removed")})])
+    assert {w["name"]: w["branch"] for w in view("mine")["board"]["groups"][3]["workers"]} == {
+        "back": "demo/next", "gone": "demo/kept"}
+
+
+def test_display_gets_the_stale_limit(state):
+    create(state)
+    assert view("mine")["board"]["stale_days"] == board.STALE_DAYS
+
+
+def test_owner_and_workers_come_from_one_snapshot(state, monkeypatch):
+    path = create(state, workers=[("before", "Active")])
+    read = view_module.read
+
+    def replaced(db, *args):
+        with closing(sqlite3.connect(path, timeout=0)) as other, pytest.raises(sqlite3.OperationalError):
+            other.execute("UPDATE owner SET session='other'")
+            other.commit()
+        return read(db, *args)
+
+    monkeypatch.setattr(view_module, "read", replaced)
+    assert names(view("mine"))["working"] == ["before"]
 
 
 def test_resolved_workers_on_request(state):

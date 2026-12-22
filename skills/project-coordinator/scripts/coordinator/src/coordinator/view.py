@@ -24,6 +24,7 @@ def workers(session, resolved=False):
         try:
             with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=1)) as db:
                 db.row_factory = sqlite3.Row
+                db.execute("BEGIN")  # One snapshot: the owner, workers, and messages belong together.
                 if db.execute("SELECT 1 FROM owner WHERE session=?", (session,)).fetchone():
                     matches.append(read(db, path.parent.name, resolved))
         except sqlite3.Error:
@@ -39,32 +40,29 @@ def workers(session, resolved=False):
 
 
 def read(db, project, resolved):
-    with db:
-        db.execute("BEGIN")  # One snapshot: workers and messages change together.
-        present = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
-        columns = ",".join(name if name in present else f"NULL AS {name}" for name in (*FIELDS, "workspace"))
-        rows = [dict(row) for row in db.execute(f"SELECT {columns} FROM workers ORDER BY updated DESC,name")]
-        undelivered = dict(db.execute(f"SELECT worker,count(*) FROM messages WHERE {board.HELD} GROUP BY worker").fetchall())
+    present = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
+    columns = ",".join(name if name in present else f"NULL AS {name}" for name in (*FIELDS, "workspace"))
+    rows = [dict(row) for row in db.execute(f"SELECT {columns} FROM workers ORDER BY updated DESC,name")]
+    undelivered = dict(db.execute(f"SELECT worker,count(*) FROM messages WHERE {board.HELD} GROUP BY worker").fetchall())
     changed = rows[0]["updated"] if rows else None
     hidden = [row for row in rows if row["status"] in HIDDEN]
-    groups = [{"key": key, "workers": [entry(row, undelivered, key) for row in rows if row["status"] in states]}
+    groups = [{"key": key, "workers": [entry(row, undelivered, True) for row in rows if row["status"] in states]}
               for key, states in board.GROUPS]
-    result = {"project": project, "changed": changed, "groups": groups, "resolved": len(hidden)}
+    result = {"project": project, "changed": changed, "groups": groups, "resolved": len(hidden),
+              "stale_days": board.STALE_DAYS}
     if resolved:
-        result["resolved_workers"] = [entry(row, undelivered) for row in hidden[:RESOLVED_LIMIT]]
+        result["resolved_workers"] = [entry(row, undelivered, False) for row in hidden[:RESOLVED_LIMIT]]
     return result
 
 
-def entry(row, undelivered, group=None):
-    # The board stores a branch only once a worker is resolved, so an open worker's comes from its worktree.
-    found = {**row, "branch": row["branch"] or (branch(row["workspace"]) if group else None),
+def entry(row, undelivered, is_open):
+    # The board stores a branch when a worker is resolved. A reopened worker can have moved on from it.
+    found = {**row, "branch": (branch(row["workspace"]) if is_open else None) or row["branch"],
              "undelivered": undelivered.get(row["name"], 0)}
     del found["workspace"]
     for name in ("role", "checkpoint"):
         if len(found[name] or "") > TEXT_LIMIT:
             found[name] = found[name][:TEXT_LIMIT] + "\n[Shortened]"
-    if group == "idle" and board.age_days(row["updated"]) >= board.STALE_DAYS:
-        found["stale"] = True
     return found
 
 

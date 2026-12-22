@@ -4,7 +4,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { Page, View, Worker } from '../types'
 import {
-  GROUP_LABELS, STATUS_COLORS, age, alert, attachCommand, clean, cut, findWorker, oneLine, openWorkers, pullLabel,
+  GROUP_LABELS, STATUS_COLORS, age, alert, attachCommand, clean, cut, findWorker, isStale, oneLine, openWorkers, pullLabel,
   pullUrl, question,
 } from './format'
 import { ask } from './helper'
@@ -67,7 +67,8 @@ async function isCovered(
   const isSame = seen?.session === session && seen.isResolvedShown === isResolvedShown && (own === undefined
     ? JSON.stringify(seen.marks) === JSON.stringify(marks)
     : seen.marks[own] === marks[own])
-  const isRetryDue = look === 'event' && held?.session === session && held.board !== null && held.problem !== null
+  // A lock can end without a change to any file.
+  const isRetryDue = look === 'event' && held?.session === session && held.problem !== null
   if (look !== 'user' && isSame && !isRetryDue) return true
   seen = { session, isResolvedShown, marks: own === undefined ? marks : { ...seen?.marks, ...marks } }
   return false
@@ -77,7 +78,13 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
   const session = await $.session.id()
   const { isResolvedShown } = await read($, page)
   const before = await read($, view)
-  if (await isCovered($, look, session, isResolvedShown, before)) {
+  let problem: string | null = null
+  const isHeld = await isCovered($, look, session, isResolvedShown, before).catch(() => {
+    seen = undefined // So that the first look that works reads the board again.
+    problem = 'The folder of coordinator boards could not be read.'
+    return false
+  })
+  if (isHeld) {
     if (before?.session !== session) return
     const nowMinute = Math.floor((await $.clock.now()) / 60_000)
     if (nowMinute !== before.nowMinute) await update($, view, () => ({ ...before, nowMinute }))
@@ -85,10 +92,9 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
     return
   }
   let answer: Answer = { board: null }
-  let problem: string | null = null
   try {
     // No board at all: only /workers needs the helper, to say why there is nothing to show.
-    if (look === 'user' || Object.keys(seen?.marks ?? {}).length) answer = await ask($, settings, session, isResolvedShown)
+    if (!problem && (look === 'user' || Object.keys(seen?.marks ?? {}).length)) answer = await ask($, settings, session, isResolvedShown)
   } catch (error) {
     problem = error instanceof Error ? error.message : String(error)
   }
@@ -166,7 +172,7 @@ async function show($: EngineInterface, name: string | null, focus: string): Pro
   await $.ui.focus({ requestId: PANE, key: focus }).catch(() => undefined)
 }
 
-function details(worker: Worker, nowMinute: number): [string, string][] {
+function details(worker: Worker, nowMinute: number, isStale: boolean): [string, string][] {
   const cli = [oneLine(worker.harness ?? worker.backend), worker.backend === 'managed' ? 'managed' : 'native']
   const rows: [string, string][] = [
     ['Status', `${oneLine(worker.status)}, updated ${ago(worker.updated, nowMinute)}`],
@@ -174,7 +180,7 @@ function details(worker: Worker, nowMinute: number): [string, string][] {
     ['Branch', oneLine(worker.branch) || 'None'],
     ['Undelivered', worker.undelivered ? `${worker.undelivered} message${worker.undelivered > 1 ? 's' : ''}` : 'None'],
   ]
-  if (worker.stale) rows.push(['Note', 'Idle for over 7 days'])
+  if (isStale) rows.push(['Note', 'Idle for over 7 days'])
   return rows
 }
 
@@ -277,7 +283,7 @@ export const register: Register = (on, options) => {
           </Box>
           {notice}
           <Text bold>{oneLine(worker.name)}</Text>
-          {details(worker, now.nowMinute).map(([label, value]) => (
+          {details(worker, now.nowMinute, isStale(board, worker, now.nowMinute)).map(([label, value]) => (
             <Text><Text dimColor>{label}: </Text>{value}</Text>
           ))}
           <Text><Text dimColor>PR: </Text>{url ? <Link href={url} /> : oneLine(worker.pr) || 'None'}</Text>
@@ -301,8 +307,9 @@ export const register: Register = (on, options) => {
     const nameWidth = Math.min(isWide ? 26 : 18, Math.max(0, ...all.map(worker => oneLine(worker.name).length)))
     const pullWidth = Math.max(0, ...all.map(worker => pullLabel(worker).length))
     const row = (worker: Worker) => {
-      const flags = [worker.stale && 'Stale', worker.undelivered && `${worker.undelivered} Undelivered`].filter(Boolean)
-      const note = oneLine(worker.checkpoint)
+      const flags = [isStale(board, worker, now.nowMinute) && 'Stale', worker.undelivered && `${worker.undelivered} Undelivered`].filter(Boolean)
+      // A drawing has a size limit, which a few long reports would exceed.
+      const note = cut(oneLine(worker.checkpoint), e.props.bodyColumns)
       const rest = (
         <Text wrap="truncate-end">
           {flags.length > 0 && <Text color="warning">{flags.join(', ')}  </Text>}

@@ -56,6 +56,13 @@ export function age(updated: string, nowMinute: number): string {
   return minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`
 }
 
+/** Idle for so long that it probably should be resolved. Told from the time, since it comes true without any change. */
+export function isStale(board: Board, worker: Worker, nowMinute: number): boolean {
+  const isIdle = board.groups.some(group => group.key === 'idle' && group.workers.some(idle => idle.name === worker.name))
+  const then = Date.parse(`${worker.updated.replace(' ', 'T')}Z`)
+  return isIdle && nowMinute - Math.floor(then / 60_000) >= board.stale_days * 1440
+}
+
 export function openWorkers(board: Board | null): Worker[] {
   return board?.groups.flatMap(group => group.workers) ?? []
 }

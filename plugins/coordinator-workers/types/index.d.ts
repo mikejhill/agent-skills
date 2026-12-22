@@ -12,7 +12,6 @@ export type Worker = {
   address: string | null
   branch: string | null
   undelivered: number
-  stale?: true
 }
 
 export type Group = { key: string; workers: Worker[] }
@@ -21,6 +20,8 @@ export type Board = {
   project: string
   groups: Group[]
   resolved: number
+  /** Days after which an idle worker counts as stale. */
+  stale_days: number
   resolved_workers?: Worker[]
 }
 

@@ -19,16 +19,24 @@ async function boardsFolder($: EngineInterface): Promise<string> {
   return `${base}/agent-skills/project-coordinator`
 }
 
+/** What a look at a path gives when nothing is there. Any other failure is not an answer, so it stays an error. */
+function absent<T>(value: T): (error: unknown) => T {
+  return error => {
+    if (/failed: ENOENT\b/.test(String(error))) return value
+    throw error
+  }
+}
+
 async function mark($: EngineInterface, path: string): Promise<string> {
-  const stat = await $.fs.stat(path).catch(() => undefined)
+  const stat = await $.fs.stat(path).catch(absent(undefined))
   return stat ? `${stat.size}:${stat.mtimeMs}:${stat.version ?? ''}` : ''
 }
 
-/** The marks of one project's board, or of every board. */
+/** The marks of one project's board, or of every board. Rejects when that cannot be told. */
 export async function boardMarks($: EngineInterface, project?: string): Promise<Marks> {
   const folder = await boardsFolder($)
   const projects = project === undefined
-    ? (await $.fs.list(folder).catch(() => [])).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
+    ? (await $.fs.list(folder).catch(absent([]))).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
     : [project]
   const marks: Marks = {}
   for (const name of projects) {

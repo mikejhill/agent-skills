@@ -25,7 +25,7 @@ function worker(name: string, status: string, more: Partial<Worker> = {}): Worke
 
 function board(workers: Worker[], more: Partial<Board> = {}): Board {
   const groups = GROUPS.map(([key, statuses]) => ({ key, workers: workers.filter(w => statuses.includes(w.status)) }))
-  return { project: 'demo', groups, resolved: 0, ...more }
+  return { project: 'demo', groups, resolved: 0, stale_days: 7, ...more }
 }
 
 type World = {
@@ -40,6 +40,7 @@ type World = {
   /** Board files that exist, beneath the boards folder. */
   boards: string[]
   env: Record<string, string>
+  isFolderDenied: boolean
   runs: string[][]
   live: number
   mostLive: number
@@ -56,7 +57,7 @@ type World = {
 function world(on: On, answer: World['answer'], more: Partial<World> = {}): World {
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', files: [`${HELPER}/__main__.py`], mark: 1,
-    boards: ['demo/board.sqlite3'], env: { HOME: '/home/me' }, runs: [], live: 0,
+    boards: ['demo/board.sqlite3'], isFolderDenied: false, env: { HOME: '/home/me' }, runs: [], live: 0,
     mostLive: 0, delay: 0, toasts: [], copied: [], prompts: [], isOpen: false, openerExit: 0,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
@@ -70,10 +71,10 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   on('turn.complete', () => ({ text: '' }))
   on('command.register', () => ({ value: { command: 'workers' } }))
   on('fs.exists', (_, e) => ({ value: state.files.some(file => e.path.replaceAll('\\', '/').endsWith(file)) }))
-  on('fs.list', (_, e) => ({ value: listing(state, slashes(e.path)) }))
+  on('fs.list', (_, e) => (state.isFolderDenied ? { deny: 'EPERM' } : { value: listing(state, slashes(e.path)) }))
   on('fs.stat', (_, e) => {
     const path = slashes(e.path)
-    if (!state.boards.some(file => path.endsWith(`agent-skills/project-coordinator/${file}`))) throw new Error('failed: ENOENT')
+    if (!state.boards.some(file => path.endsWith(`agent-skills/project-coordinator/${file}`))) return { deny: `${e.path} failed: ENOENT` }
     return { value: { kind: 'file', size: 4096, mtimeMs: state.mark, isLink: false } }
   })
   on('process.run', async (_, e) => {
@@ -347,6 +348,56 @@ test('a locked board keeps the last data, marked, until it can be read', async (
   await ui.unmount()
 })
 
+test('a first read that failed is tried again after a turn', async ($, on) => {
+  const state = world(on, { board: null, unreadable: ['demo'] })
+  await start($, state)
+  const ui = await band($)
+  state.answer = { board: board([worker('one', 'Active')]) } // The lock ended, and no file changed.
+  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
+  await state.clock.settle()
+  expect(await words(ui)).toContain('1 Working')
+  await ui.unmount()
+})
+
+test('a boards folder that cannot be read keeps the last data, marked', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  const ui = await band($)
+  state.isFolderDenied = true
+  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
+  await state.clock.settle()
+  expect(await words(ui)).toContain('1 Working')
+  expect(await words(ui)).toContain('Not Updating')
+  state.isFolderDenied = false
+  await state.clock.advance(5000)
+  expect(await words(ui)).not.toContain('Not Updating')
+  await ui.unmount()
+})
+
+test('long reports in every worker still draw', async ($, on) => {
+  const long = 'x'.repeat(20_000)
+  const names = Array.from({ length: 12 }, (_, index) => `w${index}`)
+  const state = world(on, { board: board(names.map(name => worker(name, 'Active', { checkpoint: long }))) })
+  await start($, state)
+  const ui = await pane($)
+  expect((await words(ui)).length).toBeLessThan(10_000)
+  expect(await ui.findAll({ type: 'Button' })).toHaveLength(12)
+  await ui.unmount()
+})
+
+test('a worker turns stale while the board stays the same', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle', { updated: '2026-12-15 12:05:00' }), worker('two', 'Active', { updated: '2026-12-01 12:00:00' })]) })
+  await start($, state)
+  const ui = await pane($)
+  state.isOpen = true
+  expect(await words(ui)).not.toContain('Stale')
+  await state.clock.advance(600_000)
+  // One row: its label is found once itself and once inside the row's text.
+  expect((await words(ui)).match(/Stale/g)).toHaveLength(2)
+  expect(helperRuns(state)).toBe(1)
+  await ui.unmount()
+})
+
 test('a board that is gone takes the band and the pane with it', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) })
   await start($, state)
@@ -392,7 +443,7 @@ test('a toast for each change to Blocked, Lost, or Review, once, and none at fir
 test('the list shows every worker with its flags, wide and narrow', async ($, on) => {
   const workers = [
     ...STATUSES.map(status => worker(status.toLowerCase(), status)),
-    worker('old', 'Idle', { stale: true, updated: '2026-12-10 12:00:00', undelivered: 2, pr: 'https://github.com/o/r/pull/12' }),
+    worker('old', 'Idle', { updated: '2026-12-10 12:00:00', undelivered: 2, pr: 'https://github.com/o/r/pull/12' }),
   ]
   const state = world(on, { board: board(workers) })
   await start($, state)
