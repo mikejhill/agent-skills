@@ -1,15 +1,18 @@
 ---
 name: product-design
 description: >-
-  Philosophy-first product design: principles, a UX contract mapping each
-  promise to a test, and rules for clean, consistent GUIs, CLIs, and interface
-  text. Use when starting a project, writing its philosophy, designing or
-  reviewing UX, or adding or reviewing labels, statuses, or messages users see.
+  Design rules for anything users see in a GUI or CLI: labels, statuses,
+  messages, command output, and layout, plus a product's philosophy and tested
+  UX promises. Use when adding or changing a command, screen, or message,
+  reviewing UX or wording, or starting a project.
 ---
 
 # Product Design
 
-Write the philosophy first. Every later decision (scope, architecture, UX, naming) should trace to a principle in it.
+Match the work to the request:
+
+- **New project or product direction:** write the philosophy first, then, for a tool with users, the UX contract. Every later decision (scope, architecture, UX, naming) should trace to a principle.
+- **New or changed command, screen, or message:** read the philosophy and UX contract if the project has them, then apply the Experience, Visual or CLI, and Interface Text rules. Update the contract if there is one. Do not add these documents to a project that lacks them unless the user asks.
 
 ## Philosophy
 

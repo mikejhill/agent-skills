@@ -440,6 +440,64 @@
             "tokens_without": 52453
           }
         },
+        "architecture-decisions/quick-comparison": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 14794,
+            "uncached": 3219,
+            "runs": 3
+          }
+        },
+        "architecture-decisions/record-the-reasons": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 70581,
+            "uncached": 8031,
+            "runs": 3
+          }
+        },
+        "architecture-decisions/replace-session-store": {
+          "full": {
+            "score": 0.833,
+            "fired_rate": 1.0,
+            "tokens": 110123,
+            "uncached": 9419,
+            "runs": 3,
+            "delta": 0.833,
+            "tokens_without": 61754
+          }
+        },
+        "brand-identity/logo-for-readme": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 155752,
+            "uncached": 10824,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 174690
+          }
+        },
+        "brand-identity/pick-a-name": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 138092,
+            "uncached": 13087,
+            "runs": 3
+          }
+        },
+        "brand-identity/rename-package": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 61116,
+            "uncached": 4223,
+            "runs": 3
+          }
+        },
         "browser-control/open-tab-plan": {
           "full": {
             "score": 1.0,
@@ -733,6 +791,55 @@
             "runs": 3
           }
         },
+        "html-report/compare-hosting": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 355888,
+            "uncached": 25263,
+            "runs": 3
+          }
+        },
+        "html-report/incident-report": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 356599,
+            "uncached": 23643,
+            "runs": 3,
+            "delta": 0.5,
+            "tokens_without": 66929
+          }
+        },
+        "html-report/incident-walkthrough": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 362474,
+            "uncached": 26911,
+            "runs": 3
+          }
+        },
+        "html-report/mermaid-in-docs": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 60610,
+            "uncached": 3914,
+            "runs": 3
+          }
+        },
+        "html-report/team-retro": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 272261,
+            "uncached": 24393,
+            "runs": 3,
+            "delta": 0.167,
+            "tokens_without": 66494
+          }
+        },
         "java-development/gradle-cli-setup-trigger": {
           "full": {
             "score": 1.0,
@@ -762,6 +869,35 @@
             "runs": 3
           }
         },
+        "mermaid-diagrams/chart-image-script": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 125676,
+            "uncached": 4973,
+            "runs": 3
+          }
+        },
+        "mermaid-diagrams/fix-broken-diagram": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 31625,
+            "uncached": 5131,
+            "runs": 3
+          }
+        },
+        "mermaid-diagrams/support-ticket-sequence": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 120113,
+            "uncached": 6594,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 60704
+          }
+        },
         "meta-workspace/cross-project-report": {
           "full": {
             "score": 1.0,
@@ -779,6 +915,26 @@
             "fired_rate": 1.0,
             "tokens": 104126,
             "uncached": 6914,
+            "runs": 3
+          }
+        },
+        "product-design/sync-panel-messages": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 119214,
+            "uncached": 7540,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 79185
+          }
+        },
+        "product-design/variable-rename": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 106640,
+            "uncached": 4141,
             "runs": 3
           }
         },
@@ -1071,6 +1227,35 @@
             "runs": 3
           }
         },
+        "technical-documentation/explain-with-comment": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 75372,
+            "uncached": 3888,
+            "runs": 3
+          }
+        },
+        "technical-documentation/key-rotation-runbook": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 134593,
+            "uncached": 14098,
+            "runs": 3,
+            "delta": 0.2,
+            "tokens_without": 106474
+          }
+        },
+        "technical-documentation/reorganize-docs": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 48422,
+            "uncached": 5403,
+            "runs": 3
+          }
+        },
         "test-design/required-gates-trigger": {
           "full": {
             "score": 1.0,
@@ -1149,7 +1334,7 @@
         }
       },
       "cli_version": "0.177.4",
-      "updated": "2026-12-21"
+      "updated": "2026-12-22"
     },
     "gpt-6.3-astra": {
       "cases": {
