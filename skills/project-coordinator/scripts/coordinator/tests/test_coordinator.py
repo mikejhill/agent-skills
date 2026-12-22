@@ -293,6 +293,32 @@ def test_native_claude_worker_starts_in_auto_mode(call):
                                f"'{brief['message']}'")
 
 
+def test_claude_worker_finds_the_coordinator_by_session_id(call, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-a")
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", project="web")
+    brief = call("brief", "one", "Fix it", "--reply", "old-name", project="web")
+    text = Path(brief["path"]).read_text(encoding="utf-8")
+    assert "session-a" in text and "claude agents --json" in text and "old-name" not in text
+    assert "session-a" in adapters.route({"backend": "claude"})
+    # A reopened worker learns the session that runs the coordinator now.
+    call("record", "one", "1", "Idle", "Done", "--address", "w-1", project="web")
+    call("resolve", "one", "Done", project="web")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-b")
+    assert "session-b" in call("reopen", "one", "More", project="web")["tell_worker"]
+
+
+def test_reporting_route_without_a_session_lookup(monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-a")
+    assert "at coord " in adapters.route({"backend": "codex"}, "coord")
+    assert adapters.route({"backend": "codex"}) is None
+    assert adapters.route({"backend": "managed"}, "coord") is None
+    assert not set('`"$\'') & set(adapters.route({"backend": "claude"}))  # Goes into a double-quoted argument.
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    assert "replaces any earlier" in adapters.route({"backend": "claude"})
+    assert "coord " not in adapters.route({"backend": "claude"}, "coord").replace("coordinator", "")
+
+
 def test_create_command_quotes_every_argument():
     w = {"backend": "claude", "name": "one", "model": "opus[1m]", "effort": None}
     assert adapters.create(w, "web", "Read /a $(b)/c")["create"].endswith("--model 'opus[1m]' 'Read /a $(b)/c'")
@@ -307,9 +333,9 @@ def test_brief_and_outcomes(call):
     directory = Path(call("status")["directory"])
     (directory / "INSTRUCTIONS.md").write_text("Branch from main.", encoding="utf-8")
     (directory / "memory" / "decisions.md").write_text("Use UTC everywhere.", encoding="utf-8")
-    brief = call("brief", "docs", "Document the export flag", "--reply", "coord-1", "--memory", "decisions")
+    brief = call("brief", "docs", "Document the export flag", "--memory", "decisions")
     brief = Path(brief["path"]).read_text(encoding="utf-8")
-    for text in ("Branch from main.", "Document the export flag", "coord-1", "## Index", "Use UTC", "REVIEW <pull"):
+    for text in ("Branch from main.", "Document the export flag", "Your final message", "## Index", "Use UTC", "REVIEW <pull"):
         assert text in brief
     (directory / "INSTRUCTIONS.md").write_text("x" * 16001, encoding="utf-8")
     with pytest.raises(ValueError, match="16000"):

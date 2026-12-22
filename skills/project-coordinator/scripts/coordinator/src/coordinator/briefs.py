@@ -42,20 +42,18 @@ def subjects(directory, names):
     return "\n\n".join(parts) or "No subject files were selected for this assignment."
 
 
-def compose(directory, w, project, assignment, reply=None, memory=()):
+def compose(directory, w, project, assignment, route=None, memory=()):
     instructions = (directory / "INSTRUCTIONS.md").read_text(encoding="utf-8").strip()
     if len(instructions) > LIMIT:
         raise ValueError(f"Project instructions exceed {LIMIT} characters. Shorten INSTRUCTIONS.md.")
     index = (directory / "MEMORY.md").read_text(encoding="utf-8").strip()
     branch = "\nBranch: the one checked out in your workspace."
-    route = (f"Report to the coordinator at `{reply}` with the session messaging available to you, and also "
-             "end each turn with your report." if reply else "Your final message of each turn is your report.")
     text = f"""\
 # Assignment for worker `{w['name']}` in project `{project}`
 
 Role: {w['role']}
 Workspace: {w['workspace']}{branch}
-{route}
+{route or 'Your final message of each turn is your report.'}
 
 ## Assignment
 

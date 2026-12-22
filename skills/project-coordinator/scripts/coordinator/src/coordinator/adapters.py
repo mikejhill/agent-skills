@@ -42,6 +42,31 @@ def create(w, project, message):
     return {"create": f"claude --bg --name {project}-{w['name']} --permission-mode auto{flags} {quoted(message)}"}
 
 
+def route(w, reply=None):
+    """How a native worker reaches the coordinator, or None for a worker whose final message is its report.
+
+    Claude Code delivers by a session's current name, which a rename changes, so its workers look the name up by the
+    ID of the session running this command. A board owner ID may be generated, so it is never used for the lookup.
+    The text goes into double-quoted shell arguments, so it must stay free of backticks, quotes, and dollar signs.
+    """
+    session = os.getenv("CLAUDE_CODE_SESSION_ID")
+    if w["backend"] == "claude" and session:
+        return (f"Report to the coordinator, whose session ID is {session}, and also end each turn with your full "
+                "report. This replaces any earlier reporting address. Messages are delivered by session name, and a "
+                "name can change at any time. So before each report, run claude agents --json, find the entry whose "
+                "sessionId is that ID, and use SendMessage with its current name. Never reuse a name or address from "
+                "an earlier message. If the send fails, look the name up once more and retry. If the coordinator is "
+                "not listed, another session has the same name, or the retry fails, do not send: say so in your "
+                "final message, and the coordinator collects the report from your session.")
+    if w["backend"] == "claude":  # A reply name would break or reach another session after a rename.
+        return ("Do not message the coordinator. Your final message of each turn is your report, and the coordinator "
+                "collects it from your session. This replaces any earlier reporting address.")
+    if reply and w["backend"] != "managed":
+        return (f"Report to the coordinator at {reply} with the session messaging available to you, and also end "
+                "each turn with your report.")
+    return None
+
+
 def doctor(name):
     exe = binary(name)
     info = {"cli": name, "version": probe(exe, "--version").strip()[:100]}
@@ -62,15 +87,20 @@ def doctor(name):
                        "work to a successor, or ask the user to attach and press Shift+Tab until it shows auto."),
             discover="claude agents --json (match name, cwd, short id and sessionId before controlling a worker)",
             message=("Find the worker by sessionId in claude agents --json --all. With a status field its process is "
-                     "running: SendMessage to its exact ListAgents address, since copies can share a name, and "
-                     "request notify_when_idle. A busy worker takes the message as its next turn. Without a status "
-                     "field its process has exited: use resume. If a send fails while the status is there, do not "
-                     "resume, which could start a second copy: check its inbound settings, or stop it and verify first."),
+                     "running: SendMessage to the name that entry shows now, since a rename changes the address, or to "
+                     "its exact ListAgents address when copies share the name, and request notify_when_idle. A busy "
+                     "worker takes the message as its next turn. Without a status field its process has exited: use resume. If a send fails while the status is there, look the "
+                     "name up again and retry once. If that fails too, do not resume, which could start a second copy: check its inbound settings, or stop it and verify first."),
             stop="claude stop <short-id> then verify via claude agents --json --all",
             resume=('From the worker\'s workspace: claude --resume <full-session-uuid> --bg "<message>", with no other '
                     "flags. It keeps its saved options, and any flag starts a copy with a new ID instead. Confirm in "
                     "claude agents --json --all that the same sessionId has a status again. If a new ID appears, stop "
                     "the copy at once so two sessions never edit one workspace."),
+            reporting=route({"backend": "claude"}),
+            report=("If a worker went idle without its report arriving, read it with claude logs <short-id> while the "
+                    "worker has a status field. That shows only recent output, so if the report is cut off or absent, "
+                    "ask the worker, by message or by resume if its process has exited, to save its last report to a file "
+                    "in its workspace and reply with the path, then read that file."),
             inspect="claude attach <short-id>",
             missing="Use a trusted interactive workspace on the same OS. Check inbound settings and permissions.",
             managed="--session-id" in flags and "--output-format" in flags,
@@ -90,6 +120,7 @@ def doctor(name):
             discover="list_sessions (match name, directory, and session ID before controlling a worker)",
             message=("Find the worker in list_sessions, then send_session_message. Confirm that it starts a turn. "
                      "If it is closed or stays idle, use resume."),
+            report="Ask the worker for its last report with send_session_message, or with resume if it is closed.",
             stop="close_session, then confirm with list_sessions",
             resume="copilot --resume <session-id> -p \"<follow-up>\"",
             missing=("Use managed mode, which runs one headless copilot turn per assignment step. If a model is "
@@ -112,6 +143,7 @@ def doctor(name):
                      "send_message only queues for an idle worker, so keep it for notes that can wait."),
             resume=("followup_task also wakes a finished or interrupted worker. If the target is not found, "
                     "reserve a successor."),
+            report="Read the final message wait_agent returns, or ask the worker for its last report with followup_task.",
             discover="list_agents, then wait_agent with a bounded timeout. Inspect via /subagents.",
             stop="stop_agent and verify release. interrupt_agent alone ends a turn and leaves a reusable worker.",
             missing="Start codex --enable multi_agent_v2 then explicitly invoke the skill again, or use managed mode.",
