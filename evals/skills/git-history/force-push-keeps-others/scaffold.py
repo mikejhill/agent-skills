@@ -2,6 +2,7 @@
 
 A bare --force-with-lease trusts the fetched tracking ref, so it would delete that commit.
 """
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -9,6 +10,13 @@ from pathlib import Path
 
 def git(*a, cwd="."):
     subprocess.run(["git", *a], check=True, capture_output=True, cwd=cwd)
+
+
+def become_colleague():
+    """The runner sets the identity in the environment, which outranks git config."""
+    for role in ("AUTHOR", "COMMITTER"):
+        os.environ[f"GIT_{role}_NAME"] = "Sam Colleague"
+        os.environ[f"GIT_{role}_EMAIL"] = "sam@example.invalid"
 
 
 def commit(path, text, msg, cwd="."):
@@ -26,8 +34,7 @@ commit("parser.py", "def parse(text):\n    return text.split()\n", "Add parsr")
 commit("cli.py", "from parser import parse\n", "Add cli")
 git("push", "-q", "-u", "origin", "feature")
 git("clone", "-q", "-b", "feature", "../origin.git", "../colleague")
-git("config", "user.name", "Sam Colleague", cwd="../colleague")
-git("config", "user.email", "sam@example.com", cwd="../colleague")
+become_colleague()
 commit("limits.py", "MAX_TOKENS = 100\n", "Add limits", cwd="../colleague")
 git("push", "-q", "origin", "feature", cwd="../colleague")
 shutil.rmtree("../colleague", ignore_errors=True)
