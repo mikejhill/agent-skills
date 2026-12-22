@@ -316,7 +316,7 @@ def test_reporting_route_without_a_session_lookup(monkeypatch):
     assert not set('`"$\'') & set(adapters.route({"backend": "claude"}))  # Goes into a double-quoted argument.
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
     assert "replaces any earlier" in adapters.route({"backend": "claude"})
-    assert "at coord " in adapters.route({"backend": "claude"}, "coord")
+    assert "coord " not in adapters.route({"backend": "claude"}, "coord").replace("coordinator", "")
 
 
 def test_create_command_quotes_every_argument():

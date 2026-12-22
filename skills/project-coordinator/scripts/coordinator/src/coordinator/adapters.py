@@ -58,12 +58,12 @@ def route(w, reply=None):
                 "an earlier message. If the send fails, look the name up once more and retry. If the coordinator is "
                 "not listed, another session has the same name, or the retry fails, do not send: say so in your "
                 "final message, and the coordinator collects the report from your session.")
+    if w["backend"] == "claude":  # A reply name would break or reach another session after a rename.
+        return ("Do not message the coordinator. Your final message of each turn is your report, and the coordinator "
+                "collects it from your session. This replaces any earlier reporting address.")
     if reply and w["backend"] != "managed":
         return (f"Report to the coordinator at {reply} with the session messaging available to you, and also end "
                 "each turn with your report.")
-    if w["backend"] == "claude":
-        return ("Do not message the coordinator. Your final message of each turn is your report, and the coordinator "
-                "collects it from your session. This replaces any earlier reporting address.")
     return None
 
 
@@ -89,8 +89,8 @@ def doctor(name):
             message=("Find the worker by sessionId in claude agents --json --all. With a status field its process is "
                      "running: SendMessage to the name that entry shows now, since a rename changes the address, or to "
                      "its exact ListAgents address when copies share the name, and request notify_when_idle. A busy "
-                     "worker takes the message as its next turn. Without a status field its process has exited: use resume. If a send fails while the status is there, do not "
-                     "resume, which could start a second copy: check its inbound settings, or stop it and verify first."),
+                     "worker takes the message as its next turn. Without a status field its process has exited: use resume. If a send fails while the status is there, look the "
+                     "name up again and retry once. If that fails too, do not resume, which could start a second copy: check its inbound settings, or stop it and verify first."),
             stop="claude stop <short-id> then verify via claude agents --json --all",
             resume=('From the worker\'s workspace: claude --resume <full-session-uuid> --bg "<message>", with no other '
                     "flags. It keeps its saved options, and any flag starts a copy with a new ID instead. Confirm in "
@@ -99,7 +99,8 @@ def doctor(name):
             reporting=route({"backend": "claude"}),
             report=("If a worker went idle without its report arriving, read it with claude logs <short-id> while the "
                     "worker has a status field. That shows only recent output, so if the report is cut off or absent, "
-                    "ask the worker for its last report: by message, or by resume if its process has exited."),
+                    "ask the worker, by message or by resume if its process has exited, to save its last report to a file "
+                    "in its workspace and reply with the path, then read that file."),
             inspect="claude attach <short-id>",
             missing="Use a trusted interactive workspace on the same OS. Check inbound settings and permissions.",
             managed="--session-id" in flags and "--output-format" in flags,
