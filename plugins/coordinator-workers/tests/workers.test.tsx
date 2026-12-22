@@ -35,6 +35,11 @@ type World = {
   surface: 'terminal' | 'desktop'
   platform: 'linux' | 'windows' | 'macos'
   files: string[]
+  /** Changes whenever a board is written. */
+  mark: number
+  /** Board files that exist, beneath the boards folder. */
+  boards: string[]
+  env: Record<string, string>
   runs: string[][]
   live: number
   mostLive: number
@@ -50,11 +55,12 @@ type World = {
 /** Stands for the engine and the helper beneath the mod. */
 function world(on: On, answer: World['answer'], more: Partial<World> = {}): World {
   const state: World = {
-    answer, session: SESSION, surface: 'terminal', platform: 'linux', files: [`${HELPER}/__main__.py`], runs: [], live: 0,
+    answer, session: SESSION, surface: 'terminal', platform: 'linux', files: [`${HELPER}/__main__.py`], mark: 1,
+    boards: ['demo/board.sqlite3'], env: { HOME: '/home/me' }, runs: [], live: 0,
     mostLive: 0, delay: 0, toasts: [], copied: [], prompts: [], isOpen: false, openerExit: 0,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
-  mock.env(on, { HOME: '/home/me' })
+  mock.env(on, state.env)
   on('session.id', () => ({ value: state.session }))
   on('session.surface', () => ({ value: state.surface }))
   on('session.info', () => ({ value: { transcriptPath: '', platform: state.platform } }))
@@ -64,6 +70,12 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   on('turn.complete', () => ({ text: '' }))
   on('command.register', () => ({ value: { command: 'workers' } }))
   on('fs.exists', (_, e) => ({ value: state.files.some(file => e.path.replaceAll('\\', '/').endsWith(file)) }))
+  on('fs.list', (_, e) => ({ value: listing(state, slashes(e.path)) }))
+  on('fs.stat', (_, e) => {
+    const path = slashes(e.path)
+    if (!state.boards.some(file => path.endsWith(`agent-skills/project-coordinator/${file}`))) throw new Error('failed: ENOENT')
+    return { value: { kind: 'file', size: 4096, mtimeMs: state.mark, isLink: false } }
+  })
   on('process.run', async (_, e) => {
     const argv = [...e.argv]
     state.runs.push(argv)
@@ -100,6 +112,44 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     return { text: e.text }
   })
   return state
+}
+
+const slashes = (path: string) => path.replaceAll('\\', '/')
+
+/** What a folder holds: the boards, or whatever the listed files put there. */
+function listing(state: World, folder: string) {
+  const entry = (name: string, kind: 'dir' | 'file') => ({ name, kind, size: 0, mtimeMs: 0, isLink: false })
+  if (folder.endsWith('agent-skills/project-coordinator')) {
+    return [...new Set(state.boards.map(file => file.split('/')[0] ?? ''))].map(name => entry(name, 'dir'))
+  }
+  // On Linux the engine puts the working directory before a Windows path.
+  const known = folder.slice(Math.max(0, folder.lastIndexOf('C:/')))
+  const inside = state.files.filter(file => file.startsWith(`${known}/`)).map(file => file.slice(known.length + 1).split('/'))
+  return inside.map(([name = '', ...rest]) => entry(name, rest.length ? 'dir' : 'file'))
+}
+
+/** The coordinator writes its board. */
+function write(state: World, answer: World['answer']) {
+  state.answer = answer
+  state.mark += 1
+}
+
+const PYTHON = 'C:/Users/me/AppData/Local/Programs/Python/Python313'
+
+/** A Windows machine with an old Python, a Store alias, and a current Python that is not on PATH. */
+function windows(): Partial<World> {
+  return {
+    platform: 'windows',
+    env: {
+      USERPROFILE: 'C:/Users/me', LOCALAPPDATA: 'C:/Users/me/AppData/Local',
+      PATH: 'tools;C:\\Old;C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps',
+    },
+    files: [
+      'C:/Users/me/.claude/skills/project-coordinator/scripts/coordinator/__main__.py', 'tools/pythonw.exe', 'tools/python313.dll',
+      'C:/Old/pythonw.exe', 'C:/Old/python39.dll', 'C:/Users/me/AppData/Local/Microsoft/WindowsApps/pythonw.exe',
+      `${PYTHON}/python.exe`, `${PYTHON}/pythonw.exe`, `${PYTHON}/python3.dll`, `${PYTHON}/python313.dll`,
+    ],
+  }
 }
 
 function result(exitCode: number, stdout = '', stderr = '') {
@@ -157,7 +207,7 @@ test('a board created in a turn shows up after it', async ($, on) => {
   const state = world(on, { board: null })
   await start($, state)
   const ui = await band($)
-  state.answer = { board: board([worker('one', 'Active')]) }
+  write(state, { board: board([worker('one', 'Active')]) })
   await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
   await state.clock.settle()
   expect(await words(ui)).toContain('1 Working')
@@ -196,16 +246,79 @@ test('another surface on the same session draws nothing', async ($, on) => {
   await ui.unmount()
 })
 
-test('polls every 5 seconds, never twice at once', async ($, on) => {
+test('the timer starts no process while the board files stay the same', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) })
   await start($, state)
   const ui = await band($)
+  await state.clock.advance(3_600_000)
+  expect(helperRuns(state)).toBe(1)
+  await ui.unmount()
+})
+
+test('ages keep counting while nothing is read', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  const ui = await pane($)
+  state.isOpen = true
+  await state.clock.advance(600_000)
+  expect((await ui.find({ key: 'worker:one' }))?.text).toContain('40m')
+  expect(helperRuns(state)).toBe(1)
+  await ui.unmount()
+})
+
+test('a change to the board or only to its write-ahead log is read once, never twice at once', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  const ui = await band($)
+  state.boards.push('demo/board.sqlite3-wal')
   await state.clock.advance(15_000)
-  expect(helperRuns(state)).toBe(4)
+  expect(helperRuns(state)).toBe(2)
   state.delay = 12_000
-  await state.clock.advance(60_000)
+  for (let count = 0; count < 6; count += 1) {
+    write(state, state.answer)
+    await state.clock.advance(5000)
+  }
   expect(state.mostLive).toBe(1)
   await ui.unmount()
+})
+
+test("another coordinator's board does not wake the timer", async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  state.boards.push('other/board.sqlite3')
+  await state.clock.advance(60_000)
+  expect(helperRuns(state)).toBe(1)
+})
+
+test('without any board, sessions and turns start no process', async ($, on) => {
+  const state = world(on, { board: null }, { boards: [] })
+  await start($, state)
+  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
+  await state.clock.settle()
+  expect(state.runs).toEqual([])
+})
+
+test('turns start no process while no board changed', async ($, on) => {
+  const state = world(on, { board: null })
+  await start($, state)
+  for (let count = 0; count < 5; count += 1) {
+    await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
+    await state.clock.settle()
+  }
+  expect(helperRuns(state)).toBe(1)
+})
+
+test('Windows runs only a pythonw.exe of 3.10 or later, never a console Python or a Store alias', async ($, on) => {
+  const state = world(on, { board: null }, windows())
+  await start($, state)
+  expect(state.runs).toEqual([[`${PYTHON}/pythonw.exe`, '-B', expect.any(String), 'workers', SESSION]])
+})
+
+test('Windows without such a Python starts nothing and says so', async ($, on) => {
+  const state = world(on, { board: null }, { ...windows(), files: windows().files?.filter(file => !file.startsWith(PYTHON)) })
+  await start($, state)
+  expect((await typeWorkers($)).text).toContain('Python 3.10 or later was not found')
+  expect(state.runs).toEqual([])
 })
 
 test('a collapsed band without the pane pauses polling', async ($, on) => {
@@ -223,11 +336,11 @@ test('a locked board keeps the last data, marked, until it can be read', async (
   await start($, state)
   const ui = await band($)
   for (const bad of [{ board: null, unreadable: ['demo'] }, 'Coordinator error: disk I/O error'] as const) {
-    state.answer = bad as World['answer']
+    write(state, bad as World['answer'])
     await state.clock.advance(5000)
     expect(await words(ui)).toContain('1 Working')
     expect(await words(ui)).toContain('Not Updating')
-    state.answer = good
+    write(state, good)
     await state.clock.advance(5000)
     expect(await words(ui)).not.toContain('Not Updating')
   }
@@ -239,7 +352,7 @@ test('a board that is gone takes the band and the pane with it', async ($, on) =
   await start($, state)
   await typeWorkers($)
   expect(state.isOpen).toBe(true)
-  state.answer = { board: null }
+  write(state, { board: null })
   await state.clock.advance(5000)
   expect(state.isOpen).toBe(false)
 })
@@ -249,7 +362,7 @@ test('/clear and resume follow the session', async ($, on) => {
   await start($, state)
   const ui = await band($)
   state.session = '5e551011-aaaa-4bbb-8ccc-000000000002'
-  state.answer = { board: null }
+  write(state, { board: null })
   await $.session.load({ messages: [] })
   await state.clock.settle()
   expect(await words(ui)).not.toContain('Workers')
@@ -263,15 +376,15 @@ test('a toast for each change to Blocked, Lost, or Review, once, and none at fir
   expect(state.toasts).toEqual([])
   for (const [status, words] of [['Review', 'is ready for review'], ['Lost', 'is lost'], ['Blocked', 'is blocked']] as const) {
     state.toasts.length = 0
-    state.answer = { board: board([worker('one', 'Blocked'), worker('two', status)]) }
+    write(state, { board: board([worker('one', 'Blocked'), worker('two', status)]) })
     await state.clock.advance(15_000)
     expect(state.toasts).toEqual([`two ${words}: Note of two`])
   }
   state.toasts.length = 0
-  state.answer = { board: board([worker('one', 'Idle'), worker('two', 'Idle')]) }
+  write(state, { board: board([worker('one', 'Idle'), worker('two', 'Idle')]) })
   await state.clock.advance(5000)
   expect(state.toasts).toEqual([])
-  state.answer = { board: board([worker('one', 'Lost'), worker('two', 'Review')]) }
+  write(state, { board: board([worker('one', 'Lost'), worker('two', 'Review')]) })
   await state.clock.advance(5000)
   expect(state.toasts).toEqual(['2 workers need you: one (Lost), two (Review)'])
 })
@@ -320,7 +433,7 @@ test('resolved workers are off until asked for', async ($, on) => {
   await start($, state)
   const ui = await pane($)
   expect(await ui.find({ key: 'worker:done' })).toBeUndefined()
-  state.answer = { board: { ...open, resolved_workers: [worker('done', 'Resolved')] } }
+  write(state, { board: { ...open, resolved_workers: [worker('done', 'Resolved')] } })
   await ui.press({ key: 'resolved' })
   expect(state.runs.at(-1)).toContain('--resolved')
   expect(await ui.find({ key: 'worker:done' })).toBeDefined()
@@ -332,7 +445,7 @@ test('resolved workers are off until asked for', async ($, on) => {
 test('actions open the pull request, copy attach, and ask in a visible prompt', async ($, on) => {
   const url = 'https://github.com/o/r/pull/7'
   const address = '0123abcd-1111-4222-8333-444444444444'
-  const state = world(on, { board: board([worker('one', 'Review', { pr: url, address })]) }, { platform: 'windows' })
+  const state = world(on, { board: board([worker('one', 'Review', { pr: url, address })]) }, windows())
   await start($, state)
   const ui = await pane($)
   await ui.press({ key: 'worker:one' })

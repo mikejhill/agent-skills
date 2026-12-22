@@ -1,4 +1,4 @@
-/** Runs the project-coordinator skill's read-only `workers` command. */
+/** Runs the project-coordinator skill's read-only `workers` command, never with a window. */
 import type { EngineInterface } from 'claude-code'
 
 import type { Board } from '../types'
@@ -8,6 +8,9 @@ export type Options = { helper: string; python: string }
 
 const NOT_FOUND = 'The project-coordinator skill was not found. Set Coordinator Helper in /config.'
 const OUTDATED = 'The installed project-coordinator skill is too old for this mod. Update the skill.'
+const NO_PYTHON = 'Python 3.10 or later was not found. Set Python in /config.'
+const NOT_WINDOWLESS = 'On Windows, Python in /config must be the full path of a pythonw.exe.'
+const OLDEST_MINOR = 10
 
 let found: { helper: string; python: string } | undefined
 
@@ -24,6 +27,34 @@ async function locate($: EngineInterface, options: Options): Promise<string> {
   throw new Error(NOT_FOUND)
 }
 
+async function names($: EngineInterface, folder: string): Promise<string[]> {
+  return (await $.fs.list(folder).catch(() => [])).map(entry => entry.name)
+}
+
+/**
+ * The pythonw.exe to use on Windows. It is a GUI program, so Windows gives it no console, whatever flags start it.
+ * Never `python` or `py` (console programs), `pyw` (reports a problem in a message box), or a WindowsApps alias
+ * (can open the Microsoft Store). Looks at files only, because asking a Python for its version would start it.
+ */
+async function windowlessPython($: EngineInterface, chosen: string): Promise<string> {
+  if (chosen) {
+    const python = chosen.replace(/([\\/])python(?:\.exe)?$/i, '$1pythonw.exe')
+    if (!/^[a-z]:[\\/](?:.*[\\/])?pythonw\.exe$/i.test(python) || !(await $.fs.exists(python))) throw new Error(NOT_WINDOWLESS)
+    return python
+  }
+  const installs = `${(await $.env.get('LOCALAPPDATA')) || ''}/Programs/Python`
+  const folders = [
+    ...((await $.env.get('PATH')) || '').split(';').map(folder => folder.trim().replace(/^"|"$/g, '')),
+    ...(await names($, installs)).map(name => `${installs}/${name}`),
+  ].filter(folder => /^[a-z]:[\\/]/i.test(folder) && !/[\\/]WindowsApps([\\/]|$)/i.test(folder))
+  for (const folder of folders) {
+    if (!(await $.fs.exists(`${folder}/pythonw.exe`))) continue
+    const minors = (await names($, folder)).map(name => Number(/^python3(\d\d)\.dll$/i.exec(name)?.[1] ?? 0))
+    if (minors.some(minor => minor >= OLDEST_MINOR)) return `${folder}/pythonw.exe`
+  }
+  throw new Error(NO_PYTHON)
+}
+
 /** The board this session coordinates. Rejects with a sentence for the user. */
 export async function ask(
   $: EngineInterface,
@@ -33,17 +64,13 @@ export async function ask(
 ): Promise<Answer> {
   const helper = found?.helper ?? (await locate($, options))
   const isWindows = (await $.session.info()).platform === 'windows'
-  const choices = found
-    ? [found.python]
-    : options.python
-      ? [options.python]
-      : isWindows
-        ? ['py', 'python']
+  const choices = found ? [found.python]
+    : isWindows ? [await windowlessPython($, options.python)]
+      : options.python ? [options.python]
         : ['python3', 'python']
-  let problem = 'Python 3.10 or later was not found. Set Python in /config.'
+  let problem = NO_PYTHON
   for (const python of choices) {
-    const launcher = python === 'py' ? ['py', '-3'] : [python]
-    const argv = [...launcher, '-B', helper, 'workers', session, ...(isResolvedShown ? ['--resolved'] : [])]
+    const argv = [python, '-B', helper, 'workers', session, ...(isResolvedShown ? ['--resolved'] : [])]
     let ran
     try {
       // The helper's folder, so that nothing in the user's project can stand in for Python.

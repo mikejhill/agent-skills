@@ -9,11 +9,16 @@ import {
 } from './format'
 import { ask } from './helper'
 import type { Answer, Options } from './helper'
+import { boardMarks } from './watch'
+import type { Marks } from './watch'
 
 const PANE = 'workers'
 const TITLE = 'Workers'
 const POLL_MS = 5000
 const WIDE = 72
+/** From weakest to strongest: the timer, a new session or finished turn, and what the user typed or pressed. */
+const LOOKS = ['timer', 'event', 'user'] as const
+type Look = (typeof LOOKS)[number]
 const LIST: Page = { worker: null, isResolvedShown: false }
 
 const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null, { shape: 'view-1' })
@@ -22,17 +27,20 @@ const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST,
 let settings: Options = { helper: '', python: '' }
 let timer: Timer | undefined
 let polling: Promise<void> | undefined
-let isPollWanted = false
+let wanted: Look | undefined
+/** What the last read covered. */
+let seen: { session: string; isResolvedShown: boolean; marks: Marks } | undefined
 let isBandCollapsed = false
 
-/** Polls now, or once more after the poll under way. Two never overlap. */
-async function refresh($: EngineInterface): Promise<void> {
-  isPollWanted = true
+/** Looks now, or once more after the look under way. Two never overlap. */
+async function refresh($: EngineInterface, look: Look): Promise<void> {
+  want(look)
   if (!polling) {
     polling = (async () => {
-      while (isPollWanted) {
-        isPollWanted = false
-        await poll($)
+      while (wanted) {
+        const now = wanted
+        wanted = undefined
+        await poll($, now)
       }
     })()
     void polling.catch(() => {}).then(() => { polling = undefined })
@@ -40,18 +48,52 @@ async function refresh($: EngineInterface): Promise<void> {
   await polling
 }
 
-async function poll($: EngineInterface): Promise<void> {
+function want(look: Look): void {
+  if (!wanted || LOOKS.indexOf(look) > LOOKS.indexOf(wanted)) wanted = look
+}
+
+/** Whether the last answer still holds, judged from the board files alone. The user's own request always reads again. */
+async function isCovered(
+  $: EngineInterface,
+  look: Look,
+  session: string,
+  isResolvedShown: boolean,
+  held: View | null,
+): Promise<boolean> {
+  // The timer follows this session's own board, because other coordinators' boards change too.
+  const own = look === 'timer' ? held?.board?.project : undefined
+  // Taken before the board is read, so that a change during the read counts as new.
+  const marks = await boardMarks($, own)
+  const isSame = seen?.session === session && seen.isResolvedShown === isResolvedShown && (own === undefined
+    ? JSON.stringify(seen.marks) === JSON.stringify(marks)
+    : seen.marks[own] === marks[own])
+  const isRetryDue = look === 'event' && held?.session === session && held.board !== null && held.problem !== null
+  if (look !== 'user' && isSame && !isRetryDue) return true
+  seen = { session, isResolvedShown, marks: own === undefined ? marks : { ...seen?.marks, ...marks } }
+  return false
+}
+
+async function poll($: EngineInterface, look: Look): Promise<void> {
   const session = await $.session.id()
   const { isResolvedShown } = await read($, page)
+  const before = await read($, view)
+  if (await isCovered($, look, session, isResolvedShown, before)) {
+    if (before?.session !== session) return
+    const nowMinute = Math.floor((await $.clock.now()) / 60_000)
+    if (nowMinute !== before.nowMinute) await update($, view, () => ({ ...before, nowMinute }))
+    await schedule($, before)
+    return
+  }
   let answer: Answer = { board: null }
   let problem: string | null = null
   try {
-    answer = await ask($, settings, session, isResolvedShown)
+    // No board at all: only /workers needs the helper, to say why there is nothing to show.
+    if (look === 'user' || Object.keys(seen?.marks ?? {}).length) answer = await ask($, settings, session, isResolvedShown)
   } catch (error) {
     problem = error instanceof Error ? error.message : String(error)
   }
   if ((await $.session.id()) !== session) {
-    isPollWanted = true // The answer belongs to the session the user just left.
+    want('event') // The answer belongs to the session the user just left.
     return
   }
   const held = await read($, view)
@@ -87,12 +129,12 @@ async function schedule($: EngineInterface, current: View): Promise<void> {
 async function tick($: EngineInterface): Promise<void> {
   if (polling) return
   const isPaneShown = (await $.ui.panes()).some(pane => pane.id === PANE && pane.isShown && pane.isPlaced)
-  if (isPaneShown || !isBandCollapsed) await refresh($)
+  if (isPaneShown || !isBandCollapsed) await refresh($, 'timer')
 }
 
 /** Looks for a board without holding up what the user did. */
 async function lookAgain($: EngineInterface): Promise<void> {
-  if ((await $.session.surface()) === 'terminal') $.clock.after(0, () => void refresh($))
+  if ((await $.session.surface()) === 'terminal') $.clock.after(0, () => void refresh($, 'event'))
 }
 
 async function openPull($: EngineInterface, url: string): Promise<void> {
@@ -170,7 +212,7 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'workers' }, async $ => {
     await update($, page, () => LIST)
-    await refresh($)
+    await refresh($, 'user')
     const now = await read($, view)
     if (!now?.board) {
       return { text: now?.problem ?? 'This session does not coordinate a project. Start one with /project-coordinator.' }
@@ -304,7 +346,7 @@ export const register: Register = (on, options) => {
             label={isResolvedShown ? 'Hide Resolved' : `Show Resolved (${board.resolved})`}
             onPress={async () => {
               await update($, page, state => ({ ...state, isResolvedShown: !state.isResolvedShown }))
-              await refresh($)
+              await refresh($, 'user')
             }}
           />
         )}
