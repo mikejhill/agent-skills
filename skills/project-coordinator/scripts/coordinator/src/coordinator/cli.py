@@ -63,20 +63,24 @@ def parser():
     cmd.add_argument("--feedback", help="Comma-separated feedback IDs from prs that were routed")
     cmd.add_argument("--abandoned-run", help="Exact run ID after verifying its process has exited")
     sub.add_parser("prs", help="Check every worker pull request and suggest the next step")
-    cmd = sub.add_parser("run", help="Run one managed local turn, resuming the recorded session if present")
-    cmd.add_argument("worker")
-    cmd.add_argument("prompt", help="Assignment on the first turn, follow-up later; - reads it from stdin")
-    cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files for the first turn, by stem")
-    access = cmd.add_mutually_exclusive_group()
-    access.add_argument("--write", action="store_true", help="Allow workspace, Git, and network access")
-    access.add_argument("--full-access", action="store_true",
-                        help="Disable the sandbox for this turn; only with the user's approval")
-    cmd.add_argument("--timeout", type=int, default=1800)
-    for name in ("steer", "stop"):
-        cmd = sub.add_parser(name)
+    for name, purpose in (("run", "Run one managed local turn, resuming the recorded session if present"),
+                          ("deliver", "Run the turn that delivers a managed worker's undelivered messages")):
+        cmd = sub.add_parser(name, help=purpose)
         cmd.add_argument("worker")
-        if name == "steer":
-            cmd.add_argument("message", help="Text, or - to read it from stdin")
+        if name == "run":
+            cmd.add_argument("prompt", help="Assignment on the first turn, follow-up later; - reads it from stdin")
+        cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files for the first turn, by stem")
+        access = cmd.add_mutually_exclusive_group()
+        access.add_argument("--write", action="store_true", help="Allow workspace, Git, and network access")
+        access.add_argument("--full-access", action="store_true",
+                            help="Disable the sandbox for this turn; only with the user's approval")
+        cmd.add_argument("--timeout", type=int, default=1800)
+    cmd = sub.add_parser("send", aliases=["steer"], help="Leave a message for a managed worker in any state")
+    cmd.add_argument("worker")
+    cmd.add_argument("message", nargs="?", help="Text, or - to read it from stdin")
+    cmd.add_argument("--from", dest="source", metavar="WORKER", help="Also take over that worker's undelivered messages")
+    cmd = sub.add_parser("stop", help="Stop a managed worker's running turn")
+    cmd.add_argument("worker")
     return p
 
 
@@ -93,7 +97,7 @@ def execute(a):
     if a.action == "doctor":
         return adapters.doctor(a.harness)
     for field in ("assignment", "prompt", "message"):
-        if hasattr(a, field):
+        if getattr(a, field, None) is not None:
             setattr(a, field, text(getattr(a, field)))
     directory = board.project(a.project)
     if a.legacy_board:
@@ -152,9 +156,15 @@ def execute(a):
                 if a.address and w["address"] and a.address != w["address"]:
                     raise ValueError("New identity requires a new worker record.")
                 board.update(db, w, a.status, a.note, a.address, pr=a.pr, feedback=a.feedback)
+                if w["run"]:
+                    board.settle(db, w["run"])
                 return board.worker(db, a.worker)
-            if a.action in ("steer", "stop"):
-                return board.control(db, w, a.action, getattr(a, "message", ""))
+            if a.action == "stop":
+                return board.stop(db, w)
+            if a.action in ("send", "steer"):
+                if not a.message and not a.source:
+                    raise ValueError("Pass a message, or --from a worker with undelivered messages.")
+                return board.send(db, w, a.message, a.source)
             if not 1 <= a.timeout <= 86400:
                 raise ValueError("Specify a timeout from 1 to 86400 seconds.")
             access = "full" if a.full_access else "write" if a.write else "read"
@@ -164,12 +174,11 @@ def execute(a):
                 raise ValueError("The worker's workspace overlaps project state. Only its files/ may be written.")
             if w["address"] and a.memory:
                 raise ValueError("--memory applies to the first turn. Put later context in the follow-up.")
-            if not w["address"]:
-                a.prompt = briefs.compose(directory, w, a.project, a.prompt, memory=a.memory)
             roots = [directory / "files"] if access != "read" else []
             git_dir = worktrees.common_dir(w["workspace"]) if access != "read" else None
             roots += [git_dir] if git_dir else []
-            return server.run(db, w, a.prompt, access, a.timeout, roots)
+            return server.run(db, w, getattr(a, "prompt", ""), access, a.timeout, roots,
+                              lambda prompt: briefs.compose(directory, w, a.project, prompt, memory=a.memory))
 
 
 def main():

@@ -21,6 +21,8 @@ Things to tell it, which it saves for the project:
 
 Workers open pull requests for concrete changes and own them until they merge: the coordinator checks them and sends failing checks or review comments back to the owning worker. Say "Retire the workers" to release them, or "End coordination" to close the project session. To recover in a fresh chat, invoke again and ask to resume the same slug.
 
+Messages reach workers that have gone idle or stopped: the coordinator checks the session first, wakes it with the message, or hands the message to a successor. Undelivered messages stay on the board and appear in the digest.
+
 To steer a worker yourself, open it with the command the probe lists under `attach`, then tell the coordinator so it can refresh the worker's checkpoint.
 
 ## Requirements

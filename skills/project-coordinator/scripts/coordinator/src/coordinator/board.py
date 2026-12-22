@@ -18,6 +18,7 @@ SETTINGS = {"max_workers": r"[1-9][0-9]?", "worker_model": r"[\w.:/-]{1,80}",
 GROUPS = (("waiting_on_you", ("Blocked", "Lost")), ("ready_for_review", ("Review",)),
           ("landing", ("Landing",)), ("working", ("Reserved", "Active")), ("idle", ("Idle", "Stopped")))
 STALE_DAYS = 7
+HELD = "kind='steer' AND status IN ('Undelivered','Unverified')"
 MEMORY = "# Project Memory\n\nOne line per subject file in memory/. Keep this index short.\n\n## Goal\n\n## Index\n"
 INSTRUCTIONS = ("# Project Instructions\n\nStanding rules every worker receives verbatim. Keep under 16,000 "
                 "characters.\n")
@@ -259,16 +260,82 @@ def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
         raise ValueError("Worker changed. Read status again.")
 
 
-def control(db, w, kind, text):
+def stopping(db, run):
+    return db.execute("SELECT 1 FROM messages WHERE run=? AND kind='stop' AND status IN ('Queued','Sent')",
+                      (run,)).fetchone()
+
+
+def stop(db, w):
     if not w["run"]:
-        raise ValueError("No managed turn. Use the native controls or start a new turn on the idle worker.")
-    if kind == "steer" and (w["harness"] or "codex") != "codex":
-        raise ValueError("This harness cannot steer a running headless turn. Send it as the next turn.")
-    if db.execute("SELECT 1 FROM messages WHERE run=? AND kind='stop' AND status='Queued'", (w["run"],)).fetchone():
+        raise ValueError("No managed turn is running. Use the native controls for a native worker.")
+    if stopping(db, w["run"]):
         raise ValueError("Stop already pending. Check status before retrying.")
-    result = db.execute("INSERT INTO messages(worker,run,kind,body,status) VALUES(?,?,?,?, 'Queued')",
-                        (w["name"], w["run"], kind, text))
+    result = db.execute("INSERT INTO messages(worker,run,kind,body,status) VALUES(?,?,'stop','','Queued')",
+                        (w["name"], w["run"]))
     return {"id": result.lastrowid, "delivery": "Queued"}
+
+
+def send(db, w, text=None, source=None):
+    """Store a message for a managed worker in any state. A live turn or the next one delivers it."""
+    if w["backend"] != "managed":
+        raise ValueError("Native worker. Check its live state, then use the probe's message or resume operation.")
+    if w["status"] == "Retired":
+        raise ValueError(f"Retired workers cannot receive work. Reserve a successor, then send <successor> "
+                         f"--from {w['name']} for anything undelivered.")
+    live = w["run"] and (w["harness"] or "codex") == "codex" and not stopping(db, w["run"])
+    result = {"delivery": "Queued" if live else "Undelivered"}
+    if source:
+        if source == w["name"] or worker(db, source)["run"]:
+            raise ValueError("Take messages only from another worker whose turn has ended.")
+        if live:  # A running turn takes the text as it is, so the repeat notice goes into the body.
+            db.execute("UPDATE messages SET body=? || body WHERE worker=? AND kind='steer' AND status='Unverified'",
+                       ("[Possibly a repeat: skip whatever was already done for it]\n", source))
+        moved = db.execute(f"UPDATE messages SET worker=?, run=?, status=coalesce(?,status) WHERE worker=? AND {HELD}",
+                           (w["name"], w["run"] if live else None, "Queued" if live else None, source)).rowcount
+        if not moved and not text:
+            raise ValueError(f"{source} has no undelivered messages.")
+        result["moved"] = moved
+    if text:
+        result["id"] = db.execute("INSERT INTO messages(worker,run,kind,body,status) VALUES(?,?,'steer',?,?)",
+                                  (w["name"], w["run"] if live else None, text, result["delivery"])).lastrowid
+    if live:
+        result["next"] = ("The running turn receives it. If the turn ends first, it is listed under undelivered or a "
+                          "follow-up turn delivers it. If status still shows it Queued after a minute, check that the "
+                          "run command is alive. If that command has exited, recover the abandoned run.")
+    elif w["run"]:
+        result["next"] = "A follow-up turn delivers it when this turn ends. After a stop or a full-access turn, use deliver."
+    elif w["status"] == "Lost":
+        result["next"] = (f"Not delivered yet. Inspect the session, record {w['name']} Stopped with the evidence, then "
+                          f"deliver {w['name']}. If it cannot resume, reserve a successor and send <successor> "
+                          f"--from {w['name']}.")
+    else:
+        result["next"] = f"Not delivered yet. Start the turn that delivers it: deliver {w['name']} [--write]."
+    return result
+
+
+def held(db, name=None):
+    """Messages no worker has confirmed, oldest first, including those of retired and lost workers."""
+    return [dict(r) for r in db.execute(
+        f"SELECT id,worker,status,body FROM messages WHERE {HELD} AND (? IS NULL OR worker=?) ORDER BY id",
+        (name, name))]
+
+
+def take(db, name, run):
+    """Hand every held message to a new turn. Returns the text that opens its prompt."""
+    parts = []
+    for row in held(db, name):
+        repeat = (", possibly a repeat: skip whatever you already did for it" if row["status"] == "Unverified" else "")
+        parts.append(f"[Coordinator message {row['id']}{repeat}]\n{row['body'].strip()}")
+        db.execute("UPDATE messages SET status='Sent', run=? WHERE id=?", (run, row["id"]))
+    return "\n\n".join(parts)
+
+
+def settle(db, run):
+    """Release an ended turn's messages, so the next turn delivers whatever this one did not confirm."""
+    db.execute("""UPDATE messages SET run=NULL, status=CASE status WHEN 'Queued' THEN 'Undelivered'
+               ELSE 'Unverified' END WHERE run=? AND kind='steer' AND status IN ('Queued','Sent')""", (run,))
+    db.execute("UPDATE messages SET status='Unconfirmed' WHERE run=? AND kind='stop' AND status IN ('Queued','Sent')",
+               (run,))
 
 
 def age_days(stamp, now=None):
@@ -297,6 +364,9 @@ def snapshot(db, directory, name=None, summary=False):
     stranded = legacy(directory.name)
     if stranded:
         result["legacy_boards"] = stranded
+    waiting = held(db, name)
+    if waiting:
+        result["undelivered"] = waiting if name else [{**row, "body": row["body"][:200]} for row in waiting]
     if summary:
         return {**result, "digest": digest(db)}
     if name:

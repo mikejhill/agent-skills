@@ -22,18 +22,42 @@ def receive(pipe, events):
         events.put(None)
 
 
-def run(db, w, prompt, access, seconds, roots=()):
-    """Run one turn. access is read, write, or full; roots are extra paths the worker may use."""
+def run(db, w, prompt, access, seconds, roots=(), brief=None):
+    """Run one turn, then follow-up turns for messages that arrived too late for it.
+
+    access is read, write, or full; roots are extra paths the worker may use; brief wraps a first prompt.
+    """
     if w["backend"] != "managed" or w["run"] or w["status"] not in ("Reserved", "Blocked", "Review", "Landing", "Idle", "Stopped"):
         raise ValueError("Use a reserved or inactive managed worker.")
     if w["status"] != "Reserved" and not w["address"]:
         raise ValueError("Verify the original thread before retrying.")
-    token = uuid.uuid4().hex
+    token, reports = uuid.uuid4().hex, []
     with db:
         board.update(db, w, "Reserved", w["checkpoint"], run=token)
+        prompt = "\n\n".join(part for part in (board.take(db, w["name"], token), prompt) if part)
+        if not prompt:
+            raise ValueError("Nothing to deliver. Pass the instruction for this turn.")
+        if brief and not w["address"]:
+            prompt = brief(prompt)
+    while token:
+        # Full access is granted for one turn, so the next one needs its own command.
+        token, prompt = turn(db, w, token, prompt, access, seconds, roots, reports, follow=access != "full")
+        w = board.worker(db, w["name"])
+    if len(reports) > 1:
+        w["earlier_reports"] = reports[:-1]
+    waiting = board.held(db, w["name"])
+    if waiting:
+        w["undelivered"] = waiting
+    return w
+
+
+def turn(db, w, token, prompt, access, seconds, roots, reports, follow):
+    """Run one claimed turn and add its report to reports. Returns the follow-up's token and prompt, if any."""
     result, report, pr = "Lost", "Managed turn failed. Check the thread before retrying.", None
     try:
-        if (w["harness"] or "codex") != "codex":
+        if board.stopping(db, token):  # It arrived after this turn was claimed and before it started.
+            result, report = "Stopped", f"Stopped before this turn started. Last report:\n{w['checkpoint']}"
+        elif (w["harness"] or "codex") != "codex":
             result, report, pr = headless(db, token, w, prompt, access, seconds, roots)
         else:
             result, report = app_server(db, token, w, prompt, access, seconds, roots)
@@ -43,8 +67,9 @@ def run(db, w, prompt, access, seconds, roots=()):
         report = f"Managed turn failed: {exc} Check the session before retrying."
         raise
     finally:
-        finish(db, w, token, result, report, pr)
-    return board.worker(db, w["name"])
+        # Also runs on an interrupt, so completed reports survive any failure.
+        ahead = finish(db, w, token, result, report, pr, reports, follow)
+    return ahead
 
 
 def app_server(db, token, w, prompt, access, seconds, roots):
@@ -110,20 +135,39 @@ def stop_tree(proc, grace=10):
         proc.kill()
 
 
-def finish(db, w, token, result, report, pr=None):
+def finish(db, w, token, result, report, pr, reports, follow):
+    """Record a turn's end. In the same transaction, claim the follow-up turn if messages wait.
+
+    The worker is never released in between, so no other command can start it, stop it, or take over the project.
+    """
     with db:
         db.execute("BEGIN IMMEDIATE")
         current = board.worker(db, w["name"])
-        if current["run"] == token:
-            if len(report) > 4000:
-                report = report[:3960] + " [Truncated. Check the session.]"
-            if pr and current["pr"] and pr != current["pr"]:
-                report += f"\n[Coordinator: report named {pr}; ownership stays {current['pr']}. Use record --pr to switch.]"
-                pr = None
-                result = "Idle" if result == "Review" else result
-            board.update(db, current, result, report, pr=pr)
-            db.execute("UPDATE messages SET status='Unconfirmed' WHERE run=? AND status='Queued'", (token,))
-    return board.worker(db, w["name"])
+        if current["run"] != token:
+            return None, None
+        if len(report) > 4000:
+            report = report[:3960] + " [Truncated. Check the session.]"
+        if pr and current["pr"] and pr != current["pr"]:
+            report += f"\n[Coordinator: report named {pr}; ownership stays {current['pr']}. Use record --pr to switch.]"
+            pr = None
+            result = "Idle" if result == "Review" else result
+        note = report
+        if result == "Lost" and reports:
+            note = "\n\n".join([report, "[Coordinator: reports completed earlier in this run]", *reports])
+        reports.append(report)
+        board.update(db, current, result, note, pr=pr)
+        # A stop can miss the end of its turn. It still means no further turn.
+        stopped = db.execute("SELECT 1 FROM messages WHERE run=? AND kind='stop'", (token,)).fetchone()
+        board.settle(db, token)
+        if not follow or stopped or result in ("Lost", "Stopped") or not board.held(db, w["name"]):
+            return None, None
+        try:
+            board.capacity(db, w["name"])
+        except ValueError:  # The user lowered the limit during the turn. The messages wait for the next run.
+            return None, None
+        ahead = uuid.uuid4().hex
+        board.update(db, board.worker(db, w["name"]), "Reserved", note, run=ahead)
+        return ahead, board.take(db, w["name"], ahead)
 
 
 def command(w, prompt, access, session, roots=()):
@@ -152,6 +196,12 @@ def command(w, prompt, access, session, roots=()):
     argv += ["--model", w["model"]] if w["model"] else []
     argv += ["--reasoning-effort", w["effort"]] if w["effort"] else []
     return argv, prompt
+
+
+def delivered(db, token):
+    """Confirm the messages that opened this turn's prompt."""
+    with db:
+        db.execute("UPDATE messages SET status='Accepted' WHERE run=? AND kind='steer' AND status='Sent'", (token,))
 
 
 def headless(db, token, w, prompt, access, seconds, roots):
@@ -207,6 +257,7 @@ def headless(db, token, w, prompt, access, seconds, roots):
     if not report:
         raise ValueError("Turn ended with no report. Check the session.")
     result, pr, report = briefs.outcome(report)
+    delivered(db, token)
     return result, report, pr
 
 
@@ -255,6 +306,8 @@ def exchange(db, token, proc, prompt, access, seconds, roots=()):
             if row:
                 serial = row["id"] + 3
                 pending[serial] = row
+                with db:
+                    db.execute("UPDATE messages SET status='Sent' WHERE id=?", (row["id"],))
                 if row["kind"] == "stop":
                     send("turn/interrupt", {"threadId": thread, "turnId": turn}, serial)
                     deadline = min(deadline, time.monotonic() + 15)
@@ -274,8 +327,11 @@ def exchange(db, token, proc, prompt, access, seconds, roots=()):
         if key in pending:
             row = pending.pop(key)
             with db:
-                db.execute("UPDATE messages SET status=? WHERE id=?",
-                           ("Rejected" if "error" in event else "Accepted", row["id"]))
+                if "error" in event and row["kind"] == "steer":  # Usually the turn ended first: keep the message.
+                    db.execute("UPDATE messages SET status='Undelivered', run=NULL WHERE id=?", (row["id"],))
+                else:
+                    db.execute("UPDATE messages SET status=? WHERE id=?",
+                               ("Rejected" if "error" in event else "Accepted", row["id"]))
         elif "error" in event:
             raise ValueError(f"App Server rejected request {key}. Check authentication, sandbox and thread ID.")
         elif key == 1:
@@ -295,6 +351,7 @@ def exchange(db, token, proc, prompt, access, seconds, roots=()):
             send("turn/start", turn_params(w, thread, prompt, access, roots), 3)
         elif key == 3:
             turn = event["result"]["turn"]["id"]
+            delivered(db, token)
         elif thread and params.get("threadId") == thread:
             item = params.get("item", {})
             if method == "item/completed" and item.get("type") == "agentMessage" and params.get("turnId") == turn:
