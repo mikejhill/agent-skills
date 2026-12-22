@@ -824,7 +824,82 @@
             "tokens_without": 48508
           }
         },
-<<<<<<< HEAD
+        "browser-control/playwright-login-test": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 47068,
+            "uncached": 11339,
+            "runs": 3
+          }
+        },
+        "browser-control/signed-in-portal": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 35872,
+            "uncached": 15648,
+            "runs": 3
+          }
+        },
+        "cross-harness/codex-second-opinion": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 68537,
+            "uncached": 14065,
+            "runs": 3
+          }
+        },
+        "cross-harness/plain-self-review": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 45917,
+            "uncached": 11552,
+            "runs": 3
+          }
+        },
+        "cross-harness/review-loop-plan": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 33896,
+            "uncached": 13843,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 32055
+          }
+        },
+        "cross-harness/write-delegation-worktree": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 127564,
+            "uncached": 22067,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 53364
+          }
+        },
+        "efficient-tool-calls/sixty-repos": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 31511,
+            "uncached": 11808,
+            "runs": 3
+          }
+        },
+        "efficient-tool-calls/slow-query": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 15313,
+            "uncached": 10444,
+            "runs": 3
+          }
+        },
         "git-history/commit-staged": {
           "full": {
             "score": 1.0,
@@ -1038,81 +1113,6 @@
             "runs": 3,
             "delta": 0.5,
             "tokens_without": 58888
-=======
-        "browser-control/playwright-login-test": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 47068,
-            "uncached": 11339,
-            "runs": 3
-          }
-        },
-        "browser-control/signed-in-portal": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 35872,
-            "uncached": 15648,
-            "runs": 3
-          }
-        },
-        "cross-harness/codex-second-opinion": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 68537,
-            "uncached": 14065,
-            "runs": 3
-          }
-        },
-        "cross-harness/plain-self-review": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 45917,
-            "uncached": 11552,
-            "runs": 3
-          }
-        },
-        "cross-harness/review-loop-plan": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 33896,
-            "uncached": 13843,
-            "runs": 3,
-            "delta": 1.0,
-            "tokens_without": 32055
-          }
-        },
-        "cross-harness/write-delegation-worktree": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 127564,
-            "uncached": 22067,
-            "runs": 3,
-            "delta": 0.333,
-            "tokens_without": 53364
-          }
-        },
-        "efficient-tool-calls/sixty-repos": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 31511,
-            "uncached": 11808,
-            "runs": 3
-          }
-        },
-        "efficient-tool-calls/slow-query": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 15313,
-            "uncached": 10444,
-            "runs": 3
           }
         },
         "handoff/another-agent-continues": {
@@ -1227,7 +1227,6 @@
             "runs": 3,
             "delta": 1.0,
             "tokens_without": 65966
->>>>>>> origin/main
           }
         },
         "project-coordinator/design-only": {
@@ -1290,7 +1289,6 @@
             "tokens_without": 15944
           }
         },
-<<<<<<< HEAD
         "project-setup/actions-policy": {
           "full": {
             "score": 1.0,
@@ -1422,34 +1420,6 @@
             "runs": 3
           }
         },
-        "worktree-isolation/fix-beside-open-edits": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 126427,
-            "uncached": 15505,
-            "runs": 3,
-            "delta": 0.333,
-            "tokens_without": 93170
-          }
-        },
-        "worktree-isolation/parallel-agents": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 51341,
-            "uncached": 15228,
-            "runs": 3
-          }
-        },
-        "worktree-isolation/rename-branch": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 14649,
-            "uncached": 10626,
-            "runs": 3
-=======
         "refinement-tribunal/harsh-critique": {
           "full": {
             "score": 1.0,
@@ -1477,7 +1447,35 @@
             "runs": 3,
             "delta": 0.267,
             "tokens_without": 16233
->>>>>>> origin/main
+          }
+        },
+        "worktree-isolation/fix-beside-open-edits": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 126427,
+            "uncached": 15505,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 93170
+          }
+        },
+        "worktree-isolation/parallel-agents": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 51341,
+            "uncached": 15228,
+            "runs": 3
+          }
+        },
+        "worktree-isolation/rename-branch": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 14649,
+            "uncached": 10626,
+            "runs": 3
           }
         }
       },
