@@ -81,8 +81,11 @@ def test_parse_verdict():
     # Reasons that quote code: braces inside the string, and an escape JSON does not allow.
     braces = '{"pass": true, "reason": "tests ^[1-9][0-9]{0,8}$ first"}'
     assert graders.parse_verdict(braces) == (True, "tests ^[1-9][0-9]{0,8}$ first")
-    assert graders.parse_verdict(r'{"pass": false, "reason": "uses \d+"}')[0] is False
-    assert graders.parse_verdict(r'{"pass": true, "x": "\d"} {"pass": false, "x": "\d"}')[0] is None
+    escape = r'{"pass": false, "reason": "uses \d+ and C:\\x"}'
+    assert graders.parse_verdict(escape) == (False, r"uses \d+ and C:\x")
+    # An echoed schema or a cut-off reply is not a vote.
+    assert graders.parse_verdict('{"pass": true or false, "reason": "<one sentence>"}')[0] is None
+    assert graders.parse_verdict('{"pass": true, "reason": "the script')[0] is None
 
 
 def test_case_validation(tmp_path):
