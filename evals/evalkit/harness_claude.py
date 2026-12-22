@@ -143,7 +143,8 @@ class ClaudeHarness:
         self.judge_model = judge_model or DEFAULT_JUDGE_MODEL
 
     def version(self) -> str:
-        out = subprocess.run([self.cli, "--version"], capture_output=True, text=True, timeout=60)
+        out = subprocess.run([self.cli, "--version"], capture_output=True, text=True, timeout=60,
+                             creationflags=workspace.NO_WINDOW)
         return out.stdout.strip().split(" ")[0] if out.returncode == 0 else "unknown"
 
     # -- config dir --------------------------------------------------------------------

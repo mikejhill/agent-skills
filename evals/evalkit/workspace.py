@@ -17,6 +17,9 @@ import time
 from pathlib import Path
 
 IS_WIN = os.name == "nt"
+# Without this, Windows opens a console window, which takes focus, for each program started from a process
+# that has no console. The program gets a hidden console instead, and whatever it starts shares it.
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if IS_WIN else 0
 SKIP_DIRS = {".git", ".agents", ".claude", ".codex"}
 # Variables that point git at another repository or index (set inside git hooks, for example).
 GIT_SELECTORS = {
@@ -439,9 +442,10 @@ def kill_strays(path: Path) -> None:
         exe = shutil.which("pwsh") or shutil.which("powershell")
         if exe:
             subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", script],
-                           env=dict(os.environ, EVALS_STRAY_DIR=needle), capture_output=True, timeout=60)
+                           env=dict(os.environ, EVALS_STRAY_DIR=needle), capture_output=True, timeout=60,
+                           creationflags=NO_WINDOW)
     elif shutil.which("pkill"):
-        subprocess.run(["pkill", "-9", "-f", "--", needle], capture_output=True, timeout=30)
+        subprocess.run(["pkill", "-9", "-f", "--", needle], capture_output=True, timeout=30, creationflags=NO_WINDOW)
 
 
 CLI_HOMES = ("codex-home", "claude-config")
@@ -559,7 +563,7 @@ def provide_actionlint() -> str | None:
         part.parent.mkdir(exist_ok=True)
         try:
             proc = subprocess.run(["uv", "pip", "install", "--quiet", "--python", sys.executable, "--target", str(part), pin.group(0)],
-                                  capture_output=True, text=True, timeout=180)
+                                  capture_output=True, text=True, timeout=180, creationflags=NO_WINDOW)
             if proc.returncode:
                 return f"no actionlint for the agents: {proc.stderr.strip()[-300:]}"
             part.rename(tools)
@@ -573,7 +577,8 @@ def provide_actionlint() -> str | None:
 
 
 def run_git(workdir: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=workdir, env=git_env(), check=True, capture_output=True)
+    subprocess.run(["git", *args], cwd=workdir, env=git_env(), check=True, capture_output=True,
+                   creationflags=NO_WINDOW)
 
 
 def prepare_workdir(case, workdir: Path) -> None:
@@ -586,12 +591,12 @@ def prepare_workdir(case, workdir: Path) -> None:
     if case.scaffold_script:
         env = dict(git_env(), EVAL_CASE_DIR=str(case.path))
         subprocess.run([sys.executable, str(case.scaffold_script)], cwd=workdir, env=env, check=True,
-                       capture_output=True, timeout=120)
+                       capture_output=True, timeout=120, creationflags=NO_WINDOW)
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
     if IS_WIN:
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, creationflags=NO_WINDOW)
     else:
         try:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -603,7 +608,8 @@ def run_process(cmd: list, *, cwd: Path, env: dict, stdin_text: str | None, time
                 stdout_path: Path, stderr_path: Path) -> tuple[int | None, float, bool]:
     """Run cmd, streaming output to files. Returns (exit code, seconds, timed_out)."""
     start = time.monotonic()
-    kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if IS_WIN else {"start_new_session": True}
+    kwargs = {"creationflags": NO_WINDOW | (subprocess.CREATE_NEW_PROCESS_GROUP if IS_WIN else 0),
+              "start_new_session": not IS_WIN}
     with open(stdout_path, "wb") as out, open(stderr_path, "wb") as err:
         proc = subprocess.Popen(
             cmd, cwd=cwd, env=env, stdout=out, stderr=err,

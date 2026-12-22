@@ -144,7 +144,8 @@ class CodexHarness:
         self.allow_unsandboxed = allow_unsandboxed
 
     def version(self) -> str:
-        out = subprocess.run([self.cli, "--version"], capture_output=True, text=True, timeout=60)
+        out = subprocess.run([self.cli, "--version"], capture_output=True, text=True, timeout=60,
+                             creationflags=workspace.NO_WINDOW)
         return out.stdout.strip().split()[-1] if out.returncode == 0 and out.stdout.strip() else "unknown"
 
     def _home(self, run_dir: Path) -> Path:
