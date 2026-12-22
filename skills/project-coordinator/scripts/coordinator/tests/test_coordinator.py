@@ -293,20 +293,28 @@ def test_native_claude_worker_starts_in_auto_mode(call):
                                f"'{brief['message']}'")
 
 
-def test_claude_worker_finds_the_coordinator_by_session_id(call):
-    session = "0f8b2c1e-1111-4222-8333-444455556666"
-    call("init", "claude", project="web", owner=session)
-    call("reserve", "one", "claude", "Fix", "Pending", project="web", owner=session)
-    brief = call("brief", "one", "Fix it", "--reply", "old-name", project="web", owner=session)
+def test_claude_worker_finds_the_coordinator_by_session_id(call, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-a")
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", project="web")
+    brief = call("brief", "one", "Fix it", "--reply", "old-name", project="web")
     text = Path(brief["path"]).read_text(encoding="utf-8")
-    assert session in text and "claude agents --json" in text and "old-name" not in text
+    assert "`session-a`" in text and "claude agents --json" in text and "old-name" not in text
+    assert "`session-a`" in adapters.route({"backend": "claude"})
+    # A reopened worker learns the session that runs the coordinator now.
+    call("record", "one", "1", "Idle", "Done", "--address", "w-1", project="web")
+    call("resolve", "one", "Done", project="web")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-b")
+    assert "`session-b`" in call("reopen", "one", "More", project="web")["tell_worker"]
 
 
-def test_reporting_route_without_a_session_lookup():
-    session = "0f8b2c1e-1111-4222-8333-444455556666"
-    assert "`coord`" in briefs.reporting({"backend": "claude"}, "generated-id", "coord")
-    assert "`coord`" in briefs.reporting({"backend": "codex"}, session, "coord")
-    assert briefs.reporting({"backend": "managed"}, session) == "Your final message of each turn is your report."
+def test_reporting_route_without_a_session_lookup(monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-a")
+    assert "`coord`" in adapters.route({"backend": "codex"}, "coord")
+    assert adapters.route({"backend": "codex"}) is None
+    assert adapters.route({"backend": "managed"}, "coord") is None
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    assert "`coord`" in adapters.route({"backend": "claude"}, "coord")
 
 
 def test_create_command_quotes_every_argument():
@@ -323,9 +331,9 @@ def test_brief_and_outcomes(call):
     directory = Path(call("status")["directory"])
     (directory / "INSTRUCTIONS.md").write_text("Branch from main.", encoding="utf-8")
     (directory / "memory" / "decisions.md").write_text("Use UTC everywhere.", encoding="utf-8")
-    brief = call("brief", "docs", "Document the export flag", "--reply", "coord-1", "--memory", "decisions")
+    brief = call("brief", "docs", "Document the export flag", "--memory", "decisions")
     brief = Path(brief["path"]).read_text(encoding="utf-8")
-    for text in ("Branch from main.", "Document the export flag", "coord-1", "## Index", "Use UTC", "REVIEW <pull"):
+    for text in ("Branch from main.", "Document the export flag", "Your final message", "## Index", "Use UTC", "REVIEW <pull"):
         assert text in brief
     (directory / "INSTRUCTIONS.md").write_text("x" * 16001, encoding="utf-8")
     with pytest.raises(ValueError, match="16000"):

@@ -63,8 +63,8 @@ def parser():
     cmd = sub.add_parser("brief", help="Write a native worker's full brief to a file")
     cmd.add_argument("worker")
     cmd.add_argument("assignment", help="Text, or - to read it from stdin")
-    cmd.add_argument("--reply", help="Coordinator reply address, for a harness whose addresses never "
-                     "change. Claude Code workers look the coordinator up by its session ID instead")
+    cmd.add_argument("--reply", help="Coordinator reply address, for when the harness cannot identify "
+                     "this session. Claude Code workers look it up by its session ID instead")
     cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files to include, by stem")
     cmd = sub.add_parser("record")
     cmd.add_argument("worker")
@@ -157,8 +157,8 @@ def execute(a):
                                     known)
         if a.action == "brief":
             w = board.worker(db, a.worker)
-            saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment, a.reply,
-                                                             a.memory, owner["session"]))
+            saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
+                                                             adapters.route(w, a.reply), a.memory))
             return {**saved, **adapters.create(w, a.project, saved["message"])}
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
@@ -214,7 +214,11 @@ def execute(a):
             if a.action == "resolve":
                 return board.resolve(db, w, a.note, worktrees.locate(w["workspace"], home))
             if a.action == "reopen":
-                return board.reopen(db, w, a.note, restored)
+                result = board.reopen(db, w, a.note, restored)
+                route = adapters.route(w) if w["address"] else None
+                if route:  # Its brief may name a coordinator that a takeover has replaced since.
+                    result["tell_worker"] = " ".join(filter(None, (result.get("tell_worker"), route)))
+                return result
             if a.action == "stop":
                 return {**(skill.notice(db) if check else {}), **board.stop(db, w)}
             if a.action in ("send", "steer"):

@@ -42,24 +42,7 @@ def subjects(directory, names):
     return "\n\n".join(parts) or "No subject files were selected for this assignment."
 
 
-def reporting(w, owner, reply=None):
-    """How a worker reaches the coordinator. Claude Code delivers by a session's current name, which a rename changes."""
-    if w["backend"] == "claude" and re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", owner or "", re.I):
-        return f"""\
-Report to the coordinator, whose session ID is `{owner}`, and also end each turn with your full report. Messages are \
-delivered by session name, and a name can change at any time. So before each report, find the entry with that \
-`sessionId` in `claude agents --json` and use `SendMessage` with its current `name`. If several sessions share the \
-name, use the address `ListAgents` shows for the one with the same working directory. Never reuse a name or address \
-from an earlier message, and never send to a session whose ID you have not matched. If the send fails, look the name \
-up once more and retry. If the coordinator is not listed or the retry fails, say so in the report and \
-end the turn: the coordinator collects it from your session."""
-    if reply:
-        return (f"Report to the coordinator at `{reply}` with the session messaging available to you, and also "
-                "end each turn with your report.")
-    return "Your final message of each turn is your report."
-
-
-def compose(directory, w, project, assignment, reply=None, memory=(), owner=None):
+def compose(directory, w, project, assignment, route=None, memory=()):
     instructions = (directory / "INSTRUCTIONS.md").read_text(encoding="utf-8").strip()
     if len(instructions) > LIMIT:
         raise ValueError(f"Project instructions exceed {LIMIT} characters. Shorten INSTRUCTIONS.md.")
@@ -70,7 +53,7 @@ def compose(directory, w, project, assignment, reply=None, memory=(), owner=None
 
 Role: {w['role']}
 Workspace: {w['workspace']}{branch}
-{reporting(w, owner, reply)}
+{route or 'Your final message of each turn is your report.'}
 
 ## Assignment
 
