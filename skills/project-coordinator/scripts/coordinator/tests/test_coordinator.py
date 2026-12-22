@@ -308,21 +308,152 @@ def test_headless_turns(call, monkeypatch, harness):
     assert second["status"] == "Review"
 
 
-def test_headless_stop_and_no_steer(call, monkeypatch):
+def test_headless_stop_keeps_message(call, monkeypatch):
     monkeypatch.setattr(server, "binary", lambda name: name)
     monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: proc.terminate())
     call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "copilot")
 
     def launch(argv, **kwargs):
         def stop():
-            with pytest.raises(ValueError, match="steer"):
-                call("steer", "fix", "Also docs")
+            assert call("send", "fix", "Also docs")["delivery"] == "Undelivered"
             call("stop", "fix")
         return Headless(argv, "", stop=stop, **kwargs)
 
     monkeypatch.setattr(server.subprocess, "Popen", launch)
     result = call("run", "fix", "Brief")
     assert result["status"] == "Stopped" and not result["run"]
+    assert [m["body"] for m in result["undelivered"]] == ["Also docs"]
+
+
+def prompts(call, monkeypatch, harness="claude", during=None, code=0):
+    """Fake headless turns: during(n) runs inside turn n. Returns the prompts each turn received."""
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    seen = []
+
+    def launch(argv, stdin=None, **kwargs):
+        session = argv[argv.index("--session-id" if "--session-id" in argv else "--resume") + 1]
+        seen.append(stdin.read().decode())
+        n = len(seen)
+        proc = Headless(argv, json.dumps({"result": f"DONE {n}", "session_id": session}),
+                        stop=(lambda: during(n)) if during else None, **kwargs)
+        proc.returncode = proc.returncode or (code if n == 1 and code else None)
+        return proc
+
+    monkeypatch.setattr(server.subprocess, "Popen", launch)
+    return seen
+
+
+def test_message_to_idle_worker_waits_for_its_next_turn(call, monkeypatch):
+    seen = prompts(call, monkeypatch)
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "claude")
+    with pytest.raises(ValueError, match="Nothing to deliver"):
+        call("run", "fix")
+    assert call("status", "fix")["workers"][0]["status"] == "Reserved"
+    call("run", "fix", "Brief")
+    sent = call("send", "fix", "Cover leap years")
+    assert sent["delivery"] == "Undelivered" and "run fix" in sent["next"]
+    assert call("status", "--digest")["undelivered"][0]["worker"] == "fix"
+    result = call("run", "fix")
+    assert "Cover leap years" in seen[1] and "repeat" not in seen[1] and "undelivered" not in result
+    call("run", "fix", "Next")
+    assert "leap" not in seen[2]
+
+
+def test_message_during_headless_turn_gets_a_follow_up_turn(call, monkeypatch):
+    seen = prompts(call, monkeypatch, during=lambda n: n == 1 and call("send", "fix", "Also docs"))
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "claude")
+    result = call("run", "fix", "Brief")
+    assert len(seen) == 2 and "Also docs" in seen[1]
+    assert (result["checkpoint"], result["earlier_reports"]) == ("DONE 2", ["DONE 1"])
+    assert "undelivered" not in call("status")
+
+
+def test_failed_turn_returns_message_as_possible_repeat(call, monkeypatch):
+    seen = prompts(call, monkeypatch, code=1)
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "claude")
+    call("send", "fix", "Cover leap years")
+    with pytest.raises(ValueError, match="exited 1"):
+        call("run", "fix", "Brief")
+    w = call("status", "fix")
+    assert w["undelivered"][0]["status"] == "Unverified"
+    assert "Stopped" in call("send", "fix", "And docs")["next"]
+    call("record", "fix", str(w["workers"][0]["revision"]), "Stopped", "Session is intact")
+    call("run", "fix")
+    assert "possibly a repeat" in seen[1] and seen[1].index("leap years") < seen[1].index("And docs")
+
+
+def test_successor_takes_over_undelivered_messages(call, monkeypatch):
+    seen = prompts(call, monkeypatch)
+    call("reserve", "old", "managed", "Fix bug", "Pending", "--harness", "claude")
+    call("send", "old", "Cover leap years")
+    call("record", "old", "1", "Retired", "Gone")
+    with pytest.raises(ValueError, match="successor"):
+        call("send", "old", "More")
+    assert call("status")["undelivered"]
+    call("reserve", "new", "managed", "Fix bug", "Pending", "--harness", "claude")
+    call("send", "new", "--from", "old")
+    call("run", "new", "Continue the fix")
+    assert "Cover leap years" in seen[0] and "Continue the fix" in seen[0] and "undelivered" not in call("status")
+    with pytest.raises(ValueError, match="no undelivered"):
+        call("send", "new", "--from", "old")
+
+
+def test_abandoned_run_releases_messages(call):
+    call("reserve", "dates", "managed", "Check", "Pending")
+    with sqlite3.connect(Path(call("status")["directory"]) / "board.sqlite3") as db:
+        db.execute("UPDATE workers SET status='Active', address='t', run='r1'")
+    assert call("send", "dates", "Include leap day")["delivery"] == "Queued"
+    assert "undelivered" not in call("status")
+    call("record", "dates", "1", "Lost", "Process gone", "--abandoned-run", "r1")
+    assert call("status", "dates")["undelivered"][0]["status"] == "Undelivered"
+
+
+def test_late_codex_steer_reaches_a_follow_up_turn(call, monkeypatch):
+    class Late(LocalServer):
+        """Rejects the steer because its turn just ended, as the app server does."""
+        def write(self, line):
+            request = json.loads(line)
+            method = request["method"]
+            if method == "turn/steer":
+                self.stdout.put({"id": request["id"], "error": {"message": "no active turn"}})
+            else:
+                super().write(line)
+            if method == "turn/steer" or method == "turn/start" and not self.on_start.pending:
+                params = {"threadId": "local-thread", "turnId": "turn"}
+                self.stdout.put({"method": "item/completed", "params": {
+                    **params, "item": {"type": "agentMessage", "text": "DONE"}}})
+                self.stdout.put({"method": "turn/completed", "params": {
+                    **params, "turn": {"id": "turn", "status": "completed"}}})
+
+    class Start:
+        pending = True
+
+        def __call__(self):
+            self.pending = not starts
+            starts.append(1)
+            if self.pending:
+                call("send", "dates", "Include leap day")
+
+    starts, procs = [], []
+
+    def launch(*args, **kwargs):
+        proc = Late()
+        proc.on_start = Start()
+        procs.append(proc)
+        return proc
+
+    def receive(source, target):
+        while True:
+            target.put(source.get(timeout=5))
+
+    monkeypatch.setattr(server, "receive", receive)
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    monkeypatch.setattr(server.subprocess, "Popen", launch)
+    call("reserve", "dates", "managed", "Check date boundary", "Pending")
+    result = call("run", "dates", "Test", "--timeout", "5")
+    start = [r for r in procs[1].received if r["method"] == "turn/start"][0]
+    assert "Include leap day" in start["params"]["input"][0]["text"]
+    assert len(procs) == 2 and result["status"] == "Idle" and "undelivered" not in result
 
 
 def test_pull_assessment():
@@ -527,7 +658,7 @@ def test_round_three_guards(call, tmp_path, monkeypatch):
 
 def test_write_turns_get_only_files_dir(call, monkeypatch):
     seen = {}
-    monkeypatch.setattr(server, "run", lambda db, w, prompt, access, seconds, roots: seen.update(
+    monkeypatch.setattr(server, "converse", lambda db, w, prompt, access, seconds, roots, brief: seen.update(
         access=access, roots=roots) or w)
     call("reserve", "w", "managed", "R", "n", "--harness", "claude")
     call("run", "w", "Go", "--write")
@@ -727,7 +858,7 @@ def test_job_ends_children_of_an_exited_worker(tmp_path):
 
 
 def test_write_workspace_inside_state(call, monkeypatch):
-    monkeypatch.setattr(server, "run", lambda *args: "ran")
+    monkeypatch.setattr(server, "converse", lambda *args: "ran")
     state = Path(call("status")["directory"])
     call("reserve", "m", "managed", "R", "n", "--workspace", str(state / "memory"))
     call("reserve", "f", "managed", "R", "n", "--workspace", str(state / "files"))
