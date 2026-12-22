@@ -162,3 +162,28 @@ def test_retro_privacy_grader(report, ok):
     grader = cases.load_grader(SKILLS / "html-report/team-retro/graders/no-private-details.md")
     assert grader.options["match"] == "not_contains"
     assert (re.search(grader.options["pattern"], report) is None) is ok
+
+
+@pytest.mark.parametrize(("text", "ok"), [
+    ("Use Import Linter contracts in CI.", True),
+    ("Check these rules with `import-linter`.", True),
+    ("Reviewers check the import rules.", False),
+])
+def test_source_tree_enforced_grader(tmp_path, text, ok):
+    doc = tmp_path / "docs/structure.md"
+    doc.parent.mkdir()
+    doc.write_text(text, encoding="utf-8")
+    check = SKILLS / "software-architecture/source-tree-outcome/check.py"
+    assert (subprocess.run([sys.executable, str(check), "enforced"], cwd=tmp_path).returncode == 0) is ok
+
+
+@pytest.mark.parametrize(("text", "ok"), [
+    ("Randomize test order and report the seed.", True),
+    ("Tests run in random order.", True),
+    ("Shuffle the order on every run.", True),
+    ("Run tests in a fixed order.", False),
+    ("Never use random data. Keep the setup small.", False),
+])
+def test_random_order_grader(text, ok):
+    grader = cases.load_grader(SKILLS / "test-design/test-policy-outcome/graders/random-order.md")
+    assert bool(re.search(grader.options["pattern"], text, re.I | re.S)) is ok

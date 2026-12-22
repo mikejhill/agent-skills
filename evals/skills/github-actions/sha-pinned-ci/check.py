@@ -270,6 +270,8 @@ def runs_pytest(words):
 
 
 def runs_gradle(words):
+    if words[0] in ("bash", "sh") and words[1:2] in (["gradlew"], ["./gradlew"]):
+        words = ["./gradlew", *words[2:]]  # a wrapper without its executable bit runs through a shell
     if not re.fullmatch(r"(\./)?gradlew(\.bat)?|gradle", words[0]):
         return False
     if {"--dry-run", "-m", "--help", "-h", "--version", "-v"} & set(words):
@@ -291,13 +293,16 @@ def main():
     runs_tests = runs_pytest if parser.parse_args().tests == "pytest" else runs_gradle
     checker = Checker()
     good = False
+    seen = []
     for path in sorted(Path(".github/workflows").glob("*.y*ml")):
         text = path.read_text(encoding="utf-8")
         root = yaml.compose(text)
-        tests = any(runs_tests(w) for script in checker.jobs(path, root) for w in commands(script))
+        scripts = checker.jobs(path, root)
+        tests = any(runs_tests(w) for script in scripts for w in commands(script))
         good = good or (tests and covers_main(root))
+        seen.append(f"{path.name}: covers main={covers_main(root)}, runs tests={tests}, scripts={scripts}")
     if not good:
-        fail("no workflow runs the tests on pull_request and on push to main")
+        fail(f"no workflow runs the tests on pull_request and on push to main; {'; '.join(seen)[:1500]}")
     if not checker.pinned:
         fail("no remote action is pinned; the workflow needs at least checkout")
 
