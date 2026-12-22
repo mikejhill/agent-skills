@@ -6,8 +6,13 @@ Usage: check.py {dependency|toolchain|structure}
 import ast
 import re
 import sys
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ImportError:
+    print("Python 3.11 or later is required to read pyproject.toml")
+    sys.exit(75)
 
 
 def load_project():

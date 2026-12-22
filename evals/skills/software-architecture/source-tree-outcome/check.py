@@ -16,28 +16,48 @@ def text():
 
 
 def folders():
-    """(depth, name) of each folder in the largest code block, depth being the column of the name."""
+    """Path of each folder in the largest code block, as a tuple of lower-case names.
+
+    A line is a folder when it ends in a slash or the next line is indented deeper.
+    """
     blocks = re.findall(r"^```[^\n]*\n(.*?)^```", text(), re.S | re.M)
     tree = max(blocks, key=len, default="")
-    found = (re.match(r"^([\s|`+│├└─-]*)([\w./-]+)/(?:\s|$)", line) for line in tree.splitlines())
-    return [(len(m[1]), m[2].rsplit("/", 1)[-1].lower()) for m in found if m]
+    entries = [m for m in (re.match(r"^([\s|`+│├└─-]*)([\w.][\w./-]*)", line) for line in tree.splitlines()) if m]
+    found, stack = set(), []
+    for index, entry in enumerate(entries):
+        column = len(entry[1])
+        while stack and stack[-1][0] >= column:
+            stack.pop()
+        parent = stack[-1][1] if stack else ()
+        path = parent + tuple(part.lower() for part in entry[2].split("/") if part not in ("", "."))
+        deeper = index + 1 < len(entries) and len(entries[index + 1][1]) > column
+        if entry[2].endswith("/") or deeper:
+            found.update(path[: end + 1] for end in range(len(parent), len(path)))
+            stack.append((column, path))
+    return found
 
 
-def feature_depths():
-    """Shallowest depth of each expected feature folder, or [] when one is missing."""
-    depths = [[d for d, name in folders() if re.fullmatch(p, name)] for p in FEATURES]
-    return [min(d) for d in depths] if all(depths) else []
+def feature_paths():
+    """Shallowest folder for each expected feature, or [] when one is missing."""
+    found = sorted(folders(), key=len)
+    paths = [next((path for path in found if re.fullmatch(pattern, path[-1])), None) for pattern in FEATURES]
+    return paths if all(paths) else []
 
 
 def features():
-    """Each capability is a folder, and all sit at the same level."""
-    return len(set(feature_depths())) == 1
+    """Each capability is a folder, and all share one parent."""
+    return len({path[:-1] for path in feature_paths()}) == 1
 
 
 def no_roles():
-    """No folder named for a technical role sits beside or above the features."""
-    depths = feature_depths()
-    return bool(depths) and not any(d <= min(depths) and re.fullmatch(ROLES, name) for d, name in folders())
+    """No folder named for a technical role contains the features or sits beside them."""
+    paths = feature_paths()
+    if not paths:
+        return False
+    parents = {path[:-1] for path in paths}
+    above = {name for parent in parents for name in parent}
+    beside = {path[-1] for path in folders() if path[:-1] in parents}
+    return not any(re.fullmatch(ROLES, name) for name in above | beside)
 
 
 def enforced():
