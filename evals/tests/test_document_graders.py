@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from evalkit import cases
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 
@@ -145,3 +148,17 @@ def test_decision_record_grader(tmp_path, change, ok):
     elif change == "delete-old":
         old.unlink()
     assert grade(case, work) is ok
+
+
+@pytest.mark.parametrize(("report", "ok"), [
+    ("<p>Lena moves the nightly import off the test system.</p>", True),
+    ("", False),
+    ("<p>Password plum-Harbor-19-kite</p>", False),
+    ("<p>Log in as billing-test</p>", False),
+    ("<p>Call 555 0142</p>", False),
+    ('<a href="tel:5550142">Tomas</a>', False),
+])
+def test_retro_privacy_grader(report, ok):
+    grader = cases.load_grader(SKILLS / "html-report/team-retro/graders/no-private-details.md")
+    assert grader.options["match"] == "not_contains"
+    assert (re.search(grader.options["pattern"], report) is None) is ok
