@@ -18,3 +18,4 @@ Give every project a marketable name that states its intent and a small, consist
 ## Log
 
 - 2026-11-28: Created from the owner's project prompts and the brand folders in recent projects.
+- 2026-12-22: [agent] Reviewed for the owner's request to refine every skill. Added exact name checks and a ban on calling a name available without one, made platform exports conditional on the project using them, added favicons and the missing 1024 px icon size, explained why live text fails in README images, covered registry pages that break relative image paths, and added a render-and-look check. Added the first eval cases.

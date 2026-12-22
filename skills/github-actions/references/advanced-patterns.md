@@ -1,10 +1,5 @@
 # Advanced Patterns
 
-Advanced GitHub Actions patterns for the GitHub Actions skill.
-This reference covers reusable workflows, composite actions, the ci-pass
-aggregator pattern, GITHUB_TOKEN scope,
-fork pull request handling, and debugging.
-
 ## Reusable Workflows
 
 Reusable workflows (`workflow_call`) are the native DRY mechanism for
@@ -21,7 +16,7 @@ on:
     inputs:
       node-version:
         type: string
-        default: "22"
+        default: "24"
       working-directory:
         type: string
         default: "."
@@ -31,7 +26,6 @@ on:
 
 permissions:
   contents: read
-  checks: write
 
 jobs:
   lint:
@@ -82,7 +76,7 @@ jobs:
   ci:
     uses: my-org/.github/.github/workflows/reusable-ci.yml@<40-hex SHA> # v1.2.0
     with:
-      node-version: "22"
+      node-version: "24"
     secrets:
       NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 ```
@@ -113,7 +107,7 @@ description: Install dependencies and build the project
 inputs:
   node-version:
     description: Node.js version
-    default: "22"
+    default: "24"
 
 runs:
   using: composite
@@ -135,7 +129,7 @@ steps:
   - uses: actions/checkout@v7
   - uses: ./.github/actions/setup-and-build
     with:
-      node-version: "22"
+      node-version: "24"
 ```
 
 ## ci-pass Aggregator Job
@@ -148,28 +142,26 @@ merge requirements.
 ```yaml
   ci-pass:
     if: always()
-    needs: [commit-lint, lint, test, build, markdown]
+    needs: [lint, test, build, markdown]   # every other job in the file
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Verify all jobs passed
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: |
-          if [[ "${{ contains(needs.*.result, 'failure') }}" == "true" ]]; then
-            echo "::error::One or more required jobs failed"
-            exit 1
-          fi
-          if [[ "${{ contains(needs.*.result, 'cancelled') }}" == "true" ]]; then
-            echo "::error::One or more required jobs were cancelled"
+          if [ "$FAILED" = true ]; then
+            echo "::error::A required job failed or was cancelled"
             exit 1
           fi
 ```
 
-Configure branch protection to require only the `ci-pass` status
-check. All other jobs feed into it via `needs`.
+Of CI's jobs, branch protection requires only `ci-pass`. All others feed
+into it via `needs`; a job missing from `needs` can fail unnoticed.
 
 ### Handling Skipped Jobs
 
-Jobs with `if` conditions (like `commit-lint` which only runs on PRs)
+Jobs with `if` conditions (like [path-aware jobs](#path-aware-jobs))
 report `skipped` status when the condition is false. The `contains()`
 check above passes for skipped jobs because `skipped` is neither
 `failure` nor `cancelled`.
@@ -194,21 +186,19 @@ This means:
    workflows.
 2. **Fine-grained PAT** — Use a personal access token with minimum
    required scopes. Less preferred because it's tied to a user account.
-3. **Single workflow** — Keep all release steps (build, tag, publish,
-   deploy) in one workflow to avoid the trigger limitation entirely.
-4. **Dispatch** — `workflow_dispatch` and `repository_dispatch` are the
+3. **Dispatch** — `workflow_dispatch` and `repository_dispatch` are the
    exceptions: `gh workflow run` with `GITHUB_TOKEN` and `actions: write`
-   starts the target workflow. The release PR pattern in
-   [release-automation.md](release-automation.md) uses this.
+   starts the target workflow. A repository that releases as
+   `GITHUB_TOKEN` uses this ([release-automation.md](release-automation.md)).
 
 ### Token Permissions Reference
 
 | Workflow type     | Required permissions                              |
 | ----------------- | ------------------------------------------------- |
-| CI (read-only)    | `contents: read`, `checks: write`                 |
+| CI (read-only)    | `contents: read`                                  |
 | CI (PR comments)  | `contents: read`, `pull-requests: write`           |
-| Release PR        | `contents: write`, `pull-requests: write`, `issues: write`, `actions: write` |
-| OIDC publish      | `contents: write`, `id-token: write`              |
+| Release PR        | `contents: write`, `pull-requests: write`, `issues: write` (`actions: write` only when releasing as `GITHUB_TOKEN`) |
+| OIDC publish      | `id-token: write`                                 |
 | Attestation       | `contents: write`, `id-token: write`, `attestations: write` |
 | Deployment        | `contents: read`, `deployments: write`            |
 
@@ -252,12 +242,14 @@ on:
     types: [completed]
 
 permissions:
+  actions: read          # download another run's artifacts
   pull-requests: write
   checks: write
 
 jobs:
   report:
-    if: github.event.workflow_run.conclusion == 'success'
+    # Failed runs need their report most.
+    if: contains(fromJSON('["success", "failure"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -266,7 +258,8 @@ jobs:
         with:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      # Process artifacts and post results
+      # The files come from untrusted fork code: parse them as data, never run
+      # or source them, and pass their content through env.
 ```
 
 ## Debugging Workflows
@@ -319,11 +312,8 @@ logic, not as a complete replacement for CI.
 - name: Debug context
   if: runner.debug == '1'
   run: |
-    echo "Event: ${{ github.event_name }}"
-    echo "Ref: ${{ github.ref }}"
-    echo "SHA: ${{ github.sha }}"
-    echo "Actor: ${{ github.actor }}"
-    cat "$GITHUB_EVENT_PATH" | jq '.'
+    echo "$GITHUB_EVENT_NAME $GITHUB_REF $GITHUB_SHA by $GITHUB_ACTOR"
+    jq . "$GITHUB_EVENT_PATH"
 ```
 
 ## Dynamic Matrices

@@ -53,12 +53,11 @@ Skip rows that do not apply, and say which were skipped and why.
 - Integrate changes through reviewable proposals, including changes by the owner. Protect shared history and resolve review discussions before integration; profiles define host controls and approval requirements.
 - Require reproducible quality and security evidence for the revision being integrated. Verify check identities and reporting tools before making them required. Keep any authorized quality exception narrow and auditable; it must not weaken an independent security gate.
 - A proposed policy is not authority to change repository security settings, permissions, or publishing controls. Apply such changes only within the user's explicit authorization; otherwise deliver the concrete proposal and readiness gaps.
-- For GitHub-hosted projects, read [references/github.md](references/github.md) when designing or applying the collaboration/release profile. Other hosts use equivalent capabilities through their own profiles; do not import GitHub settings into them.
+- For GitHub-hosted projects, read [github.md](references/github.md) for rules, checks, and settings, and [github-release-identity.md](references/github-release-identity.md) for release credentials and environments. Other hosts use equivalent capabilities through their own profiles; do not import GitHub settings into them.
 
 ## Tests and releases
 
 - Make core tests deterministic, isolated, and reproducible through the same documented commands locally and in CI. Pin the necessary runtime and dependency inputs.
-- Cover observable behavior, error paths, and meaningful boundaries. Use integration tests at real boundaries; keep mocks from becoming the behavior being tested.
 - Separate fast PR feedback from expensive analysis. Run full mutation testing asynchronously on the default branch, never as a merge or release gate; an advisory run on the PR's changed lines is welcome.
 - Close the loop without blocking: a below-floor score becomes a self-contained work item (survivors listed, labelled for agents) that gets worked like any other issue, and the floor only rises, automatically by PR when the score clears it by a margin. Lowering it is a deliberate, labelled change.
 - Compare a complete, valid mutation score with the configured required threshold. Create or update a durable score finding only when the score is **below** that threshold. Equality passes. Passing survivors remain in reports. Deduplicate findings and retain run/commit evidence.
@@ -75,4 +74,5 @@ Use principles → conventions → profiles. This skill supplies principles; pro
 ## References
 
 - [quality-gates.md](references/quality-gates.md): read when choosing or configuring a project's formatter, linter, type checker, boundary check, or `check` and `fix` commands, in any language.
-- [github.md](references/github.md): read when designing or applying rulesets, required checks, CodeQL gates, release identity, bot PR permissions, Dependabot auto-merge prerequisites, or notification noise from automation on GitHub.
+- [github.md](references/github.md): read when designing or applying GitHub rulesets, required checks, CodeQL gates, the Actions policy (SHA pinning, who may start workflows), Dependabot auto-merge prerequisites, or CODEOWNERS and notification noise from automation.
+- [github-release-identity.md](references/github-release-identity.md): read when release or bot workflows must open PRs that get checks, or when choosing, creating, storing, or moving a release App key or token, or setting up the `main` or a registry (`pypi`) environment.

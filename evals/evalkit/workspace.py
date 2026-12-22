@@ -524,19 +524,52 @@ def git_env(base: dict | None = None, gitconfig: Path | None = None) -> dict:
 
 
 def run_temp_env(run_dir: Path) -> dict:
-    """TMPDIR, TEMP, and TMP pointing at a private folder in the disposable run directory.
+    """TMPDIR, TEMP, TMP, and XDG_DATA_HOME pointing into the disposable run directory.
 
     Anything the agent writes to the OS temp directory (a handoff file, a scratch clone) then
     stays out of the user's real temp folder and is removed with the run. On Windows the folder
     inherits the run directory's ACL (see new_run_dir: a 0o700 mkdir locks out Codex's sandbox);
-    on POSIX it is 0o700.
+    on POSIX it is 0o700. XDG_DATA_HOME does the same for persistent data, such as git worktrees
+    a skill keeps outside the repository; the agent creates it when needed.
     """
     tmp = run_dir / "tmp"
     if os.name == "nt":
         tmp.mkdir(parents=True, exist_ok=True)
     else:
         tmp.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return {"TMPDIR": str(tmp), "TEMP": str(tmp), "TMP": str(tmp)}
+    return {"TMPDIR": str(tmp), "TEMP": str(tmp), "TMP": str(tmp), "XDG_DATA_HOME": str(run_dir / "data")}
+
+
+def provide_actionlint() -> str | None:
+    """Put a ready actionlint on this process's PATH, which every run inherits; return a warning on failure.
+
+    Without it, agents compile actionlint from Go source in each run, and Codex's sandbox on
+    Windows blocks `uvx`. The version is the one CI pins; the copy stays in the scratch root.
+    """
+    if shutil.which("actionlint"):
+        return None
+    pins = Path(__file__).resolve().parents[2] / ".github" / "ci" / "requirements.txt"
+    pin = re.search(r"(?m)^actionlint-py==(\S+)", pins.read_text(encoding="utf-8")) if pins.is_file() else None
+    if not pin or not shutil.which("uv"):
+        return "no actionlint for the agents: it is not on PATH, and uv or the CI pin to fetch it is missing"
+    tools = temp_root() / "tools" / f"actionlint-{pin.group(1)}"
+    if not tools.is_dir():
+        # Install beside the final folder, then rename, so another runner never sees half of it.
+        part = tools.with_name(f"{tools.name}.{secrets.token_hex(4)}")
+        part.parent.mkdir(exist_ok=True)
+        try:
+            proc = subprocess.run(["uv", "pip", "install", "--quiet", "--python", sys.executable, "--target", str(part), pin.group(0)],
+                                  capture_output=True, text=True, timeout=180)
+            if proc.returncode:
+                return f"no actionlint for the agents: {proc.stderr.strip()[-300:]}"
+            part.rename(tools)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            if not tools.is_dir():  # another runner may have finished first
+                return f"no actionlint for the agents: {exc}"
+        finally:
+            shutil.rmtree(part, ignore_errors=True)
+    os.environ["PATH"] = os.pathsep.join([str(tools / "bin"), os.environ.get("PATH", "")])
+    return None if shutil.which("actionlint") else f"no actionlint for the agents: none in {tools / 'bin'}"
 
 
 def run_git(workdir: Path, *args: str) -> None:

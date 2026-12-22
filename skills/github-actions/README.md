@@ -11,7 +11,7 @@ Loads automatically when the agent creates, changes, or reviews files in `.githu
 
 ## Requirements
 
-- A GitHub repository. `gh` and `actionlint` help the agent verify action versions and lint workflows.
+- A GitHub repository. `gh` helps the agent verify action versions. Workflows are linted with `actionlint`, or through `uvx` when it is not installed.
 
 ## Security and side effects
 

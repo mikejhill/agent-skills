@@ -139,8 +139,54 @@ def test_new_handoff_reserves_private_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
-def test_mermaid_export_parses() -> None:
-    assert_ok(run("node", "--check", SKILLS / "mermaid-diagrams" / "scripts" / "mermaid-export.mjs"))
+def test_mermaid_export(tmp_path: Path) -> None:
+    """Run the exporter against a fake mermaid-cli that copies its input to its output."""
+    script = SKILLS / "mermaid-diagrams" / "scripts" / "mermaid-export.mjs"
+    bin_dir = tmp_path / "bin with space"
+    fake = (
+        "#!/usr/bin/env node\nconst fs = require('fs');\nconst a = process.argv.slice(2);\n"
+        "if (a[0] === '--version') process.exit(0);\n"
+        "const opt = (n) => a[a.indexOf(n) + 1];\nconst text = fs.readFileSync(opt('-i'), 'utf8');\n"
+        "if (text.includes('BROKEN')) { console.error('parse error'); process.exit(1); }\n"
+        "fs.writeFileSync(opt('-o'), JSON.stringify({ text, background: opt('-b'), args: a }));\n")
+    if os.name == "nt":  # the layout npm creates; the script must not start the .cmd file
+        cli = bin_dir / "node_modules" / "@mermaid-js" / "mermaid-cli" / "src" / "cli.js"
+        cli.parent.mkdir(parents=True)
+        (bin_dir / "mmdc.cmd").write_text("@exit /b 99\n", encoding="utf-8")
+    else:
+        bin_dir.mkdir()
+        cli = bin_dir / "mmdc"
+    cli.write_text(fake, encoding="utf-8")
+    cli.chmod(0o755)
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp))
+
+    doc = tmp_path / "doc.md"
+    doc.write_text(
+        "```text\n> ```\n    ```\n```\n\n  ```text\n    ```\n  ```\n\n    ```mermaid\n    indented code\n    ```\n\n"
+        "````markdown\n```mermaid\nexample only\n```\n````\n\n- item\n\n  ```mermaid\n  mindmap\n    root\n  ```\n\n"
+        "```mermaid\nBROKEN\n```\n\n~~~mermaid\nflowchart LR\n~~~\n\n"
+        "1. ```mermaid\n   mindmap\n     - top\n   ```\n\n> - ```mermaid\n>   pie\n>   ```\n\n- ~~~text\n  never closed\n\n```mermaid\ngitGraph\n```\n\n"
+        "- item\n\n ```mermaid\npacket-beta\n ```\n\n- a\n  - b\n    - c\n\n    ```mermaid\n    kanban\n    ```\n", encoding="utf-8")
+    out = tmp_path / "out"
+    proc = run("node", script, doc, out, "--format", "svg", "--background", "#f0f0f0", env=env)
+    assert proc.returncode == 1  # one broken diagram fails the run, and the others are still exported
+    assert "diagram 2 of 8" in proc.stderr
+    assert sorted(p.name for p in out.iterdir()) == [f"diagram-{n}.svg" for n in (1, 3, 4, 5, 6, 7, 8)]
+    first = json.loads((out / "diagram-1.svg").read_text(encoding="utf-8"))
+    assert first["text"] == "mindmap\n  root"
+    exported = [json.loads((out / f"diagram-{n}.svg").read_text(encoding="utf-8"))["text"] for n in (3, 4, 5, 6, 7, 8)]
+    assert exported == ["flowchart LR", "mindmap\n  - top", "pie", "gitGraph", "packet-beta", "kanban"]
+    assert first["background"] == "#f0f0f0"
+    assert "-w" not in first["args"]  # mermaid-cli 12 removed it
+    assert not list(temp.iterdir())
+
+    single = tmp_path / "one.mmd"
+    single.write_text("flowchart LR\n", encoding="utf-8")
+    assert_ok(run("node", script, single, tmp_path / "one.png", env=env))
+    assert (tmp_path / "one.png").is_file()
+    assert run("node", script, single, tmp_path / "one.png", "--format", "svg", env=env).returncode == 1
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
@@ -169,7 +215,7 @@ COVERED_SUFFIXES = {
 COVERED_SHEBANG = re.compile(r"^#!.*\b(ba|da|k)?sh\b")
 # Single files covered by a dedicated check instead of a language-wide job.
 COVERED_FILES = {
-    "skills/mermaid-diagrams/scripts/mermaid-export.mjs": "test_mermaid_export_parses",
+    "skills/mermaid-diagrams/scripts/mermaid-export.mjs": "test_mermaid_export",
     "evals/skills/product-design/sync-panel-messages/workspace/app.js": "test_eval_sync_panel_fixture_parses",
 }
 # Outside skills/, source-code suffixes are flagged wherever they appear (compared

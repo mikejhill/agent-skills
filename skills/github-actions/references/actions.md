@@ -6,13 +6,11 @@ Pin every action to the full commit SHA of a release and keep the version as a c
 
 ## Selection Criteria
 
-Only use actions that meet ALL of these requirements:
+Use an action only when all of these hold:
 
-- Published by GitHub (`actions/*`), a verified creator, or a
-  recognized open-source organization
-- Actively maintained — updated within the past 12 months
-- Widely adopted — significant community usage and stars
-- Open source — auditable code
+- Published by GitHub (`actions/*`), a verified creator, or a recognized open-source organization.
+- Updated within the past 12 months, open source, and widely used (at least 100 stars).
+- Asks for no more permissions than its job needs, and does nothing an official `actions/*` action already does.
 
 ## Curated List
 
@@ -29,12 +27,12 @@ Only use actions that meet ALL of these requirements:
 | Go               | `actions/setup-go@v7`                           |
 | .NET             | `actions/setup-dotnet@v6`                       |
 | Gradle           | `gradle/actions/setup-gradle@v6`                |
-| UV (Python)      | `astral-sh/setup-uv@v10.4.0` (exact; no major tag) |
+| UV (Python)      | `astral-sh/setup-uv@v10.4.2` (exact; no major tag) |
 | Rust toolchain   | `dtolnay/rust-toolchain@v1` (`toolchain: stable`) |
 | Rust cache       | `Swatinem/rust-cache@v2`                        |
 | Path filter      | `dorny/paths-filter@v4`                         |
 | Retry            | `nick-fields/retry@v4`                          |
-| Go lint          | `golangci/golangci-lint-action@v9`              |
+| Go lint          | `golangci/golangci-lint-action@v10.0.0` (exact; no major tag) |
 | GitHub Release   | `softprops/action-gh-release@v3`                |
 | Docker buildx    | `docker/setup-buildx-action@v4`                 |
 | Docker build     | `docker/build-push-action@v7`                   |
@@ -61,7 +59,3 @@ Examples that show a full SHA use these. The weekly pin check compares each rele
 The table above reflects current latest major versions. Action versions
 move; see [Action Version Currency](security.md#action-version-currency) for how to
 keep them fresh on each repository.
-
-**Avoid** actions with fewer than 100 stars, no updates in 12+ months,
-unknown publishers, excessive permission requirements, or functionality
-already covered by official `actions/*` actions.
