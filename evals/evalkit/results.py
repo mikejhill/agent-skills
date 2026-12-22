@@ -46,7 +46,10 @@ def aggregate_case(case, runs: dict, threshold: float) -> dict:
         out[f"uncached_{arm}"] = _median([(r.get("usage") or {}).get("uncached_input") for r in ok])
         out[f"errors_{arm}"] = len(recs) - len(ok)
         if arm == "with":
-            out["fired_rate"] = round(sum(fired(r, case.skill) for r in ok) / len(ok), 3) if ok else None
+            # An explicit call puts the skill in the message, so no load shows up to count.
+            called = getattr(case, "invoke", False)
+            out["fired_rate"] = (
+                round(sum(fired(r, case.skill) for r in ok) / len(ok), 3) if ok and not called else None)
     sw, so = out["score_with"], out["score_without"]
     out["delta"] = round(sw - so, 3) if sw is not None and so is not None else None
     tw, to = out["tokens_with"], out["tokens_without"]
@@ -187,6 +190,8 @@ def summary_markdown(report: dict) -> str:
         for c in h["cases"]:
             if c["errors_with"] and c["score_with"] is None:
                 result = "error"
+            elif c["score_with"] is None:
+                result = "not graded (needs the judge: full tier)"
             elif c["regressions"]:
                 result = "REGRESSION: " + "; ".join(c["regressions"])
             elif not c["passed"]:

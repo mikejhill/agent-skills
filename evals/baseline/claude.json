@@ -712,6 +712,81 @@
           }
         }
       }
+    },
+    "claude-sonnet-5-6": {
+      "cases": {
+        "agent-skill-standards/create-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 55335,
+            "uncached": 18643,
+            "runs": 3
+          }
+        },
+        "agent-skill-standards/fix-python-bug": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 45432,
+            "uncached": 10722,
+            "runs": 3
+          }
+        },
+        "agent-skill-standards/refine-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 56125,
+            "uncached": 17670,
+            "runs": 3,
+            "delta": 0.2,
+            "tokens_without": 60323
+          }
+        },
+        "agent-skill-standards/review-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 55140,
+            "uncached": 17320,
+            "runs": 3
+          }
+        },
+        "agent-skill-standards/skill-scratch-location": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 53144,
+            "uncached": 15939,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 15647
+          }
+        },
+        "agent-skill-standards/write-agents-md": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 72415,
+            "uncached": 16054,
+            "runs": 3
+          }
+        },
+        "agent-skill-standards/write-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 85402,
+            "uncached": 21269,
+            "runs": 3,
+            "delta": 0.667,
+            "tokens_without": 48508
+          }
+        }
+      },
+      "cli_version": "2.1.353",
+      "updated": "2026-12-21"
     }
   }
 }

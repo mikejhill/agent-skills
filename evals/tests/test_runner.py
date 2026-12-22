@@ -511,3 +511,22 @@ def test_invoke_is_only_for_outcome_cases(tmp_path):
     (tmp_path / "prompt.md").write_text("---\nkind: no-trigger\ninvoke: true\n---\nDo it.\n", encoding="utf-8")
     with pytest.raises(cases.CaseError, match="invoke needs kind: outcome"):
         cases.load_case(tmp_path, "demo")
+
+
+def test_judge_only_case_is_not_graded_without_the_judge(tmp_path):
+    from evalkit import graders, results
+
+    (tmp_path / "graders").mkdir()
+    (tmp_path / "prompt.md").write_text("---\nkind: outcome\ninvoke: true\n---\nDo it.\n", encoding="utf-8")
+    (tmp_path / "graders" / "g.md").write_text("---\ntype: llm\n---\nIt is done.\n", encoding="utf-8")
+    case = cases.load_case(tmp_path, "demo")
+    run = Run(final_message="Done", trace=[], tool_calls=[], created_files=[], workdir=tmp_path, usage={})
+    score, _ = graders.grade(case, run, "with", False, None, use_judge=False)
+    assert score is None
+    result = results.aggregate_case(case, {"with": [{"score": score, "usage": {}, "skills_fired": []}]}, 0.8)
+    result.update(regressions=[], known=False)
+    report = {"tier": "smoke", "harnesses": [
+        {"harness": "claude", "model": "m", "cli_version": "1", "cases": [result]}]}
+    text = results.summary_markdown(report)
+    assert "not graded" in text and "FAIL" not in text
+    assert result["fired_rate"] is None

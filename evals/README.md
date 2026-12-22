@@ -72,7 +72,7 @@ The layout and grader types follow Claude Code's `claude plugin eval` format. Th
 | `allowed_tools` | `[]` | Claude tool names to pre-approve; others are denied. Codex always runs `workspace-write` in the disposable run folder |
 | `network` | `false` | Allow web access (Claude `WebFetch`/`WebSearch`; Codex sandbox network) |
 | `git_write` | `false` | The case commits or rewrites history. Codex keeps `.git` read-only under `workspace-write`, so these cases need `--allow-unsandboxed` and run Codex with `danger-full-access` (in the run folder, with your user rights) |
-| `invoke` | `false` | Outcome cases only: start the with-skill message with an explicit call (`/name` in Claude Code, `$name` in Codex). The without-skill arm gets the plain message. Needed for a skill with `disable-model-invocation: true` |
+| `invoke` | `false` | Outcome cases only: start the with-skill message with an explicit call (`/name` in Claude Code, `$name` in Codex). The without-skill arm gets the plain message. Needed for a skill with `disable-model-invocation: true`. The Fired column shows `-`, because the call itself puts the skill in the message |
 | `scaffold_script` | none | A `.py` in the case folder, run in the workdir before the agent |
 | `tags` | `[]` | Selection tags; `slow` is skipped by default |
 
@@ -98,6 +98,7 @@ Prefer deterministic graders. Add an `llm` grader only for quality that code can
 
 ## Scores, tokens, and baselines
 
+- A case whose graders all need the judge is run but not graded in the smoke tier.
 - A run's score is the weighted fraction of its scored graders that passed; a case's score is the mean over runs.
 - In the full tier, only `outcome` cases run the without-skill arm. Without the skill installed, a trigger case always scores 0 and a no-trigger case always scores 1, so those runs would only cost time; their W/out, Δ, and Δ tokens columns show `-`. Each selected skill with no outcome case still gets one without-skill run per harness (on a trigger case where one is selected) to check isolation: the skill must not load. The check is unscored (no graders or judge); it relies on the adapter's isolation evidence, which is kept even when the run also fails for another reason. A leak in any without-skill run, a with-skill run that read your own skill folders, or a selected skill with no without-skill run that finished cleanly (each errored, was skipped, timed out, or left no completed trace), shows in the summary as a fixed message (details stay in `results.json`), makes the run exit 2, and makes `--update-baseline` skip that harness. These single-arm cases score every grader, including the `tool_used: Skill` check.
 - For outcome cases, `tool_used: Skill` graders are reported but not scored, so the with and without arms stay comparable; Δ is the with-arm score minus the without-arm score.

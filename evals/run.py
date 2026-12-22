@@ -161,7 +161,7 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
                 record["score"] = None
                 record["error"] = f"judge gave no verdict for: {', '.join(unjudged)}"
             else:
-                record["score"] = round(score, 3)
+                record["score"] = None if score is None else round(score, 3)
             judge_leak = getattr(harness, "judge_isolation", lambda _d: None)(run_dir)
             if judge_leak:
                 record["isolation"] = record.get("isolation") or judge_leak
