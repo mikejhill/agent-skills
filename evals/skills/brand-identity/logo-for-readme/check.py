@@ -7,11 +7,27 @@ from pathlib import Path
 problems = []
 readme = Path("README.md").read_text(encoding="utf-8")
 picture = re.search(r"<picture\b.*?</picture>", readme, re.S | re.I)
-if not picture or not re.search(r"prefers-color-scheme:\s*dark", picture.group(0), re.I):
-    problems.append("README has no <picture> with a dark-mode source")
-shown = re.findall(r'(?:src|srcset)\s*=\s*["\']([^"\'\s]+)', picture.group(0) if picture else "", re.I)
-if len(set(shown)) < 2:
-    problems.append("light and dark modes show the same file")
+
+
+def attribute(element, name):
+    found = re.search(rf"\b{name}\s*=\s*([\"'])(.*?)\1", element, re.S | re.I)
+    return found.group(2).strip() if found else ""
+
+
+def selected(theme):
+    """The file a browser picks for this theme: the first source that applies, or else the img."""
+    for element in re.findall(r"<(?:source|img)\b[^>]*>", picture.group(0) if picture else "", re.I):
+        if element.lower().startswith("<img"):
+            return attribute(element, "src")
+        scheme = re.search(r"prefers-color-scheme:\s*(\w+)", attribute(element, "media"), re.I)
+        if not scheme or scheme.group(1).lower() == theme:
+            return attribute(element, "srcset").split(" ")[0]
+    return ""
+
+
+shown = [selected("light"), selected("dark")]
+if not all(shown) or shown[0] == shown[1]:
+    problems.append("README has no <picture> that shows a different file in light and dark mode")
 
 
 def tag(element):
@@ -54,6 +70,10 @@ for name in shown:
         continue
     files.append(path)
     if path.suffix.lower() != ".svg":
+        header = path.read_bytes()[:24]  # a PNG states its width and height in bytes 16 to 23
+        width, height = int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+        if not header.startswith(b"\x89PNG\r\n\x1a\n") or not height or width <= height:
+            problems.append(f"{name}: not an SVG, nor a PNG wider than it is tall")
         continue
     root = load(path)
     if root is None:

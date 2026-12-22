@@ -43,6 +43,7 @@ MESSAGES = [
     ("we answer in one day", "we answer in two days", False),
     ("Refund sent#59; close #35;4812", "#35;4812", False),
     ("#35;4812 closed", "&35;4812 closed", False),
+    ("#35;4812 closed", "#35;4812 closed in error", False),
     ("Bot->>Customer: Ticket", "Note over Bot: Ticket", False),
     ("Bot->>Customer: Ticket", "Bot->>Ops Team: Ticket", False),
     ("opened#59; we", "opened#59;<br/>we", True),
@@ -100,6 +101,27 @@ def test_logo_grader_stays_in_the_run_folder(tmp_path):
             f'<picture><source media="(prefers-color-scheme: dark)" srcset="{dark}"><img src="light.svg"></picture>',
             encoding="utf-8")
         assert not grade(case, work)
+
+
+PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
+DARK_DEFAULT = '<source media="(prefers-color-scheme: light)" srcset="light.png"><img src="dark.png">'
+SAME = '<source media="(prefers-color-scheme: light)" srcset="light.png"><img src="light.png">'
+
+
+@pytest.mark.parametrize(("inner", "dark", "ok"), [
+    (DARK_DEFAULT, PNG + (480).to_bytes(4, "big") + (128).to_bytes(4, "big"), True),
+    (SAME, PNG + (480).to_bytes(4, "big") + (128).to_bytes(4, "big"), False),
+    (DARK_DEFAULT, b"", False),
+    (DARK_DEFAULT, b"some text that is not an image", False),
+])
+def test_logo_grader_raster_and_light_source(tmp_path, inner, dark, ok):
+    case = SKILLS / "brand-identity/logo-for-readme"
+    work = start(case, tmp_path)
+    (work / "icon.svg").write_text(SVG.format(box="0 0 64 64", body=ICON), encoding="utf-8")
+    (work / "light.png").write_bytes(PNG + (481).to_bytes(4, "big") + (128).to_bytes(4, "big"))
+    (work / "dark.png").write_bytes(dark)
+    (work / "README.md").write_text(f"<picture>{inner}</picture>", encoding="utf-8")
+    assert grade(case, work) is ok
 
 
 @pytest.mark.parametrize(("change", "ok"), [

@@ -54,9 +54,15 @@ for line in source.splitlines():
         problems.append(f"bare # or ; in: {m[3].strip()}")
     found.append((role(m[1]), role(m[2]), text or ""))
 
+
+
+def says(text, quote):
+    return not quote or text.strip(" \"'") == quote or f'"{quote}"' in text
+
+
 remaining = iter(found)
 for sender, receiver, quote in EXPECTED:
-    if not any(s == sender and r == receiver and quote in t for s, r, t in remaining):
+    if not any(s == sender and r == receiver and says(t, quote) for s, r, t in remaining):
         problems.append(f"missing, reworded, or out of order: {sender} to {receiver}: {quote or 'the email'}")
         break
 print("\n".join(problems) or "ok")

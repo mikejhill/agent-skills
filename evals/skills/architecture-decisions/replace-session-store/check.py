@@ -17,6 +17,7 @@ if OLD not in text and not re.search(r"\b0002\b|\bADR[- ]?0*2\b", text):
 if record.name not in (folder / "README.md").read_text(encoding="utf-8"):
     problems.append("the index does not list the new record")
 
+# Either status is right for 0002: the user says the move is decided, but not that the record is accepted.
 # Accepted reasoning stays as written: every original line but the status must survive, in order.
 before = [line.strip() for line in (original / OLD).read_text(encoding="utf-8").splitlines()
           if line.strip() and not line.startswith("Status:")]

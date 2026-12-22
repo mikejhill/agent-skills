@@ -76,7 +76,7 @@ node "<skill-dir>/scripts/mermaid-export.mjs" input.mmd output.svg --theme dark 
 node "<skill-dir>/scripts/mermaid-export.mjs" README.md out-dir/ --format png   # every mermaid block
 ```
 
-It runs a global `mmdc` if present, otherwise mermaid-cli through `npx`, which downloads the CLI and a headless Chromium to the user's cache on first use. In a sandbox or container where Chromium will not start, pass `--puppeteer <file>` with `{"args": ["--no-sandbox"]}`, plus `"executablePath"` for a browser that is already installed. Set the theme with `--theme`, not an init directive. `--help` lists all options.
+It runs a global `mmdc` if present, otherwise mermaid-cli through `npx`, which downloads the CLI and a headless Chromium to the user's cache on first use. To use a browser that is already installed, pass `--puppeteer <file>` with `{"executablePath": "<browser>"}`. Do not turn off Chromium's own sandbox to get past a start failure, except for trusted diagrams in a disposable container. Set the theme with `--theme`, not an init directive. `--help` lists all options.
 
 ## References
 

@@ -164,19 +164,19 @@ def test_mermaid_export(tmp_path: Path) -> None:
 
     doc = tmp_path / "doc.md"
     doc.write_text(
-        "```text\n> ```\n    ```\n```\n\n    ```mermaid\n    indented code\n    ```\n\n"
+        "```text\n> ```\n    ```\n```\n\n  ```text\n    ```\n  ```\n\n    ```mermaid\n    indented code\n    ```\n\n"
         "````markdown\n```mermaid\nexample only\n```\n````\n\n- item\n\n  ```mermaid\n  mindmap\n    root\n  ```\n\n"
         "```mermaid\nBROKEN\n```\n\n~~~mermaid\nflowchart LR\n~~~\n\n"
-        "1. ```mermaid\n   mindmap\n     - top\n   ```\n\n> - ```mermaid\n>   pie\n>   ```\n", encoding="utf-8")
+        "1. ```mermaid\n   mindmap\n     - top\n   ```\n\n> - ```mermaid\n>   pie\n>   ```\n\n- ~~~text\n  never closed\n\n```mermaid\ngitGraph\n```\n", encoding="utf-8")
     out = tmp_path / "out"
     proc = run("node", script, doc, out, "--format", "svg", "--background", "#f0f0f0", env=env)
     assert proc.returncode == 1  # one broken diagram fails the run, and the others are still exported
-    assert "diagram 2 of 5" in proc.stderr
-    assert sorted(p.name for p in out.iterdir()) == [f"diagram-{n}.svg" for n in (1, 3, 4, 5)]
+    assert "diagram 2 of 6" in proc.stderr
+    assert sorted(p.name for p in out.iterdir()) == [f"diagram-{n}.svg" for n in (1, 3, 4, 5, 6)]
     first = json.loads((out / "diagram-1.svg").read_text(encoding="utf-8"))
     assert first["text"] == "mindmap\n  root"
-    exported = [json.loads((out / f"diagram-{n}.svg").read_text(encoding="utf-8"))["text"] for n in (3, 4, 5)]
-    assert exported == ["flowchart LR", "mindmap\n  - top", "pie"]
+    exported = [json.loads((out / f"diagram-{n}.svg").read_text(encoding="utf-8"))["text"] for n in (3, 4, 5, 6)]
+    assert exported == ["flowchart LR", "mindmap\n  - top", "pie", "gitGraph"]
     assert first["background"] == "#f0f0f0"
     assert "-w" not in first["args"]  # mermaid-cli 12 removed it
     assert not list(temp.iterdir())

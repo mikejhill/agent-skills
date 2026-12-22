@@ -119,13 +119,13 @@ function parseArgs(argv) {
 /**
  * Return the source of every mermaid fence. Follows the CommonMark rules that matter here: a
  * fence is three or more backticks or tildes, and it closes on a fence of the same character, at
- * least as long, in the same block quote. Anything else inside it is only text, so a documentation
+ * least as long, in the same block quote and list item, or where that container ends. Anything else inside it is only text, so a documentation
  * example that shows a fence is not exported.
  */
 function extractMermaidBlocks(markdownContent) {
   const blocks = [];
   let open = null;
-  let inList = false;
+  let listColumn = 0; // where the current list item's content starts; 0 outside a list
   const close = () => {
     if (open.mermaid) blocks.push(open.lines.join("\n"));
     open = null;
@@ -134,13 +134,13 @@ function extractMermaidBlocks(markdownContent) {
     if (open) {
       // Remove the opening fence's own quote markers. Fewer of them means that the quote ended.
       const quote = new RegExp(open.quotes ? `^(?:\\s*>){${open.quotes}} ?` : "^").exec(line);
-      if (!quote) {
+      const text = quote ? line.slice(quote[0].length) : "";
+      const indent = /^\s*/.exec(text)[0].length;
+      if (!quote || (text.trim() !== "" && indent < open.container)) {
         close();
       } else {
-        const text = line.slice(quote[0].length);
-        const indent = /^\s*/.exec(text)[0].length;
         const fence = /^\s*(`{3,}|~{3,})\s*$/.exec(text);
-        if (fence && fence[1][0] === open.char && fence[1].length >= open.length && indent <= open.indent + 3) {
+        if (fence && fence[1][0] === open.char && fence[1].length >= open.length && indent <= open.container + 3) {
           close();
         } else {
           // Drop the fence's own indentation, keeping any deeper indentation (mindmaps need it).
@@ -152,10 +152,10 @@ function extractMermaidBlocks(markdownContent) {
     // A fence can follow quote markers and list markers on its own line.
     const [, quotePart = "", listPart] = /^((?:\s*>)+ ?)?((?:\s|(?:[-*+]|\d{1,9}[.)])\s)*)/.exec(line);
     const rest = line.slice(quotePart.length + listPart.length);
-    if (/\S/.test(listPart)) inList = true;
-    else if (rest !== "" && listPart === "") inList = false;
+    if (/\S/.test(listPart)) listColumn = listPart.length;
+    else if (rest !== "" && listPart === "") listColumn = 0;
     // Four spaces make an indented code block, unless they indent a list item's content.
-    if (!inList && listPart.replace(/\t/g, "    ").length > 3) continue;
+    if (!listColumn && listPart.replace(/\t/g, "    ").length > 3) continue;
     const fence = /^(`{3,}|~{3,})\s*(.*?)\s*$/.exec(rest);
     if (!fence || (fence[1][0] === "`" && fence[2].includes("`"))) continue;
     open = {
@@ -163,6 +163,7 @@ function extractMermaidBlocks(markdownContent) {
       length: fence[1].length,
       quotes: quotePart.split(">").length - 1,
       indent: listPart.length,
+      container: Math.min(listColumn, listPart.length),
       mermaid: /^mermaid(\s|$)/i.test(fence[2]),
       lines: [],
     };
