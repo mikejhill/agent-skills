@@ -239,6 +239,53 @@
             "tokens_without": 51222
           }
         },
+        "docs-pages-and-runbooks/add-docstring": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 62087,
+            "uncached": 11561,
+            "runs": 3
+          }
+        },
+        "docs-pages-and-runbooks/explain-with-comment": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 45870,
+            "uncached": 11141,
+            "runs": 3
+          }
+        },
+        "docs-pages-and-runbooks/key-rotation-runbook": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 78448,
+            "uncached": 17606,
+            "runs": 3,
+            "delta": 0.2,
+            "tokens_without": 52598
+          }
+        },
+        "docs-pages-and-runbooks/reorganize-docs": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 51144,
+            "uncached": 14455,
+            "runs": 3
+          }
+        },
+        "docs-pages-and-runbooks/tool-readme": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 53685,
+            "uncached": 14550,
+            "runs": 3
+          }
+        },
         "efficient-tool-calls/sixty-repos": {
           "full": {
             "score": 1.0,
@@ -644,46 +691,6 @@
             "runs": 3
           }
         },
-        "product-design/cli-doctor-labels": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 61388,
-            "uncached": 15818,
-            "runs": 3,
-            "delta": 0.333,
-            "tokens_without": 54606
-          }
-        },
-        "product-design/review-cli-labels": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 32417,
-            "uncached": 13247,
-            "runs": 3
-          }
-        },
-        "product-design/sync-panel-messages": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 55765,
-            "uncached": 15409,
-            "runs": 3,
-            "delta": 0.333,
-            "tokens_without": 49808
-          }
-        },
-        "product-design/variable-rename": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 61727,
-            "uncached": 11438,
-            "runs": 3
-          }
-        },
         "project-backlog/idea-for-later": {
           "full": {
             "score": 1.0,
@@ -1073,44 +1080,6 @@
             "tokens_without": 50142
           }
         },
-        "technical-documentation/add-docstring": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 62229,
-            "uncached": 11611,
-            "runs": 3
-          }
-        },
-        "technical-documentation/explain-with-comment": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 45921,
-            "uncached": 11130,
-            "runs": 3
-          }
-        },
-        "technical-documentation/key-rotation-runbook": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 79132,
-            "uncached": 17896,
-            "runs": 3,
-            "delta": 0.2,
-            "tokens_without": 52833
-          }
-        },
-        "technical-documentation/reorganize-docs": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 51242,
-            "uncached": 14481,
-            "runs": 3
-          }
-        },
         "test-design/required-gates-trigger": {
           "full": {
             "score": 1.0,
@@ -1176,6 +1145,55 @@
             "runs": 3,
             "delta": 0.381,
             "tokens_without": 69287
+          }
+        },
+        "user-facing-design/cli-doctor-labels": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 60665,
+            "uncached": 15325,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 54029
+          }
+        },
+        "user-facing-design/project-philosophy": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 55807,
+            "uncached": 15442,
+            "runs": 3
+          }
+        },
+        "user-facing-design/review-cli-labels": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 32213,
+            "uncached": 13129,
+            "runs": 3
+          }
+        },
+        "user-facing-design/sync-panel-messages": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 55956,
+            "uncached": 15513,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 49951
+          }
+        },
+        "user-facing-design/variable-rename": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 61736,
+            "uncached": 11440,
+            "runs": 3
           }
         },
         "worktree-isolation/fix-beside-open-edits": {
