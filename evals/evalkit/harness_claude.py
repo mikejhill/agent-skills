@@ -34,7 +34,7 @@ from . import workspace
 from .graders import Run
 
 NAME = "claude"
-# Latest Sonnet model (December 2026). Update when a newer Sonnet ships. The full ID, not the
+# Always the latest Sonnet (December 2026). Update when a newer Sonnet ships. The full ID, not the
 # `sonnet` alias, because what the alias means depends on the installed CLI version.
 DEFAULT_MODEL = "claude-sonnet-5-6"
 DEFAULT_JUDGE_MODEL = DEFAULT_MODEL

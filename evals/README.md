@@ -32,6 +32,14 @@ Exit codes: `0` passed, `1` a case regressed or scored below the threshold (unle
 
 Output goes to `evals/results/<timestamp>/` (ignored by git): `summary.md`, `results.json`, and each run's trace and final message.
 
+### Models
+
+Evals always run on the latest Sonnet (Claude) and the latest Sol (Codex), for the agent and the judge.
+
+- The defaults are full model IDs: `DEFAULT_MODEL` in `evalkit/harness_claude.py` and `evalkit/harness_codex.py`. The CLI's `sonnet` alias can lag behind a release, so do not use it.
+- Before a full run, check whether a newer Sonnet or Sol is out. If so, update the default in the same pull request.
+- Baselines are kept per model, so a new model starts without one and cannot regress. Compare its scores with the previous model's by hand, re-record every skill, then delete the old model's entries.
+
 ### Auth and isolation
 
 | Harness | Isolation | Auth |
@@ -102,4 +110,4 @@ Prefer deterministic graders. Add an `llm` grader only for quality that code can
 2. Before merging, run `python evals/run.py --changed --tier full --allow-unsandboxed` locally for both harnesses (the flag is for Codex `git_write` cases).
 3. Put the summary table in the pull request, and commit the baseline with `--update-baseline` when results hold or improve.
 4. A regression blocks the merge until it is fixed or the owner accepts it (`--update-baseline --accept`).
-5. After a model or CLI upgrade, run the whole suite at the smoke tier, then the full tier on anything that moved.
+5. After a model (see [Models](#models)) or CLI upgrade, run the whole suite at the smoke tier, then the full tier on anything that moved.

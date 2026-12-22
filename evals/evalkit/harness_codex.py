@@ -127,7 +127,7 @@ def _toml_str(s: str) -> str:
     return '"' + s.replace("\\", "/").replace('"', '\\"') + '"'
 
 
-# Latest Sol model (December 2026). Update when Codex ships a newer Sol; baselines are kept per model.
+# Always the latest Sol (December 2026). Update when Codex ships a newer Sol; baselines are kept per model.
 DEFAULT_MODEL = "gpt-6.2-sol"
 
 
