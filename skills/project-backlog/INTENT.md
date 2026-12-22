@@ -21,3 +21,4 @@ Give a project a lightweight lifecycle for ideas: capture them cheaply, design t
 
 - 2026-11-10: Imported into the SkillSinc library layout. Requirements above are taken from the existing skill.
 - 2026-11-22: [agent] Migrated to the `skill-development` standard. `SKILL.md` cut from 312 to about 50 lines: per-operation procedures condensed to one line each, examples and MUST/MAY lists removed.
+- 2026-12-22: [agent] Cut `spec-structure.md` to one annotated template (it said everything three times) and removed the long example spec. Added: ask before creating a second home for ideas or specs, do not invent facts when promoting, wait for the user before implementing, and fix links when archiving. The description now covers "keep this idea for later". Added eval cases.

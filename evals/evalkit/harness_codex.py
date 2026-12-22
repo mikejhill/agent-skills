@@ -5,8 +5,9 @@ effort, and [windows] settings (nothing else from config.toml), with an elevated
 sandbox switched to unelevated (so no run asks for UAC), plus
 `[[skills.config]] enabled = false` entries for every skill in the user's skill folders,
 so they do not load. The with-arm places the skill under test in the run's repository at
-.agents/skills/<name>/, which Codex discovers as a repo-scoped skill. Codex preloads only
-names and descriptions; a skill counts as used when the agent's reads of its SKILL.md show
+.agents/skills/<name>/, which Codex discovers as a repo-scoped skill. Codex 0.176+
+preloads only names and paths by default, and the evals keep that default, so a trigger case
+tests the skill's name. A skill counts as used when the agent's reads of its SKILL.md show
 at least a quarter of its sections. Codex often reads only the first lines
 (`Get-Content SKILL.md -TotalCount 15`) to decide whether a skill applies, and that is not
 a use.

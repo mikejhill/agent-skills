@@ -715,6 +715,35 @@
     },
     "claude-sonnet-5-6": {
       "cases": {
+        "agent-plugins/marketplace-two-harnesses": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 63119,
+            "uncached": 23971,
+            "runs": 3
+          }
+        },
+        "agent-plugins/two-harness-package": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 87639,
+            "uncached": 22127,
+            "runs": 3,
+            "delta": 0.556,
+            "tokens_without": 66442
+          }
+        },
+        "agent-plugins/vite-plugin": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 46538,
+            "uncached": 11162,
+            "runs": 3
+          }
+        },
         "agent-skill-standards/create-skill": {
           "full": {
             "score": 1.0,
@@ -795,6 +824,7 @@
             "tokens_without": 48508
           }
         },
+<<<<<<< HEAD
         "git-history/commit-staged": {
           "full": {
             "score": 1.0,
@@ -1008,6 +1038,196 @@
             "runs": 3,
             "delta": 0.5,
             "tokens_without": 58888
+=======
+        "browser-control/playwright-login-test": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 47068,
+            "uncached": 11339,
+            "runs": 3
+          }
+        },
+        "browser-control/signed-in-portal": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 35872,
+            "uncached": 15648,
+            "runs": 3
+          }
+        },
+        "cross-harness/codex-second-opinion": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 68537,
+            "uncached": 14065,
+            "runs": 3
+          }
+        },
+        "cross-harness/plain-self-review": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 45917,
+            "uncached": 11552,
+            "runs": 3
+          }
+        },
+        "cross-harness/review-loop-plan": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 33896,
+            "uncached": 13843,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 32055
+          }
+        },
+        "cross-harness/write-delegation-worktree": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 127564,
+            "uncached": 22067,
+            "runs": 3,
+            "delta": 0.333,
+            "tokens_without": 53364
+          }
+        },
+        "efficient-tool-calls/sixty-repos": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 31511,
+            "uncached": 11808,
+            "runs": 3
+          }
+        },
+        "efficient-tool-calls/slow-query": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 15313,
+            "uncached": 10444,
+            "runs": 3
+          }
+        },
+        "handoff/another-agent-continues": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 49976,
+            "uncached": 13698,
+            "runs": 3
+          }
+        },
+        "handoff/colleague-takes-over": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 67772,
+            "uncached": 13992,
+            "runs": 3
+          }
+        },
+        "handoff/file-and-link": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 121102,
+            "uncached": 15609,
+            "runs": 3,
+            "delta": 0.5,
+            "tokens_without": 53715
+          }
+        },
+        "handoff/pause-same-chat": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 14323,
+            "uncached": 10358,
+            "runs": 3
+          }
+        },
+        "handoff/status-report-for-manager": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 62074,
+            "uncached": 11316,
+            "runs": 3
+          }
+        },
+        "handoff/stopping-for-today": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 49950,
+            "uncached": 13727,
+            "runs": 3
+          }
+        },
+        "meta-workspace/cross-project-report": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 71126,
+            "uncached": 14705,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 64122
+          }
+        },
+        "meta-workspace/one-off-spreadsheet": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 50613,
+            "uncached": 14727,
+            "runs": 3
+          }
+        },
+        "meta-workspace/project-readme": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 46573,
+            "uncached": 11230,
+            "runs": 3
+          }
+        },
+        "project-backlog/idea-for-later": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 63769,
+            "uncached": 11848,
+            "runs": 3
+          }
+        },
+        "project-backlog/openapi-response": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 45647,
+            "uncached": 10832,
+            "runs": 3
+          }
+        },
+        "project-backlog/promote-idea": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 88131,
+            "uncached": 15197,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 65966
+>>>>>>> origin/main
           }
         },
         "project-coordinator/design-only": {
@@ -1070,6 +1290,7 @@
             "tokens_without": 15944
           }
         },
+<<<<<<< HEAD
         "project-setup/actions-policy": {
           "full": {
             "score": 1.0,
@@ -1228,6 +1449,35 @@
             "tokens": 14649,
             "uncached": 10626,
             "runs": 3
+=======
+        "refinement-tribunal/harsh-critique": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 29810,
+            "uncached": 10797,
+            "runs": 3
+          }
+        },
+        "refinement-tribunal/tighten-runbook": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 63006,
+            "uncached": 11972,
+            "runs": 3
+          }
+        },
+        "refinement-tribunal/worse-second-round": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 35654,
+            "uncached": 13674,
+            "runs": 3,
+            "delta": 0.267,
+            "tokens_without": 16233
+>>>>>>> origin/main
           }
         }
       },
