@@ -315,6 +315,54 @@ test('every project of this session wakes the timer, and the last answer stays w
   await ui.unmount()
 })
 
+test('a busy second project stays watched and is read again after a turn', async ($, on) => {
+  const demo = board([worker('one', 'Active')])
+  const state = world(on, { board: demo, other_projects: ['second'] })
+  await start($, state)
+  const ui = await band($)
+  write(state, { board: demo, unreadable: ['second'] })
+  await state.clock.advance(5000)
+  expect(await words(ui)).not.toContain('Not Updating')
+  state.boards.push('second/board.sqlite3')
+  await state.clock.advance(5000)
+  expect(helperRuns(state)).toBe(3)
+  await state.clock.advance(60_000)
+  expect(helperRuns(state)).toBe(3)
+  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
+  await state.clock.settle()
+  expect(helperRuns(state)).toBe(4)
+  await ui.unmount()
+})
+
+test('an open worker never turns into the same name in another project', async ($, on) => {
+  const state = world(on, { board: board([worker('parser', 'Review')]), other_projects: ['second'] })
+  await start($, state)
+  const ui = await pane($)
+  state.isOpen = true
+  await ui.press({ key: 'worker:parser' })
+  expect(await ui.find({ key: 'ask' })).toBeDefined()
+  write(state, { board: { ...board([worker('parser', 'Active')]), project: 'second' }, other_projects: ['demo'] })
+  await state.clock.advance(5000)
+  expect(await ui.find({ key: 'ask' })).toBeUndefined()
+  expect(await words(ui)).toContain('second')
+  await ui.unmount()
+})
+
+const ALIAS = 'C:/Users/me/AppData/Local/Microsoft/WindowsApps/pythonw.exe'
+
+test('a Store alias chosen in the settings is refused', { options: { python: ALIAS } }, async ($, on) => {
+  const state = world(on, { board: null }, windows())
+  await start($, state)
+  expect((await typeWorkers($)).text).toContain('not a Microsoft Store alias')
+  expect(state.runs).toEqual([])
+})
+
+test('a console Python chosen in the settings becomes its windowless one', { options: { python: `${PYTHON}/python.exe` } }, async ($, on) => {
+  const state = world(on, { board: null }, windows())
+  await start($, state)
+  expect(state.runs.map(argv => argv[0])).toEqual([`${PYTHON}/pythonw.exe`])
+})
+
 test('without any board, sessions and turns start no process', async ($, on) => {
   const state = world(on, { board: null }, { boards: [] })
   await start($, state)
@@ -530,7 +578,7 @@ test('actions open the pull request, copy attach, and ask in a visible prompt', 
   expect(state.copied).toEqual(['claude attach 0123abcd'])
   await ui.press({ key: 'ask' })
   expect(state.prompts).toHaveLength(1)
-  expect(state.prompts[0]?.text).toContain('worker "one"')
+  expect(state.prompts[0]?.text).toContain('worker "one" in project "demo"')
   state.openerExit = 1
   await ui.press({ key: 'pull' })
   expect(state.copied.at(-1)).toBe(url)

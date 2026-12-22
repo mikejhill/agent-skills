@@ -89,9 +89,9 @@ export function attachCommand(worker: Worker): string | null {
 }
 
 /** The visible prompt for the coordinator, or null for a name the board would never have accepted. */
-export function question(worker: Worker): string | null {
-  return /^[a-z][a-z0-9-]{0,47}$/.test(worker.name)
-    ? `What is the state of worker "${worker.name}", and does it need anything from me? Check its board entry and its live session.`
+export function question(worker: Worker, project: string): string | null {
+  return /^[a-z][a-z0-9-]{0,47}$/.test(worker.name) && /^[a-z0-9][a-z0-9-]*$/.test(project)
+    ? `What is the state of worker "${worker.name}" in project "${project}", and does it need anything from me? Check its board entry and its live session.`
     : null
 }
 

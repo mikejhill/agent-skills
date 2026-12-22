@@ -31,7 +31,8 @@ def create(state, project="demo", session="mine", workers=()):
         db.execute("INSERT INTO owner VALUES(1,?,'claude')", (session,))
         for name, status, *extra in workers:
             values = {"name": name, "role": f"Role of {name}", "backend": "claude", "status": status,
-                      "checkpoint": f"Note of {name}", "revision": 1, **(extra[0] if extra else {})}
+                      "checkpoint": f"Note of {name}", "revision": 1, "updated": "2026-12-01 10:00:00",
+                      **(extra[0] if extra else {})}
             db.execute(f"INSERT INTO workers({','.join(values)}) VALUES({','.join('?' * len(values))})",
                        tuple(values.values()))
         db.commit()
@@ -95,6 +96,19 @@ def test_linked_worktree_branch(state, tmp_path):
                            ("gone", "Active", {"workspace": str(tmp_path / "removed")})])
     assert {w["name"]: w["branch"] for w in view("mine")["board"]["groups"][3]["workers"]} == {
         "two": "demo/two", "gone": None}
+
+
+def test_no_branch_is_read_from_another_machine(state, tmp_path, monkeypatch):
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    (tree / ".git").write_text("gitdir: //server/share/repo/.git/worktrees/tree\n", encoding="utf-8")
+    create(state, workers=[("linked", "Active", {"workspace": str(tree)}),
+                           ("whole", "Active", {"workspace": "//server/share/repo"})])
+    looked, read_text, is_file = [], Path.read_text, Path.is_file
+    monkeypatch.setattr(Path, "read_text", lambda path, *a, **k: looked.append(path.as_posix()) or read_text(path, *a, **k))
+    monkeypatch.setattr(Path, "is_file", lambda path, *a, **k: looked.append(path.as_posix()) or is_file(path, *a, **k))
+    assert [w["branch"] for w in view("mine")["board"]["groups"][3]["workers"]] == [None, None]
+    assert (tree / ".git").as_posix() in looked and not [path for path in looked if "server" in path]
 
 
 def test_reopened_worker_shows_the_branch_it_is_on_now(state, tmp_path):

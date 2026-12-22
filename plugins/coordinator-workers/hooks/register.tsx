@@ -19,7 +19,7 @@ const WIDE = 72
 /** From weakest to strongest: the timer, a new session or finished turn, and what the user typed or pressed. */
 const LOOKS = ['timer', 'event', 'user'] as const
 type Look = (typeof LOOKS)[number]
-const LIST: Page = { worker: null, isResolvedShown: false }
+const LIST: Page = { project: null, worker: null, isResolvedShown: false }
 
 const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null, { shape: 'view-1' })
 const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-1' })
@@ -30,6 +30,8 @@ let polling: Promise<void> | undefined
 let wanted: Look | undefined
 /** What the last read covered. */
 let seen: { session: string; isResolvedShown: boolean; marks: Marks } | undefined
+/** Another project of this session could not be read, so the one shown may not be the latest. */
+let isAnyBusy = false
 let isBandCollapsed = false
 
 /** Looks now, or once more after the look under way. Two never overlap. */
@@ -68,7 +70,7 @@ async function isCovered(
     ? own.every(project => seen?.marks[project] === marks[project])
     : JSON.stringify(seen.marks) === JSON.stringify(marks))
   // A lock can end without a change to any file.
-  const isRetryDue = look === 'event' && held?.session === session && held.problem !== null
+  const isRetryDue = look === 'event' && held?.session === session && (held.problem !== null || isAnyBusy)
   if (look !== 'user' && isSame && !isRetryDue) return true
   seen = { session, isResolvedShown, marks: own ? { ...seen?.marks, ...marks } : marks }
   return false
@@ -109,7 +111,9 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
   const isShownBusy = last?.board ? unreadable.includes(last.board.project) : false
   if (!problem && (isShownBusy || (!answer.board && unreadable.length))) problem = 'A coordinator board could not be read.'
   const nowMinute = Math.floor((await $.clock.now()) / 60_000)
-  const projects = answer.board ? [answer.board.project, ...(answer.other_projects ?? [])] : []
+  const busy = (last?.projects ?? []).filter(project => unreadable.includes(project))
+  isAnyBusy = busy.length > 0
+  const projects = answer.board ? [answer.board.project, ...(answer.other_projects ?? []), ...busy] : []
   const next: View = problem
     ? { session, board: last?.board ?? null, projects: last?.projects ?? [], problem, readMinute: last?.readMinute ?? nowMinute, nowMinute }
     : { session, board: answer.board, projects, problem: null, readMinute: nowMinute, nowMinute }
@@ -170,8 +174,8 @@ async function askCoordinator($: EngineInterface, name: string, text: string): P
   await $.prompt.submit({ text, asUser: true, consent: `Pressed Ask Coordinator for ${name}` })
 }
 
-async function show($: EngineInterface, name: string | null, focus: string): Promise<void> {
-  await update($, page, now => ({ ...now, worker: name }))
+async function show($: EngineInterface, project: string, name: string | null, focus: string): Promise<void> {
+  await update($, page, now => ({ ...now, project, worker: name }))
   await $.ui.focus({ requestId: PANE, key: focus }).catch(() => undefined)
 }
 
@@ -259,9 +263,11 @@ export const register: Register = (on, options) => {
     if (e.surface !== 'terminal') return next(e)
     const { Box, Button, Link, Text } = $.ui.resolve(e)
     const now = await read($, view)
-    const { worker: name, isResolvedShown } = await read($, page)
+    const { project, worker, isResolvedShown } = await read($, page)
     const board = now?.board
     if (!now || !board) return <Text dimColor>This session does not coordinate a project.</Text>
+    // Another project can have a worker of the same name.
+    const name = project === board.project ? worker : null
 
     const notice = now.problem && (
       <Text color="warning">Not updating, last read {now.nowMinute - now.readMinute}m ago. {oneLine(now.problem)}</Text>
@@ -269,13 +275,13 @@ export const register: Register = (on, options) => {
 
     if (name !== null) {
       const worker = findWorker(board, name)
-      const back = <Button key="back" label="Back" hotkey="b" autoFocus onPress={() => show($, null, `worker:${name}`)} />
+      const back = <Button key="back" label="Back" hotkey="b" autoFocus onPress={() => show($, board.project, null, `worker:${name}`)} />
       if (!worker) {
         return <Box flexDirection="column">{back}<Text>{oneLine(name)} is no longer listed.</Text></Box>
       }
       const url = pullUrl(worker)
       const attach = attachCommand(worker)
-      const text = question(worker)
+      const text = question(worker, board.project)
       return (
         <Box flexDirection="column">
           <Box flexWrap="wrap" columnGap={1}>
@@ -320,7 +326,7 @@ export const register: Register = (on, options) => {
         </Text>
       )
       const button = (
-        <Button key={`worker:${worker.name}`} plain onPress={() => show($, worker.name, 'back')}>
+        <Button key={`worker:${worker.name}`} plain onPress={() => show($, board.project, worker.name, 'back')}>
           {cut(oneLine(worker.name), nameWidth).padEnd(nameWidth)}{'  '}
           <Text color={STATUS_COLORS[worker.status]}>{cut(oneLine(worker.status), 8).padEnd(8)}</Text>
           {'  '}{age(worker.updated, now.nowMinute).padStart(4)}{'  '}{pullLabel(worker).padEnd(pullWidth)}

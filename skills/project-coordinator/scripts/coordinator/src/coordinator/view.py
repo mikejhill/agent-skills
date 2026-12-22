@@ -3,7 +3,7 @@
 Displays poll this, so it never creates, upgrades, or locks a board. It reads boards of every released schema as they are.
 """
 from contextlib import closing
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import sqlite3
 
 from . import board
@@ -84,10 +84,19 @@ def entry(row, undelivered, is_open):
 def branch(workspace):
     """The checked-out branch of a workspace, read from its files because a display cannot start Git for every worker."""
     try:
+        if remote(workspace):
+            return None
         git = Path(workspace) / ".git"
         if git.is_file():
             git = Path(workspace) / git.read_text(encoding="utf-8").removeprefix("gitdir:").strip()
+            if remote(git):
+                return None
         head = (git / "HEAD").read_text(encoding="utf-8").strip()
     except (OSError, TypeError, UnicodeDecodeError):
         return None
     return head.removeprefix("ref: refs/heads/") if head.startswith("ref: refs/heads/") else None
+
+
+def remote(path):
+    """Whether Windows would look for this path on another machine, which a display must never wait for."""
+    return PureWindowsPath(path).drive.startswith("\\\\")

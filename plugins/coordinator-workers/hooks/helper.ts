@@ -9,9 +9,10 @@ export type Options = { helper: string; python: string }
 const NOT_FOUND = 'The project-coordinator skill was not found. Set Coordinator Helper in /config.'
 const OUTDATED = 'The installed project-coordinator skill is too old for this mod. Update the skill.'
 const NO_PYTHON = 'Python 3.10 or later was not found. Set Python in /config.'
-const NOT_WINDOWLESS = 'On Windows, Python in /config must be the full path of a pythonw.exe.'
+const NOT_WINDOWLESS = 'On Windows, Python in /config must be the full path of a pythonw.exe, not a Microsoft Store alias.'
 const TOO_LONG = 'The board is too large to show.'
 const OLDEST_MINOR = 10
+const STORE_ALIAS = /[\\/]WindowsApps([\\/]|$)/i
 
 let found: { helper: string; python: string } | undefined
 
@@ -40,14 +41,15 @@ async function names($: EngineInterface, folder: string): Promise<string[]> {
 async function windowlessPython($: EngineInterface, chosen: string): Promise<string> {
   if (chosen) {
     const python = chosen.replace(/([\\/])python(?:\.exe)?$/i, '$1pythonw.exe')
-    if (!/^[a-z]:[\\/](?:.*[\\/])?pythonw\.exe$/i.test(python) || !(await $.fs.exists(python))) throw new Error(NOT_WINDOWLESS)
+    const isWindowless = /^[a-z]:[\\/](?:.*[\\/])?pythonw\.exe$/i.test(python) && !STORE_ALIAS.test(python)
+    if (!isWindowless || !(await $.fs.exists(python))) throw new Error(NOT_WINDOWLESS)
     return python
   }
   const installs = `${(await $.env.get('LOCALAPPDATA')) || ''}/Programs/Python`
   const folders = [
     ...((await $.env.get('PATH')) || '').split(';').map(folder => folder.trim().replace(/^"|"$/g, '')),
     ...(await names($, installs)).map(name => `${installs}/${name}`),
-  ].filter(folder => /^[a-z]:[\\/]/i.test(folder) && !/[\\/]WindowsApps([\\/]|$)/i.test(folder))
+  ].filter(folder => /^[a-z]:[\\/]/i.test(folder) && !STORE_ALIAS.test(folder))
   for (const folder of folders) {
     if (!(await $.fs.exists(`${folder}/pythonw.exe`))) continue
     const minors = (await names($, folder)).map(name => Number(/^python3(\d\d)\.dll$/i.exec(name)?.[1] ?? 0))
