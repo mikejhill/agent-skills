@@ -96,6 +96,10 @@ def locate(workspace, home):
         # Without a branch, removal could leave commits that nothing refers to.
         end = {"remove": removal(top, path)} if branch else {
             "keep": f"{path} is not on a branch. Create one there before removing it, or its commits could be lost."}
+        # Git removes ignored files without a warning, so name them.
+        ignored = [line[3:] for line in git(path, "status", "--porcelain", "--ignored").splitlines() if line[:2] == "!!"]
+        if ignored:
+            end["ignored"] = ignored[:20] + (["and more"] if len(ignored) > 20 else [])
         return {"repository": str(Path(top)), "branch": branch, **end}
     except (ValueError, OSError):
         return None
@@ -108,32 +112,42 @@ def fresh_branch(top, project, worker):
     return f"{project}/{worker}-{number}"
 
 
-def reuse(w, project, home, repo, branch, base, cached, shared):
+def reuse(w, project, home, repo, branch, base, cached, check):
     """Check that a workspace still holds the resolved worker's work, and start a new branch there on request."""
     found = locate(w["workspace"], home)
     if w["repository"] and (not found or Path(found["repository"]) != Path(w["repository"])
                             or w["branch"] and found["branch"] != w["branch"]):
         raise ValueError(f"The workspace {w['workspace']} now holds other work than {w['branch']} of {w['repository']}. "
                          "Reserve a successor in its own worktree instead.")
-    if repo or branch:
-        raise ValueError("The workspace still exists. Run reopen without --branch and --repository.")
+    if branch:
+        raise ValueError("The workspace still exists. Run reopen without --branch.")
     if not base:
         return None
-    if not found or shared:
-        raise ValueError("Only a worktree that the coordinator made and no other open worker uses can move to a new "
-                         "branch. Reserve a successor in its own worktree instead.")
+    if not found:
+        raise ValueError("Only a worktree that the coordinator made can move to a new branch. Reserve a successor in "
+                         "its own worktree instead.")
+    if not found["branch"]:
+        raise ValueError(found["keep"])
+    if not w["repository"] and (not repo or Path(git(repo, "rev-parse", "--show-toplevel")).resolve()
+                                != Path(found["repository"]).resolve()):
+        raise ValueError(f"The board does not know this worker's repository, and its workspace now belongs to "
+                         f"{found['repository']}. If that is the right one, pass it with --repository.")
     refresh(found["repository"], base, cached)
+    check()
     target = fresh_branch(found["repository"], project, w["name"])
     git(w["workspace"], "switch", "-c", target, base)  # Keeps uncommitted changes, or refuses when they conflict.
     return {"workspace": w["workspace"], "branch": target, "base": base, "repository": found["repository"],
             "recreated": False}
 
 
-def restore(w, project, home, repo=None, branch=None, base=None, cached=False, roots=(), shared=False):
-    """Recreate a resolved worker's removed worktree at its old path, where its session can resume."""
+def restore(w, project, home, repo=None, branch=None, base=None, cached=False, roots=(), check=lambda: None):
+    """Recreate a resolved worker's removed worktree at its old path, where its session can resume.
+
+    check runs after the fetch, which can take a while, and raises if the board changed in the meantime.
+    """
     path = Path(w["workspace"])
     if path.exists():
-        return reuse(w, project, home, repo, branch, base, cached, shared)
+        return reuse(w, project, home, repo, branch, base, cached, check)
     repo = repo or w["repository"]
     old = w["branch"] or f"{project}/{w['name']}"
     if not repo or bool(branch) == bool(base):
@@ -154,6 +168,7 @@ def restore(w, project, home, repo=None, branch=None, base=None, cached=False, r
             lines = entry.splitlines()
             if f"branch refs/heads/{branch}" in lines and Path(lines[0].removeprefix("worktree ")).resolve() != path.resolve():
                 raise ValueError(f"{branch} is checked out in {lines[0].removeprefix('worktree ')}.")
+    check()
     path.parent.mkdir(parents=True, exist_ok=True)
     # Force replaces the record Git keeps when only the folder was deleted. It never replaces an existing folder.
     git(top, "worktree", "add", "--force", *options)

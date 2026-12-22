@@ -156,6 +156,8 @@ def finish(db, w, token, result, report, pr, reports, follow):
         note = report
         if result == "Lost" and reports:
             note = "\n\n".join([report, "[Coordinator: reports completed earlier in this run]", *reports])
+        elif result == "Lost":  # A successor needs the last report when the session cannot resume.
+            note = f"{report}\n\n[Coordinator: checkpoint before this run]\n{current['checkpoint'][:8000]}"
         reports.append(report)
         board.update(db, current, result, note, pr=pr)
         # A stop can miss the end of its turn. It still means no further turn.

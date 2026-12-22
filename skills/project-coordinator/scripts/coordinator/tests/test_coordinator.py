@@ -1185,7 +1185,7 @@ def test_reopen_for_new_work_in_a_kept_worktree(call, cloned):
     (tree / "draft.txt").write_text("keep", encoding="utf-8")
     call("resolve", "fix", "Fixed")
     call("reserve", "next", "codex", "Follow-up", "Pending", "--workspace", str(tree))
-    with pytest.raises(ValueError, match="no other open worker"):
+    with pytest.raises(ValueError, match="Another open worker"):
         call("reopen", "fix", "--base", "origin/main")
     call("resolve", "next", "Not needed")
     back = call("reopen", "fix", "--base", "origin/main")
@@ -1218,6 +1218,8 @@ def test_detached_worktree_is_not_offered_for_removal(call, cloned):
     git("-C", cloned[2], "checkout", "-q", "--detach")
     result = call("resolve", "fix", "Fixed")
     assert "remove" not in result and "not on a branch" in result["keep"]
+    with pytest.raises(ValueError, match="not on a branch"):
+        call("reopen", "fix", "--base", "origin/main")
 
 
 def test_reopen_never_recreates_the_users_checkout(call, cloned, tmp_path):
@@ -1244,3 +1246,39 @@ def test_finished_pull_request_can_be_detached(call, cloned):
     assert w["pr"] is None and w["feedback"] is None
     with pytest.raises(ValueError, match="--pr"):
         call("record", "fix", "3", "Review", "Opened")
+
+
+def test_resolve_names_ignored_files(call, cloned):
+    (cloned[2] / ".gitignore").write_text(".env\n", encoding="utf-8")
+    (cloned[2] / ".env").write_text("X=1", encoding="utf-8")
+    assert call("resolve", "fix", "Fixed")["ignored"] == [".env"]
+
+
+def test_reopen_verifies_the_repository_of_an_older_worker(call, cloned):
+    with sqlite3.connect(Path(call("status")["directory"]) / "board.sqlite3") as db:
+        db.execute("UPDATE workers SET status='Retired'")
+    with pytest.raises(ValueError, match="pass it with --repository"):
+        call("reopen", "fix", "--base", "origin/main")
+    assert call("reopen", "fix", "--base", "origin/main", "--repository", str(cloned[1]))["branch"] == "default/fix-2"
+
+
+def test_reopen_stops_when_the_board_changes_during_the_fetch(call, cloned, monkeypatch):
+    call("resolve", "fix", "Fixed")
+    real = cli.worktrees.refresh
+
+    def slow(*args):
+        real(*args)
+        call("reopen", "fix")
+
+    monkeypatch.setattr(cli.worktrees, "refresh", slow)
+    with pytest.raises(ValueError, match="Worker changed"):
+        call("reopen", "fix", "--base", "origin/main")
+    assert git("-C", cloned[2], "branch", "--show-current") == "default/fix"
+
+
+def test_failed_resume_keeps_the_last_report(call, monkeypatch):
+    prompts(call, monkeypatch, code=1)
+    call("reserve", "fix", "managed", "Fix bug", "Pending: parser notes", "--harness", "claude")
+    with pytest.raises(ValueError, match="exited 1"):
+        call("run", "fix", "Brief")
+    assert "parser notes" in call("status", "fix")["workers"][0]["checkpoint"]

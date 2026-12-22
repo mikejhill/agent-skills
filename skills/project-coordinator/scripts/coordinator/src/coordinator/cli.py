@@ -166,8 +166,17 @@ def execute(a):
             w = board.worker(db, a.worker)
             board.reopenable(db, w)
             known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+
+            def check():
+                now = db.execute("SELECT session FROM owner").fetchone()
+                if board.worker(db, a.worker)["revision"] != w["revision"] or now["session"] != a.owner:
+                    raise ValueError("Worker changed. Read status again.")
+                if board.shared(db, w):
+                    raise ValueError("Another open worker uses this workspace. Reserve a successor in its own worktree "
+                                     "instead.")
+
             restored = worktrees.restore(w, a.project, home, a.repository, a.branch, a.base, a.cached_base, known,
-                                         board.shared(db, w))
+                                         check)
         with db:
             db.execute("BEGIN IMMEDIATE")
             owner = db.execute("SELECT * FROM owner").fetchone()

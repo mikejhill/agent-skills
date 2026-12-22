@@ -400,7 +400,7 @@ def resolve(db, w, note, place=None):
                (f"{note}\nLast report:\n{w['checkpoint']}", place.get("repository"), place.get("branch"), w["name"]))
     result = worker(db, w["name"])
     if place and not shared(db, w):
-        result.update({key: place[key] for key in ("remove", "keep") if key in place})
+        result.update({key: place[key] for key in ("remove", "keep", "ignored") if key in place})
     waiting = held(db, w["name"])
     if waiting:
         result["undelivered"] = waiting
