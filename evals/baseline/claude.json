@@ -870,11 +870,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 100020,
-            "uncached": 27814,
+            "tokens": 99415,
+            "uncached": 27338,
             "runs": 3,
             "delta": 0.0,
-            "tokens_without": 68866
+            "tokens_without": 70518
           }
         },
         "github-actions/makefile-no-trigger": {
@@ -954,11 +954,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 142979,
-            "uncached": 28535,
+            "tokens": 133295,
+            "uncached": 25676,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 76435
+            "tokens_without": 76598
           }
         },
         "gitignore-standards/dockerignore": {
@@ -1074,11 +1074,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 115960,
-            "uncached": 28129,
+            "tokens": 116768,
+            "uncached": 28471,
             "runs": 3,
             "delta": 0.933,
-            "tokens_without": 74104
+            "tokens_without": 85466
           }
         },
         "project-setup/app-key-pem-file": {
