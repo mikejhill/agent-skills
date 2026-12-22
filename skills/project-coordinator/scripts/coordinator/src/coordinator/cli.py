@@ -125,6 +125,7 @@ def execute(a):
             return {**(skill.notice(db) if check else {}),
                     **board.snapshot(db, directory, a.worker, a.digest)}
         if not mine:
+            board.displaced(directory, a.owner)
             raise ValueError("Coordinator ID mismatch. Check status.")
         if check and a.action != "stop" and skill.stale(db):  # Ending a turn must never wait for an upgrade.
             raise ValueError(skill.REFUSED)

@@ -22,8 +22,8 @@ def call(tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
     monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "cache")
 
-    def invoke(*args, owner="primary"):
-        argv = ["--root", str(tmp_path), "--owner", owner, "--project", "moved", *args]
+    def invoke(*args, owner="primary", project="moved"):
+        argv = ["--root", str(tmp_path), "--owner", owner, "--project", project, *args]
         return cli.execute(cli.parser().parse_args(argv))
 
     return invoke
@@ -47,7 +47,9 @@ def rows(folder, table):
 
 def shape(db):
     tables = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
-    return {name: {row[1] for row in db.execute(f"PRAGMA table_info({name})")} for name in tables}
+    return {name: ({row[1:] for row in db.execute(f"PRAGMA table_info({name})")},
+                   {(index[1:], *db.execute(f"PRAGMA index_info({index[1]})"))
+                    for index in db.execute(f"PRAGMA index_list({name})")}) for name in tables}
 
 
 @pytest.mark.parametrize("dump", BOARDS, ids=lambda path: path.stem)
@@ -163,6 +165,24 @@ def test_own_board_is_adopted_among_several(call, tmp_path):
     assert not mine.exists()
 
 
+def test_second_coordinator_keeps_its_board_under_a_new_slug(call, tmp_path):
+    restore(FIRST, tmp_path)
+    other = restore(FIRST, tmp_path, "e" * 20)
+    with closing(sqlite3.connect(other / "board.sqlite3")) as db, db:
+        db.execute("UPDATE owner SET session='second'")
+    call("init", "codex")
+    for args in (("prs",), ("init", "codex")):
+        with pytest.raises(ValueError, match="own board is still at") as refused:
+            call(*args, owner="second")
+        assert str(other) in str(refused.value)
+    with pytest.raises(ValueError, match="not one of this slug's"):
+        call("init", "codex", "--legacy", str(other), owner="third", project="renamed")
+    state = call("init", "codex", "--legacy", str(other), owner="second", project="renamed")
+    assert len(state["workers"]) == 2 and not other.exists()
+    assert call("prs", owner="second", project="renamed")["pulls"] is not None
+    assert len(call("status")["workers"]) == 2
+
+
 def test_fingerprint_covers_instructions_only(tmp_path, monkeypatch):
     (tmp_path / "references").mkdir()
     main, reference = tmp_path / "SKILL.md", tmp_path / "references" / "recovery.md"
@@ -175,6 +195,10 @@ def test_fingerprint_covers_instructions_only(tmp_path, monkeypatch):
     assert skill.fingerprint() == first
     reference.write_bytes(b"Recover first\n")
     assert skill.fingerprint() != first
+    for broken in (b"", b"\xff\xfe"):
+        reference.write_bytes(broken)
+        with pytest.raises(ValueError, match="Cannot read"):
+            skill.fingerprint()
     for path in (reference, main):  # An unfinished update must never count as the new version.
         path.unlink()
         with pytest.raises(ValueError, match="Cannot read"):
