@@ -60,7 +60,7 @@ A worker owns its pull request until it merges, unless the user says otherwise. 
 
 | State | Next step |
 | --- | --- |
-| Conflicts, failing checks, or feedback | A follow-up turn on the owning worker. Never fix it here or give it to a new worker while the owner can resume in its own worktree. If the owner runs in the user's checkout, transfer the pull request to a successor: create its worktree with `--base origin/<pull request branch>` and have it push to that branch |
+| Conflicts, failing checks, or feedback | A follow-up turn on the owning worker. Never fix it here or give it to a new worker while the owner can resume in its own worktree. If the owner runs in the user's checkout, transfer the pull request to a successor. First read its head repository and branch. If the head repository is `origin`, create the worktree with `--base origin/<head branch>` and have the successor push to that branch. For a fork, ask the user how to deliver the fix |
 | Waits on the user | Record Review |
 | Can merge on its own | Record Landing |
 | Merged | Verify it, remove the worktree, and retire the worker |

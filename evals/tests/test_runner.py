@@ -548,7 +548,7 @@ def test_low_disk_starts_no_run(tmp_path, monkeypatch):
 
     run = load_runner()
     monkeypatch.setattr(run, "make_harness", lambda name, args: FakeHarness())
-    monkeypatch.setattr(run, "execute", lambda *a, **k: pytest.fail("a run started"))
+    monkeypatch.setattr(FakeHarness, "run", lambda *a, **k: pytest.fail("a run started"))
     monkeypatch.setattr(workspace, "MIN_FREE_BYTES", 1 << 80)
     out = tmp_path / "out"
     code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
@@ -583,3 +583,17 @@ def test_trim_kept_drops_only_the_cli_homes(tmp_path):
         (tmp_path / name).mkdir()
     workspace.trim_kept(tmp_path)
     assert [p.name for p in tmp_path.iterdir()] == ["work"]
+
+
+def test_discard_tree_keeps_the_owner_record_until_the_rest_is_gone(monkeypatch, private_work_root):
+    from evalkit import workspace
+
+    folder = workspace.new_run_dir("run")
+    (folder / "codex-home").mkdir()
+    real = workspace.remove_tree
+    monkeypatch.setattr(workspace, "remove_tree", lambda path: None)
+    assert not workspace.discard_tree(folder, waits=(0,))
+    assert (folder / workspace.OWNER_FILE).is_file()
+    assert workspace.trim_kept(folder) == [folder / "codex-home"]
+    monkeypatch.setattr(workspace, "remove_tree", real)
+    assert workspace.discard_tree(folder, waits=()) and not folder.exists()

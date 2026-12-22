@@ -135,6 +135,9 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
     if arm == "with" and skill_dir is None:
         return {"arm": arm, "run": index, "score": None, "graders": [],
                 "error": f"skill {case.skill} is not available for {harness.name}"}
+    problem = workspace.low_disk()  # checked per attempt, because other runs use space meanwhile
+    if problem:
+        return {"arm": arm, "run": index, "score": None, "graders": [], "error": problem}
     # Opaque folder name: the agent sees its working path, which must not reveal the skill or arm.
     run_dir = workspace.new_run_dir("run", keep=keep)
     workdir = run_dir / "work"
@@ -179,7 +182,7 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
     finally:
         workspace.kill_strays(run_dir)
         if keep:
-            workspace.trim_kept(run_dir)
+            LEFTOVERS.extend(workspace.trim_kept(run_dir))
         elif not workspace.discard_tree(run_dir):
             LEFTOVERS.append(run_dir)
     return record
@@ -256,11 +259,6 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
         case, arm, i, canary = t
         if STOP.is_set():
             return case.id, arm, {"arm": arm, "run": i, "score": None, "graders": [], "error": "cancelled"}, canary
-        problem = workspace.low_disk()
-        if problem:
-            rec = {"arm": arm, "run": i, "score": None, "graders": [], "error": problem}
-            progress(harness.name, case, rec, "leak check" if canary else None)
-            return case.id, arm, rec, canary
         # Grading compares arms only when the case has a without arm; the judge runs in every full-tier run.
         two_arm = len(results.arms_for(case.kind, full)) > 1
         # The leak check is unscored: no graders or judge, only the adapter's isolation evidence
@@ -444,7 +442,8 @@ def main(argv=None) -> int:
     stuck = [p for p in LEFTOVERS if not workspace.discard_tree(p, waits=())]
     LEFTOVERS.clear()
     for path in stuck:
-        print(f"warning: could not delete {path} (in use?); the next run tries again", file=sys.stderr)
+        print(f"warning: could not delete {path} (in use?); "
+              + ("delete it yourself" if args.keep else "the next run tries again"), file=sys.stderr)
     if args.keep:
         print(f"kept run folders are in {workspace.temp_root()}; delete them when you are done")
     return exit_code

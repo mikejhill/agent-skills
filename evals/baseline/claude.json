@@ -822,6 +822,17 @@
             "runs": 3
           }
         },
+        "project-coordinator/small-edit": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 18727,
+            "uncached": 13679,
+            "runs": 3,
+            "delta": 0.619,
+            "tokens_without": 15010
+          }
+        },
         "project-coordinator/stale-worker": {
           "full": {
             "score": 1.0,
