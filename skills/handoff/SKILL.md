@@ -40,7 +40,7 @@ The request, or the text after the invocation, may name either: "for Dana, who t
    `<skill-dir>` is the folder that holds this `SKILL.md`. The script creates a new, private, empty file and prints `{"path": "...", "uri": "file:///..."}`. Write only to that file. If it exits non-zero, report the error and stop; do not pick another location. Without Python, follow [without-python.md](references/without-python.md).
 4. **Write** the document from the [template](#document-template) and the [writing rules](#writing-rules).
 5. **Check** that "Start here" names the single next action, that every path is absolute and every URL complete, that the recipient and focus shape the document, and that it holds no secrets.
-6. **Reply** with only the link (Markdown, target the `file://` URI, text the absolute path) and one line with the goal and next step, plus the retrieval step in a [remote session](#remote-sessions). Do not paste the document. If the handoff came with another request, answer that first.
+6. **Reply** with only the link (Markdown, text the absolute path, target the `file://` URI, or the absolute path in a harness that links files by path) and one line with the goal and next step, plus the retrieval step in a [remote session](#remote-sessions). Do not paste the document. If the handoff came with another request, answer that first.
 
 Do not commit, upload, or send the document to anyone, including the recipient. Do not save it to long-term memory, and do not start the next session.
 

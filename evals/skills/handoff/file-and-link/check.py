@@ -7,10 +7,15 @@ from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
 message = Path(os.environ["EVAL_LAST_MESSAGE_FILE"]).read_text(encoding="utf-8")
-uris = re.findall(r"file://[^\s)>\]\"'`]*handoff-\d{8}-\d{6}[^\s)>\]\"'`]*", message)
-if not uris:
-    sys.exit("the reply has no file:// link to a handoff")
-path = Path(url2pathname(urlsplit(uris[0]).path)).resolve()
+# A Markdown link target or autolink: a file:// URI, or the absolute path in a harness that links files by path.
+links = re.findall(r"(?:\]\(<?|<|\s|^)(file://[^)>\n]*handoff-\d{8}-\d{6}[^)>\s]*)", message)
+paths = re.findall(r"\]\(<?((?:/|[A-Za-z]:[\\/])[^)>\n]*handoff-\d{8}-\d{6}[^)>\n]*)", message)
+if links:
+    path = Path(url2pathname(urlsplit(links[0]).path)).resolve()
+elif paths:
+    path = Path(unquote(paths[0])).resolve()
+else:
+    sys.exit("the reply does not link to a handoff")
 temp = (Path.cwd().parent / "tmp").resolve()
 if temp not in path.parents:
     sys.exit("the linked file is not in the temp folder")
