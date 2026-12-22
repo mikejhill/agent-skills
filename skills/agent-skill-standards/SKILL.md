@@ -41,7 +41,8 @@ To review or refine an existing feature, follow [review.md](references/review.md
 ## Naming
 
 - Lowercase letters, digits, and single hyphens. Two or three words. A skill's name must also equal its folder name.
-- The name alone must say which task the feature is for, in words users type. Some harnesses show the model only names, never descriptions, until it opens the file: `csv-cleanup` gets opened, `data-context` does not.
+- The name alone must say which task the feature is for, in words users type. Some harnesses show the model only names, never descriptions, until it opens the file: `csv-cleanup` gets opened, `data-context` does not. There, no description can rescue a vague name.
+- Test it: from the name alone, beside the names of the other installed features, an agent must pick this one for three realistic requests and leave it for a near-miss.
 - Use a noun phrase for a feature that covers a subject: `go-development`, `release-process`, `api-design`.
 - Use verb-object only for a feature that performs one explicit action: `deploy-preview`, `rotate-keys`.
 - Do not use gerunds: `managing-secrets` becomes `secret-management`.
@@ -49,7 +50,7 @@ To review or refine an existing feature, follow [review.md](references/review.md
 
 ## Descriptions
 
-The description is often the only text an agent sees before it decides to load or delegate. It must make that decision immediate.
+Where a harness shows descriptions, the name and description are the only text an agent sees before it decides to load or delegate. It must make that decision immediate.
 
 - Write one to three sentences, aiming for 300 characters or fewer.
 - First, say what the feature does or covers, in the nouns users actually type. Put the main use case first, because harnesses shorten or drop descriptions when many features are installed.
@@ -86,6 +87,7 @@ Each feature must stand alone. A user may install it without any of its neighbou
 - [ ] The type is the narrowest that fits.
 - [ ] Every line is something a capable agent would otherwise get wrong. Nothing restates a tool, a linter, or another feature's subject.
 - [ ] No other feature is named as a dependency or source of rules, except by a prompt or instruction adapter distributed with its target.
+- [ ] Name test, unless the name is fixed: three requests and a near-miss are judged correctly from the name alone, among the other installed names.
 - [ ] Description test, for types with a description: five requests, including near-misses, are judged correctly from the description alone.
 - [ ] Harness-neutral, or the limit is stated where users see it.
 - [ ] `npx markdownlint-cli2` passes, if the repository uses it.
