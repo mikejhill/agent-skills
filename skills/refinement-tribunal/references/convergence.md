@@ -17,7 +17,7 @@ The weights are heuristic; raise weakness weight for safety-critical content. Sc
 - **Strength erosion:** the advocate flags it and the findings confirm it. Handle it like degradation.
 - **Oscillation:** the new change list would undo an earlier change. Stop and show the user both versions and the competing views.
 - **Stagnation:** the score fell by 10% or less in two consecutive iterations (needs at least three).
-- **Dimension regression:** the previous edits worsened a quality dimension without a documented reason. Revert those edits first.
+- **Dimension regression:** the previous edits worsened a quality dimension without a documented reason, even if the score fell. Handle it like degradation.
 
 ## Continue when all hold
 

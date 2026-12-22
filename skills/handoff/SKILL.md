@@ -46,7 +46,7 @@ Do not commit, upload, or send the document to anyone, including the recipient. 
 
 ## Remote sessions
 
-When this session runs somewhere other than the user's machine (cloud container, SSH, devcontainer), a `file://` link does not reach the file. Deliver it through the harness's own file-sharing feature if it has one. Otherwise give a copy-out command that fits (`scp <host>:<path> .`, `docker cp <container>:<path> .`, or `cat <path>`) and offer to print the document. Say that the file disappears with the environment.
+When this session runs somewhere other than the user's machine (cloud container, SSH, devcontainer), a `file://` link does not reach the file. If the harness has its own file-sharing feature and the user asked for or expects delivery that way, use it. Otherwise give a copy-out command that fits (`scp <host>:<path> .`, `docker cp <container>:<path> .`, or `cat <path>`) and offer to print the document. Say that the file disappears with the environment.
 
 ## Document template
 

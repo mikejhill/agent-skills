@@ -79,6 +79,7 @@ class CheckPluginTest(unittest.TestCase):
             "hooks/check": "#!/bin/sh\n",
             "mcp.json": {"$schema": MCP.replace("1.0.0", "1.1.0"), "mcpServers": {
                 "s": {"type": "stdio", "command": "node", **(server or {})}}}})
+        (self.root / "hooks/check").chmod(0o755)
 
     def test_spec_11_hooks_and_server_extensions(self) -> None:
         self.plugin_11({"PostToolUse": [{"command": "./hooks/check", "args": ["${PLUGIN_ROOT}"]}]},
@@ -96,6 +97,12 @@ class CheckPluginTest(unittest.TestCase):
         ):
             self.plugin_11(hooks)
             self.assertTrue(any(message in m for m in self.errors()), (message, self.errors()))
+
+    @unittest.skipUnless(os.name == "posix", "execute permission is a POSIX concept")
+    def test_packaged_command_must_be_executable(self) -> None:
+        self.plugin_11({"Stop": [{"command": "./hooks/check"}]})
+        (self.root / "hooks/check").chmod(0o644)
+        self.assertTrue(any("is not executable" in m for m in self.errors()))
 
     def test_11_features_in_a_10_plugin(self) -> None:
         write(self.root, {"plugin.json": {"$schema": SCHEMA, "name": "x", "displayName": "X"},
