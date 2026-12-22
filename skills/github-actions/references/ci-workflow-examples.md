@@ -17,7 +17,6 @@ on:
 
 permissions:
   contents: read
-  checks: write        # test reports
 
 concurrency:
   # A new push to a PR replaces its running checks. Every other run has its own

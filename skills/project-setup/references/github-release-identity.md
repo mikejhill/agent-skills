@@ -196,8 +196,9 @@ Registry environments (`pypi`, `crates-io`) serve only release tag runs, so each
 
    ```bash
    gh api "repos/$OWNER/$REPO/environments/<env>"   # 404 means no environment yet
-   # Skip the PUT when custom_branch_policies is already true: it also resets
-   # protection rules it does not name, such as reviewers.
+   # The PUT resets protection rules it does not name. Skip it when
+   # custom_branch_policies is already true. If the environment has reviewers, a
+   # wait timer, or any other rule, stop and ask the user before running it.
    gh api -X PUT "repos/$OWNER/$REPO/environments/<env>" \
      -F 'deployment_branch_policy[protected_branches]=false' \
      -F 'deployment_branch_policy[custom_branch_policies]=true'

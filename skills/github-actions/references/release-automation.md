@@ -87,7 +87,7 @@ concurrency:
 env:
   # Workflow files whose checks the release PR needs. Each must accept
   # workflow_dispatch unless it only runs on pull_request (see below).
-  REQUIRED_WORKFLOWS: ci.yml codeql.yml
+  REQUIRED_WORKFLOWS: ci.yml codeql.yml pr-title.yml
   # Identity that opens and merges the release PR: app, pat, or github-token
   # (see "Checks on the Release PR"). With app or pat, a missing credential
   # fails the run instead of silently releasing as GITHUB_TOKEN.
@@ -208,6 +208,7 @@ jobs:
         run: |
           repo=$GITHUB_REPOSITORY
           sha=$(gh api "repos/$repo/pulls/$NUMBER" --jq .head.sha)
+          failed=0
           for wf in $REQUIRED_WORKFLOWS; do
             started=false
             for _ in $(seq 1 12); do
@@ -224,9 +225,12 @@ jobs:
               sleep 10
             done
             if [ "$started" = false ]; then
-              gh workflow run "$wf" --repo "$repo" --ref "$BRANCH"
+              # Refused for a workflow that only runs on pull_request, such as pr-title.yml.
+              gh workflow run "$wf" --repo "$repo" --ref "$BRANCH" ||
+                { echo "::error::$wf did not start; its check blocks the release PR"; failed=1; }
             fi
           done
+          exit "$failed"
       # Opt-in: the release PR merges itself once its required checks pass.
       # Needs the App or PAT: a merge made with GITHUB_TOKEN would not start
       # this workflow, so nothing would build the release.
