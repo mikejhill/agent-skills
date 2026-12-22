@@ -266,3 +266,24 @@ def test_run_with_own_plugin_or_late_sync_is_an_isolation_error(tmp_path, monkey
     assert results["own"].isolation == results["own"].error == (
         "isolation: your own skills or plugins loaded: plugin mine@inline")
     assert results["late"].isolation == "isolation: your own skills or plugins loaded: anthropic-skills:pdf"
+
+
+def test_judge_with_an_own_plugin_gives_no_verdict(tmp_path, monkeypatch):
+    plugins = [{"name": "a", "source": "a@builtin"}]
+
+    def fake_process(cmd, env, stdout_path, **_kw):
+        assert "stream-json" in cmd
+        init = {"type": "system", "subtype": "init", "skills": [], "plugins": plugins}
+        stdout_path.write_text(json.dumps(init) + "\n" + json.dumps({"type": "result", "result": "PASS"}), encoding="utf-8")
+        _log(Path(env["EVALS_INSTRUCTIONS_LOG"]), START)
+        return 0, 1.0, False
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
+    monkeypatch.setattr(hc.workspace, "run_process", fake_process)
+    harness = hc.ClaudeHarness.__new__(hc.ClaudeHarness)
+    harness.cli, harness.judge_model = "claude", "m"
+    assert harness.judge("rubric", tmp_path) == "PASS" and harness.judge_isolation(tmp_path) is None
+    plugins.append({"name": "mine", "source": "mine@inline"})
+    assert harness.judge("rubric", tmp_path) == ""
+    assert harness.judge_isolation(tmp_path) == (
+        "isolation: your own skills or plugins loaded (judge): plugin mine@inline")

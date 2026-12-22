@@ -291,25 +291,24 @@ class ClaudeHarness:
         try:
             cfg = self._config_dir(jdir, None, jdir)
             cmd = [
-                self.cli, "-p", "--output-format", "json", "--model", self.judge_model,
+                self.cli, "-p", "--output-format", "stream-json", "--verbose", "--model", self.judge_model,
                 "--max-turns", "1", "--tools", "", "--disable-slash-commands",
                 "--strict-mcp-config", "--no-session-persistence",
             ]
             code, _, _ = workspace.run_process(
                 cmd, cwd=jdir, env=self._env(cfg), stdin_text=prompt, timeout=180,
-                stdout_path=jdir / "out.json", stderr_path=jdir / "err.txt",
+                stdout_path=jdir / "out.jsonl", stderr_path=jdir / "err.txt",
             )
-            problem = (account_isolation(synced_items(cfg), " (judge)")
+            out = (jdir / "out.jsonl").read_text(encoding="utf-8", errors="replace")
+            verdict = parse_stream(out.splitlines(), jdir)
+            problem = (account_isolation(verdict.outside_items + synced_items(cfg), " (judge)")
                        or instruction_isolation(jdir / INSTRUCTIONS_LOG, jdir, " (judge)"))
             if problem:
                 # No verdict, and the run that asked records the problem (see judge_isolation).
                 with open(run_dir / JUDGE_ISOLATION, "a", encoding="utf-8") as fh:
                     fh.write(problem + "\n")
                 return ""
-            try:
-                return str(json.loads((jdir / "out.json").read_text(encoding="utf-8")).get("result", ""))
-            except ValueError:
-                return ""
+            return verdict.final_message
         finally:
             workspace.release_credential(jdir / "claude-config" / ".credentials.json", _real_credentials())
             workspace.remove_tree(jdir)
