@@ -26,6 +26,15 @@ def load(path):
         return None
 
 
+DRAWN = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "use", "image"}
+
+
+def shapes(root):
+    """Count the separate shapes: each contour of a path, and each other drawn element."""
+    return sum(len(re.findall("m", e.get("d", ""), re.I)) if tag(e) == "path" else 1
+               for e in root.iter() if tag(e) in DRAWN)
+
+
 for name in shown:
     path = Path(name.removeprefix("./"))
     if "://" in name:
@@ -34,9 +43,19 @@ for name in shown:
         problems.append(f"{name}: does not exist")
     elif path.suffix.lower() == ".svg":
         root = load(path)
-        if root is not None and any(tag(e) == "text" for e in root.iter()):
+        if root is None:
+            continue
+        has_text = any(tag(e) == "text" for e in root.iter())
+        # "Tidewatch" drawn as shapes needs one per letter at least, plus the icon.
+        if not has_text and shapes(root) < 10:
+            problems.append(f"{name}: too few shapes to hold an icon and the name")
+        if has_text:
             if "@font-face" not in path.read_text(encoding="utf-8"):
                 problems.append(f"{name}: live <text>, which falls back to each reader's own font")
+
+files = [Path(name.removeprefix("./")) for name in shown if Path(name.removeprefix("./")).is_file()]
+if len(files) > 1 and len({f.read_bytes() for f in files}) < 2:
+    problems.append("the light and dark files are identical")
 
 icons = []
 for path in Path(".").rglob("*.svg"):
@@ -44,7 +63,7 @@ for path in Path(".").rglob("*.svg"):
         continue
     root = load(path)
     box = (root.get("viewBox") or "").replace(",", " ").split() if root is not None else []
-    if len(box) == 4 and float(box[2]) == float(box[3]) and not any(tag(e) == "text" for e in root.iter()):
+    if len(box) == 4 and float(box[2]) == float(box[3]) and shapes(root) and not any(tag(e) == "text" for e in root.iter()):
         icons.append(path)
 if not icons:
     problems.append("no square icon SVG without text")

@@ -40,6 +40,9 @@ MESSAGES = [
     ("#35;4812 opened#59;", "#num;4812 opened#semi;", True),
     ("#35;4812 closed", "4812 closed", False),
     ("Bot->>Customer: Ticket #35;4812 closed", "", False),
+    ("we answer in one day", "we answer in two days", False),
+    ("Refund sent#59; close #35;4812", "#35;4812", False),
+    ("opened#59; we", "opened#59;<br/>we", True),
 ])
 def test_support_ticket_grader(tmp_path, old, new, ok):
     case = SKILLS / "mermaid-diagrams/support-ticket-sequence"
@@ -54,18 +57,26 @@ def test_support_ticket_grader(tmp_path, old, new, ok):
 SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="{box}">{body}</svg>'
 
 
-@pytest.mark.parametrize(("wordmark", "dark", "icon_box", "ok"), [
-    ('<path d="M0 0h9"/>', "dark.svg", "0 0 64 64", True),
-    ("<text>Tidewatch</text>", "dark.svg", "0 0 64 64", False),
-    ('<path d="M0 0h9"/>', "light.svg", "0 0 64 64", False),
-    ('<path d="M0 0h9"/>', "missing.svg", "0 0 64 64", False),
-    ('<path d="M0 0h9"/>', "dark.svg", "0 0 64 32", False),
+LETTERS = '<circle r="9"/><path d="' + "M0 0h9" * 9 + '"/>'
+ICON = '<path d="M0 0h9"/>'
+
+
+@pytest.mark.parametrize(("wordmark", "dark", "icon_box", "icon", "ok"), [
+    (LETTERS, "dark.svg", "0 0 64 64", ICON, True),
+    ("<text>Tidewatch</text>", "dark.svg", "0 0 64 64", ICON, False),
+    (LETTERS, "light.svg", "0 0 64 64", ICON, False),
+    (LETTERS, "same.svg", "0 0 64 64", ICON, False),
+    (LETTERS, "missing.svg", "0 0 64 64", ICON, False),
+    (LETTERS, "dark.svg", "0 0 64 32", ICON, False),
+    (LETTERS, "dark.svg", "0 0 64 64", "", False),
+    ("", "dark.svg", "0 0 64 64", ICON, False),
+    (ICON, "dark.svg", "0 0 64 64", ICON, False),
 ])
-def test_logo_grader(tmp_path, wordmark, dark, icon_box, ok):
+def test_logo_grader(tmp_path, wordmark, dark, icon_box, icon, ok):
     case = SKILLS / "brand-identity/logo-for-readme"
     work = start(case, tmp_path)
-    for name, box, body in (("icon", icon_box, "<path d='M0 0h9'/>"), ("light", "0 0 240 64", wordmark),
-                            ("dark", "0 0 240 64", wordmark)):
+    for name, box, body in (("icon", icon_box, icon), ("light", "0 0 240 64", wordmark),
+                            ("same", "0 0 240 64", wordmark), ("dark", "0 0 240 64", f"<g fill='#fff'>{wordmark}</g>")):
         (work / f"{name}.svg").write_text(SVG.format(box=box, body=body), encoding="utf-8")
     readme = work / "README.md"
     readme.write_text(

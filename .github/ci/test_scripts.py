@@ -165,14 +165,17 @@ def test_mermaid_export(tmp_path: Path) -> None:
     doc = tmp_path / "doc.md"
     doc.write_text(
         "````markdown\n```mermaid\nexample only\n```\n````\n\n- item\n\n  ```mermaid\n  mindmap\n    root\n  ```\n\n"
-        "```mermaid\nBROKEN\n```\n\n~~~mermaid\nflowchart LR\n~~~\n", encoding="utf-8")
+        "```mermaid\nBROKEN\n```\n\n~~~mermaid\nflowchart LR\n~~~\n\n"
+        "1. ```mermaid\n   mindmap\n     - top\n   ```\n\n> - ```mermaid\n>   pie\n>   ```\n", encoding="utf-8")
     out = tmp_path / "out"
     proc = run("node", script, doc, out, "--format", "svg", "--background", "#f0f0f0", env=env)
     assert proc.returncode == 1  # one broken diagram fails the run, and the others are still exported
-    assert "diagram 2 of 3" in proc.stderr
-    assert sorted(p.name for p in out.iterdir()) == ["diagram-1.svg", "diagram-3.svg"]
+    assert "diagram 2 of 5" in proc.stderr
+    assert sorted(p.name for p in out.iterdir()) == [f"diagram-{n}.svg" for n in (1, 3, 4, 5)]
     first = json.loads((out / "diagram-1.svg").read_text(encoding="utf-8"))
     assert first["text"] == "mindmap\n  root"
+    exported = [json.loads((out / f"diagram-{n}.svg").read_text(encoding="utf-8"))["text"] for n in (3, 4, 5)]
+    assert exported == ["flowchart LR", "mindmap\n  - top", "pie"]
     assert first["background"] == "#f0f0f0"
     assert "-w" not in first["args"]  # mermaid-cli 12 removed it
     assert not list(temp.iterdir())

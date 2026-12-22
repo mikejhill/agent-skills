@@ -125,25 +125,27 @@ function extractMermaidBlocks(markdownContent) {
   const blocks = [];
   let open = null;
   for (const line of markdownContent.split(/\r?\n/)) {
-    // Allow indentation and block quotes, since fences also sit in list items and quotes.
-    const fence = /^([\s>]*)(`{3,}|~{3,})\s*(.*?)\s*$/.exec(line);
+    // Fences also sit in block quotes and list items, where one can start on the marker's own line.
+    // A closing fence never follows a list marker.
+    const prefix = open ? /^[\s>]*/ : /^(?:[\s>]|(?:[-*+]|\d{1,9}[.)])\s)*/;
+    const lead = prefix.exec(line)[0];
+    const fence = /^(`{3,}|~{3,})\s*(.*?)\s*$/.exec(line.slice(lead.length));
     if (!open) {
-      if (fence && !(fence[2][0] === "`" && fence[3].includes("`"))) {
+      if (fence && !(fence[1][0] === "`" && fence[2].includes("`"))) {
         open = {
-          char: fence[2][0],
-          length: fence[2].length,
-          prefix: fence[1].length,
-          mermaid: /^mermaid(\s|$)/i.test(fence[3]),
+          char: fence[1][0],
+          length: fence[1].length,
+          prefix: lead.length,
+          mermaid: /^mermaid(\s|$)/i.test(fence[2]),
           lines: [],
         };
       }
-    } else if (fence && fence[3] === "" && fence[2][0] === open.char && fence[2].length >= open.length) {
+    } else if (fence && fence[2] === "" && fence[1][0] === open.char && fence[1].length >= open.length) {
       if (open.mermaid) blocks.push(open.lines.join("\n"));
       open = null;
     } else {
       // Drop the fence's own indentation, keeping any deeper indentation (mindmaps need it).
-      const lead = /^[\s>]*/.exec(line)[0].length;
-      open.lines.push(line.slice(Math.min(lead, open.prefix)));
+      open.lines.push(line.slice(Math.min(lead.length, open.prefix)));
     }
   }
   if (open?.mermaid) blocks.push(open.lines.join("\n")); // an unclosed fence runs to the end

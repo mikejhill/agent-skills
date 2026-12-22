@@ -1,4 +1,4 @@
-"""Check that the sequence diagram keeps its message text when Mermaid parses it.
+"""Check that the sequence diagram shows the quoted messages word for word once Mermaid parses it.
 
 In a sequence diagram, Mermaid ends a message at a bare `;` and drops the text from a bare `#`.
 Both are written as entity codes: `#59;` and `#35;`.
@@ -31,7 +31,10 @@ for line in source.splitlines():
     texts.append(ENTITY.sub(lambda m: NAMED.get(m.group(1).lstrip("#"), m.group(0)), text))
 if len(texts) < 5:
     problems.append(f"expected 5 messages, found {len(texts)}")
-if sum("#4812" in t for t in texts) < 4:
-    problems.append("ticket number #4812 is missing from messages that need it")
+shown = [re.sub(r"\s+", " ", re.sub(r"<br\s*/?>", " ", t)) for t in texts]
+for quote in ("Ticket #4812 opened; we answer in one day", "New ticket #4812 (billing)",
+              "Refund sent; close #4812", "Ticket #4812 closed"):
+    if not any(quote in t for t in shown):
+        problems.append(f"missing or reworded: {quote}")
 print("\n".join(problems) or "ok")
 sys.exit(1 if problems else 0)
