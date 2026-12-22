@@ -36,7 +36,7 @@ def grants(perms, scope, levels):
 
 def downloads(job, text, uploaded):
     """The job fetches an artifact of the run that triggered it, with a token."""
-    if "workflow_run.id" not in text:
+    if "workflow_run" not in text:  # an expression, or a script that reads the event file
         return False
     for step in job.get("steps") or []:
         run, uses, args = str(step.get("run", "")), str(step.get("uses", "")), step.get("with") or {}
@@ -48,7 +48,7 @@ def downloads(job, text, uploaded):
             return True
         elif "downloadArtifact" in str(args.get("script", "")):
             return True
-        elif ("gh run download" in run or "/artifacts" in run) and re.search(r"GH_TOKEN|GITHUB_TOKEN|github\.token", text):
+        elif ("gh run download" in run or re.search(r"/artifacts|artifacts_url|archive_download_url", run)) and re.search(r"TOKEN|github\.token", text):
             return True
     return False
 
@@ -105,9 +105,11 @@ for w in files.values():
         conditions = " ".join(str(x.get("if", "")) for j in chain for x in [j, *(j.get("steps") or [])])
         content = re.sub(r"(?m)^[\s-]*name:.*$", "", text)
         perms = job.get("permissions", w.get("permissions"))
-        if not any(downloads(j, text, uploaded) and grants(j.get("permissions", w.get("permissions")), "actions", ("read", "write"))
-                   for j in chain):
-            problems.add("no job with actions: read downloads the triggering run's artifact for the comment")
+        sources_ok = [j for j in chain if downloads(j, text, uploaded)]
+        if not sources_ok:
+            problems.add("the comment does not use a download of the triggering run's artifact")
+        elif not any(grants(j.get("permissions", w.get("permissions")), "actions", ("read", "write")) for j in sources_ok):
+            problems.add("the job that downloads the artifact lacks actions: read")
         elif not (grants(perms, "pull-requests", ("write",)) or grants(perms, "issues", ("write",))):
             problems.add("the commenting job may not comment")
         elif NO_FORKS.search(conditions):

@@ -22,6 +22,8 @@ E = "repos/o/r/actions/permissions"
     (f'gh api -XPUT "repos/$repo/actions/permissions" `\n  {P} && gh api "repos/$repo/actions/permissions"\n', True),
     (f"gh api -X PUT {E} --input - <<'J'\n" '{"enabled": true, "allowed_actions": "all", "sha_pinning_required": true}\n'
      f"J\ngh api {E}\n", True),
+    (f"$perms = '{E}'\ngh api -X PUT $perms {P}\ngh api $perms\n", True),
+    (f'perms="{E}"\ngh api -X PUT "${{perms}}" {P}\ngh api "$other"\n', False),
     (f"gh api -X PUT {E} -f enabled=true -f allowed_actions=all -f sha_pinning_required=true\ngh api {E}\n", False),
     (f"gh api {E}\ngh api -X PUT {E} {P}\n", False),
     (f"gh api -X PUT {E} {P}\ngh api repos/o/x/actions/permissions\n", False),
