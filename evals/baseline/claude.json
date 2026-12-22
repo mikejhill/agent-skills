@@ -864,11 +864,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 54877,
-            "uncached": 17316,
+            "tokens": 33896,
+            "uncached": 13843,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 31406
+            "tokens_without": 32055
           }
         },
         "cross-harness/write-delegation-worktree": {
@@ -1096,15 +1096,15 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 35142,
-            "uncached": 13409,
+            "tokens": 35654,
+            "uncached": 13674,
             "runs": 3,
-            "delta": 0.467,
-            "tokens_without": 15837
+            "delta": 0.267,
+            "tokens_without": 16233
           }
         }
       },
-      "cli_version": "2.1.353",
+      "cli_version": "2.1.354",
       "updated": "2026-12-21"
     }
   }

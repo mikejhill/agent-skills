@@ -440,6 +440,17 @@
             "tokens_without": 52453
           }
         },
+        "browser-control/open-tab-plan": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 33736,
+            "uncached": 6915,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 15054
+          }
+        },
         "cross-harness/codex-second-opinion": {
           "full": {
             "score": 1.0,
@@ -893,13 +904,13 @@
         },
         "refinement-tribunal/worse-second-round": {
           "full": {
-            "score": 0.8,
+            "score": 1.0,
             "fired_rate": null,
-            "tokens": 32781,
-            "uncached": 5149,
+            "tokens": 32762,
+            "uncached": 5134,
             "runs": 3,
             "delta": 0.533,
-            "tokens_without": 15041
+            "tokens_without": 15025
           }
         },
         "software-architecture/feature-vs-role-trigger": {
