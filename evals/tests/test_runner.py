@@ -6,6 +6,9 @@ import json
 from pathlib import Path
 import sys
 
+import pytest
+
+from evalkit import cases
 from evalkit.graders import Run
 
 EVALS = Path(__file__).resolve().parents[1]
@@ -480,6 +483,7 @@ def test_keep_marks_run_folders_and_startup_sweeps(tmp_path, monkeypatch, capsys
     assert not stale.exists()
     assert "swept 1 abandoned run folder(s) and 1 login copy file(s)" in capsys.readouterr().out
     kept = [p for p in root.iterdir() if p.is_dir()]
+    assert not any((p / "codex-home").exists() for p in kept)
     assert kept and all(json.loads((p / workspace.OWNER_FILE).read_text())["keep"] for p in kept)
 
 
@@ -490,3 +494,106 @@ def test_summary_prints_on_a_legacy_console(monkeypatch):
     print("\u0394 tokens")
     sys.stdout.flush()
     assert raw.getvalue().strip() == b"? tokens"
+
+
+@pytest.mark.parametrize("invoke, installed, expected", [
+    (True, True, "/demo Do it."), (True, False, "Do it."), (False, True, "Do it."),
+])
+def test_invoke_calls_the_skill_only_where_it_is_installed(tmp_path, invoke, installed, expected):
+    case_dir = tmp_path / "demo-case"
+    (case_dir / "graders").mkdir(parents=True)
+    flag = "invoke: true\n" if invoke else ""
+    (case_dir / "prompt.md").write_text(f"---\nkind: outcome\n{flag}---\nDo it.\n", encoding="utf-8")
+    (case_dir / "graders" / "g.md").write_text("---\ntype: regex\npattern: x\n---\n", encoding="utf-8")
+    assert cases.load_case(case_dir, "demo").message(installed, "/") == expected
+
+
+def test_invoke_is_only_for_outcome_cases(tmp_path):
+    (tmp_path / "prompt.md").write_text("---\nkind: no-trigger\ninvoke: true\n---\nDo it.\n", encoding="utf-8")
+    with pytest.raises(cases.CaseError, match="invoke needs kind: outcome"):
+        cases.load_case(tmp_path, "demo")
+
+
+def test_judge_only_case_is_not_graded_without_the_judge(tmp_path):
+    from evalkit import graders, results
+
+    (tmp_path / "graders").mkdir()
+    (tmp_path / "prompt.md").write_text("---\nkind: outcome\ninvoke: true\n---\nDo it.\n", encoding="utf-8")
+    (tmp_path / "graders" / "g.md").write_text("---\ntype: llm\n---\nIt is done.\n", encoding="utf-8")
+    case = cases.load_case(tmp_path, "demo")
+    run = Run(final_message="Done", trace=[], tool_calls=[], created_files=[], workdir=tmp_path, usage={})
+    score, _ = graders.grade(case, run, "with", False, None, use_judge=False)
+    assert score is None
+    result = results.aggregate_case(case, {"with": [{"score": score, "usage": {}, "skills_fired": []}]}, 0.8)
+    result.update(regressions=[], known=False)
+    report = {"tier": "smoke", "harnesses": [
+        {"harness": "claude", "model": "m", "cli_version": "1", "cases": [result]}]}
+    text = results.summary_markdown(report)
+    assert "not graded" in text and "FAIL" not in text
+    assert result["fired_rate"] is None
+    result["regressions"] = ["tokens 10 -> 20 (+100%)"]
+    assert "REGRESSION: tokens" in results.summary_markdown(report)
+
+
+def test_invoke_rejects_a_skill_load_grader(tmp_path):
+    (tmp_path / "graders").mkdir()
+    (tmp_path / "prompt.md").write_text("---\nkind: outcome\ninvoke: true\n---\nDo it.\n", encoding="utf-8")
+    (tmp_path / "graders" / "g.md").write_text("---\ntype: tool_used\ntool: Skill\n---\n", encoding="utf-8")
+    with pytest.raises(cases.CaseError, match="drop the tool_used: Skill grader"):
+        cases.load_case(tmp_path, "demo")
+
+
+def test_low_disk_starts_no_run(tmp_path, monkeypatch):
+    from evalkit import workspace
+
+    run = load_runner()
+    monkeypatch.setattr(run, "make_harness", lambda name, args: FakeHarness())
+    monkeypatch.setattr(FakeHarness, "run", lambda *a, **k: pytest.fail("a run started"))
+    monkeypatch.setattr(workspace, "MIN_FREE_BYTES", 1 << 80)
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--out", str(out)])
+    assert code == 2
+    assert "low disk space" in (out / "results.json").read_text(encoding="utf-8")
+
+
+def test_discard_tree_retries_a_locked_folder(tmp_path, monkeypatch):
+    from evalkit import workspace
+
+    folder = tmp_path / "run"
+    folder.mkdir()
+    real, calls = workspace.remove_tree, []
+
+    def locked_once(path):
+        calls.append(path)
+        if len(calls) > 1:
+            real(path)
+
+    monkeypatch.setattr(workspace, "remove_tree", locked_once)
+    assert workspace.discard_tree(folder, waits=(0,)) and len(calls) == 2
+    folder.mkdir()
+    monkeypatch.setattr(workspace, "remove_tree", lambda path: None)
+    assert not workspace.discard_tree(folder, waits=(0,))
+
+
+def test_trim_kept_drops_only_the_cli_homes(tmp_path):
+    from evalkit import workspace
+
+    for name in ("codex-home", "claude-config", "work"):
+        (tmp_path / name).mkdir()
+    workspace.trim_kept(tmp_path)
+    assert [p.name for p in tmp_path.iterdir()] == ["work"]
+
+
+def test_discard_tree_keeps_the_owner_record_until_the_rest_is_gone(monkeypatch, private_work_root):
+    from evalkit import workspace
+
+    folder = workspace.new_run_dir("run")
+    (folder / "codex-home").mkdir()
+    real = workspace.remove_tree
+    monkeypatch.setattr(workspace, "remove_tree", lambda path: None)
+    assert not workspace.discard_tree(folder, waits=(0,))
+    assert (folder / workspace.OWNER_FILE).is_file()
+    assert workspace.trim_kept(folder) == [folder / "codex-home"]
+    monkeypatch.setattr(workspace, "remove_tree", real)
+    assert workspace.discard_tree(folder, waits=()) and not folder.exists()

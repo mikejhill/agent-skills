@@ -21,16 +21,26 @@ python evals/run.py --skill git-history --harness claude --tier full --update-ba
 | `--tier smoke` / `full` | Smoke: 1 run, with-arm, no LLM judge. Full: the case's `runs` (default 3) per arm, judge on; outcome cases also run the without-skill arm (see [Scores, tokens, and baselines](#scores-tokens-and-baselines)) |
 | `--runs N` | Override runs per arm |
 | `--threshold` | Minimum with-skill case score (default 0.8) |
-| `--claude-model`, `--codex-model`, `--*-judge-model` | Pin models (defaults: Claude `sonnet`; Codex `gpt-6.2-sol`, the latest Sol, or `EVALS_CODEX_MODEL`; the Codex judge defaults to the Codex agent model) |
+| `--claude-model`, `--codex-model`, `--*-judge-model` | Pin models (defaults: Claude agent and judge `claude-sonnet-5-6`, the latest Sonnet; Codex `gpt-6.2-sol`, the latest Sol, or `EVALS_CODEX_MODEL`; the Codex judge defaults to the Codex agent model) |
 | `--jobs N` | Parallel runs per harness (default 3). Claude and Codex also run at the same time, so the default runs up to 6 agents at once. Use `--jobs 1` if a plan's rate limit errors runs |
 | `--update-baseline` | Write results to `evals/baseline/<harness>.json` for cases that completed in every arm, passed the threshold, and held or improved on their current baseline (score, fired rate, and tokens within +20%). A run whose results report more than one model writes nothing |
 | `--accept` | With `--update-baseline`, also write results below the threshold or the current baseline (the owner accepts a known weakness) |
 | `--allow-unsandboxed` | Let Codex run `git_write` cases with `danger-full-access`; without it those runs error |
-| `--keep` | Keep temp run directories for debugging |
+| `--keep` | Keep temp run directories for debugging, without the temporary CLI homes. Nothing deletes them later, so select a few cases and remove the folders when done. Traces and final messages are saved in `evals/results/` without it |
+
+A run starts only while the scratch drive has at least 5 GB free. Below that, the remaining runs are recorded as errors, so their cases never reach the baseline.
 
 Exit codes: `0` passed, `1` a case regressed or scored below the threshold (unless its accepted baseline was itself below the threshold: then it is reported as `below threshold (known)`), `2` some runs errored (rate limit, auth, isolation) and nothing failed, `3` bad case files or options.
 
 Output goes to `evals/results/<timestamp>/` (ignored by git): `summary.md`, `results.json`, and each run's trace and final message.
+
+### Models
+
+Evals always run on the latest Sonnet (Claude) and the latest Sol (Codex), for the agent and the judge.
+
+- The defaults are full model IDs: `DEFAULT_MODEL` in `evalkit/harness_claude.py` and `evalkit/harness_codex.py`. The CLI's `sonnet` alias can lag behind a release, so do not use it.
+- Before a full run, check whether a newer Sonnet or Sol is out. If so, update the default in the same pull request.
+- Baselines are kept per model, so a new model starts without one and cannot regress. Compare its scores with the previous model's by hand, re-record every skill, then delete the old model's entries.
 
 ### Auth and isolation
 
@@ -51,7 +61,7 @@ evals/skills/<skill>/<case>/
   scaffold.py          optional setup script (named by scaffold_script)
 ```
 
-The layout and grader types follow Claude Code's `claude plugin eval` format. This repository adds `kind`, `network`, `git_write`, `scaffold_script`, `workspace/`, and the `command` grader.
+The layout and grader types follow Claude Code's `claude plugin eval` format. This repository adds `kind`, `network`, `git_write`, `invoke`, `scaffold_script`, `workspace/`, and the `command` grader.
 
 `prompt.md` frontmatter:
 
@@ -64,6 +74,7 @@ The layout and grader types follow Claude Code's `claude plugin eval` format. Th
 | `allowed_tools` | `[]` | Claude tool names to pre-approve; others are denied. Codex always runs `workspace-write` in the disposable run folder |
 | `network` | `false` | Allow web access (Claude `WebFetch`/`WebSearch`; Codex sandbox network) |
 | `git_write` | `false` | The case commits or rewrites history. Codex keeps `.git` read-only under `workspace-write`, so these cases need `--allow-unsandboxed` and run Codex with `danger-full-access` (in the run folder, with your user rights) |
+| `invoke` | `false` | Outcome cases only: start the with-skill message with an explicit call (`/name` in Claude Code, `$name` in Codex). The without-skill arm gets the plain message. Needed for a skill with `disable-model-invocation: true`. The Fired column shows `-`, because the call itself puts the skill in the message |
 | `scaffold_script` | none | A `.py` in the case folder, run in the workdir before the agent |
 | `tags` | `[]` | Selection tags; `slow` is skipped by default |
 
@@ -79,7 +90,7 @@ Grader types (frontmatter `type`; optional `weight`, and `arm: both` or `with-on
 
 Rules the CI checks enforce:
 
-- Every skill with cases has at least one `trigger` and one `no-trigger` case. A skill with `disable-model-invocation: true` has only `no-trigger` cases.
+- Every skill with cases has at least one `trigger` and one `no-trigger` case. A skill with `disable-model-invocation: true` has `no-trigger` cases and may have `outcome` cases with `invoke: true`.
 - Regexes (`pattern`, `input_match`) must compile; a bad one fails case loading, before any model call.
 - Prompts never contain the skill's name; write them the way a user would ask.
 - Trigger cases carry a `tool_used: Skill` grader for their skill; no-trigger cases use `min: 0`, `max: 0`, `arm: both`.
@@ -89,6 +100,7 @@ Prefer deterministic graders. Add an `llm` grader only for quality that code can
 
 ## Scores, tokens, and baselines
 
+- A case whose graders all need the judge is run but not graded in the smoke tier.
 - A run's score is the weighted fraction of its scored graders that passed; a case's score is the mean over runs.
 - In the full tier, only `outcome` cases run the without-skill arm. Without the skill installed, a trigger case always scores 0 and a no-trigger case always scores 1, so those runs would only cost time; their W/out, Δ, and Δ tokens columns show `-`. Each selected skill with no outcome case still gets one without-skill run per harness (on a trigger case where one is selected) to check isolation: the skill must not load. The check is unscored (no graders or judge); it relies on the adapter's isolation evidence, which is kept even when the run also fails for another reason. A leak in any without-skill run, a with-skill run that read your own skill folders, or a selected skill with no without-skill run that finished cleanly (each errored, was skipped, timed out, or left no completed trace), shows in the summary as a fixed message (details stay in `results.json`), makes the run exit 2, and makes `--update-baseline` skip that harness. These single-arm cases score every grader, including the `tool_used: Skill` check.
 - For outcome cases, `tool_used: Skill` graders are reported but not scored, so the with and without arms stay comparable; Δ is the with-arm score minus the without-arm score.
@@ -101,4 +113,4 @@ Prefer deterministic graders. Add an `llm` grader only for quality that code can
 2. Before merging, run `python evals/run.py --changed --tier full --allow-unsandboxed` locally for both harnesses (the flag is for Codex `git_write` cases).
 3. Put the summary table in the pull request, and commit the baseline with `--update-baseline` when results hold or improve.
 4. A regression blocks the merge until it is fixed or the owner accepts it (`--update-baseline --accept`).
-5. After a model or CLI upgrade, run the whole suite at the smoke tier, then the full tier on anything that moved.
+5. After a model (see [Models](#models)) or CLI upgrade, run the whole suite at the smoke tier, then the full tier on anything that moved.

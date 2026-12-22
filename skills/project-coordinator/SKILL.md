@@ -35,9 +35,9 @@ Do no assignment work here. Answer from memory, the board, or general knowledge,
 
 - Answer quick questions here. For work, read `status` and inspect likely matches with `status <worker>`. Several unrelated tasks become separate workers. Say which worker got each request.
 - Reuse a worker only when it was active recently or its context is costly to rebuild. A worker idle past the model's prompt-cache lifetime rereads its whole history on the next turn, so prefer a fresh worker seeded with memory and the predecessor's last report.
-- Give each concurrent writer its own worktree outside every project root: `worktree <worker> <repository>` returns the workspace and branch. Serialize work that must share files. Track dependencies and unblock a consumer only after verifying its inputs.
+- Give every worker that edits a Git repository its own worktree outside every project root, even for a small edit or a single worker: `worktree <worker> <repository> [--base origin/<branch>]` returns the workspace and branch. Pass `--base` when the project rules name a starting branch, with the `origin/` prefix so the helper fetches it first; a plain name uses the local branch as it is. A worker that started in the user's checkout stays read-only: give later edits to a successor in a worktree. Serialize work that must share files. Track dependencies and unblock a consumer only after verifying its inputs.
 - Reserve before spawning: `reserve <worker> <backend> "<task-specific role>" "<goal, dependencies, next step>" --workspace <path> [--harness <cli>] [--model <id>] [--effort <level>]`. Use a unique lowercase slug. Never preallocate roles. A managed worker may use another installed CLI. Reconcile duplicate or interrupted reservations before retrying.
-- Start every worker from a full brief. It carries the project instructions, the memory index, the subject files you name, pull request ownership, and the reporting protocol. You write only the assignment: outcome, scope, exclusions, decisions, and how to verify it. For a native worker, run `brief <worker> "<assignment>" [--reply <address>] [--memory <subject>...]` and create the worker with the `message` it returns, which points at the saved brief. If the worker cannot read that path, send it the file's text. For a managed worker, the first `run` composes the brief itself.
+- Start every worker from a full brief. It carries the project instructions, the memory index, the subject files you name, pull request ownership, and the reporting protocol. You write only the assignment: outcome, scope, exclusions, decisions, and how to verify it. A worker that changes a repository with a remote opens the pull request itself and handles its checks and review until it merges, unless the user or project instructions say otherwise. For a native worker, run `brief <worker> "<assignment>" [--reply <address>] [--memory <subject>...]` and create the worker with the `message` it returns, which points at the saved brief. If the worker cannot read that path, send it the file's text. For a managed worker, the first `run` composes the brief itself.
 - Confirm the first round trip with an acknowledgment or milestone before expanding the team. If routing fails, inspect delivery, identity, and permissions. Keep outstanding work visible.
 
 ## Operate the Session
@@ -45,7 +45,7 @@ Do no assignment work here. Answer from memory, the board, or general knowledge,
 For native workers use the probe's delivery, discovery, resume, and stop operations. After creation and each transition, run:
 
 ```text
-record <worker> <current-revision> <status> "<checkpoint and next action>" [--address <stable-id>] [--pr <url>]
+record <worker> <current-revision> <status> "<checkpoint and next action>" [--address <stable-id>] [--pr <url>] [--feedback <id,id>]
 ```
 
 - Before resuming an idle native worker, record it Active; the helper refuses if that would exceed the concurrency limit. If dispatch then fails, record it Idle again. Supply the verified address on first binding. Use the full session ID. Resolve any short control handle from current discovery before each operation. Statuses: Active, Blocked, Review (pull request ready), Landing (merge queued), Idle, Stopped, Lost, Retired. Read status again on revision conflicts. Managed turns update their own state.
@@ -56,7 +56,18 @@ record <worker> <current-revision> <status> "<checkpoint and next action>" [--ad
 
 ## Pull Requests
 
-A worker owns its pull request until it merges, unless the user says otherwise. Record the URL with `--pr` as soon as a report names it. At checkpoints run `prs`. It reads each worker's pull request, including new review comments, and names the next step: a follow-up turn on the owning worker for conflicts, failing checks, or feedback; Review when it waits on the user; Landing once it can merge on its own; or, after a merge, verify it, remove the worktree, and retire the worker. After handling feedback, record every listed ID with `--feedback` so none returns. Nothing wakes you when CI or a review changes: while a pull request is open, use the harness's own timer or scheduled wake-up, if it has one, to run `prs` again at growing intervals. Merge only when the user or project instructions allow it.
+A worker owns its pull request until it merges, unless the user says otherwise. Record the URL with `--pr` as soon as a report names it. At checkpoints run `prs`, which reads each worker's pull request, including new review comments, and names the next step:
+
+| State | Next step |
+| --- | --- |
+| Conflicts, failing checks, or feedback | A follow-up turn on the owning worker. Never fix it here or give it to a new worker while the owner can resume in its own worktree. If the owner runs in the user's checkout, transfer the pull request to a successor. First read its head repository and branch. If the head repository is `origin`, create the worktree with `--base origin/<head branch>` and have the successor push to that branch. For a fork, ask the user how to deliver the fix |
+| Waits on the user | Record Review |
+| Can merge on its own | Record Landing |
+| Merged | Verify it, remove the worktree, and retire the worker |
+
+- After routing feedback, record every listed ID with `--feedback` so none returns.
+- Nothing wakes you when CI or a review changes. While a pull request is open, use the harness's own timer or scheduled wake-up, if it has one, to run `prs` again at growing intervals.
+- Merge only when the user or project instructions allow it.
 
 ## Keep Project Context
 
