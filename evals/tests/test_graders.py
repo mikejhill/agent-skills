@@ -78,6 +78,14 @@ def test_llm_majority_and_skip(tmp_path):
 def test_parse_verdict():
     assert graders.parse_verdict('Sure.\n{"pass": false, "reason": "missing"}') == (False, "missing")
     assert graders.parse_verdict("nope")[0] is None
+    # Reasons that quote code: braces inside the string, and an escape JSON does not allow.
+    braces = '{"pass": true, "reason": "tests ^[1-9][0-9]{0,8}$ first"}'
+    assert graders.parse_verdict(braces) == (True, "tests ^[1-9][0-9]{0,8}$ first")
+    escape = r'{"pass": false, "reason": "uses \d+ and C:\\x"}'
+    assert graders.parse_verdict(escape) == (False, r"uses \d+ and C:\x")
+    # An echoed schema or a cut-off reply is not a vote.
+    assert graders.parse_verdict('{"pass": true or false, "reason": "<one sentence>"}')[0] is None
+    assert graders.parse_verdict('{"pass": true, "reason": "the script')[0] is None
 
 
 def test_case_validation(tmp_path):
