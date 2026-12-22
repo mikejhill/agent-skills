@@ -10,7 +10,7 @@ Evals call models under your own Claude Code and Codex logins, so they run local
 python evals/run.py --list                          # cases and kinds
 python evals/run.py --changed                       # smoke: changed skills, 1 run, with-skill only
 python evals/run.py --changed --tier full --allow-unsandboxed   # 3 runs per arm, judge on, slow cases included
-python evals/run.py --skill git-history --harness claude --tier full --update-baseline
+python evals/run.py --skill gitignore-standards --harness claude --tier full --update-baseline
 ```
 
 | Option | Effect |

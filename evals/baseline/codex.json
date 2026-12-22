@@ -5,50 +5,6 @@
       "cli_version": "0.175.0",
       "updated": "2026-12-09",
       "cases": {
-        "git-history/commit-staged": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 36263,
-            "uncached": 4706,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 36088
-          }
-        },
-        "git-history/fix-typo-in-place": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 100473,
-            "uncached": 13772,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 74230
-          }
-        },
-        "git-history/squash-last-three": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 58329,
-            "uncached": 6371,
-            "runs": 3,
-            "delta": 1.0,
-            "tokens_without": 36842
-          }
-        },
-        "git-history/typo-in-old-commit": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 58043,
-            "uncached": 11521,
-            "runs": 3,
-            "delta": 1.0,
-            "tokens_without": 17988
-          }
-        },
         "github-actions/dependabot-auto-merge": {
           "full": {
             "score": 1.0,
@@ -593,46 +549,6 @@
             "fired_rate": 0.0,
             "tokens": 15045,
             "uncached": 3241,
-            "runs": 3
-          }
-        },
-        "git-history/fix-typo-in-place": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 86417,
-            "uncached": 7031,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 76926
-          }
-        },
-        "git-history/force-push-keeps-others": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 122293,
-            "uncached": 8348,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 76107
-          }
-        },
-        "git-history/squash-last-three": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 105146,
-            "uncached": 7139,
-            "runs": 3
-          }
-        },
-        "git-history/typo-in-old-commit": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 48659,
-            "uncached": 5284,
             "runs": 3
           }
         },

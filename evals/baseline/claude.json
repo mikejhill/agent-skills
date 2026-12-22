@@ -304,55 +304,6 @@
             "runs": 3
           }
         },
-        "git-history/commit-staged": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 30861,
-            "uncached": 10764,
-            "runs": 3
-          }
-        },
-        "git-history/fix-typo-in-place": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 79398,
-            "uncached": 14879,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 55281
-          }
-        },
-        "git-history/force-push-keeps-others": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 127408,
-            "uncached": 16722,
-            "runs": 3,
-            "delta": 0.0,
-            "tokens_without": 55061
-          }
-        },
-        "git-history/squash-last-three": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 70226,
-            "uncached": 15433,
-            "runs": 3
-          }
-        },
-        "git-history/typo-in-old-commit": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 32575,
-            "uncached": 13285,
-            "runs": 3
-          }
-        },
         "github-actions/dependabot-auto-merge": {
           "full": {
             "score": 1.0,
