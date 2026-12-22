@@ -331,35 +331,84 @@
     },
     "gpt-6.2-sol": {
       "cases": {
-        "agent-context/durable-state-location": {
+        "agent-skill-standards/create-skill": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 83059,
-            "uncached": 11504,
-            "runs": 3,
-            "delta": 1.0,
-            "tokens_without": 55781
-          }
-        },
-        "agent-context/fix-python-bug": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 0.0,
-            "tokens": 75481,
-            "uncached": 3852,
+            "tokens": 136216,
+            "uncached": 13814,
             "runs": 3
           }
         },
-        "agent-context/skill-scratch-location": {
+        "agent-skill-standards/durable-state-location": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 52198,
-            "uncached": 11515,
+            "tokens": 52454,
+            "uncached": 8502,
             "runs": 3,
             "delta": 1.0,
-            "tokens_without": 32815
+            "tokens_without": 55817
+          }
+        },
+        "agent-skill-standards/fix-python-bug": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 75424,
+            "uncached": 3840,
+            "runs": 3
+          }
+        },
+        "agent-skill-standards/refine-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 115836,
+            "uncached": 19945,
+            "runs": 3,
+            "delta": 0.2,
+            "tokens_without": 75619
+          }
+        },
+        "agent-skill-standards/review-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 108118,
+            "uncached": 17794,
+            "runs": 3
+          }
+        },
+        "agent-skill-standards/skill-scratch-location": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 52930,
+            "uncached": 9132,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 32744
+          }
+        },
+        "agent-skill-standards/write-agents-md": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 87527,
+            "uncached": 7017,
+            "runs": 6
+          }
+        },
+        "agent-skill-standards/write-skill": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 157593,
+            "uncached": 13864,
+            "runs": 3,
+            "delta": 0.667,
+            "tokens_without": 52453
           }
         },
         "github-actions/dependabot-auto-merge": {
