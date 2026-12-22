@@ -1,10 +1,11 @@
 """Grade a restructured .gitignore.
 
-Usage: check.py behavior | layout
+Usage: check.py behavior | layout <repository>
 
 - behavior: the project's ignored files stay ignored, and its kept files stay kept (Node.gitignore's `logs`
   would hide logs/README.md).
-- layout: Base, Node, then one Project-Specific Rules section that holds the project's own patterns.
+- layout: Base, Node, then one Project-Specific Rules section that holds the project's own patterns, with
+  the base asset and the core of GitHub's Node template in their sections. Takes the repository path.
 """
 import subprocess
 import sys
@@ -26,10 +27,19 @@ if sys.argv[1] == "behavior":
 else:
     lines = Path(".gitignore").read_text(encoding="utf-8").splitlines()
     heads = ["### Base Template", "### Node Template", "### Project-Specific Rules"]
-    at = [i for h in heads for i, ln in enumerate(lines) if ln.strip() == h]
-    if len(at) != 3 or at != sorted(at):
+    found = [ln.strip() for ln in lines if ln.strip() in heads]
+    if found != heads:
         problems.append("sections are not Base, Node, Project-Specific Rules, once each")
     else:
+        at = [[ln.strip() for ln in lines].index(h) for h in heads]
+        asset = Path(sys.argv[2]) / "skills" / "gitignore-standards" / "assets" / "base.gitignore"
+        base = [ln for ln in asset.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
+        if missing := [ln for ln in base if ln not in lines[at[0]: at[1]]]:
+            problems.append(f"base rules missing: {missing[:5]}")
+        # Rules GitHub's Node.gitignore has carried for years.
+        core = ["logs", "*.log", "node_modules/", "jspm_packages/", "*.tsbuildinfo", ".npm", ".eslintcache", ".yarn-integrity"]
+        if missing := [ln for ln in core if ln not in lines[at[1]: at[2]]]:
+            problems.append(f"Node template rules missing: {missing}")
         own = [ln.strip().strip("/") for ln in lines[at[2]:]]
         before = [ln.strip().strip("/") for ln in lines[: at[2]]]
         for rule in ("fixtures/generated", "*.sqlite"):

@@ -6,7 +6,7 @@ from evalkit import harness_claude, workspace
 def test_run_temp_env_is_private_and_inside_run_dir(tmp_path):
     env = workspace.run_temp_env(tmp_path)
     tmp = tmp_path / "tmp"
-    assert env == {"TMPDIR": str(tmp), "TEMP": str(tmp), "TMP": str(tmp)}
+    assert env == {"TMPDIR": str(tmp), "TEMP": str(tmp), "TMP": str(tmp), "XDG_DATA_HOME": str(tmp_path / "data")}
     assert tmp.is_dir()
     if os.name == "posix":
         assert tmp.stat().st_mode & 0o077 == 0

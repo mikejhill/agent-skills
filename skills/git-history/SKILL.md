@@ -27,7 +27,7 @@ Change existing commits with predictable, non-interactive commands, and confirm 
 - Never open an editor. Interactive editors are unavailable to agents. Set `GIT_SEQUENCE_EDITOR` and edit the todo file directly ([rebase-editor.md](references/rebase-editor.md)). Never use `--edit-todo`.
 - Use `--autostash` on rebases when the working tree is dirty.
 - To rewrite the first commit of the repository, replace `<hash>~1` with `--root`; a root commit has no parent.
-- A plain rebase drops merge commits and flattens their branches. If `git log --merges --oneline <hash>~1..HEAD` lists any, add `--rebase-merges` and leave the `label`, `reset`, and `merge` lines of the todo alone.
+- A plain rebase drops merge commits and flattens their branches. If `git log --merges --oneline <hash>~1..HEAD` (with `--root`: `git log --merges --oneline HEAD`) lists any, add `--rebase-merges` and leave the `label`, `reset`, and `merge` lines of the todo alone.
 - New or reworded messages follow the repository's commit conventions.
 - If the commits were already pushed, follow *Force-push* below. Never use `--force` or a bare `--force-with-lease`, which trusts a remote-tracking ref that a background fetch can move.
 - If anything goes wrong mid-rebase, `git rebase --abort` restores the original state.
@@ -80,7 +80,7 @@ Keep the `-i`: before Git 2.44, `--autosquash` without it reports success and sq
 | `edit`, reword | `git commit --amend -m "<message>"` |
 | `edit`, add files | `git add <files>`, `git commit --amend --no-edit`, check with `git show --stat` |
 | `edit`, fix content | Change files, `git add`, `git commit --amend --no-edit`, check with `git show` |
-| `edit`, split | `git reset HEAD~1`, then commit each part: `git add <files>`, or for part of a file, `git apply --cached <patch-file>` with only those hunks |
+| `edit`, split | `git reset HEAD~1`, then commit each part: `git add <files>`, or for part of a file, `git apply --cached <patch-file>` with only those hunks. A root commit has no `HEAD~1`: `git rm --cached` the later files, `git commit --amend -m "<first part>"`, then add and commit the rest |
 
 After each stop, `git rebase --continue`.
 
@@ -89,7 +89,7 @@ After each stop, `git rebase --continue`.
 After every rewrite, with `<old>` as the recorded starting point:
 
 - `git diff <old> HEAD` is empty after a reword, squash, split, or reorder, and shows only the intended change after a content fix or a drop.
-- Show the new `git log --oneline` and mark which commits changed. Name `<old>`, so the user can return with `git reset --hard <old>`.
+- Show the new `git log --oneline` and mark which commits changed. Name `<old>`, so the user can return with `git reset --keep <old>`, which keeps uncommitted changes or refuses; `--hard` would delete them.
 - Confirm with the user before pushing.
 
 ## References
