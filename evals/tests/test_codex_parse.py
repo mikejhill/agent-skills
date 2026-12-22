@@ -246,6 +246,23 @@ def test_home_needs_no_sandbox_files(tmp_path, monkeypatch):
     assert not (home / ".sandbox").exists() and not (home / ".sandbox-secrets").exists()
 
 
+def test_home_shows_skill_descriptions(tmp_path, monkeypatch):
+    from evalkit import harness_codex
+
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "config.toml").write_text(
+        'model = "gpt-x"\n[features]\nomit_skill_descriptions = true\nother = true\n[windows]\nsandbox = "elevated"\n')
+    monkeypatch.setattr(harness_codex, "real_codex_home", lambda: real)
+    monkeypatch.setattr(harness_codex, "user_skill_files", lambda: [tmp_path / "s" / "SKILL.md"])
+    monkeypatch.setattr(harness_codex.workspace, "resolve_cli", lambda name, cli: "codex")
+    text = (harness_codex.CodexHarness()._home(tmp_path / "run") / "config.toml").read_text()
+    lines = text.splitlines()
+    assert lines[lines.index("[features]") + 1] == "omit_skill_descriptions = false"
+    assert lines.count("[features]") == 1 and "other" not in text
+    assert lines.index('model = "gpt-x"') < lines.index("[features]") < lines.index("[[skills.config]]")
+
+
 def _chain(command, output, code=1):
     return json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": command,
                                                           "aggregated_output": output, "exit_code": code}})

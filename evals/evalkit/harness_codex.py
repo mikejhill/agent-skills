@@ -6,10 +6,11 @@ sandbox switched to unelevated (so no run asks for UAC), plus
 `[[skills.config]] enabled = false` entries for every skill in the user's skill folders,
 so they do not load. The with-arm places the skill under test in the run's repository at
 .agents/skills/<name>/, which Codex discovers as a repo-scoped skill. Codex preloads only
-names and descriptions; a skill counts as used when the agent's reads of its SKILL.md show
-at least a quarter of its sections. Codex often reads only the first lines
-(`Get-Content SKILL.md -TotalCount 15`) to decide whether a skill applies, and that is not
-a use.
+names and paths by default since 0.176, so the config also turns descriptions on: a skill is
+chosen by its description, and the trigger cases must test that. A skill counts as used when
+the agent's reads of its SKILL.md show at least a quarter of its sections. Codex often reads
+only the first lines (`Get-Content SKILL.md -TotalCount 15`) to decide whether a skill
+applies, and that is not a use.
 
 Codex resolves the user's home through the OS (not $HOME) on Windows, which is why user
 skills are disabled through config rather than hidden with environment variables.
@@ -93,6 +94,9 @@ def minimal_config(path: Path) -> str:
     return "\n".join(keep) + "\n" if keep else ""
 
 
+# Codex 0.176+ lists skills without their descriptions unless this is off.
+SHOW_DESCRIPTIONS = "\n[features]\nomit_skill_descriptions = false\n"
+
 _SANDBOX_KEY = re.compile(r"""^\s*(?:sandbox|"sandbox"|'sandbox')\s*=\s*(.*)$""")
 
 
@@ -154,7 +158,7 @@ class CodexHarness:
             workspace.lend_credential(real / "auth.json", home / "auth.json")
         config = windows_sandbox_setup(minimal_config(real / "config.toml"))
         blocks = [f"\n[[skills.config]]\npath = {_toml_str(str(p))}\nenabled = false\n" for p in user_skill_files()]
-        (home / "config.toml").write_text(config + "".join(blocks), encoding="utf-8")
+        (home / "config.toml").write_text(config + SHOW_DESCRIPTIONS + "".join(blocks), encoding="utf-8")
         return home
 
     def _cmd(self, model: str, sandbox: str, network: bool, extra: list) -> list:
