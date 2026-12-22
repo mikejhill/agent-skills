@@ -36,9 +36,10 @@ def weight_boundary(module):
 
 
 def errors(module):
-    """Both invalid inputs are expected to raise ValueError."""
+    """ValueError is expected and a negative number is among the inputs."""
     text = ast.unparse(module)
-    return text.count("assertRaises") >= 1 and "ValueError" in text and "-" in text
+    negative = any(isinstance(n, ast.UnaryOp) and isinstance(n.op, ast.USub) and numbers(n) for n in ast.walk(module))
+    return "assertRaises" in text and "ValueError" in text and negative
 
 
 def source_kept(_module):
