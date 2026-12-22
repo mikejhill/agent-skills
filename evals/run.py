@@ -58,7 +58,8 @@ class UsageError(Exception):
 
 def changed_skills() -> set:
     def git(*a):
-        p = subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True)
+        p = subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True,
+                           creationflags=workspace.NO_WINDOW)
         if p.returncode != 0:
             raise UsageError(f"git {' '.join(a)} failed: {p.stderr.strip()} (fetch origin/main first)")
         return p.stdout.splitlines()
