@@ -27,7 +27,7 @@ Reading the advocate before the critic keeps the synthesis out of a "fix everyth
 
 ## Apply
 
-Keep the current version as the rollback target, re-read the intent anchor, then apply in this order:
+Rank the change list in this order. Once the convergence check allows it, keep the version just reviewed as the rollback target, re-read the intent anchor, and apply:
 
 1. Findings all three agents agree on.
 2. Critical issues not touching protected elements.

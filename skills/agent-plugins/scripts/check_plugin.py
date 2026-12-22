@@ -5,7 +5,7 @@ Usage:
     python3 check_plugin.py <plugin-or-marketplace-root> [--json]
 
 Reads, when present at the given root:
-  - Agent Plugins 1.0: plugin.json, mcp.json, skills/
+  - Agent Plugins 1.0.0 and 1.1.0: plugin.json, mcp.json, hooks.json (1.1.0), skills/
   - Claude Code: .claude-plugin/plugin.json, or its default layout without a manifest
   - Copilot legacy: plugin.json without $schema
   - Codex compatibility: .codex-plugin/plugin.json and extensions["com.openai"] paths
@@ -29,11 +29,14 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-SPEC_VERSIONS = ("1.0.0",)
+SPEC_VERSIONS = ("1.0.0", "1.1.0")
 PLUGIN_SCHEMA = "https://agent-plugins.org/schemas/{}/plugin.schema.json"
 MCP_SCHEMA = "https://agent-plugins.org/schemas/{}/mcp.schema.json"
+HOOKS_SCHEMA = "https://agent-plugins.org/schemas/{}/hooks.schema.json"
 CORE_FIELDS = {"$schema", "name", "version", "description", "author", "homepage", "repository",
                "license", "keywords", "extensions"}
+CORE_FIELDS_11 = CORE_FIELDS | {"displayName", "privacyPolicyUrl", "termsOfServiceUrl"}
+HOOK_EVENTS = {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"}
 COMPONENT_KEYS = {"skills", "commands", "agents", "hooks", "mcpServers", "lspServers", "outputStyles"}
 CLAUDE_REPLACING_KEYS = {"skills", "commands", "agents", "hooks", "outputStyles", "themes"}
 CLAUDE_LAYOUT = ("skills", "commands", "agents", "hooks/hooks.json", ".mcp.json", ".lsp.json", "output-styles",
@@ -261,10 +264,10 @@ class Checker:
                                              "checked. Validate with each target client")
                 elif spec_version is None:
                     self.error(root_manifest, f"unknown $schema {schema!r}; Agent Plugins 1.0 uses "
-                                              f"{PLUGIN_SCHEMA.format(SPEC_VERSIONS[-1])!r}")
+                                              f"{PLUGIN_SCHEMA.format(SPEC_VERSIONS[0])!r}")
                 else:
                     info["format"] = f"agent-plugins-{spec_version}"
-                    self.check_manifest_10(d, root_manifest, root_data)
+                    self.check_manifest_core(d, root_manifest, root_data, spec_version)
             remember("plugin.json", root_data)
 
         mcp = d / "mcp.json"
@@ -276,10 +279,21 @@ class Checker:
             if spec_version:
                 data = self.load(mcp, d)
                 if data is not None:
-                    self.check_mcp_10(d, mcp, data, spec_version)
+                    self.check_mcp_core(d, mcp, data, spec_version)
             else:
                 self.warn(mcp, "mcp.json is the Agent Plugins MCP file, but plugin.json is not an "
                                "Agent Plugins manifest")
+
+        hooks = d / "hooks.json"
+        if spec_version == "1.0.0" and hooks.exists():
+            self.warn(hooks, "Agent Plugins 1.0.0 has no hooks.json; clients ignore it. Target 1.1.0 or use a "
+                             "client extension")
+        elif spec_version and hooks.exists() and not hooks.is_file():
+            self.error(hooks, "hooks.json must be a file; clients drop hooks for this plugin")
+        elif spec_version and hooks.is_file():
+            data = self.load(hooks, d)
+            if data is not None:
+                self.check_hooks_core(d, hooks, data, spec_version)
 
         claude_dir = d / ".claude-plugin"
         claude_manifest = claude_dir / "plugin.json"
@@ -377,18 +391,19 @@ class Checker:
                 except OSError:
                     continue
 
-    def check_manifest_10(self, d: Path, path: Path, data: dict) -> None:
-        for key in sorted(set(data) - CORE_FIELDS):
-            hint = ("component paths are not part of Agent Plugins 1.0; use the fixed locations, and put "
+    def check_manifest_core(self, d: Path, path: Path, data: dict, version: str) -> None:
+        fields = CORE_FIELDS if version == "1.0.0" else CORE_FIELDS_11
+        for key in sorted(set(data) - fields):
+            hint = ("component paths are not part of Agent Plugins; use the fixed locations, and put "
                     "Claude-only keys in .claude-plugin/plugin.json") if key in COMPONENT_KEYS else \
-                "not an Agent Plugins 1.0 field; clients ignore it. Put client data under 'extensions'"
+                f"not an Agent Plugins {version} field; clients ignore it. Put client data under 'extensions'"
             self.warn(path, f"'{key}': {hint}")
         name = data.get("name")
         if not isinstance(name, str):
             self.error(path, "'name' is required and must be a string")
         elif not NAME_10.fullmatch(name) or "--" in name or ".." in name:
             self.error(path, f"name {name!r}: 1-64 of a-z 0-9 - . , alphanumeric at both ends, no '--' or '..'")
-        for key in ("version", "description", "homepage", "repository", "license"):
+        for key in sorted(fields - {"$schema", "name", "author", "keywords", "extensions"}):
             if key in data and not isinstance(data[key], str):
                 self.error(path, f"'{key}' must be a string")
         if "keywords" in data and not is_str_list(data["keywords"]):
@@ -432,7 +447,7 @@ class Checker:
         for key in sorted(COMPONENT_KEYS & set(data)):
             self.check_path_values(d, data[key], path, key)
 
-    def check_mcp_10(self, d: Path, path: Path, data: dict, version: str) -> None:
+    def check_mcp_core(self, d: Path, path: Path, data: dict, version: str) -> None:
         expected = MCP_SCHEMA.format(version)
         if data.get("$schema") != expected:
             self.error(path, f"$schema must be {expected!r} to match plugin.json; clients disable MCP otherwise")
@@ -447,9 +462,11 @@ class Checker:
             if not isinstance(server, dict):
                 self.error(path, f"{where} must be an object")
                 continue
-            if "extensions" in server:
+            if "extensions" in server and version != "1.0.0":
+                self.check_extensions(path, f"{where}.extensions", server["extensions"])
+            elif "extensions" in server:
                 self.warn(path, f"{where}.extensions is a client extension (Codex reads auth there), not a "
-                                "portable server field; strict Agent Plugins clients may skip this server")
+                                "Agent Plugins 1.0.0 server field; strict clients may skip this server (1.1.0 allows it)")
             kind = server.get("type")
             if kind == "stdio":
                 self.check_fields(path, where, server, STDIO_FIELDS, "stdio")
@@ -467,7 +484,45 @@ class Checker:
         for key in sorted(set(server) - allowed - {"extensions"}):
             self.error(path, f"{where}.{key}: not a {kind} field; clients skip this server")
 
-    def check_stdio(self, d: Path, path: Path, where: str, server: dict) -> None:
+    def check_extensions(self, path: Path, where: str, ext) -> None:
+        if not isinstance(ext, dict) or not all(isinstance(v, dict) for v in ext.values()):
+            self.error(path, f"{where} must map reverse-domain namespaces to objects")
+            return
+        for key in ext:
+            if not NAMESPACE.match(key):
+                self.warn(path, f"{where}.{key}: use a reverse-domain namespace such as com.example.client")
+
+    def check_hooks_core(self, d: Path, path: Path, data: dict, version: str) -> None:
+        expected = HOOKS_SCHEMA.format(version)
+        if data.get("$schema") != expected:
+            self.error(path, f"$schema must be {expected!r} to match plugin.json; clients disable hooks otherwise")
+        for key in sorted(set(data) - {"$schema", "hooks"}):
+            self.error(path, f"'{key}': only $schema and hooks are allowed")
+        hooks = data.get("hooks")
+        if not isinstance(hooks, dict):
+            self.error(path, "'hooks' is required and must be an object")
+            return
+        for event, handlers in hooks.items():
+            if event not in HOOK_EVENTS:
+                self.error(path, f"hooks.{event}: not a portable event ({', '.join(sorted(HOOK_EVENTS))}); "
+                                 "put client-only events in that client's own hooks")
+                continue
+            if not isinstance(handlers, list) or not handlers:
+                self.error(path, f"hooks.{event} must be a non-empty array of handlers")
+                continue
+            for i, handler in enumerate(handlers):
+                where = f"hooks.{event}[{i}]"
+                if not isinstance(handler, dict):
+                    self.error(path, f"{where} must be an object")
+                    continue
+                for key in sorted(set(handler) - {"command", "args", "extensions"}):
+                    self.error(path, f"{where}.{key}: a handler has only command, args, and extensions "
+                                     "(no matcher, type, or timeout)")
+                self.check_command(d, path, where, handler)
+                if "extensions" in handler:
+                    self.check_extensions(path, f"{where}.extensions", handler["extensions"])
+
+    def check_command(self, d: Path, path: Path, where: str, server: dict) -> None:
         command = server.get("command")
         if not isinstance(command, str) or not command:
             self.error(path, f"{where}.command is required")
@@ -483,6 +538,9 @@ class Checker:
                     self.error(path, f"{where}.command {command!r} is not a file")
         if "args" in server and not is_str_list(server["args"]):
             self.error(path, f"{where}.args must be an array of strings")
+
+    def check_stdio(self, d: Path, path: Path, where: str, server: dict) -> None:
+        self.check_command(d, path, where, server)
         if "env" in server:
             env = server["env"]
             if not isinstance(env, dict) or not all(isinstance(v, str) for v in env.values()):

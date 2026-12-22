@@ -1,6 +1,6 @@
 # Convergence
 
-Do not evaluate stop conditions until the minimum of two iterations is done.
+Check from the second iteration on, after synthesis and before applying its changes. The agents just reviewed the version that the previous iteration's edits produced, so a worse result is caused by those edits.
 
 ```text
 severity = critical*8 + significant_gaps*4 + weaknesses*2 + minor*1
@@ -13,11 +13,11 @@ The weights are heuristic; raise weakness weight for safety-critical content. Sc
 - The iteration cap is reached.
 - No critical issues and no significant gaps, and researcher novelty is under 20% (or the researcher was dropped).
 - The critic calls the content strong without manufacturing concerns.
-- **Degradation:** the score rose versus the previous iteration and the findings confirm it. Revert to the rollback version, log it, stop.
-- **Strength erosion:** the advocate flags it and the findings confirm it. Revert, log, stop.
-- **Oscillation:** this iteration undid an earlier change. Stop and show the user both versions and the competing views.
-- **Stagnation:** the score fell by 10% or less in two consecutive iterations.
-- **Dimension regression:** any quality dimension worsened without a documented reason.
+- **Degradation:** the score rose versus the previous iteration and the findings confirm it. Discard the new change list, revert the previous iteration's edits, log it, stop.
+- **Strength erosion:** the advocate flags it and the findings confirm it. Handle it like degradation.
+- **Oscillation:** the new change list would undo an earlier change. Stop and show the user both versions and the competing views.
+- **Stagnation:** the score fell by 10% or less in two consecutive iterations (needs at least three).
+- **Dimension regression:** the previous edits worsened a quality dimension without a documented reason. Revert those edits first.
 
 ## Continue when all hold
 

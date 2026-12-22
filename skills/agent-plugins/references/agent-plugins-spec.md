@@ -1,6 +1,6 @@
-# Agent Plugins 1.0
+# Agent Plugins
 
-The open, harness-neutral plugin format. Spec: <https://agent-plugins.org/specification> (1.0.0, published 2026-08-06, independently governed; maintainers from Amazon, Anysphere, Google, Microsoft, OpenAI, and Vercel). Clients: <https://agent-plugins.org/compatible-clients>.
+The open, harness-neutral plugin format. Spec: <https://agent-plugins.org/specification> (1.0.0 published 2026-08-06, 1.1.0 on 2026-12-16; independently governed). Clients: <https://agent-plugins.org/compatible-clients>.
 
 ## Layout
 
@@ -9,10 +9,23 @@ The open, harness-neutral plugin format. Spec: <https://agent-plugins.org/specif
 ├── plugin.json            # required
 ├── skills/<name>/SKILL.md # optional; immediate children only, no recursion
 ├── mcp.json               # optional
+├── hooks.json             # optional, 1.1 only
+├── assets/icon.png        # optional icon, 1.1; found by its lowercase name, no manifest field
 └── <reverse.domain>/      # optional client-owned files, e.g. com.github.copilot/
 ```
 
 Plugins are plain directories, not archives.
+
+## Versions
+
+| | 1.0.0 | 1.1.0 adds |
+| --- | --- | --- |
+| Components | `skills/`, `mcp.json` | `hooks.json` |
+| Manifest | See [plugin.json](#pluginjson) | `displayName`, `privacyPolicyUrl`, `termsOfServiceUrl` (strings) |
+| MCP servers | No extra fields | Optional `extensions` object per server |
+
+- The version is the one in `$schema`. `plugin.json`, `mcp.json`, and `hooks.json` must all name the same one; a mismatched component is disabled.
+- A client must reject a plugin whose version it does not support, so 1.0.0 reaches the most clients. At launch, 1.1.0 was announced for ChatGPT and Codex, GitHub Copilot, Google Antigravity, Grok Build (formerly Cursor), and Kiro. Check the client list, and install in each target, before moving a published plugin to 1.1.0.
 
 ## plugin.json
 
@@ -64,20 +77,38 @@ Plugins are plain directories, not archives.
 - `type` is `stdio`, `streamable-http`, or `sse` (deprecated; optional for clients, and Codex does not list it). Prefer `streamable-http` for remote servers.
 - `stdio`: `command` (required, one token: a bare name or `./` path), `args`, `env`, `cwd`. `env` must not set `PLUGIN_ROOT` or `PLUGIN_DATA`.
 - `streamable-http` and `sse`: `url` (absolute; HTTPS unless loopback; no userinfo or fragment), `headers`.
-- No OAuth or credential fields in 1.0. Never embed secrets; use a client extension's auth mechanism. Any field outside the selected transport, including a server-level `extensions` object that Codex uses for auth, can make a strict client skip the server.
+- No OAuth or credential fields. Never embed secrets; use a client extension's auth mechanism. A field outside the selected transport makes a client skip the server. In 1.0.0 that includes the server-level `extensions` object that Codex uses for auth; 1.1.0 allows it.
+
+## hooks.json (1.1)
+
+```json
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json",
+  "hooks": {
+    "PostToolUse": [
+      { "command": "./hooks/check-edited-files", "args": ["${PLUGIN_ROOT}/rules.json"] }
+    ]
+  }
+}
+```
+
+- Events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`. Each holds a non-empty array of handlers.
+- A handler has only `command` (one token: a bare name or `./` path), optional `args`, and optional `extensions`. There is no matcher, `type`, or timeout: the handler reads the event as JSON on stdin and decides whether it applies.
+- Tool names differ per client. Match on the event's optional `tool_profile` (`shell`, `file.read`, `file.modify`, `web.fetch`, `web.search`, `mcp`), and let the call through when it is absent.
+- A handler runs in the plugin root. Its JSON result on stdout counts only on exit 0; a non-zero exit is a failed handler, not a denial. To block a prompt or tool call, exit 0 with `{"decision": "deny", "reason": "..."}`.
 
 ## Variables
 
 - `${PLUGIN_ROOT}`: absolute plugin root. `${PLUGIN_DATA}`: writable, per-install directory kept across updates.
-- Expanded only in stdio `args` items, `env` values, and `cwd`. Not in `command`, `url`, `headers`, or `env` keys. Single pass; unknown placeholders stay literal.
+- Expanded only in stdio `args` items, `env` values, and `cwd`, and in 1.1 hook `args`. Not in `command`, `url`, `headers`, or `env` keys. Single pass; unknown placeholders stay literal.
 - `cwd` is `./...`, `${PLUGIN_ROOT}[/...]`, or `${PLUGIN_DATA}[/...]`. It defaults to the plugin root.
 
 ## Extensions
 
 - Manifest data: `extensions.<namespace>`. Files: a top-level folder named exactly `<namespace>/`.
 - Clients ignore namespaces they do not implement, without validating them. Content in one is not portable.
-- Known namespaces (2026-11): `com.github.copilot` (agents, commands, rules, hooks, LSP, automations) and `com.openai` (Codex apps, hooks, interface, auth). Check each harness's reference for the contents.
+- Known namespaces (2026-12): `com.github.copilot` (agents, commands, rules, hooks, LSP, automations) and `com.openai` (Codex apps, hooks, interface, auth). Check each harness's reference for the contents.
 
-## Not in 1.0
+## Not in the spec
 
-Catalogs and marketplaces, install and update flows, signing, provenance, permissions, sandboxing, and dependencies are client-owned or out of scope. Agents, commands, hooks, and rules are extensions, not core components; no new core type is committed. New core types need a concrete cross-client need and implementer support.
+Catalogs and marketplaces, install and update flows, signing, provenance, permissions, sandboxing, and dependencies are client-owned or out of scope. Agents, commands, and rules are extensions, not core components, and so are hook events beyond the five in 1.1.

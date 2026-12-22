@@ -1,6 +1,6 @@
 # Marketplaces
 
-A marketplace is a catalog file that lists plugins and where to fetch them. Agent Plugins 1.0 defines no catalog, so each harness reads its own (2026-11):
+A marketplace is a catalog file that lists plugins and where to fetch them. Agent Plugins defines no catalog, so each harness reads its own (2026-12):
 
 | Harness | Catalog path (from the marketplace root) | Also reads |
 | --- | --- | --- |
