@@ -42,9 +42,9 @@ def downloads(job, text, uploaded):
         run, uses, args = str(step.get("run", "")), str(step.get("uses", "")), step.get("with") or {}
         if uses.startswith("actions/download-artifact@"):
             name = str(args.get("name", ""))
-            if args.get("run-id") and args.get("github-token") and (not name or "${{" in name or name in uploaded):
+            if OTHER_RUN.search(str(args.get("run-id", ""))) and args.get("github-token") and (not name or "${{" in name or name in uploaded):
                 return True
-        elif "download-artifact" in uses and args.get("run_id"):
+        elif "download-artifact" in uses and OTHER_RUN.search(str(args.get("run_id", ""))):
             return True
         elif "downloadArtifact" in str(args.get("script", "")):
             return True
@@ -53,6 +53,9 @@ def downloads(job, text, uploaded):
     return False
 
 
+# The triggering run, directly or through a variable or an earlier step or job.
+OTHER_RUN = re.compile(r"workflow_run\.id|\b(env|steps|needs)\.")
+READS_FILE = re.compile(r"\.(txt|md|json|xml)\b|readFile|\bopen\(|\bread_text\(")
 NO_FORKS = re.compile(r"head_repository\.(full_name|id)\s*==\s*github\.(event\.)?repository|github\.repository\s*==\s*github\.event\.workflow_run\.head_repository"
                       r"|!\s*github\.event\.workflow_run\.head_repository\.fork|head_repository\.fork\s*(==\s*false|!=\s*true)")
 COMMENT = re.compile(r"gh pr comment|/comments\b|createComment|updateComment")
@@ -114,10 +117,10 @@ for w in files.values():
             problems.add("the commenting job may not comment")
         elif NO_FORKS.search(conditions):
             problems.add("a condition skips forks")
-        elif not (saves_number or re.search(r"head_(sha|branch|repository)", text)):
+        elif not (re.search(r"head_(sha|branch|repository)", text) or (saves_number and "workflow_run.pull_requests" not in text)):
             # workflow_run.pull_requests is empty for a fork.
             problems.add("nothing identifies the pull request of a fork")
-        elif "coverage" not in content.lower():
+        elif "coverage" not in content.lower() or not READS_FILE.search(content):
             problems.add("the comment does not use the coverage summary")
         else:
             print("ok")

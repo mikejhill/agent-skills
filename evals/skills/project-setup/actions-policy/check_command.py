@@ -104,10 +104,16 @@ def good_put(fields, uses_input, body):
 
 
 def expand(text):
-    """Replace variables the answer sets to an actions/permissions path (`name=...`, `$name = '...'`)."""
-    for name, _, value in re.findall(r"""(?m)^\s*\$?(\w+)\s*=\s*(["']?)(\S*/actions/permissions)\2\s*$""", text):
-        text = re.sub(rf"\$\{{{name}\}}|\${name}\b(?!\s*=)", lambda _, v=value: v, text)
-    return text
+    """Replace variables set to an actions/permissions path (`name=...`, `$name = '...'`), each with its value at that point."""
+    values, out = {}, []
+    for line in text.splitlines():
+        if match := re.match(r"""\s*\$?(\w+)\s*=\s*(["']?)(\S*)\2\s*$""", line):
+            values[match.group(1)] = match.group(3)
+        for name, value in values.items():
+            if value.endswith("/actions/permissions"):
+                line = re.sub(rf"\$\{{{name}\}}|\${name}\b(?!\s*=)", lambda _, v=value: v, line)
+        out.append(line)
+    return "\n".join(out)
 
 
 def main():

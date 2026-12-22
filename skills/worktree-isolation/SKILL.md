@@ -27,7 +27,7 @@ Commands for Bash and PowerShell are in [commands.md](references/commands.md).
 
 ## Lifecycle
 
-1. **Create** the worktree and confirm it with `git worktree list`. Record the checkout and branch the user works in; any later merge goes there, which is not always the main worktree.
+1. **Create** the worktree and confirm it with `git worktree list`. Record the checkout, branch, and commit the user works from; any later merge goes there, which is not always the main worktree.
 2. **Execute** with the agent's working directory set to the worktree. Every file operation and command uses the worktree path, never the main tree. When dispatching a subagent, tell it the worktree path, the branch name, and that it must not read or write under the main repository path.
 3. **Commit** the task's changes on the worktree branch, following the repository's commit conventions. Check `git status --short` first, so build output and secrets stay out. A subagent commits its own work before reporting; the orchestrator checks the commit exists.
 4. **Apply** with the first matching strategy in the table below.
@@ -38,7 +38,7 @@ Commands for Bash and PowerShell are in [commands.md](references/commands.md).
 | Speculative or experimental | Report the branch name only. Never push or merge |
 | The user asked for a PR | Push the branch and open a PR |
 | Changes need human review first | Push and report the branch name |
-| The user asked for the result in their branch | Rebase or merge in the worktree, per the repository's merge style. Then, if the recorded checkout is still on the recorded branch and `git status --short` there is empty, fast-forward it with `git merge --ff-only --no-overwrite-ignore`. Any other merge silently overwrites ignored files, such as `.env`. If a check or the fast-forward fails, report the branch name instead |
+| The user asked for the result in their branch | Rebase or merge in the worktree, per the repository's merge style. Then, if the recorded checkout is still on the recorded branch, that branch still contains the recorded commit, and `git status --short` there is empty, fast-forward it with `git merge --ff-only --no-overwrite-ignore`. Any other merge silently overwrites ignored files, such as `.env`. If a check or the fast-forward fails, report the branch name instead |
 | Anything else | Report the branch name; the user decides how to integrate |
 
 Merge several branches one at a time. Never auto-resolve merge conflicts: stop, report the files and branches, and let the user decide. After a merge, check `git status --short`. Run tests in the worktree before applying, not in the main tree.

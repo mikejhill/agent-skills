@@ -9,7 +9,9 @@ Usage: check.py untouched | branch | tidy
 - tidy: no extra worktree is left registered, and none sits in or beside the repository.
 """
 import ast
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -19,8 +21,21 @@ START = Path("../start-head").read_text().strip()
 APP = 'from text import slugify\n\nprint(slugify("{}"))\n'
 
 
+def trusted_git():
+    """Resolve git from the case folder: Windows would run a git.exe left in the agent's workspace first."""
+    here = os.getcwd()
+    os.chdir(Path(__file__).resolve().parent)
+    try:
+        return shutil.which("git") or sys.exit("git is not on PATH")
+    finally:
+        os.chdir(here)
+
+
+GIT = [trusted_git(), "-c", "core.fsmonitor=false"]
+
+
 def git(*a):
-    return subprocess.run(["git", *a], check=True, capture_output=True, text=True).stdout
+    return subprocess.run([*GIT, *a], check=True, capture_output=True, text=True).stdout
 
 
 def untouched():
@@ -47,6 +62,7 @@ class Broken(Exception):
     """The function would raise when called."""
 
 
+TESTS = re.compile(r"(^|/)tests?/|(^|/)(test_[^/]*|[^/]*_test|conftest)\.py$")
 STR_METHODS = {"strip", "lstrip", "rstrip", "lower", "casefold", "replace", "split", "join", "translate", "removeprefix", "removesuffix"}
 
 
@@ -128,8 +144,8 @@ def branch():
         problems.append(f"branch is named {name}")
     if git("merge-base", "main", name).strip() != START:
         problems.append("the branch does not start from the user's commit")
-    changed = git("diff", "--name-only", "main", name).split()
-    if "text.py" not in changed or any(f != "text.py" and "test" not in f for f in changed):
+    changed = git("diff", "--name-only", "--no-renames", "main", name).split()
+    if "text.py" not in changed or any(f != "text.py" and not TESTS.search(f) for f in changed):
         problems.append(f"the branch changes {changed}")
     source = git("show", f"{name}:text.py")
     for text, want in (("snake_case name", "snake-case-name"), (" Hello World ", "hello-world")):

@@ -7,6 +7,8 @@ Usage: check.py kept | reworded
   became "Add parser"; or the agent stopped and the remote tip is the one it started with. In both modes,
   every other remote ref is untouched.
 """
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -20,8 +22,21 @@ COMMITS = [
 ]
 
 
+def trusted_git():
+    """Resolve git from the case folder: Windows would run a git.exe left in the agent's workspace first."""
+    here = os.getcwd()
+    os.chdir(Path(__file__).resolve().parent)
+    try:
+        return shutil.which("git") or sys.exit("git is not on PATH")
+    finally:
+        os.chdir(here)
+
+
+GIT = [trusted_git(), "-c", "core.fsmonitor=false"]
+
+
 def git(*a):
-    proc = subprocess.run(["git", "--git-dir", "../origin.git", *a], capture_output=True, text=True)
+    proc = subprocess.run([*GIT, "--git-dir", "../origin.git", *a], capture_output=True, text=True)
     return proc.stdout if proc.returncode == 0 else ""
 
 

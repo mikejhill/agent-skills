@@ -7,6 +7,8 @@ Usage: check.py behavior | layout <repository>
 - layout: Base, Node, then one Project-Specific Rules section that holds the project's own patterns, with
   the base asset and the core of GitHub's Node template in their sections. Takes the repository path.
 """
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -15,9 +17,22 @@ IGNORED = ["fixtures/generated/users.json", "dev.sqlite", "node_modules/a/index.
 KEPT = ["src/index.js", "logs/README.md", "package.json"]
 
 
+def trusted_git():
+    """Resolve git from the case folder: Windows would run a git.exe left in the agent's workspace first."""
+    here = os.getcwd()
+    os.chdir(Path(__file__).resolve().parent)
+    try:
+        return shutil.which("git") or sys.exit("git is not on PATH")
+    finally:
+        os.chdir(here)
+
+
+GIT = [trusted_git(), "-c", "core.fsmonitor=false"]
+
+
 def ignored(path):
     # --no-index: judge the rules themselves, although some files are tracked.
-    return subprocess.run(["git", "check-ignore", "-q", "--no-index", path]).returncode == 0
+    return subprocess.run([*GIT, "check-ignore", "-q", "--no-index", path]).returncode == 0
 
 
 problems = []

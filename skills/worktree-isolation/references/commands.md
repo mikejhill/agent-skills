@@ -6,6 +6,7 @@
 purpose="agent-alpha"
 user_tree="$(git rev-parse --show-toplevel)"      # the checkout a later merge goes to
 user_branch="$(git symbolic-ref --quiet --short HEAD)"
+base="$(git rev-parse HEAD)"
 main_tree="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"   # names the repository, even from a linked worktree
 repo_name="$(basename "$main_tree")"
 suffix="${purpose}-$(head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')"
@@ -23,6 +24,7 @@ git worktree list
 $Purpose  = 'agent-alpha'
 $UserTree = git rev-parse --show-toplevel        # the checkout a later merge goes to
 $UserBranch = git symbolic-ref --quiet --short HEAD
+$Base     = git rev-parse HEAD
 $MainTree = (git worktree list --porcelain | Select-Object -First 1) -replace '^worktree ', ''   # names the repository
 $RepoName = Split-Path $MainTree -Leaf
 $Hex      = -join ((1..6) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
@@ -57,6 +59,9 @@ git push -u origin "$branch"
 For a local merge the user asked for:
 
 ```bash
+# Must succeed. If not, the user rewrote the branch, and a merge would bring back commits they removed: report the branch instead.
+git -C "$user_tree" merge-base --is-ancestor "$base" "$user_branch"
+
 # In the worktree, build the result with one of these. On a conflict, abort and report it.
 git -C "$wt_path" rebase "$user_branch"        # linear history
 git -C "$wt_path" checkout --detach "$user_branch" && git -C "$wt_path" merge --no-ff "$branch"   # merge commit
