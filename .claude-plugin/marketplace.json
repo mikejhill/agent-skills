@@ -1,0 +1,12 @@
+{
+  "name": "mikejhill",
+  "owner": { "name": "mikejhill" },
+  "description": "Claude Code plugins that go with the agent-skills library.",
+  "plugins": [
+    {
+      "name": "coordinator-workers",
+      "source": "./plugins/coordinator-workers",
+      "description": "Shows a project-coordinator session's workers in the terminal: a summary above the prompt and a /workers pane."
+    }
+  ]
+}

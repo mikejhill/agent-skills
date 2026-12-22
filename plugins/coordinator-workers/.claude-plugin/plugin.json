@@ -1,0 +1,26 @@
+{
+  "name": "coordinator-workers",
+  "displayName": "Coordinator Workers",
+  "version": "0.1.0",
+  "description": "Shows a project-coordinator session's workers in the terminal: a summary above the prompt and a /workers pane.",
+  "author": { "name": "mikejhill", "url": "https://github.com/mikejhill" },
+  "repository": "https://github.com/mikejhill/agent-skills",
+  "license": "MIT",
+  "keywords": ["project-coordinator", "workers", "mod"],
+  "engines": { "claude-code": ">=2.1.287" },
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "helper": {
+      "type": "string",
+      "title": "Coordinator Helper",
+      "description": "Full path to the project-coordinator skill's scripts/coordinator folder. Leave empty to find the installed skill.",
+      "default": ""
+    },
+    "python": {
+      "type": "string",
+      "title": "Python",
+      "description": "Python 3.10+ to run the helper with. Leave empty to find it.",
+      "default": ""
+    }
+  }
+}

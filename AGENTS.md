@@ -11,6 +11,7 @@ This repository is a feature library for other workspaces, not a project workspa
 | Agents             | `agents/`                  | `<name>.agent.md`                 |
 | Prompts            | `prompts/`                 | `<name>.prompt.md`                |
 | One-harness items  | `harnesses/<harness>/<kind>/` | Same as the root kind folder   |
+| Claude Code plugins | `plugins/<name>/`         | `.claude-plugin/plugin.json`, `README.md`, `INTENT.md`, and an entry in `.claude-plugin/marketplace.json` (see `agent-plugins`). SkillSinc does not distribute them |
 | Intent files       | Alongside the feature      | `INTENT.md` or `<name>.intent.md` (see `agent-skill-standards`) |
 
 ## Rules
