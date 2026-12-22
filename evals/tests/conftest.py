@@ -19,4 +19,5 @@ def private_work_root(tmp_path_factory, monkeypatch):
         root.chmod(0o700)
     monkeypatch.setenv("EVALS_WORK_ROOT", str(root))
     monkeypatch.setattr("evalkit.workspace.MIN_FREE_BYTES", 0)  # fake runs need no disk space
+    monkeypatch.setattr("evalkit.workspace.provide_actionlint", lambda: None)  # no downloads in tests
     return root
