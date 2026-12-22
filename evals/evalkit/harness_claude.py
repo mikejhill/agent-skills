@@ -34,8 +34,10 @@ from . import workspace
 from .graders import Run
 
 NAME = "claude"
-DEFAULT_MODEL = "sonnet"
-DEFAULT_JUDGE_MODEL = "sonnet"
+# Always the latest Sonnet (December 2026). Update when a newer Sonnet ships. The full ID, not the
+# `sonnet` alias, because what the alias means depends on the installed CLI version.
+DEFAULT_MODEL = "claude-sonnet-5-6"
+DEFAULT_JUDGE_MODEL = DEFAULT_MODEL
 NETWORK_TOOLS = ("WebFetch", "WebSearch")
 HOOK_SCRIPT = Path(__file__).with_name("instructions_hook.py")
 INSTRUCTIONS_LOG = "instructions"  # folder: one file per hook event
@@ -188,7 +190,7 @@ class ClaudeHarness:
         before = workspace.snapshot(workdir)
         out_path, err_path = run_dir / "trace.jsonl", run_dir / "stderr.txt"
         code, secs, timed_out = workspace.run_process(
-            cmd, cwd=workdir, env=self._env(cfg), stdin_text=case.prompt,
+            cmd, cwd=workdir, env=self._env(cfg), stdin_text=case.message(skill_dir is not None, "/"),
             timeout=case.timeout_seconds, stdout_path=out_path, stderr_path=err_path,
         )
         run = parse_stream(out_path.read_text(encoding="utf-8", errors="replace").splitlines(), workdir)

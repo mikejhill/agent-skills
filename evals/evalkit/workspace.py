@@ -444,6 +444,48 @@ def kill_strays(path: Path) -> None:
         subprocess.run(["pkill", "-9", "-f", "--", needle], capture_output=True, timeout=30)
 
 
+CLI_HOMES = ("codex-home", "claude-config")
+MIN_FREE_BYTES = 5 * 1024**3  # room for the default 6 parallel runs (Codex runs reach about 440 MB each)
+
+
+def low_disk(root: Path | None = None) -> str | None:
+    """Why no new run may start, or None while the scratch drive has room."""
+    free = shutil.disk_usage(root or temp_root()).free
+    if free >= MIN_FREE_BYTES:
+        return None
+    return f"low disk space: {free / 1024**3:.1f} GB free, {MIN_FREE_BYTES / 1024**3:.0f} GB needed to start a run"
+
+
+def trim_kept(run: Path) -> list:
+    """Drop the temporary CLI homes from a kept run folder. They hold copies of the CLI's own
+    files (Codex copies its 390 MB executable there), not evidence about the run. Returns the
+    homes that could not be removed."""
+    return [run / name for name in CLI_HOMES if _plain_dir(run / name) and not discard_tree(run / name)]
+
+
+def discard_tree(path: Path, waits: tuple = (0.2, 1, 3)) -> bool:
+    """Remove a folder, trying again while Windows still locks files of a process that just ended.
+
+    A run folder's owner record goes last: without it, the startup sweep would skip what is left."""
+    record = path / OWNER_FILE
+    for wait in (*waits, None):
+        for child in path.iterdir() if record.is_file() else ():
+            if _plain_dir(child):
+                remove_tree(child)
+            elif child.name != OWNER_FILE:
+                try:
+                    _unlink(child)
+                except OSError:
+                    pass  # still in use: the check below keeps the record
+        if not record.is_file() or not any(_plain_dir(c) or _plain_file(c) for c in path.iterdir() if c != record):
+            remove_tree(path)
+        if not path.exists():
+            return True
+        if wait is not None:
+            time.sleep(wait)
+    return False
+
+
 def remove_tree(path: Path) -> None:
     def onerror(func, p, _exc):
         try:

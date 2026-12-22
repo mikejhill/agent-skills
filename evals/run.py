@@ -34,6 +34,7 @@ from evalkit import graders, results, workspace  # noqa: E402
 
 HARNESSES = ("claude", "codex")
 DEFAULT_JOBS = 3
+LEFTOVERS: list = []  # run folders that could not be deleted yet
 STOP = threading.Event()  # set on Ctrl+C: queued runs are skipped, runs in progress finish
 # Run errors that a parallel run's token refresh can cause; such a run is retried once with a fresh login copy.
 AUTH_ERROR = re.compile(r"(\b401\b|unauthori[sz]ed|authenticat|oauth|invalid_grant|refresh token|"
@@ -134,6 +135,9 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
     if arm == "with" and skill_dir is None:
         return {"arm": arm, "run": index, "score": None, "graders": [],
                 "error": f"skill {case.skill} is not available for {harness.name}"}
+    problem = workspace.low_disk()  # checked per attempt, because other runs use space meanwhile
+    if problem:
+        return {"arm": arm, "run": index, "score": None, "graders": [], "error": problem}
     # Opaque folder name: the agent sees its working path, which must not reveal the skill or arm.
     run_dir = workspace.new_run_dir("run", keep=keep)
     workdir = run_dir / "work"
@@ -161,7 +165,7 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
                 record["score"] = None
                 record["error"] = f"judge gave no verdict for: {', '.join(unjudged)}"
             else:
-                record["score"] = round(score, 3)
+                record["score"] = None if score is None else round(score, 3)
             judge_leak = getattr(harness, "judge_isolation", lambda _d: None)(run_dir)
             if judge_leak:
                 record["isolation"] = record.get("isolation") or judge_leak
@@ -177,8 +181,10 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
         record.update(score=None, error=f"runner: {type(exc).__name__}: {exc}", graders=[])
     finally:
         workspace.kill_strays(run_dir)
-        if not keep:
-            workspace.remove_tree(run_dir)
+        if keep:
+            LEFTOVERS.extend(workspace.trim_kept(run_dir))
+        elif not workspace.discard_tree(run_dir):
+            LEFTOVERS.append(run_dir)
     return record
 
 
@@ -363,7 +369,7 @@ def main(argv=None) -> int:
                     help="with --update-baseline, also write results below the threshold or the current baseline")
     ap.add_argument("--allow-unsandboxed", action="store_true",
                     help="let Codex run git_write cases with danger-full-access (otherwise they error)")
-    ap.add_argument("--keep", action="store_true", help="keep temp run directories")
+    ap.add_argument("--keep", action="store_true", help="keep temp run directories (without the CLI homes); delete them yourself afterwards")
     ap.add_argument("--list", action="store_true", help="list selected cases and exit")
     ap.add_argument("--allow-missing", action="store_true",
                     help="with --changed, skip changed skills that have no cases instead of failing")
@@ -433,6 +439,13 @@ def main(argv=None) -> int:
     print()
     print(summary)
     print(f"results: {out_dir}")
+    stuck = [p for p in LEFTOVERS if not workspace.discard_tree(p, waits=())]
+    LEFTOVERS.clear()
+    for path in stuck:
+        print(f"warning: could not delete {path} (in use?); "
+              + ("delete it yourself" if args.keep else "the next run tries again"), file=sys.stderr)
+    if args.keep:
+        print(f"kept run folders are in {workspace.temp_root()}; delete them when you are done")
     return exit_code
 
 
