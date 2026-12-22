@@ -103,6 +103,15 @@ def test_changed_skill_is_noticed(call, monkeypatch):
     assert call("prs", owner="other") == {"pulls": []}
 
 
+def test_update_during_init_is_noticed_next(call, monkeypatch):
+    call("init", "codex")
+    reads = iter(["newer", "newest"])
+    monkeypatch.setattr(skill, "fingerprint", lambda: next(reads))
+    assert "skill_changed" in call("init", "codex")
+    with pytest.raises(ValueError, match="did not run"):
+        call("prs")
+
+
 def test_running_turn_blocks_neither_stop_nor_init(call, tmp_path, monkeypatch):
     call("init", "codex")
     call("reserve", "dates", "managed", "Fix dates", "Pending")
@@ -145,25 +154,31 @@ def test_own_board_is_adopted_among_several(call, tmp_path):
         call("init", "codex")
     with closing(sqlite3.connect(other / "board.sqlite3")) as db, db:
         db.execute("UPDATE owner SET session='someone-else'")
-    assert call("init", "codex")["legacy_boards"] == [str(other)]
+    third = restore(FIRST, tmp_path, "f" * 20)
+    (third / "board.sqlite3").write_bytes(b"not a database" * 100)
+    with pytest.raises(ValueError, match="Several legacy boards"):
+        call("init", "codex")
+    (third / "board.sqlite3").unlink()
+    assert call("init", "codex")["legacy_boards"] == [str(other), str(third)]
     assert not mine.exists()
 
 
 def test_fingerprint_covers_instructions_only(tmp_path, monkeypatch):
     (tmp_path / "references").mkdir()
     main, reference = tmp_path / "SKILL.md", tmp_path / "references" / "recovery.md"
-    main.write_bytes(b"One\nTwo\n")
+    main.write_bytes(b"One [a](references/recovery.md#x)\nTwo\n")
     reference.write_bytes(b"Recover\n")
     monkeypatch.setattr(skill, "SKILL", main)
     first = skill.fingerprint()
     (tmp_path / "README.md").write_text("For people", encoding="utf-8")
-    main.write_bytes(b"One\r\nTwo\r\n")
+    main.write_bytes(b"One [a](references/recovery.md#x)\r\nTwo\r\n")
     assert skill.fingerprint() == first
     reference.write_bytes(b"Recover first\n")
     assert skill.fingerprint() != first
-    main.unlink()
-    with pytest.raises(ValueError, match="Cannot read"):
-        skill.fingerprint()
+    for path in (reference, main):  # An unfinished update must never count as the new version.
+        path.unlink()
+        with pytest.raises(ValueError, match="Cannot read"):
+            skill.fingerprint()
 
 
 def test_shipped_helper_finds_its_skill():

@@ -1,6 +1,7 @@
 """Detect that the skill's instructions changed after a coordinator read them, on Windows, Linux, and macOS."""
 import hashlib
 from pathlib import Path
+import re
 
 SKILL = Path(__file__).resolve().parents[4] / "SKILL.md"
 NOTICE = (f"The project-coordinator skill changed after this coordinator last read it. Read {SKILL} again from disk in "
@@ -19,19 +20,22 @@ def fingerprint():
     """Hash what the coordinator holds in its context. Helper code is loaded fresh by every command, so it is left out."""
     digest = hashlib.sha256()
     try:
-        for path in [SKILL, *sorted((SKILL.parent / "references").glob("*.md"))]:
+        folder = SKILL.parent / "references"
+        # The linked names catch a reference that an unfinished update has not written yet.
+        linked = re.findall(r"\]\(references/([\w.-]+\.md)", SKILL.read_text(encoding="utf-8"))
+        for path in [SKILL, *sorted({*folder.glob("*.md"), *(folder / name for name in linked)})]:
             # A checkout may rewrite line endings without changing the instructions.
             content = path.read_bytes().replace(b"\r\n", b"\n")
             digest.update(f"{path.name}\0{len(content)}\0".encode() + content)
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         raise ValueError(UNREADABLE) from None
     return digest.hexdigest()
 
 
-def stale(db):
+def stale(db, current=None):
     """True when the board was last initialized with other instructions, or before boards recorded them."""
     row = db.execute("SELECT fingerprint FROM skill").fetchone()
-    return row is None or row["fingerprint"] != fingerprint()
+    return row is None or row["fingerprint"] != (current or fingerprint())
 
 
 def notice(db):
@@ -42,5 +46,5 @@ def notice(db):
         return {"skill_unreadable": str(exc)}
 
 
-def acknowledge(db):
-    db.execute("INSERT OR REPLACE INTO skill VALUES(1,?)", (fingerprint(),))
+def acknowledge(db, current):
+    db.execute("INSERT OR REPLACE INTO skill VALUES(1,?)", (current,))

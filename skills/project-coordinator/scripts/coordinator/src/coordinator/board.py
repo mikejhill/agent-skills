@@ -82,8 +82,9 @@ def adopt(directory, source, session, harness, previous):
         found = [str(Path(source))]
     if len(found) > 1:
         # Older versions kept one board per slug and folder. This session's own board needs no question.
-        mine = [path for path in found if owned(Path(path), session, harness)]
-        found = mine if len(mine) == 1 else found
+        claims = {path: owned(Path(path), session, harness) for path in found}
+        mine = [path for path, claim in claims.items() if claim]
+        found = mine if len(mine) == 1 and None not in claims.values() else found
     if len(found) > 1:
         raise ValueError("Several legacy boards share this slug. Pass --legacy with one of: " + "; ".join(found))
     if not found:
@@ -107,14 +108,17 @@ def adopt(directory, source, session, harness, previous):
 
 
 def owned(directory, session, harness):
+    """Whether this session owns a board, or None when the board cannot be read."""
     path = directory / "board.sqlite3"
-    if path.is_symlink() or not path.is_file():
+    if path.is_symlink():
+        return None
+    if not path.is_file():
         return False
     db = sqlite3.connect(path, timeout=5)
     try:
         return db.execute("SELECT 1 FROM owner WHERE session=? AND harness=?", (session, harness)).fetchone() is not None
     except sqlite3.Error:
-        return False
+        return None
     finally:
         db.close()
 
@@ -211,9 +215,10 @@ def claim(db, session, harness, previous, root):
         if row and (row["session"], row["harness"]) != (session, harness):
             if previous != row["session"] or db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
                 raise ValueError("Already owned. Check status and reconcile live workers before an explicit takeover.")
-        changed = bool(row) and row["session"] == session and skill.stale(db)
+        current = skill.fingerprint()  # Read once: an update between two reads would go unnoticed.
+        changed = bool(row) and row["session"] == session and skill.stale(db, current)
         db.execute("INSERT OR REPLACE INTO owner VALUES(1,?,?)", (session, harness))
-        skill.acknowledge(db)
+        skill.acknowledge(db, current)
         db.execute("INSERT OR IGNORE INTO roots VALUES(?)", (str(root.resolve()),))
     return changed
 
