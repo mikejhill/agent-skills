@@ -32,14 +32,17 @@ def doctor(name):
             required=["ListAgents", "SendMessage"],
             verify="Check /list-agents or /status for a working peer address. Check inbound delivery both ways.",
             create=("From the worker's workspace: claude --bg --name <unique-name> [--model <id>] [--effort <level>] "
-                    '"<message returned by brief>"'),
+                    '"<message returned by brief>". A folder the user never trusted is refused: use a managed '
+                    "worker there, or ask the user to run claude in it once and accept the trust prompt."),
             discover="claude agents --json (match name, cwd, short id and sessionId before controlling a worker)",
             message=("Find the worker by sessionId in claude agents --json --all. With a status field its process is "
-                     "running: SendMessage to that unique local peer and request notify_when_idle. Without one, or "
-                     "when SendMessage finds no such peer, use resume."),
+                     "running: SendMessage to its exact ListAgents address, since copies can share a name, and "
+                     "request notify_when_idle. A busy worker takes the message as its next turn. Without a status "
+                     "field, or when SendMessage finds no such peer, use resume."),
             stop="claude stop <short-id> then verify via claude agents --json --all",
-            resume=('From the worker\'s workspace: claude --resume <full-session-uuid> --bg "<message>". Then confirm in '
-                    "claude agents --json --all that the same sessionId is working. A copy with a new ID is a successor."),
+            resume=('From the worker\'s workspace: claude --resume <full-session-uuid> --bg "<message>", with no other '
+                    "flags. It keeps its saved options, and any flag starts a copy with a new ID instead. Confirm in "
+                    "claude agents --json --all that the same sessionId has a status again."),
             inspect="claude attach <short-id>",
             missing="Use a trusted interactive workspace on the same OS. Check inbound settings and permissions.",
             managed="--session-id" in flags and "--output-format" in flags,
@@ -59,7 +62,8 @@ def doctor(name):
                      "If it is closed or stays idle, use resume."),
             stop="close_session, then confirm with list_sessions",
             resume="copilot --resume <session-id> -p \"<follow-up>\"",
-            missing="Use managed mode, which runs one headless copilot turn per assignment step.",
+            missing=("Use managed mode, which runs one headless copilot turn per assignment step. If a model is "
+                     "not available, reserve the worker with --model auto."),
             managed="--session-id" in flags and "--resume" in flags and "--no-ask-user" in flags,
             attach="copilot --resume <session-id> between turns",
         )
@@ -74,8 +78,8 @@ def doctor(name):
             create="spawn_agent with a new task_name, fork_turns=none, and the message returned by brief. Record the returned agent ID.",
             message=("followup_task to a worker in any state: it starts a turn when the worker is idle. "
                      "send_message only queues for an idle worker, so keep it for notes that can wait."),
-            resume=("followup_task also reloads a stopped worker. If the target is not found, its parent session "
-                    "ended: reserve a successor."),
+            resume=("followup_task also wakes a finished or interrupted worker. If the target is not found, "
+                    "reserve a successor."),
             discover="list_agents, then wait_agent with a bounded timeout. Inspect via /subagents.",
             stop="stop_agent and verify release. interrupt_agent alone ends a turn and leaves a reusable worker.",
             missing="Start codex --enable multi_agent_v2 then explicitly invoke the skill again, or use managed mode.",

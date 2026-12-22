@@ -282,21 +282,26 @@ def send(db, w, text=None, source=None):
     if w["status"] == "Retired":
         raise ValueError(f"Retired workers cannot receive work. Reserve a successor, then send <successor> "
                          f"--from {w['name']} for anything undelivered.")
+    live = w["run"] and (w["harness"] or "codex") == "codex" and not stopping(db, w["run"])
+    result = {"delivery": "Queued" if live else "Undelivered"}
     if source:
         if source == w["name"] or worker(db, source)["run"]:
             raise ValueError("Take messages only from another worker whose turn has ended.")
-        moved = db.execute(f"UPDATE messages SET worker=? WHERE worker=? AND {HELD}", (w["name"], source)).rowcount
+        if live:  # A running turn takes the text as it is, so the repeat notice goes into the body.
+            db.execute("UPDATE messages SET body=? || body WHERE worker=? AND kind='steer' AND status='Unverified'",
+                       ("[Possibly a repeat: skip whatever was already done for it]\n", source))
+        moved = db.execute(f"UPDATE messages SET worker=?, run=?, status=coalesce(?,status) WHERE worker=? AND {HELD}",
+                           (w["name"], w["run"] if live else None, "Queued" if live else None, source)).rowcount
         if not moved and not text:
             raise ValueError(f"{source} has no undelivered messages.")
-    live = w["run"] and (w["harness"] or "codex") == "codex" and not stopping(db, w["run"])
-    result = {"delivery": "Queued" if live else "Undelivered"}
+        result["moved"] = moved
     if text:
         result["id"] = db.execute("INSERT INTO messages(worker,run,kind,body,status) VALUES(?,?,'steer',?,?)",
                                   (w["name"], w["run"] if live else None, text, result["delivery"])).lastrowid
     if live:
         result["next"] = "The running turn receives it. If the turn ends first, a follow-up turn delivers it."
     elif w["run"]:
-        result["next"] = "A follow-up turn delivers it when this turn ends. After a stop, use run."
+        result["next"] = "A follow-up turn delivers it when this turn ends. After a stop or a full-access turn, use run."
     elif w["status"] == "Lost":
         result["next"] = (f"Not delivered yet. Inspect the session, record {w['name']} Stopped with the evidence, then "
                           f"run {w['name']}. If it cannot resume, reserve a successor and send <successor> "

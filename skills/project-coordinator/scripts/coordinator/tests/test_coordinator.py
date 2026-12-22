@@ -382,6 +382,76 @@ def test_failed_turn_returns_message_as_possible_repeat(call, monkeypatch):
     assert "possibly a repeat" in seen[1] and seen[1].index("leap years") < seen[1].index("And docs")
 
 
+def test_no_follow_up_after_full_access_or_late_stop(call, monkeypatch):
+    def late(n):
+        call("send", "fix", "Also docs")
+        if stop:
+            call("stop", "fix")
+
+    stop = False
+    seen = prompts(call, monkeypatch, during=late)
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "claude")
+    result = call("run", "fix", "Brief", "--full-access")
+    assert len(seen) == 1 and len(result["undelivered"]) == 1
+    stop = True
+    real = server.headless
+
+    def missed(db, token, *args):
+        """End the turn normally, as when the worker exits just before the stop is seen."""
+        out = real(db, token, *args)
+        return ("Idle", "DONE", None) if out[0] == "Stopped" else out
+
+    monkeypatch.setattr(server, "headless", missed)
+    result = call("run", "fix")
+    assert len(seen) == 2 and result["status"] == "Idle" and result["undelivered"]
+
+
+def test_follow_up_failure_keeps_reports_and_takeover_blocks_it(call, monkeypatch):
+    seen = prompts(call, monkeypatch, during=lambda n: n == 1 and call("send", "fix", "Also docs"))
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "claude")
+    real = server.headless
+
+    def fail_second(*args):
+        if seen:
+            raise OSError("no process")
+        return real(*args)
+
+    monkeypatch.setattr(server, "headless", fail_second)
+    with pytest.raises(OSError):
+        call("run", "fix", "Brief")
+    w = call("status", "fix")["workers"][0]
+    assert w["status"] == "Lost" and "no process" in w["checkpoint"] and "DONE 1" in w["checkpoint"]
+
+    monkeypatch.setattr(server, "headless", real)
+    seen.clear()
+    call("reserve", "two", "managed", "Fix bug", "Pending", "--harness", "claude")
+    finish = server.finish
+
+    def takeover(*args):
+        out = finish(*args)
+        call("send", "two", "More")
+        call("init", "codex", "--replace", "primary", owner="second")
+        return out
+
+    monkeypatch.setattr(server, "finish", takeover)
+    result = call("run", "two", "Brief")
+    assert len(seen) == 1 and "took over" in result["follow_up"] and result["undelivered"]
+
+
+def test_transfer_to_live_codex_worker_is_queued(call):
+    call("reserve", "old", "managed", "A", "Pending")
+    call("reserve", "new", "managed", "B", "Pending")
+    call("send", "old", "Cover leap years")
+    with sqlite3.connect(Path(call("status")["directory"]) / "board.sqlite3") as db:
+        db.execute("UPDATE messages SET status='Unverified'")
+        db.execute("UPDATE workers SET status='Active', address='t', run='r1' WHERE name='new'")
+    sent = call("send", "new", "--from", "old")
+    assert (sent["delivery"], sent["moved"]) == ("Queued", 1) and "undelivered" not in call("status")
+    with sqlite3.connect(Path(call("status")["directory"]) / "board.sqlite3") as db:
+        run, status, body = db.execute("SELECT run,status,body FROM messages").fetchone()
+    assert (run, status) == ("r1", "Queued") and body.startswith("[Possibly a repeat")
+
+
 def test_successor_takes_over_undelivered_messages(call, monkeypatch):
     seen = prompts(call, monkeypatch)
     call("reserve", "old", "managed", "Fix bug", "Pending", "--harness", "claude")

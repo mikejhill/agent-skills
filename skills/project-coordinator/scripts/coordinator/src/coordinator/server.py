@@ -24,18 +24,25 @@ def receive(pipe, events):
 
 def converse(db, w, prompt, access, seconds, roots=(), brief=None):
     """Run a turn, then a follow-up turn for each batch of messages that arrived too late for it."""
+    owner = db.execute("SELECT session FROM owner").fetchone()["session"]
     reports = []
     while True:
+        newest = db.execute("SELECT coalesce(max(id),0) FROM messages").fetchone()[0]
         try:
-            result = run(db, w, prompt, access, seconds, roots, brief)
-        except ValueError as exc:
+            result = run(db, w, prompt, access, seconds, roots, brief, owner)
+        except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, KeyError) as exc:
             w = board.worker(db, w["name"])
             if not reports or w["status"] == "Lost":
+                keep(db, w, reports)
                 raise
             result = {**w, "follow_up": f"Not started: {exc}"}
             break
         reports.append(result["checkpoint"])
-        if result["status"] == "Stopped" or not board.held(db, w["name"]):
+        # A stop can miss the end of its turn. It still means no further turn.
+        stopped = result["status"] == "Stopped" or db.execute(
+            "SELECT 1 FROM messages WHERE worker=? AND kind='stop' AND id>?", (w["name"], newest)).fetchone()
+        # Full access is granted for one turn, so the next one needs its own command.
+        if stopped or access == "full" or not board.held(db, w["name"]):
             break
         w, prompt = board.worker(db, w["name"]), ""
     waiting = board.held(db, w["name"])
@@ -46,7 +53,15 @@ def converse(db, w, prompt, access, seconds, roots=(), brief=None):
     return result
 
 
-def run(db, w, prompt, access, seconds, roots=(), brief=None):
+def keep(db, w, reports):
+    """Save the reports of completed turns beside the failure that ended their run."""
+    if reports:
+        text = "\n\n".join([w["checkpoint"], "[Coordinator: reports completed earlier in this run]", *reports])
+        with db:
+            db.execute("UPDATE workers SET checkpoint=? WHERE name=? AND revision=?", (text, w["name"], w["revision"]))
+
+
+def run(db, w, prompt, access, seconds, roots=(), brief=None, owner=None):
     """Run one turn. access is read, write, or full; roots are extra paths; brief wraps a first prompt."""
     if w["backend"] != "managed" or w["run"] or w["status"] not in ("Reserved", "Blocked", "Review", "Landing", "Idle", "Stopped"):
         raise ValueError("Use a reserved or inactive managed worker.")
@@ -54,6 +69,10 @@ def run(db, w, prompt, access, seconds, roots=(), brief=None):
         raise ValueError("Verify the original thread before retrying.")
     token = uuid.uuid4().hex
     with db:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        if owner and db.execute("SELECT session FROM owner").fetchone()["session"] != owner:
+            raise ValueError("Another coordinator took over this project.")
         board.update(db, w, "Reserved", w["checkpoint"], run=token)
         opening = board.take(db, w["name"], token)
         prompt = "\n\n".join(part for part in (opening, prompt) if part)
