@@ -58,7 +58,6 @@ Process: Setting value in registry. Error: Access denied. Cause: Missing permiss
 - `Write-Verbose` for diagnostics, `Write-Information` for user-facing status. Status stays hidden unless the caller passes `-InformationAction Continue`; use `Write-Warning` for what the user must see.
 - Inside PowerShell these streams stay apart from the returned objects. Run as `pwsh -File`, all of them except errors go to the process's stdout. When another program parses the output, write diagnostics with `[Console]::Error.WriteLine()` instead.
 - Build expensive diagnostic strings only inside `if ($VerbosePreference -eq 'Continue') { ... }`.
-- Do not reimplement built-in cmdlets.
 
 ## OneOff
 

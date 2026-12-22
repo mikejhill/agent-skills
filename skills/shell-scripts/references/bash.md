@@ -58,10 +58,6 @@ Indent with tabs.
 | `((count++))` | Returns 1 when the old value is 0, and the script stops | `count=$((count + 1))` |
 | `grep` with no match | Returns 1, and the script stops | `if grep ...`, or handle status 1 apart from 2 (a real error) |
 
-### File names
-
-Quote every expansion, put `--` before file operands, and pass lists as arrays or null-delimited (`find ... -print0` with `while IFS= read -r -d '' path`, or `find ... -exec cmd {} +`). Never loop over the output of `ls` or an unquoted `$(find ...)`.
-
 ## Exit codes
 
 ```bash
@@ -95,7 +91,7 @@ _on_terminate() { echo "${SCRIPT_NAME}: terminated." >&2; exit "${E_TERMINATED}"
 
 ## Syntax choices
 
-Prefer POSIX forms when they are as clear and safe: `$(...)`, `$((...))`, `[ ]`, `name() { ... }`. Use `[[ ]]` for pattern or regex matching, or where it avoids word-splitting risk. Never use backticks, `$[...]`, or `function name`.
+Prefer POSIX forms when they are as clear and safe: `$(...)`, `$((...))`, `[ ]`, `name() { ... }`. Use `[[ ]]` for pattern or regex matching, or where it avoids word-splitting risk. Never use `function name`.
 
 Use `if` blocks, not `[ test ] && action`, for checks inside functions. When the test is false as a function's last command, the function returns 1 and `set -e` stops the script.
 
