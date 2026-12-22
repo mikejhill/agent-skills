@@ -44,6 +44,8 @@ type World = {
   /** A project whose board file cannot be looked at. */
   denied: string
   isRemoteAttached: boolean
+  /** A folder whose files cannot be looked for. */
+  closedFolder: string
   isHung: boolean
   runs: string[][]
   /** The folder each command ran in. */
@@ -63,7 +65,7 @@ type World = {
 function world(on: On, answer: World['answer'], more: Partial<World> = {}): World {
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', files: [`${HELPER}/__main__.py`], mark: 1,
-    boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
+    boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
     mostLive: 0, delay: 0, toasts: [], copied: [], prompts: [], isOpen: false, openerExit: 0,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
@@ -77,7 +79,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   on('session.load', () => ({ skip: 'stand-in' }))
   on('turn.complete', () => ({ text: '' }))
   on('command.register', () => ({ value: { command: 'workers' } }))
-  on('fs.exists', (_, e) => ({ value: state.files.some(file => e.path.replaceAll('\\', '/').endsWith(file)) }))
+  on('fs.exists', (_, e) => (state.closedFolder && slashes(e.path).includes(state.closedFolder) ? { deny: `${e.path} failed: EPERM` } : { value: state.files.some(file => e.path.replaceAll('\\', '/').endsWith(file)) }))
   on('fs.list', (_, e) => (state.isFolderDenied ? { deny: 'EPERM' } : { value: listing(state, slashes(e.path)) }))
   on('fs.stat', (_, e) => {
     const path = slashes(e.path)
@@ -384,6 +386,19 @@ test('a console Python chosen in the settings becomes its windowless one', { opt
   expect(state.runs.map(argv => argv[0])).toEqual([`${PYTHON}/pythonw.exe`])
 })
 
+test('a relative helper folder is refused, since it would change with the directory', { options: { helper: 'tools/coordinator' } }, async ($, on) => {
+  const state = world(on, { board: null }, { files: ['tools/coordinator/__main__.py'] })
+  await start($, state)
+  expect((await typeWorkers($)).text).toContain('must be a full path')
+  expect(state.runs).toEqual([])
+})
+
+test('a closed folder in PATH does not hide a later Python', async ($, on) => {
+  const state = world(on, { board: null }, { ...windows(), closedFolder: 'C:/Old/' })
+  await start($, state)
+  expect(state.runs.map(argv => argv[0])).toEqual([`${PYTHON}/pythonw.exe`])
+})
+
 test('without any board, sessions and turns start no process', async ($, on) => {
   const state = world(on, { board: null }, { boards: [] })
   await start($, state)
@@ -630,9 +645,14 @@ test('actions open the pull request, copy attach, and ask in a visible prompt', 
   await ui.press({ key: 'ask' })
   expect(state.prompts).toHaveLength(1)
   expect(state.prompts[0]?.text).toContain('worker "one" in project "demo"')
+  expect(state.toasts).toHaveLength(2)
+  state.isRemoteAttached = true
   state.openerExit = 1
   await ui.press({ key: 'pull' })
   expect(state.copied.at(-1)).toBe(url)
+  await ui.press({ key: 'attach' })
+  await ui.press({ key: 'ask' })
+  expect(state.toasts).toHaveLength(2)
   await ui.unmount()
 })
 

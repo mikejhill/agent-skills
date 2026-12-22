@@ -7,6 +7,7 @@ export type Answer = { board: Board | null; unreadable?: string[]; other_project
 export type Options = { helper: string; python: string }
 
 const NOT_FOUND = 'The project-coordinator skill was not found. Set Coordinator Helper in /config.'
+const NOT_ABSOLUTE = 'Coordinator Helper in /config must be a full path.'
 const OUTDATED = 'The installed project-coordinator skill is too old for this mod. Update the skill.'
 const NO_PYTHON = 'Python 3.10 or later was not found. Set Python in /config.'
 const NOT_WINDOWLESS = 'On Windows, Python in /config must be the full path of a pythonw.exe, not a Microsoft Store alias.'
@@ -18,6 +19,13 @@ const STORE_ALIAS = /[\\/]WindowsApps([\\/]|$)/i
 
 let found: { helper: string; python: string } | undefined
 
+const isAbsolute = (path: string) => /^(?:[a-z]:)?[\\/]/i.test(path)
+
+/** Whether a file can be seen. A closed folder is passed over like a missing one. */
+async function isThere($: EngineInterface, path: string): Promise<boolean> {
+  return $.fs.exists(path).catch(() => false)
+}
+
 async function locate($: EngineInterface, options: Options): Promise<string> {
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
   const config = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${home}/.claude`
@@ -26,7 +34,12 @@ async function locate($: EngineInterface, options: Options): Promise<string> {
     ? [options.helper.replace(/^~(?=[\\/])/, home)]
     : [`${$.plugin.root}/../../${path}`, `${config}/${path}`, `${home}/.agents/${path}`]
   for (const candidate of candidates) {
-    if (await $.fs.exists(`${candidate}/__main__.py`)) return candidate
+    // The folder is remembered and run from, so a relative one would mean other code after a change of directory.
+    if (!isAbsolute(candidate)) {
+      if (options.helper) throw new Error(NOT_ABSOLUTE)
+      continue
+    }
+    if (await isThere($, `${candidate}/__main__.py`)) return candidate
   }
   throw new Error(NOT_FOUND)
 }
@@ -44,7 +57,7 @@ async function windowlessPython($: EngineInterface, chosen: string): Promise<str
   if (chosen) {
     const python = chosen.replace(/([\\/])python(?:\.exe)?$/i, '$1pythonw.exe')
     const isWindowless = /^[a-z]:[\\/](?:.*[\\/])?pythonw\.exe$/i.test(python) && !STORE_ALIAS.test(python)
-    if (!isWindowless || !(await $.fs.exists(python))) throw new Error(NOT_WINDOWLESS)
+    if (!isWindowless || !(await isThere($, python))) throw new Error(NOT_WINDOWLESS)
     return python
   }
   const installs = `${(await $.env.get('LOCALAPPDATA')) || ''}/Programs/Python`
@@ -53,7 +66,7 @@ async function windowlessPython($: EngineInterface, chosen: string): Promise<str
     ...(await names($, installs)).map(name => `${installs}/${name}`),
   ].filter(folder => /^[a-z]:[\\/]/i.test(folder) && !STORE_ALIAS.test(folder))
   for (const folder of folders) {
-    if (!(await $.fs.exists(`${folder}/pythonw.exe`))) continue
+    if (!(await isThere($, `${folder}/pythonw.exe`))) continue
     const minors = (await names($, folder)).map(name => Number(/^python3(\d\d)\.dll$/i.exec(name)?.[1] ?? 0))
     if (minors.some(minor => minor >= OLDEST_MINOR)) return `${folder}/pythonw.exe`
   }

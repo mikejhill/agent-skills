@@ -13,7 +13,7 @@
     "helper": {
       "type": "string",
       "title": "Coordinator Helper",
-      "description": "Path to the project-coordinator skill's scripts/coordinator folder. Leave empty to find the installed skill.",
+      "description": "Full path to the project-coordinator skill's scripts/coordinator folder. Leave empty to find the installed skill.",
       "default": ""
     },
     "python": {

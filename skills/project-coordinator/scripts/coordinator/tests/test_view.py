@@ -225,6 +225,21 @@ def test_missing_or_broken_board_does_not_hide_another(state):
     assert result["board"]["project"] == "demo" and result["unreadable"] == ["broken"]
 
 
+def test_closed_project_folder_is_named(state, monkeypatch):
+    create(state, workers=[("one", "Active")])
+    closed, lstat = create(state, "closed"), Path.lstat
+    (state / "stray.txt").touch()
+
+    def refused(path):
+        if path == closed:
+            raise PermissionError(13, "Permission denied")
+        return lstat(path)
+
+    monkeypatch.setattr(Path, "lstat", refused)
+    result = view("mine")
+    assert result["board"]["project"] == "demo" and result["unreadable"] == ["closed"]
+
+
 @pytest.mark.parametrize("dump", BOARDS, ids=lambda path: path.stem)
 def test_reads_every_released_schema_unchanged(state, dump):
     folder = state / "older"

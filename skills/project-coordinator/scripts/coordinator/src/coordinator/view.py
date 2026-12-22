@@ -5,6 +5,7 @@ Displays poll this, so it never creates, upgrades, or locks a board. It reads bo
 from contextlib import closing
 from pathlib import Path, PureWindowsPath
 import sqlite3
+import stat
 
 from . import board
 
@@ -21,18 +22,23 @@ HIDDEN = ("Resolved", "Retired")
 def workers(session, resolved=False):
     """The board this session coordinates, or board: None. Unreadable boards are named, since one could be the match."""
     matches, unreadable = [], []
-    for path in sorted(board.home().glob("*/board.sqlite3")):
+    home = board.home()
+    # Not glob, is_file, or exists: they pass over a folder that cannot be opened as if nothing were there.
+    for folder in sorted(home.iterdir()) if home.is_dir() else ():
+        path = folder / "board.sqlite3"
         try:
-            if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+            if folder.is_symlink() or not stat.S_ISREG(path.lstat().st_mode):
                 continue
             changed = written(path)  # Before the board is opened, which can create an empty log.
             with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=1)) as db:
                 db.row_factory = sqlite3.Row
                 db.execute("BEGIN")  # One snapshot: the owner, workers, and messages belong together.
                 if db.execute("SELECT 1 FROM owner WHERE session=?", (session,)).fetchone():
-                    matches.append((changed, path.parent.name, *read(db, resolved)))
+                    matches.append((changed, folder.name, *read(db, resolved)))
+        except (FileNotFoundError, NotADirectoryError):
+            continue
         except (sqlite3.Error, OSError):
-            unreadable.append(path.parent.name)
+            unreadable.append(folder.name)
     # A session can own several projects. The one that changed last is the one in use.
     matches.sort(key=lambda match: match[0], reverse=True)
     result = {"board": show(*matches[0][1:], resolved) if matches else None}

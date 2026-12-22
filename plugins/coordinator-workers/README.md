@@ -33,7 +33,7 @@ claude plugin install coordinator-workers@mikejhill
 
 To try it from a clone for one session, resume a coordinator with `claude --plugin-dir plugins/coordinator-workers --resume <session-id>`. A clone uses the skill beside it. An installed plugin uses the skill in your Claude configuration folder or `~/.agents/skills`.
 
-Two options in `/config` cover other setups: **Coordinator Helper** is the path to the skill's `scripts/coordinator` folder, and **Python** is the Python to run it with (on Windows, the full path of a `pythonw.exe`).
+Two options in `/config` cover other setups: **Coordinator Helper** is the full path to the skill's `scripts/coordinator` folder, and **Python** is the Python to run it with (on Windows, the full path of a `pythonw.exe`).
 
 ## Behavior
 

@@ -119,10 +119,14 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
     : { session, board: answer.board, projects, problem: null, readMinute: nowMinute, nowMinute }
   if (JSON.stringify(next) !== JSON.stringify(held)) await update($, view, () => next)
   const text = problem ? null : alert(last?.board ?? null, next.board)
-  // A toast goes to every attached surface, and this mod is for the terminal only.
-  if (text && (await $.session.surfaces()).every(surface => surface === 'terminal')) $.ui.toast(text, { timeoutMs: 8000 })
+  if (text) await tell($, text, 8000)
   if (!next.board && (await isPaneOpen($))) await $.ui.close({ id: PANE })
   await schedule($, next)
+}
+
+/** Shows a toast. It would go to every attached surface, and this mod is for the terminal only. */
+async function tell($: EngineInterface, text: string, timeoutMs = 4000): Promise<void> {
+  if ((await $.session.surfaces()).every(surface => surface === 'terminal')) $.ui.toast(text, { timeoutMs })
 }
 
 async function isPaneOpen($: EngineInterface): Promise<boolean> {
@@ -167,11 +171,11 @@ async function openPull($: EngineInterface, url: string): Promise<void> {
 
 async function copy($: EngineInterface, text: string, done: string): Promise<void> {
   const copied = await $.ui.copy({ text, surface: 'terminal' })
-  $.ui.toast(copied.isCopied ? `${done}: ${text}` : `Nothing was copied. Use this: ${text}`)
+  await tell($, copied.isCopied ? `${done}: ${text}` : `Nothing was copied. Use this: ${text}`)
 }
 
 async function askCoordinator($: EngineInterface, name: string, text: string): Promise<void> {
-  $.ui.toast(`Asking the coordinator about ${name}`)
+  await tell($, `Asking the coordinator about ${name}`)
   await $.prompt.submit({ text, asUser: true, consent: `Pressed Ask Coordinator for ${name}` })
 }
 
