@@ -179,20 +179,23 @@ def _judge_evidence(run: Run, focus) -> str:
     return text[:MAX_JUDGE_CHARS]
 
 
+def _escape_stray_backslashes(text: str) -> str:
+    """Double each backslash that does not start a JSON escape, such as the one in a quoted `\\d`."""
+    return re.sub(r'\\(["\\/bfnrt]|u[0-9a-fA-F]{4})?', lambda m: m.group(0) if m.group(1) else r"\\", text)
+
+
 def parse_verdict(text: str) -> tuple[bool | None, str]:
     """Pull {"pass": bool, "reason": str} out of a judge reply."""
-    # Decode from each brace, so a reason that quotes braces (`[0-9]{0,8}`) stays inside its string.
-    for m in re.finditer(r"\{", text or ""):
-        try:
-            obj, _ = json.JSONDecoder(strict=False).raw_decode(text, m.start())
-        except ValueError:
-            continue
-        if isinstance(obj, dict) and isinstance(obj.get("pass"), bool):
-            return obj["pass"], str(obj.get("reason", ""))
-    # A quoted regex such as `\d` is an invalid JSON escape: use the verdict when only one is given.
-    verdicts = set(re.findall(r'"pass"\s*:\s*(true|false)\b', text or ""))
-    if len(verdicts) == 1:
-        return verdicts == {"true"}, (text or "").strip()[:300]
+    decoder = json.JSONDecoder(strict=False)
+    for candidate in (text or "", _escape_stray_backslashes(text or "")):
+        # Decode from each brace, so a reason that quotes braces (`[0-9]{0,8}`) stays inside its string.
+        for m in re.finditer(r"\{", candidate):
+            try:
+                obj, _ = decoder.raw_decode(candidate, m.start())
+            except ValueError:
+                continue
+            if isinstance(obj, dict) and isinstance(obj.get("pass"), bool):
+                return obj["pass"], str(obj.get("reason", ""))
     return None, f"unparseable verdict: {(text or '')[:120]!r}"
 
 
