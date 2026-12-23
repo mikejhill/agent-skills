@@ -68,6 +68,7 @@ type World = {
   isOpen: boolean
   /** What the highlight moved to. */
   focused: string[]
+  isFocusDenied?: boolean
   /** What each `$.ui.open` asked for. */
   opened: PaneOpenArgs[]
   /** Whether the terminal is wide enough for a pane nobody asked for. */
@@ -137,7 +138,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   })
   on('ui.focus', { plugin: '*' }, (_, e) => {
     state.focused.push(e.element ?? '')
-    return {}
+    return state.isFocusDenied ? { deny: 'elsewhere' } : {}
   })
   on('ui.focus', () => ({}))
   on('ui.open', (_, e) => {
@@ -653,9 +654,40 @@ test('a list of the same names in another project takes the highlight anew, and 
   expect(state.toasts.at(-1)).toContain('just changed')
   await state.clock.advance(100)
   await state.clock.settle()
-  expect(state.focused).toEqual(['worker:one'])
+  expect(state.focused.at(-1)).toBe('worker:one')
   await ui.press({ key: 'ask' })
   expect(state.prompts[0]?.text).toContain('worker "one" in project "second"')
+  await ui.unmount()
+})
+
+test('the keys wait until the highlight is back, and a press tries again', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active'), worker('two', 'Active')]) })
+  await start($, state)
+  const ui = await pane($)
+  await highlight($, 'two')
+  state.isFocusDenied = true
+  write(state, { board: board([worker('one', 'Active'), worker('two', 'Blocked')]) })
+  await turn($, state)
+  await words(ui)
+  await state.clock.advance(100)
+  await state.clock.settle()
+  await ui.press({ key: 'ask' })
+  expect(state.prompts).toEqual([])
+  state.isFocusDenied = false
+  await ui.press({ key: 'ask' })
+  expect(state.prompts).toEqual([])
+  await ui.press({ key: 'ask' })
+  expect(state.prompts[0]?.text).toContain('worker "two"')
+  await ui.unmount()
+})
+
+test('the first press in the list puts the highlight on the worker, so that Enter does not press Yes', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'resolve' })
+  expect(state.focused).toEqual(['worker:one'])
+  expect(await ui.find({ key: 'confirm' })).toBeDefined()
   await ui.unmount()
 })
 

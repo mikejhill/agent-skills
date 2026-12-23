@@ -57,8 +57,9 @@ let isBandCollapsed = false
 let isBandHidden = false
 /** The session, project, and workers of the list as last drawn, in order. */
 let drawn = ''
-/** The list has changed, and the highlight is not back on its worker yet. */
-let isUnsettled = false
+/** Counts the changes of the list, and holds the one after which the highlight is not back on its worker yet. */
+let changes = 0
+let unsettled: number | null = null
 let isOpening = false
 let isCounting = false
 
@@ -316,17 +317,18 @@ async function offerResolve($: EngineInterface, session: string, worker: Worker,
   const text = approval(worker, project)
   if (!text) return await askCoordinator($, session, worker, text, 'to resolve', 'Resolve')
   await update($, page, now => ({ ...now, resolving: { project, worker: worker.name, updated: worker.updated } }))
-  await focusDetail($, 'cancel')
+  await focusSafely($, 'cancel', worker.name)
 }
 
-async function keep($: EngineInterface): Promise<void> {
+async function keep($: EngineInterface, worker: Worker): Promise<void> {
   await update($, page, now => ({ ...now, resolving: null }))
-  await focusDetail($, 'resolve')
+  await focusSafely($, 'resolve', worker.name)
 }
 
-/** In the details, puts the keyboard on the button that changes nothing. In the list it stays on the worker. */
-async function focusDetail($: EngineInterface, key: string): Promise<void> {
-  if ((await read($, page)).worker !== null) await $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
+/** Keeps Enter off Yes, which can take the place of a highlighted button: on a button in the details, on the worker in the list. */
+async function focusSafely($: EngineInterface, button: string, name: string): Promise<void> {
+  const key = (await read($, page)).worker === null ? `worker:${name}` : button
+  await $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
 }
 
 /** Leaves the work to the coordinator, which stops the worker, saves what is left, and cleans up its worktree. */
@@ -369,22 +371,30 @@ function targetOf(board: Board, state: Page): Worker | undefined {
 async function act(
   $: EngineInterface,
   session: string,
+  project: string,
   action: (worker: Worker, project: string) => Promise<void>,
 ): Promise<void> {
   const board = (await read($, view))?.board
-  if (!board || (await $.session.id()) !== session) return
-  if (isUnsettled) return await tell($, 'The list has just changed. Press the key again.')
+  if ((await $.session.id()) !== session) return
+  if (unsettled !== null || board?.project !== project) {
+    if (unsettled !== null) await rejoin($, unsettled)
+    return await tell($, 'The list has just changed. Press the key again.')
+  }
   const worker = targetOf(board, await read($, page))
   if (worker) await action(worker, board.project)
   else await tell($, 'No worker is highlighted.')
 }
 
-/** Puts the highlight back on the worker that the keys act on. */
-async function rejoin($: EngineInterface): Promise<void> {
+/** Puts the highlight back on the worker that the keys act on. They wait until that worked for the latest change. */
+async function rejoin($: EngineInterface, change: number): Promise<void> {
   const board = (await read($, view))?.board
   const state = await read($, page)
   const target = board && targetOf(board, state)
-  if (target && (state.worker === null || state.project !== board.project)) await $.ui.focus({ requestId: PANE, key: `worker:${target.name}` })
+  if (target && (state.worker === null || state.project !== board.project)) {
+    const moved = await $.ui.focus({ requestId: PANE, key: `worker:${target.name}` }).catch(() => ({ deny: 'failed' }))
+    if (moved.deny) return
+  }
+  if (unsettled === change) unsettled = null
 }
 
 /** Moves the highlight to the next worker of the list. */
@@ -427,7 +437,7 @@ export const register: Register = (on, options) => {
   settings = { helper: String(options.helper ?? ''), python: String(options.python ?? '') }
   isSideOffered = options.side !== false
   drawn = ''
-  isUnsettled = false
+  unsettled = null
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -563,23 +573,23 @@ export const register: Register = (on, options) => {
       <Box flexWrap="wrap">
         {name !== null && key('back', 'Back', () => show($, board.project, null, `worker:${name}`))}
         {target && isAsking && <Text color="warning">Resolve {oneLine(target.name)}?</Text>}
-        {isAsking && key('confirm', 'Yes', () => act($, now.session, (worker, of) => resolve($, now.session, worker, of)))}
-        {isAsking && key('cancel', 'No', () => keep($))}
+        {isAsking && key('confirm', 'Yes', () => act($, now.session, board.project, (worker, of) => resolve($, now.session, worker, of)))}
+        {target && isAsking && key('cancel', 'No', () => keep($, target))}
         {target && !isAsking && isWindows && (
-          key('session', 'Open', () => act($, now.session, (worker, of) => useSession($, of, worker.name, 'tab')), canOpen)
+          key('session', 'Open', () => act($, now.session, board.project, (worker, of) => useSession($, of, worker.name, 'tab')), canOpen)
         )}
         {target && !isAsking && isWindows && isSideOffered && (await isWindowsTerminal($)) && (
-          key('side', 'Side', () => act($, now.session, (worker, of) => useSession($, of, worker.name, 'side')), canOpen)
+          key('side', 'Side', () => act($, now.session, board.project, (worker, of) => useSession($, of, worker.name, 'side')), canOpen)
         )}
         {target && !isAsking && (
-          key('copy', 'Copy', () => act($, now.session, (worker, of) => useSession($, of, worker.name, 'clipboard')), canOpen)
+          key('copy', 'Copy', () => act($, now.session, board.project, (worker, of) => useSession($, of, worker.name, 'clipboard')), canOpen)
         )}
-        {target && !isAsking && key('pull', 'PR', () => act($, now.session, worker => usePull($, worker)), pullUrl(target) !== null)}
+        {target && !isAsking && key('pull', 'PR', () => act($, now.session, board.project, worker => usePull($, worker)), pullUrl(target) !== null)}
         {target && !isAsking && (
-          key('ask', 'Ask', () => act($, now.session, (worker, of) => askCoordinator($, now.session, worker, question(worker, of), 'about', 'Ask')), question(target, board.project) !== null)
+          key('ask', 'Ask', () => act($, now.session, board.project, (worker, of) => askCoordinator($, now.session, worker, question(worker, of), 'about', 'Ask')), question(target, board.project) !== null)
         )}
         {target && !isAsking && (
-          key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => act($, now.session, (worker, of) => offerResolve($, now.session, worker, of)), question(target, board.project) !== null)
+          key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => act($, now.session, board.project, (worker, of) => offerResolve($, now.session, worker, of)), question(target, board.project) !== null)
         )}
       </Box>
     )
@@ -634,8 +644,9 @@ export const register: Register = (on, options) => {
     // The highlight stays at its position, not on its worker, when the list changes. This puts it back after the drawing.
     const order = JSON.stringify([now.session, board.project, ...all.map(worker => worker.name)])
     if (drawn && order !== drawn && target && e.props.isFocused) {
-      isUnsettled = true
-      $.clock.after(SETTLE_MS, () => void rejoin($).catch(() => undefined).then(() => { isUnsettled = false }))
+      const change = ++changes
+      unsettled = change
+      $.clock.after(SETTLE_MS, () => void rejoin($, change).catch(() => undefined))
     }
     drawn = order
     const pullWidth = Math.max(0, ...all.map(worker => pullLabel(worker).length))
