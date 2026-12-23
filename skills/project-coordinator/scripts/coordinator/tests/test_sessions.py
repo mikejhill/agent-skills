@@ -92,6 +92,67 @@ def test_fork_is_not_a_move(config):
     assert sessions.ancestors(sid(2)) == []
 
 
+def transcript(config, number, *lines):
+    path = config / "projects" / "work" / f"{sid(number)}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"".join((line if isinstance(line, bytes) else json.dumps(line).encode()) + b"\n" for line in lines))
+
+
+def continued(number, following):
+    return {"type": "continued-in", "sessionId": sid(number), "continuedInSessionId": following}
+
+
+def test_every_later_id_oldest_first(config):
+    transcript(config, 1, {"type": "user"}, continued(1, sid(2)), {"type": "cost-state"})
+    transcript(config, 2, continued(2, sid(3)))
+    transcript(config, 3, {"type": "user"})
+    assert sessions.continued_in(sid(1)) == [sid(2), sid(3)]
+
+
+def test_last_move_counts_and_a_loop_ends(config):
+    transcript(config, 1, continued(1, sid(9)), continued(1, sid(2)))
+    transcript(config, 2, continued(2, sid(1)))
+    assert sessions.continued_in(sid(1)) == [sid(2)]
+
+
+def test_old_session_that_was_resumed_after_its_move(config):
+    """Its own ID still owns the board, and the ID it moved to stays a later one of the same conversation."""
+    transcript(config, 1, continued(1, sid(2)), *[{"type": "user", "text": "more"}] * 50)
+    assert sessions.continued_in(sid(1)) == [sid(2)]
+
+
+@pytest.mark.parametrize("block", range(1, 400, 7))
+def test_record_across_blocks(config, monkeypatch, block):
+    monkeypatch.setattr(sessions, "BLOCK", block)
+    transcript(config, 1, {"type": "user"}, continued(1, sid(2)), {"type": "user", "text": "x" * 100})
+    assert sessions.continued_in(sid(1)) == [sid(2)]
+
+
+def test_transcript_over_the_limit_is_read_from_its_end(config, monkeypatch):
+    monkeypatch.setattr(sessions, "BLOCK", 100)
+    monkeypatch.setattr(sessions, "TRANSCRIPT_LIMIT", 1000)
+    transcript(config, 1, continued(1, sid(2)), b"x" * 2000)
+    transcript(config, 3, b"x" * 2000, continued(3, sid(4)))
+    assert (sessions.continued_in(sid(1)), sessions.continued_in(sid(3))) == ([], [sid(4)])
+
+
+@pytest.mark.parametrize("line", [
+    b'{"type":"continued-in"', b'["continued-in"]', b'"continued-in"', {"type": "continued-in"}, continued(1, None),
+    continued(1, 7), continued(1, "../../x"), continued(3, sid(2)),
+    {"type": "continued-in", "continuedInSessionId": sid(2)},
+    {**continued(1, sid(2)), "type": "user", "x": "continued-in"}, {"type": "user", "text": json.dumps(continued(1, sid(2)))},
+], ids=lambda line: repr(line)[:40])
+def test_unusable_line_means_no_later_id(config, line):
+    transcript(config, 1, line)
+    assert sessions.continued_in(sid(1)) == []
+
+
+@pytest.mark.parametrize("session", ["", "mine", "*", "../../x"])
+def test_owner_is_checked_before_a_path_is_built(config, monkeypatch, session):
+    monkeypatch.setattr(sessions, "next_id", lambda found: pytest.fail(f"looked up {found!r}"))
+    assert sessions.continued_in(session) == []
+
+
 def create(state, project, owner):
     folder = state / project
     folder.mkdir(mode=0o700, parents=True)
@@ -121,3 +182,24 @@ def test_view_prefers_the_latest_id_that_owns_a_board(config, tmp_path, monkeypa
     moved(config, 2, sid(1))
     result = view.workers(sid(2))
     assert result["board"]["project"] == "current" and "other_projects" not in result
+
+
+def test_old_session_keeps_its_board_after_a_move(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "demo", sid(1))
+    transcript(config, 1, continued(1, sid(2)), continued(1, sid(3)))
+    assert [bool(view.workers(sid(number))["board"]) for number in (1, 2, 3)] == [True, False, True]
+
+
+def test_view_finds_the_board_after_the_moved_session_stopped(config, tmp_path, monkeypatch):
+    """The stop drops movedFromSessionId from the session's own record."""
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "demo", sid(1))
+    create(tmp_path / "state", "other", sid(7))
+    transcript(config, 1, continued(1, sid(2)))
+    transcript(config, 2, continued(2, sid(3)))
+    job(config, 3, {"sessionId": sid(3), "state": "stopped"})
+    assert view.workers(sid(3))["board"]["project"] == "demo"
+    assert view.workers(sid(4)) == {"board": None}
+    create(tmp_path / "state", "own", sid(3))
+    assert view.workers(sid(3))["board"]["project"] == "own"
