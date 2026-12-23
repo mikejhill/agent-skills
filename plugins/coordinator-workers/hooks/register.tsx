@@ -30,7 +30,7 @@ const LIST: Page = { project: null, worker: null, isResolvedShown: false }
 
 const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null, { shape: 'view-1' })
 const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-1' })
-const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as const, null, { shape: 'closed-1' })
+const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as const, [] as string[], { shape: 'closed-2' })
 
 let settings: Options = { helper: '', python: '' }
 /** The most workers a list draws. A drawing of over 100,000 characters is refused whole. */
@@ -124,7 +124,7 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
   // A busy board cannot say whose it is, so the last answer stands until it can be read.
   const isUnsure = last?.board ? unreadable.includes(last.board.project) : !answer.board && unreadable.length > 0
   if (!problem && isUnsure) problem = 'A coordinator board could not be read.'
-  if (!problem && !answer.board && answer.undecided) problem = 'There was no time to check whether this session continues a coordinator that was moved.'
+  if (!problem && !answer.board && answer.undecided) problem = 'It could not be told whether this session continues a coordinator that was moved.'
   const nowMinute = Math.floor((await $.clock.now()) / 60_000)
   const busy = (last?.projects ?? []).filter(project => unreadable.includes(project))
   isAnyBusy = unreadable.length > 0 || Boolean(answer.undecided)
@@ -145,9 +145,14 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
   schedule($, next)
 }
 
-/** Opens the pane without the keyboard, unless it is open or the user closed it in this session. */
+/** Opens the pane without the keyboard, or closes one that another session left open if the user closed it in this one. */
 async function keepOpen($: EngineInterface, session: string): Promise<void> {
-  if ((await read($, closedIn)) === session || (await isPaneOpen($))) return
+  const isOpen = await isPaneOpen($)
+  if ((await read($, closedIn)).includes(session)) {
+    if (isOpen) await $.ui.close({ id: PANE })
+    return
+  }
+  if (isOpen) return
   await open($, false).catch(() => undefined) // The band still shows the workers.
 }
 
@@ -274,7 +279,7 @@ export const register: Register = (on, options) => {
   on('ui.close', { id: PANE }, async ($, e, next) => {
     if (e.origin.kind === 'person') {
       const session = await $.session.id()
-      await update($, closedIn, () => session)
+      await update($, closedIn, sessions => [...new Set([...sessions, session])])
     }
     return next(e)
   })
@@ -286,7 +291,7 @@ export const register: Register = (on, options) => {
     if (!now?.board) {
       return { text: now?.problem ?? NO_BOARD }
     }
-    await update($, closedIn, () => null)
+    await update($, closedIn, sessions => sessions.filter(session => session !== now.session))
     await open($, true)
     return { text: `Showing the workers of ${oneLine(now.board.project)}.` }
   })
@@ -299,7 +304,7 @@ export const register: Register = (on, options) => {
     const { Box, Text } = $.ui.resolve(e)
     const counts = now.board.groups.filter(group => group.workers.length)
     // Reading this redraws the band when the user closes the pane or opens it again.
-    const isPaneDrawn = (await read($, closedIn)) !== now.session && (await $.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced)
+    const isPaneDrawn = !(await read($, closedIn)).includes(now.session) && (await $.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced)
     return (
       <Box>
         <Text wrap="truncate-end">
@@ -311,8 +316,10 @@ export const register: Register = (on, options) => {
               {index ? ' · ' : '  '}{group.workers.length} {GROUP_LABELS[group.key] ?? oneLine(group.key)}
             </Text>
           ))}
-          <Text dimColor>  {isPaneDrawn ? 'Ctrl+X Tab' : '/workers'}{e.props.bodyColumns >= 70 && ': panel'}</Text>
         </Text>
+        <Box flexShrink={0}>
+          <Text dimColor>  {isPaneDrawn ? 'Ctrl+X Tab' : '/workers'}{e.props.bodyColumns >= 70 && ': panel'}</Text>
+        </Box>
       </Box>
     )
   })

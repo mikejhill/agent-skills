@@ -45,8 +45,8 @@ declare module 'claude-code' {
     'coordinator-workers': {
       view: Shaped<View | null>
       page: Shaped<Page>
-      /** The session in which the user closed the pane. It opens by itself in any other. */
-      closedIn: Shaped<string | null>
+      /** The sessions in which the user closed the pane. It opens by itself in any other. */
+      closedIn: Shaped<string[]>
     }
   }
 }

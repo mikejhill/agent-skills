@@ -335,7 +335,7 @@ function closed(on: On, session: string) {
     return next(e)
   })
   on('state.get', { plugin: 'coordinator-workers', key: 'closedIn' }, ($, e, next) => (
-    isWritten ? next(e) : { value: { value: { shape: 'closed-1', value: session }, version: 1 } } as never
+    isWritten ? next(e) : { value: { value: { shape: 'closed-2', value: [session] }, version: 1 } } as never
   ))
 }
 
@@ -361,6 +361,17 @@ test('a close by the user in one session does not hold in another', async ($, on
   const state = world(on, { board: board([worker('one', 'Active')]) })
   await start($, state)
   expect(state.opened).toHaveLength(1)
+})
+
+test('a pane that another session opened closes in a session where the user closed it', async ($, on) => {
+  closed(on, OTHER)
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  expect(state.isOpen).toBe(true)
+  state.session = OTHER
+  await $.session.load({ id: OTHER })
+  await state.clock.settle()
+  expect(state.isOpen).toBe(false)
 })
 
 test('an unreadable board does not close the pane', async ($, on) => {
@@ -396,7 +407,7 @@ test('/workers says when it could not tell whose session this is', async ($, on)
   const state = world(on, { board: null, undecided: true })
   await start($, state)
   const said = JSON.stringify(await typeWorkers($))
-  expect(said).toContain('no time to check')
+  expect(said).toContain('could not be told')
   expect(said).not.toContain('not a project')
 })
 
@@ -404,11 +415,11 @@ test('the band names the way into a pane that is on screen, and /workers for one
   const state = world(on, { board: board([worker('one', 'Active')]) }, { isPlaced: false })
   await start($, state)
   const narrow = await band($, 'terminal', { bodyColumns: 60 })
-  expect((await words(narrow)).split('\n')[0]).toMatch(/ {2}\/workers$/)
+  expect(await words(narrow)).toMatch(/ {2}\/workers$/m)
   await narrow.unmount()
   state.isPlaced = true
   const ui = await band($)
-  expect((await words(ui)).split('\n')[0]).toMatch(/ {2}Ctrl\+X Tab: panel$/)
+  expect(await words(ui)).toMatch(/ {2}Ctrl\+X Tab: panel$/m)
   await ui.unmount()
 })
 
