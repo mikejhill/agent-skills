@@ -20,7 +20,7 @@ def parser():
                                 epilog="Example: --project migration --owner abc init codex")
     p.add_argument("--version", action="version", version="2.0.0")
     p.add_argument("--root", type=Path, default=Path.cwd())
-    p.add_argument("--project", default="default")
+    p.add_argument("--project", help="Project slug (default: default)")
     p.add_argument("--owner", help="Stable coordinator session ID")
     p.add_argument("--legacy-board", help="Operate status, record, or stop on a legacy board before adopting it")
     sub = p.add_subparsers(dest="action", required=True)
@@ -39,8 +39,8 @@ def parser():
     cmd = sub.add_parser("workers", help="Show the workers of the project a session coordinates, without changing its board")
     cmd.add_argument("session", help="Coordinator session ID")
     cmd.add_argument("--resolved", action="store_true", help="Also list the latest resolved workers")
-    cmd = sub.add_parser("locate", help="Find the name that reaches a Claude Code session now, also after a move")
-    cmd.add_argument("session", help="Session ID, current or earlier")
+    cmd = sub.add_parser("locate", help="Find the name that reaches a project's Claude Code coordinator now")
+    cmd.add_argument("session", help="Its session ID, current or earlier, for when the board cannot be read")
     cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
     cmd.add_argument("--max-workers")
     cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
@@ -124,11 +124,12 @@ def text(value):
 
 def execute(a):
     if a.action == "doctor":
-        return adapters.doctor(a.harness)
+        return adapters.doctor(a.harness, a.project)
     if a.action == "workers":
         return view.workers(a.session, a.resolved)
     if a.action == "locate":
-        return sessions.locate(a.session)
+        return sessions.locate(a.project and board.coordinator(a.project) or a.session)
+    a.project = a.project or "default"
     for field in ("assignment", "prompt", "message"):
         if getattr(a, field, None) is not None:
             setattr(a, field, text(getattr(a, field)))
@@ -170,7 +171,7 @@ def execute(a):
         if a.action == "brief":
             w = board.worker(db, a.worker)
             saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
-                                                             adapters.route(w, a.reply), a.memory))
+                                                             adapters.route(w, a.project, a.reply), a.memory))
             return {**saved, **adapters.create(w, a.project, saved["message"])}
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
@@ -227,7 +228,7 @@ def execute(a):
                 return board.resolve(db, w, a.note, worktrees.locate(w["workspace"], home))
             if a.action == "reopen":
                 result = board.reopen(db, w, a.note, restored)
-                route = adapters.route(w) if w["address"] else None
+                route = adapters.route(w, a.project) if w["address"] else None
                 if route:  # Its brief may name a coordinator that a takeover has replaced since.
                     result["tell_worker"] = " ".join(filter(None, (result.get("tell_worker"), route)))
                 return result
