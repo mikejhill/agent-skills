@@ -121,7 +121,7 @@ Omit a section that would be empty. Keep the headings.
 - Write for a reader with zero context. Expand acronyms and internal names on first use. Never write "as discussed", "the earlier approach", or "the file above".
 - Identify the source in "From", so the recipient knows who wrote this and can trace it.
   - Role: 3 to 8 words for what this session is responsible for, judged from the whole conversation as it stands now: "release workflow maintenance session", not "coding session" or "fixing the failing test". If the user or a coordinating agent gave this session a role, use their wording.
-  - Do not use the session's name or title as the role; it is often out of date. Without a link or ID, it may follow the role as "titled <name> when written".
+  - Do not use the session's name or title as the role; it is often out of date. Without a link or ID, it may follow the role as `titled <name> when written`.
   - Link or ID: only one this session was given or can read from its environment. Never guess or construct one; omit it when there is none.
   - When the recipient is a person, also name the user this session worked for, if known.
 - Keep authority clear. Do not present this session's recommendation as the user's decision. Approval given to this session does not automatically pass to the recipient: state what the user approved, and mark each next step that still needs approval, such as a merge, a release, or a change to a live system.
