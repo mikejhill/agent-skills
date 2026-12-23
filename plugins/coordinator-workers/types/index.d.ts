@@ -42,6 +42,11 @@ export type Page = { project: string | null; worker: string | null; isResolvedSh
 
 declare module 'claude-code' {
   interface PluginState {
-    'coordinator-workers': { view: Shaped<View | null>; page: Shaped<Page> }
+    'coordinator-workers': {
+      view: Shaped<View | null>
+      page: Shaped<Page>
+      /** The session in which the user closed the pane. It opens by itself in any other. */
+      closedIn: Shaped<string | null>
+    }
   }
 }
