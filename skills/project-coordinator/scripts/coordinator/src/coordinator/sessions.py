@@ -134,4 +134,8 @@ def locate(session):
         reason = "Another session has the same name."
     else:
         return {"to": found[0]["name"], "session": found[0]["id"]}
+    return unreachable(reason)
+
+
+def unreachable(reason):
     return {"to": None, "reason": f"{reason} Do not send. Put the report in your final message."}

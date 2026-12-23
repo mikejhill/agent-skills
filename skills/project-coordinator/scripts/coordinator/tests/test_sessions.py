@@ -295,6 +295,17 @@ def test_locate_follows_the_owner_of_the_board(config, running, tmp_path, monkey
     assert call("--project", "default", "locate", sid(1))["to"] == "next"
     call("--owner", "made-up", "--project", "other", "init", "claude")
     assert call("--project", "other", "locate", sid(3))["to"] == "copy"
+    call("--owner", "codex-thread", "--project", "other", "init", "codex", "--replace", "made-up")
+    found = call("--project", "other", "locate", sid(3))  # Codex took over: the earlier session still runs.
+    assert found["to"] is None and "not a Claude Code session" in found["reason"]
+
+
+def test_an_empty_project_slug_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
+    for command in (["init", "claude"], ["locate", sid(1)]):
+        with pytest.raises(ValueError, match="project slug"):
+            cli.execute(cli.parser().parse_args(["--project", "", "--owner", sid(1), *command]))
+    assert not (tmp_path / "private" / "default").exists()
 
 
 def test_worker_is_told_how_to_follow_a_move(monkeypatch):
