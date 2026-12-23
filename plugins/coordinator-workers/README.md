@@ -3,8 +3,10 @@
 A Claude Code mod that shows the workers of a [`project-coordinator`](../../skills/project-coordinator/README.md) session while you view that session in the terminal. It draws nothing in other sessions, and nothing in Claude Desktop or other apps.
 
 - **Summary above the prompt**: how many workers wait on you or are in review, landing, working, or idle. It also names the way into the panel, and stays when no worker is open.
-- **Workers panel**: every open worker with its status, time since the coordinator last recorded it, and pull request. Blocked, Lost, and Review workers also show the first line of their checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are behind a button.
+- **Workers panel**: every open worker with its status, time since the coordinator last recorded it, cost, and pull request. Blocked, Lost, and Review workers also show the first line of their checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are behind a button.
+- **Cost**: an estimate in dollars at list price for Claude Code workers, which your plan may already cover, and the tokens for Codex workers. `+` means that a model without a known price is left out, and `…` that a long history is still being read. Copilot workers have none.
 - **Details**: a worker's full role and checkpoint, model, branch, pull request, and undelivered message count.
+- **Other mods**: the summary comes before the lines that other mods draw above the prompt.
 - **Notifications**: when a worker becomes Blocked, Lost, or ready for Review.
 
 ## Use
@@ -33,7 +35,7 @@ The first line of the panel always shows the keys that work now. If another mod 
 - **Managed worker** (Claude Code, Codex, or Copilot): opens between turns, in the worker's folder. Exit it before the coordinator gives it more work, because two processes must not write to one conversation. The details say so while a turn is running.
 - **Resolved worker**: opens to read, as long as its folder exists. Ask the coordinator to reopen it before you give it work.
 
-If the tab cannot be opened, the command is copied instead. On macOS and Linux, copy the command and run it in another terminal. A managed worker's command has to run in the worker's folder.
+If the tab cannot be opened, the command is copied instead. That includes a CLI that is installed only through npm. The tab gets your normal Windows environment, not that of the coordinator's terminal, so a `CLAUDE_CONFIG_DIR` that is set only there does not reach it. On macOS and Linux, copy the command and run it in another terminal. A managed worker's command has to run in the worker's folder.
 
 You can talk to a worker directly. It reports to the coordinator when you change its task. Do not use `/clear` in a worker: that starts a new session, which the board does not know.
 
@@ -59,7 +61,7 @@ Two options in `/config` cover other setups: **Coordinator Helper** is the full 
 - The mod looks for a board when a session starts or changes and after each turn. With a board it checks the times of the board files every 5 seconds while the summary or the pane shows. It starts the helper only after one of them changed, when you run `/workers` or press Show Resolved, or after a turn if the last read failed.
 - On Windows it starts the helper with `pythonw.exe`, which has no console window. It looks for one in `PATH` and in `%LOCALAPPDATA%\Programs\Python`, and never uses `python.exe`, `py`, or a Microsoft Store alias.
 - When a board cannot be read, the last data stays and is marked Not Updating.
-- It only reads. It never changes the board or messages, stops, resolves, or reopens a worker. It sends nothing over the network. Open Session starts the worker's own CLI. Ask Coordinator starts an ordinary turn, which uses your account.
+- It only reads. It never changes the board or messages, stops, resolves, or reopens a worker. It reads costs from the workers' session files in `~/.claude/projects` and `~/.codex/sessions`, only while the panel shows. It sends nothing over the network. Open Session starts the worker's own CLI. Ask Coordinator starts an ordinary turn, which uses your account.
 
 ## Development
 

@@ -115,7 +115,7 @@ export function sessionOf(worker: Worker): Session | string {
   if (worker.workspace === undefined) return 'Update the project-coordinator skill to open it.'
   const folder = worker.workspace ?? ''
   // It becomes an argument of Windows Terminal, which splits its command line at semicolons.
-  const isPlain = /^(?:[a-z]:[\\/]|\/(?!\/))[^;"*?<>|\u0000-\u001f\u007f-\u009f]*$/i.test(folder)
+  const isPlain = /^(?:[a-z]:[\\/]|\/(?![\\/]))[^;"*?<>|\u0000-\u001f\u007f-\u009f]*$/i.test(folder)
   return isPlain ? { argv: [...resume, id], folder } : 'Its folder has a path that cannot be used here.'
 }
 

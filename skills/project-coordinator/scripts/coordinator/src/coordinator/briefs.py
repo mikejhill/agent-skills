@@ -22,7 +22,8 @@ cannot be undone. Ask once.
 the user.
 - The user may open this session and talk to you directly. Follow them. When they change your scope, a \
 requirement, a priority, or a decision, report it to the coordinator as soon as that turn ends, on a line starting \
-`User changed:`, and repeat the line in your next report. Do not report questions, approvals, or clarifications that \
+`User changed:`. Repeat the line at the top of every final message until you have answered a later message from the \
+coordinator. Do not report questions, approvals, or clarifications that \
 leave the assignment as it is.
 - Report only a result with evidence, a blocker, or a decision. Lead with the outcome. Put anything the project \
 should remember on lines starting `Remember:`.
