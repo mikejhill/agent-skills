@@ -58,9 +58,9 @@ def route(w, reply=None):
                 "report. This replaces any earlier reporting address. Messages are delivered by session name, and a "
                 "name can change at any time. So before each report, run claude agents --json, find the entry whose "
                 f"sessionId is that ID, and use SendMessage with its current name. {successor(session)}Never reuse a name or address from "
-                "an earlier message. If the send fails, look the name up once more and retry. If the coordinator is "
-                "not listed, another session has the same name, or the retry fails, do not send: say so in your "
-                "final message, and the coordinator collects the report from your session.")
+                "an earlier message. If the send fails, look the coordinator up once more and retry. If it still cannot "
+                "be reached, or another session has the same name, do not send: say so in your final message, and the "
+                "coordinator collects the report from your session.")
     if w["backend"] == "claude":  # A reply name would break or reach another session after a rename.
         return ("Do not message the coordinator. Your final message of each turn is your report, and the coordinator "
                 "collects it from your session. This replaces any earlier reporting address.")
@@ -75,8 +75,8 @@ def successor(session):
     command = f"{sys.executable} -B {skill.SKILL.parent / 'scripts' / 'coordinator'} locate {session}"
     if re.search(r'[`"$!]', command):
         return ""  # Not safe in a double-quoted argument. The worker then leaves the report in its session.
-    return (f"If no entry has that ID, the session may have been moved: run {command} (quote paths with spaces) and "
-            "send to the name it returns as to. ")
+    return (f"If no entry has that ID, or a send fails, the session may have been moved: run {command} (quote paths "
+            "with spaces) and send to the name it returns as to. ")
 
 
 def doctor(name):
@@ -101,8 +101,10 @@ def doctor(name):
             message=("Find the worker by sessionId in claude agents --json --all. With a status field its process is "
                      "running: SendMessage to the name that entry shows now, since a rename changes the address, or to "
                      "its exact ListAgents address when copies share the name, and request notify_when_idle. A busy "
-                     "worker takes the message as its next turn. Without a status field its process has exited: use resume. If a send fails while the status is there, look the "
-                     "name up again and retry once. If that fails too, do not resume, which could start a second copy: check its inbound settings, or stop it and verify first."),
+                     "worker takes the message as its next turn. Without a status field its process has exited: use "
+                     "resume. If a send fails while the status is there, look the name up again and retry once. If "
+                     "that fails too, do not resume, which could start a second copy: check its inbound settings, or "
+                     "stop it and verify first."),
             stop="claude stop <short-id> then verify via claude agents --json --all",
             resume=('From the worker\'s workspace: claude --resume <full-session-uuid> --bg "<message>", with no other '
                     "flags. It keeps its saved options, and any flag starts a copy with a new ID instead. Confirm in "

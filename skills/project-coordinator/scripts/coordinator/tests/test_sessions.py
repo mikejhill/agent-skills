@@ -148,6 +148,18 @@ def test_locate_never_guesses(config, running, listed):
     assert found["to"] is None and "final message" in found["reason"]
 
 
+def test_locate_prefers_the_newest_of_a_chain(config, running):
+    moved(config, 2, sid(1))
+    moved(config, 3, sid(2))
+    running[:] = [(1, "old"), (2, "older"), (3, "lead")]
+    assert sessions.locate(sid(1))["to"] == "lead"
+
+
+def test_fork_does_not_take_the_project(config):
+    job(config, 2, {"sessionId": sid(2), "forkParentSessionId": sid(1), "interactiveLineage": True})
+    assert sessions.ancestors(sid(2)) == []
+
+
 def test_locate_refuses_two_successors(config, running):
     moved(config, 2, sid(1))
     moved(config, 3, sid(1))
@@ -155,7 +167,7 @@ def test_locate_refuses_two_successors(config, running):
     assert sessions.locate(sid(1))["to"] is None
 
 
-def test_moved_coordinator_keeps_its_project(config, running, tmp_path, monkeypatch):
+def test_moved_coordinator_keeps_its_project(config, tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
     monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
 
@@ -167,10 +179,6 @@ def test_moved_coordinator_keeps_its_project(config, running, tmp_path, monkeypa
     with pytest.raises(ValueError, match="Already owned"):
         call(2, "init", "claude")
     moved(config, 2, sid(1))
-    running[:] = [(1, "lead"), (2, "copy")]  # The earlier session still runs, so it keeps the project.
-    with pytest.raises(ValueError, match="Already owned"):
-        call(2, "init", "claude")
-    running[:] = [(2, "lead")]
     with pytest.raises(ValueError, match="Run init"):
         call(2, "config")
     back = call(2, "init", "claude")

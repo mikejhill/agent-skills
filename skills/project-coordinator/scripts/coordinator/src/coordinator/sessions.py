@@ -44,16 +44,13 @@ def running():
     return [{"id": entry.get("sessionId"), "name": entry.get("name")} for entry in listed]
 
 
-def moved(old, new):
-    """Whether one conversation went on from the old ID to the new one, and nothing runs under the old one."""
-    return old in ancestors(new) and all(entry["id"] != old for entry in running())
-
-
 def locate(session):
     """The name that reaches a session now, also after a move. Never a guess: a wrong name reaches another session."""
     entries = running()
-    found = ([entry for entry in entries if entry["id"] == session]
-             or [entry for entry in entries if entry["id"] and session in ancestors(entry["id"])])
+    earlier = {entry["id"]: ancestors(entry["id"]) for entry in entries if entry["id"]}
+    found = [entry for entry in entries if entry["id"] == session or session in earlier.get(entry["id"], ())]
+    # The conversation is in the newest one, even if an earlier session is still listed for a while.
+    found = [entry for entry in found if not any(entry["id"] in earlier[other["id"]] for other in found)]
     if len(found) != 1:
         reason = "The session is not running." if not found else "Several sessions continue from this one."
     elif not found[0]["name"]:
