@@ -485,8 +485,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 51553,
-            "uncached": 9991,
+            "tokens": 53388,
+            "uncached": 10682,
             "runs": 3
           }
         },
@@ -494,8 +494,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 51102,
-            "uncached": 9738,
+            "tokens": 53025,
+            "uncached": 10455,
             "runs": 3
           }
         },
@@ -503,19 +503,19 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 94666,
-            "uncached": 11234,
+            "tokens": 81570,
+            "uncached": 11529,
             "runs": 3,
             "delta": 0.5,
-            "tokens_without": 40932
+            "tokens_without": 40869
           }
         },
         "handoff/notes-for-next-session": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 52940,
-            "uncached": 10389,
+            "tokens": 54318,
+            "uncached": 11197,
             "runs": 3
           }
         },
@@ -523,9 +523,20 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 10236,
-            "uncached": 6196,
+            "tokens": 10484,
+            "uncached": 6193,
             "runs": 3
+          }
+        },
+        "handoff/source-and-authority": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 100072,
+            "uncached": 12417,
+            "runs": 3,
+            "delta": 1.0,
+            "tokens_without": 43091
           }
         },
         "handoff/status-report-for-manager": {
@@ -541,8 +552,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 38509,
-            "uncached": 9722,
+            "tokens": 38379,
+            "uncached": 9989,
             "runs": 3
           }
         },
@@ -1323,8 +1334,8 @@
           }
         }
       },
-      "cli_version": "2.1.356",
-      "updated": "2026-12-22"
+      "cli_version": "2.1.357",
+      "updated": "2026-12-23"
     }
   }
 }
