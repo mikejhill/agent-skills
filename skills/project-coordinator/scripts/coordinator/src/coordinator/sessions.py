@@ -16,27 +16,34 @@ RECORD = b'"continued-in"'
 RECORD_LIMIT = 4096
 BLOCK = 4 * 1024 * 1024
 TRANSCRIPT_LIMIT = 512 * 1024 * 1024
-DEADLINE = ContextVar("deadline", default=None)
+LIMIT = ContextVar("limit", default=None)
 
 
-class Undecided(Exception):
-    """Whether a session was moved could not be told in time. That is not the same as "it was not"."""
+class Limit:
+    """One time limit for several lookups. With incomplete, a move can be missing from what they found."""
+
+    def __init__(self, seconds):
+        self.deadline = time.monotonic() + seconds
+        self.incomplete = False
 
 
 @contextmanager
 def within(seconds):
-    """Give every lookup inside this block one time limit together. They raise Undecided at its end."""
-    token = DEADLINE.set(time.monotonic() + seconds)
+    """Apply one limit to every lookup inside this block. At its end they stop reading and return what they have."""
+    limit = Limit(seconds)
+    token = LIMIT.set(limit)
     try:
-        yield
+        yield limit
     finally:
-        DEADLINE.reset(token)
+        LIMIT.reset(token)
 
 
-def check():
-    deadline = DEADLINE.get()
-    if deadline is not None and time.monotonic() >= deadline:
-        raise Undecided
+def expired():
+    limit = LIMIT.get()
+    if limit is None or time.monotonic() < limit.deadline:
+        return False
+    limit.incomplete = True
+    return True
 
 
 def ancestors(session):
@@ -93,7 +100,8 @@ def next_ids(session):
     """The IDs that the moves of this session gave the conversation, last first. One that was resumed can move again."""
     try:
         projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
-        check()
+        if expired():
+            return
         for transcript in projects.glob(f"*/{session}.jsonl"):
             for line in records(transcript):
                 try:
@@ -113,7 +121,8 @@ def records(transcript):
         size = start = file.seek(0, os.SEEK_END)
         rest = b""
         while start > 0 and size - start < TRANSCRIPT_LIMIT:
-            check()
+            if expired():
+                return
             end, start = start, max(0, start - BLOCK)
             file.seek(start)
             data = file.read(end - start) + rest
@@ -122,8 +131,8 @@ def records(transcript):
             rest = data.partition(b"\n")[0]  # Its beginning is in the block before.
             if len(rest) > RECORD_LIMIT:
                 rest = b""
-        if start > 0 and DEADLINE.get() is not None:
-            raise Undecided  # The move can be in the part that was not read.
+        if start > 0 and (limit := LIMIT.get()):
+            limit.incomplete = True  # The move can be in the part that was not read.
 
 
 def moved(old, new):

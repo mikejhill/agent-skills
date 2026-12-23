@@ -24,7 +24,7 @@ HIDDEN = ("Resolved", "Retired")
 def workers(session, resolved=False):
     """The board this session coordinates, or board: None. Unreadable boards are named, since one could be the match.
 
-    With undecided, there was no time to tell whether this session continues an owner's conversation.
+    With undecided, it could not be told whether this session continues an owner's conversation.
     """
     matches, unreadable, others = find([session], resolved)
     undecided = False
@@ -43,18 +43,12 @@ def workers(session, resolved=False):
 
 
 def owners_before(session, owners):
-    """The owners whose conversation this session continues, latest first, and whether time ran out before the end."""
-    found, undecided = [], False
-    try:
-        with sessions.within(MOVE_SECONDS):
-            for owner in owners:
-                if sessions.moved(owner, session):
-                    found.append(owner)
-            # The latest of them is the one that the fewest others continue from.
-            found.sort(key=lambda owner: len(sessions.continuing(owner, found)))
-    except sessions.Undecided:
-        undecided = True
-    return found, undecided
+    """The owners whose conversation this session continues, latest first, and whether some could be missing."""
+    with sessions.within(MOVE_SECONDS) as limit:
+        found = [owner for owner in owners if sessions.moved(owner, session)]
+        # The latest of them is the one that the fewest others continue from.
+        found = sorted(found, key=lambda owner: len(sessions.continuing(owner, found)))
+        return found, limit.incomplete
 
 
 def find(ids, resolved):

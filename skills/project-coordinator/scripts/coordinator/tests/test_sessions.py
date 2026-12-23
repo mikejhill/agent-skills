@@ -1,6 +1,7 @@
 """Follow a session that was moved to the background to its earlier IDs."""
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -358,7 +359,7 @@ def test_time_limit_covers_all_owners_together(config, tmp_path, monkeypatch):
         create(tmp_path / "state", f"p{number}", sid(number))
         transcript(config, number, b"x" * 25)
     assert view.workers(sid(9)) == {"board": None, "undecided": True}
-    assert next(clock) <= view.MOVE_SECONDS + 2
+    assert next(clock) <= view.MOVE_SECONDS + 1 + 5  # Then one look at the clock for each owner, and no reading.
 
 
 def test_view_is_not_sure_about_a_transcript_over_the_limit(config, tmp_path, monkeypatch):
@@ -370,21 +371,30 @@ def test_view_is_not_sure_about_a_transcript_over_the_limit(config, tmp_path, mo
     assert view.workers(sid(2)) == {"board": None, "undecided": True}
 
 
-def test_board_found_before_time_ran_out_is_shown(config, tmp_path, monkeypatch):
+def test_transcript_over_the_limit_hides_no_known_move(config, tmp_path, monkeypatch):
+    """Neither its own nor that of another owner, whose board changed last and is looked up first."""
     monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
-    create(tmp_path / "state", "demo", sid(1))
+    monkeypatch.setattr(sessions, "BLOCK", 100)
+    monkeypatch.setattr(sessions, "TRANSCRIPT_LIMIT", 1000)
+    os.utime(create(tmp_path / "state", "demo", sid(1)), (1, 1))
     create(tmp_path / "state", "other", sid(7))
+    transcript(config, 7, b"x" * 2000)
+    transcript(config, 1, b"x" * 2000, continued(1, sid(2)))
+    moved(config, 3, sid(1))
+    for number in (2, 3):
+        result = view.workers(sid(number))
+        assert result["board"]["project"] == "demo" and "undecided" not in result
 
-    def lookup(old, new):
-        if old == sid(7):
-            raise sessions.Undecided
-        return True
 
-    monkeypatch.setattr(view, "find", lambda ids, resolved, find=view.find: (
-        *find(ids, resolved)[:2], [sid(1), sid(7)]))
-    monkeypatch.setattr(sessions, "moved", lookup)
-    result = view.workers(sid(2))
-    assert result["board"]["project"] == "demo" and "undecided" not in result
+@pytest.mark.parametrize("last", ["earlier", "current"])
+def test_view_prefers_the_latest_owner_whichever_board_changed_last(config, tmp_path, monkeypatch, last):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    paths = {"earlier": create(tmp_path / "state", "earlier", sid(1)), "current": create(tmp_path / "state", "current", sid(2))}
+    for project, path in paths.items():
+        os.utime(path, (2, 2) if project == last else (1, 1))
+    transcript(config, 1, continued(1, sid(2)))
+    transcript(config, 2, continued(2, sid(3)))
+    assert view.workers(sid(3))["board"]["project"] == "current"
 
 
 def test_only_the_view_has_a_time_limit(config, running, tmp_path, monkeypatch):
@@ -393,7 +403,7 @@ def test_only_the_view_has_a_time_limit(config, running, tmp_path, monkeypatch):
     monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
     monkeypatch.setattr(view, "MOVE_SECONDS", 0)
     limits, moves = [], sessions.next_ids
-    monkeypatch.setattr(sessions, "next_ids", lambda session: limits.append(sessions.DEADLINE.get()) or moves(session))
+    monkeypatch.setattr(sessions, "next_ids", lambda session: limits.append(sessions.LIMIT.get()) or moves(session))
     running[:] = [(1, "lead")]
 
     def call(number, *args):
