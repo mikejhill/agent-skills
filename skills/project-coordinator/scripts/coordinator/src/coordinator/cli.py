@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import adapters, board, briefs, pulls, server, skill, view, worktrees
+from . import adapters, board, briefs, pulls, server, sessions, skill, view, worktrees
 
 
 class Parser(argparse.ArgumentParser):
@@ -39,6 +39,8 @@ def parser():
     cmd = sub.add_parser("workers", help="Show the workers of the project a session coordinates, without changing its board")
     cmd.add_argument("session", help="Coordinator session ID")
     cmd.add_argument("--resolved", action="store_true", help="Also list the latest resolved workers")
+    cmd = sub.add_parser("locate", help="Find the name that reaches a Claude Code session now, also after a move")
+    cmd.add_argument("session", help="Session ID, current or earlier")
     cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
     cmd.add_argument("--max-workers")
     cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
@@ -125,6 +127,8 @@ def execute(a):
         return adapters.doctor(a.harness)
     if a.action == "workers":
         return view.workers(a.session, a.resolved)
+    if a.action == "locate":
+        return sessions.locate(a.session)
     for field in ("assignment", "prompt", "message"):
         if getattr(a, field, None) is not None:
             setattr(a, field, text(getattr(a, field)))
@@ -150,6 +154,9 @@ def execute(a):
                     **board.snapshot(db, directory, a.worker, a.digest, a.resolved)}
         if not mine:
             board.displaced(directory, a.owner)
+            if owner and sessions.moved(owner["session"], a.owner):
+                raise ValueError("Claude Code gave this session a new ID when it moved to the background. Run init with "
+                                 "the new ID as --owner and without --replace, then repeat the command.")
             raise ValueError("Coordinator ID mismatch. Check status.")
         if check and a.action != "stop" and skill.stale(db):  # Ending a turn must never wait for an upgrade.
             raise ValueError(skill.REFUSED)

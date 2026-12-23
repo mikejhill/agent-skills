@@ -1,8 +1,10 @@
-"""Earlier IDs of a Claude Code session that was moved to the background."""
+"""Claude Code sessions: the earlier IDs of one that was moved to the background, and where to reach it now."""
 import json
 import os
 from pathlib import Path
 import re
+
+from . import adapters
 
 SESSION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 MOVE_LIMIT = 20
@@ -90,3 +92,36 @@ def records(transcript):
             rest = data.partition(b"\n")[0]  # Its beginning is in the block before.
             if len(rest) > RECORD_LIMIT:
                 rest = b""
+
+
+def moved(old, new):
+    """Whether one conversation went on from the old ID to the new one. A fork is another conversation."""
+    return old != new and new in continuing(old, [new])
+
+
+def continuing(session, others):
+    """Which of these IDs belong to the conversation of this session or a later one. Each move may be in either record."""
+    later = {session, *continued_in(session)}
+    return [other for other in others if other in later or not later.isdisjoint(ancestors(other))]
+
+
+def running():
+    """Every session that runs now, as {id, name}. Closed background sessions are left out."""
+    listed = json.loads(adapters.probe(adapters.binary("claude"), "agents", "--json"))
+    return [{"id": entry.get("sessionId"), "name": entry.get("name")} for entry in listed]
+
+
+def locate(session):
+    """The name that reaches a session now, also after a move. Never a guess: a wrong name reaches another session."""
+    entries = running()
+    current = continuing(session, [entry["id"] for entry in entries if entry["id"]])
+    found = [entry for entry in entries if entry["id"] in current]
+    if len(found) != 1:  # Someone can resume the earlier session after a move. Then nothing tells which one coordinates.
+        reason = "The session is not running." if not found else "Several sessions continue from this one."
+    elif not found[0]["name"]:
+        reason = "The session has no name."
+    elif sum(entry["name"] == found[0]["name"] for entry in entries) > 1:
+        reason = "Another session has the same name."
+    else:
+        return {"to": found[0]["name"], "session": found[0]["id"]}
+    return {"to": None, "reason": f"{reason} Do not send. Put the report in your final message."}

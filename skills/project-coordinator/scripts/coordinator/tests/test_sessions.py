@@ -8,7 +8,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from coordinator import board, sessions, view
+from coordinator import adapters, board, cli, sessions, view
 
 
 def sid(number):
@@ -184,6 +184,97 @@ def test_view_prefers_the_latest_id_that_owns_a_board(config, tmp_path, monkeypa
     result = view.workers(sid(2))
     assert result["board"]["project"] == "current" and "other_projects" not in result
 
+
+@pytest.fixture
+def running(monkeypatch):
+    """The sessions that Claude Code lists as running, by number and name."""
+    listed = []
+    monkeypatch.setattr(adapters, "binary", lambda name: name)
+    monkeypatch.setattr(adapters, "probe", lambda *args: json.dumps(
+        [{"sessionId": sid(number), "name": name} for number, name in listed] + [{"id": "no-session-yet"}]))
+    return listed
+
+
+def test_locate_finds_a_renamed_and_a_moved_session(config, running):
+    running[:] = [(1, "lead"), (7, "other")]
+    assert sessions.locate(sid(1))["to"] == "lead"
+    moved(config, 2, sid(1))
+    running[:] = [(2, "lead-2"), (7, "other")]
+    assert sessions.locate(sid(1)) == {"to": "lead-2", "session": sid(2)}
+
+
+@pytest.mark.parametrize("listed", [[], [(7, "other")], [(1, None)], [(1, "lead"), (7, "lead")]])
+def test_locate_never_guesses(config, running, listed):
+    running[:] = listed
+    found = sessions.locate(sid(1))
+    assert found["to"] is None and "final message" in found["reason"]
+
+
+@pytest.mark.parametrize("record", ["job", "transcript"])
+def test_locate_follows_every_move_by_either_record(config, running, record):
+    for number in (1, 2):
+        if record == "job":
+            moved(config, number + 1, sid(number))
+        else:
+            transcript(config, number, continued(number, sid(number + 1)))
+    running[:] = [(3, "lead"), (7, "other")]
+    assert sessions.locate(sid(1))["to"] == "lead"
+
+
+def test_moves_recorded_in_different_places(config):
+    transcript(config, 1, continued(1, sid(2)))
+    moved(config, 3, sid(2))
+    assert sessions.moved(sid(1), sid(3)) and not sessions.moved(sid(3), sid(1))
+    assert not sessions.moved(sid(1), sid(1))
+
+
+def test_locate_refuses_when_the_earlier_session_was_resumed(config, running):
+    transcript(config, 1, continued(1, sid(2)))
+    running[:] = [(1, "again"), (2, "lead")]
+    assert sessions.locate(sid(1))["to"] is None
+
+
+def test_locate_refuses_two_successors(config, running):
+    moved(config, 2, sid(1))
+    moved(config, 3, sid(1))
+    running[:] = [(2, "a"), (3, "b")]
+    assert sessions.locate(sid(1))["to"] is None
+
+
+def test_moved_coordinator_keeps_its_project(config, running, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
+    monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
+
+    def call(number, *args):
+        return cli.execute(cli.parser().parse_args(["--root", str(tmp_path), "--owner", sid(number), *args]))
+
+    call(1, "init", "claude")
+    call(1, "reserve", "one", "claude", "Fix", "Pending")
+    with pytest.raises(ValueError, match="Already owned"):
+        call(2, "init", "claude")
+    transcript(config, 1, continued(1, sid(2)))
+    running[:] = [(1, "again"), (2, "lead")]
+    with pytest.raises(ValueError, match="another session of it runs"):
+        call(2, "init", "claude")
+    transcript(config, 2, continued(2, sid(3)))
+    running[:] = [(2, "again"), (3, "lead")]  # Not the owner's ID, but the same conversation.
+    with pytest.raises(ValueError, match="another session of it runs"):
+        call(3, "init", "claude")
+    running[:] = [(2, "lead")]
+    with pytest.raises(ValueError, match="Run init"):
+        call(2, "config")
+    back = call(2, "init", "claude")
+    assert back["owner"]["session"] == sid(2) and [w["name"] for w in back["workers"]] == ["one"]
+    with pytest.raises(ValueError, match="mismatch"):
+        call(1, "config")
+
+
+def test_worker_is_told_how_to_follow_a_move(monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid(1))
+    assert f"locate {sid(1)}" in adapters.route({"backend": "claude"})
+    monkeypatch.setattr(adapters.sys, "executable", "/odd$/python")
+    text = adapters.route({"backend": "claude"})
+    assert "locate" not in text and "Run claude agents --json" in text and "sessionId" in text
 
 def test_old_session_keeps_its_board_after_a_move(config, tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "state")

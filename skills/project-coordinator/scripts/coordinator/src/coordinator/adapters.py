@@ -3,6 +3,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+
+from . import skill
 
 
 def binary(name):
@@ -52,12 +55,11 @@ def route(w, reply=None):
     session = os.getenv("CLAUDE_CODE_SESSION_ID")
     if w["backend"] == "claude" and session:
         return (f"Report to the coordinator, whose session ID is {session}, and also end each turn with your full "
-                "report. This replaces any earlier reporting address. Messages are delivered by session name, and a "
-                "name can change at any time. So before each report, run claude agents --json, find the entry whose "
-                "sessionId is that ID, and use SendMessage with its current name. Never reuse a name or address from "
-                "an earlier message. If the send fails, look the name up once more and retry. If the coordinator is "
-                "not listed, another session has the same name, or the retry fails, do not send: say so in your "
-                "final message, and the coordinator collects the report from your session.")
+                "report. This replaces any earlier reporting address. Messages are delivered by session name, and the "
+                "name and the ID can change at any time. So look the name up before each report and never reuse one from "
+                f"an earlier message. {lookup(session)} Then use SendMessage with that name. If the send fails, look the "
+                "coordinator up once more and retry. If the lookup gives no name or the retry fails, do not send: say so "
+                "in your final message, and the coordinator collects the report from your session.")
     if w["backend"] == "claude":  # A reply name would break or reach another session after a rename.
         return ("Do not message the coordinator. Your final message of each turn is your report, and the coordinator "
                 "collects it from your session. This replaces any earlier reporting address.")
@@ -65,6 +67,17 @@ def route(w, reply=None):
         return (f"Report to the coordinator at {reply} with the session messaging available to you, and also end "
                 "each turn with your report.")
     return None
+
+
+def lookup(session):
+    """How a worker finds the coordinator's current name. Only the helper can follow a move to the background."""
+    command = f"{sys.executable} -B {skill.SKILL.parent / 'scripts' / 'coordinator'} locate {session}"
+    plain = ("run claude agents --json and take the name of the entry whose sessionId is that ID, unless another entry "
+             "has the same name.")
+    if re.search(r'[`"$!]', command):  # Not safe in a double-quoted argument.
+        return plain[0].upper() + plain[1:]
+    return (f"Run {command} (quote paths with spaces) and take the name it returns as to. Only if that command cannot "
+            f"run at all, {plain}")
 
 
 def doctor(name):
@@ -89,8 +102,10 @@ def doctor(name):
             message=("Find the worker by sessionId in claude agents --json --all. With a status field its process is "
                      "running: SendMessage to the name that entry shows now, since a rename changes the address, or to "
                      "its exact ListAgents address when copies share the name, and request notify_when_idle. A busy "
-                     "worker takes the message as its next turn. Without a status field its process has exited: use resume. If a send fails while the status is there, look the "
-                     "name up again and retry once. If that fails too, do not resume, which could start a second copy: check its inbound settings, or stop it and verify first."),
+                     "worker takes the message as its next turn. Without a status field its process has exited: use "
+                     "resume. If a send fails while the status is there, look the name up again and retry once. If "
+                     "that fails too, do not resume, which could start a second copy: check its inbound settings, or "
+                     "stop it and verify first."),
             stop="claude stop <short-id> then verify via claude agents --json --all",
             resume=('From the worker\'s workspace: claude --resume <full-session-uuid> --bg "<message>", with no other '
                     "flags. It keeps its saved options, and any flag starts a copy with a new ID instead. Confirm in "
