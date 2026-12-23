@@ -10,6 +10,9 @@ This repository is a feature library for other workspaces, not a project workspa
 | Instructions       | `instructions/`            | `<name>.instructions.md`          |
 | Agents             | `agents/`                  | `<name>.agent.md`                 |
 | Prompts            | `prompts/`                 | `<name>.prompt.md`                |
+| Hooks              | `hooks/`                   | `<name>.json`                     |
+| MCP servers        | `mcp/`                     | `<name>.json`                     |
+| Resources          | `resources/`               | `<name>.md`                       |
 | One-harness items  | `harnesses/<harness>/<kind>/` | Same as the root kind folder   |
 | Claude Code plugins | `plugins/<name>/`         | `.claude-plugin/plugin.json`, `README.md`, `INTENT.md`, and an entry in `.claude-plugin/marketplace.json` (see `agent-plugins`) |
 | Intent files       | Alongside the feature      | `INTENT.md` or `<name>.intent.md` (see `agent-skill-standards`) |
