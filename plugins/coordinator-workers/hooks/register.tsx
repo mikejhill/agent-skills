@@ -279,7 +279,7 @@ export const register: Register = (on, options) => {
   on('ui.close', { id: PANE }, async ($, e, next) => {
     if (e.origin.kind === 'person') {
       const session = await $.session.id()
-      await update($, closedIn, sessions => [...new Set([...sessions, session])])
+      await update($, closedIn, sessions => [...new Set([...sessions, session])], { lasts: 'transcript' })
     }
     return next(e)
   })
@@ -291,7 +291,7 @@ export const register: Register = (on, options) => {
     if (!now?.board) {
       return { text: now?.problem ?? NO_BOARD }
     }
-    await update($, closedIn, sessions => sessions.filter(session => session !== now.session))
+    await update($, closedIn, sessions => sessions.filter(session => session !== now.session), { lasts: 'transcript' })
     await open($, true)
     return { text: `Showing the workers of ${oneLine(now.board.project)}.` }
   })

@@ -26,7 +26,7 @@ The panel opens by itself, without taking the keyboard, when the session coordin
 
 The first line of the panel always shows the keys that work now. If another mod has buttons above the prompt, the first Ctrl+X Tab goes to those and the next one to the panel. If you changed the Ctrl+X Tab shortcut, the panel still names the default.
 
-After you close the panel, it stays closed in that session until you run `/workers`. Claude Code forgets this when it restarts. The panel sits beside the conversation in a wide terminal and above the prompt in a narrow one.
+After you close the panel, it stays closed in that session until you run `/workers`. A resume keeps this. A session moved to the background opens the panel again. The panel sits beside the conversation in a wide terminal and above the prompt in a narrow one.
 
 ## Install
 
