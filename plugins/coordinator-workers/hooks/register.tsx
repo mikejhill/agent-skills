@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { Board, Page, View, Worker } from '../types'
-import { costSource, count } from './costs'
+import { costSource, readCosts } from './costs'
 import {
   GROUP_LABELS, STATUS_COLORS, age, alert, clean, cut, findWorker, isStale, needsUser, oneLine, openWorkers, pullLabel,
   pullUrl, question, sessionOf,
@@ -158,7 +158,7 @@ async function countCosts($: EngineInterface): Promise<void> {
   try {
     const board = (await read($, view))?.board ?? null
     const { isResolvedShown } = await read($, page)
-    const found = await count($, [...openWorkers(board), ...((isResolvedShown && board?.resolved_workers) || [])])
+    const found = await readCosts($, [...openWorkers(board), ...((isResolvedShown && board?.resolved_workers) || [])])
     if (JSON.stringify(found) !== JSON.stringify(await read($, costs))) await update($, costs, () => found)
   } finally {
     isCounting = false

@@ -54,7 +54,7 @@ export async function searchPath($: EngineInterface): Promise<string[]> {
     .filter(folder => /^[a-z]:[\\/]/i.test(folder))
 }
 
-async function names($: EngineInterface, folder: string): Promise<string[]> {
+export async function names($: EngineInterface, folder: string): Promise<string[]> {
   return (await $.fs.list(folder).catch(() => [])).map(entry => entry.name)
 }
 

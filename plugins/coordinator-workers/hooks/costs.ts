@@ -5,6 +5,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Worker } from '../types'
+import { names } from './helper'
 
 const CHUNK = 1 << 20
 /** The most that the engine hands over in one read. */
@@ -107,13 +108,13 @@ function takeCodex(tally: Tally, line: string): void {
 }
 
 function bytes(text: string): number {
-  let count = text.length
+  let total = text.length
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index)
     // Half of a surrogate pair counts for two of its four bytes.
-    if (code > 0x7f) count += code > 0x7ff && (code < 0xd800 || code > 0xdfff) ? 2 : 1
+    if (code > 0x7f) total += code > 0x7ff && (code < 0xd800 || code > 0xdfff) ? 2 : 1
   }
-  return count
+  return total
 }
 
 /** Hands over the lines that are new since the last look. Returns what is left of the budget, or 0 if it ran out. */
@@ -140,8 +141,6 @@ async function advance($: EngineInterface, file: File, budget: number, take: (li
   }
   return Math.max(1, budget)
 }
-
-const names = async ($: EngineInterface, folder: string) => (await $.fs.list(folder).catch(() => [])).map(entry => entry.name)
 
 /** The transcript of a Claude session. Its folder is named after the one that the session started in. */
 async function claudeFile($: EngineInterface, home: string, id: string, workspace: string): Promise<string | null> {
@@ -196,7 +195,7 @@ export function costSource(worker: Worker): 'claude' | 'codex' | null {
 }
 
 /** The cost of each of these workers by session ID, as text. One whose history is not read to its end yet has "…". */
-export async function count($: EngineInterface, workers: Worker[]): Promise<Record<string, string>> {
+export async function readCosts($: EngineInterface, workers: Worker[]): Promise<Record<string, string>> {
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
   const now = await $.clock.now()
   const found: Record<string, string> = {}
