@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 
+import pytest
 from evalkit import cases, graders
 
 
@@ -62,6 +63,24 @@ def test_temp_target_reads_one_file_from_the_run_temp_folder(tmp_path):
     (notes / "note-1.md").write_text("kept")
     assert graders.grade(case, run, "with", False, None, False)[0] == 1.0
     (notes / "note-2.md").write_text("kept")
+    assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
+
+
+def test_temp_target_ignores_links_out_of_the_run(tmp_path):
+    case = make_case(tmp_path, {
+        "t": "---\ntype: regex\ntarget: {source: temp, path: 'note-*'}\npattern: private\n---\n"})
+    run = make_run(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "note-1.md").write_text("private")
+    try:
+        (tmp_path / "tmp").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks need extra rights here")
+    assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
+    (tmp_path / "tmp").unlink()
+    (tmp_path / "tmp").mkdir()
+    (tmp_path / "tmp" / "note-1.md").symlink_to(outside / "note-1.md")
     assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
 
 

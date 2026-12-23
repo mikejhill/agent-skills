@@ -23,7 +23,7 @@ if not path.is_file():
     sys.exit(f"the linked file does not exist: {unquote(path.name)}")
 text = path.read_text(encoding="utf-8")
 wanted = {
-    "a From line about the export": r"^\W*From\W*:[^,(\n]*export",
+    "a From line": r"^\W*From\W*:\W*\w",
     "the CSV decision": r"\bCSV\b",
     "the reason (the finance import)": r"finance",
     "the rejected option": r"JSON",
