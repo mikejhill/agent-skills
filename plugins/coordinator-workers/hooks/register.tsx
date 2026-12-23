@@ -3,12 +3,14 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { Board, Page, View, Worker } from '../types'
+import { costSource, readCosts } from './costs'
 import {
-  GROUP_LABELS, STATUS_COLORS, age, alert, attachCommand, clean, cut, findWorker, isStale, needsUser, oneLine, openWorkers, pullLabel,
-  pullUrl, question,
+  GROUP_LABELS, STATUS_COLORS, age, alert, clean, cut, findWorker, isStale, needsUser, oneLine, openWorkers, pullLabel,
+  pullUrl, question, sessionOf,
 } from './format'
 import { ask } from './helper'
 import type { Answer, Options } from './helper'
+import { openTab } from './terminal'
 import { boardMarks } from './watch'
 import type { Marks } from './watch'
 
@@ -20,7 +22,7 @@ const COLUMNS = 54
 const ROWS = 24
 const STATUS_WIDTH = 8
 const AGE_WIDTH = 4
-/** Below this, a row drops its pull request and then its age before it cuts the name further. */
+/** Below this, a row drops its pull request, then its cost, and then its age before it cuts the name further. */
 const NAME_MINIMUM = 12
 const NO_BOARD = "This session is not a project's coordinator, so it has no workers to show. Start or resume a project with /project-coordinator."
 /** From weakest to strongest: the timer, a new session or finished turn, and what the user typed or pressed. */
@@ -30,6 +32,7 @@ const LIST: Page = { project: null, worker: null, isResolvedShown: false }
 
 const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null, { shape: 'view-1' })
 const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-1' })
+const costs = atom({ plugin: 'coordinator-workers', key: 'costs' } as const, {} as Record<string, string>, { shape: 'costs-1' })
 const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as const, [] as string[], { shape: 'closed-2' })
 
 let settings: Options = { helper: '', python: '' }
@@ -46,6 +49,8 @@ let isAnyBusy = false
 /** The last board of each project of this session, to tell which workers changed after another was shown. */
 let lastBoards: { session: string; boards: Map<string, Board> } | undefined
 let isBandCollapsed = false
+let isOpening = false
+let isCounting = false
 
 /** Looks now, or once more after the look under way. Two never overlap. */
 async function refresh($: EngineInterface, look: Look): Promise<void> {
@@ -143,6 +148,21 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
   // A board that is unreadable or undecided can be this session's, so only a clear answer closes the pane, or the user who closed it here before.
   else if ((!problem || (await read($, closedIn)).includes(session)) && (await isPaneOpen($))) await $.ui.close({ id: PANE })
   schedule($, next)
+  if (next.board && (await isPaneOpen($))) void countCosts($).catch(() => undefined)
+}
+
+/** Brings the costs up to date from the session files alone. */
+async function countCosts($: EngineInterface): Promise<void> {
+  if (isCounting) return
+  isCounting = true
+  try {
+    const board = (await read($, view))?.board ?? null
+    const { isResolvedShown } = await read($, page)
+    const found = await readCosts($, [...openWorkers(board), ...((isResolvedShown && board?.resolved_workers) || [])])
+    if (JSON.stringify(found) !== JSON.stringify(await read($, costs))) await update($, costs, () => found)
+  } finally {
+    isCounting = false
+  }
 }
 
 /** Opens the pane without the keyboard, or closes one that another session left open if the user closed it in this one. */
@@ -186,6 +206,7 @@ async function tick($: EngineInterface): Promise<void> {
   if (polling) return
   const isPaneShown = (await $.ui.panes()).some(pane => pane.id === PANE && pane.isShown && pane.isPlaced)
   if (isPaneShown || !isBandCollapsed) await refresh($, 'timer')
+  if (isPaneShown) await countCosts($)
 }
 
 /** Looks for a board without holding up what the user did. */
@@ -220,6 +241,30 @@ async function copy($: EngineInterface, text: string, done: string): Promise<voi
   await tell($, copied.isCopied ? `${done}: ${text}` : `Nothing was copied. Use this: ${text}`)
 }
 
+/** Opens a worker's session in a new tab or copies its command, by the board as it is now: a turn can have started since the last look. */
+async function useSession($: EngineInterface, project: string, name: string, isCopy: boolean): Promise<void> {
+  if (isOpening) return // A second press would open a second tab.
+  isOpening = true
+  try {
+    await refresh($, 'user')
+    const now = await read($, view)
+    const worker = now?.board?.project === project ? findWorker(now.board, name) : undefined
+    if (!now || !worker) return
+    const session = sessionOf(worker)
+    if (typeof session === 'string') return await tell($, `${name} cannot be opened. ${session}`)
+    if (now.problem && worker.backend === 'managed') return await tell($, `${name} cannot be opened. ${oneLine(now.problem)}`)
+    if (isCopy) return await copy($, session.argv.join(' '), 'Copied')
+    try {
+      await openTab($, session)
+    } catch (error) {
+      return await copy($, session.argv.join(' '), `${error instanceof Error ? error.message : String(error)} Copied`)
+    }
+    if (worker.backend === 'managed') await tell($, `Exit ${name} before the coordinator gives it more work.`, 8000)
+  } finally {
+    isOpening = false
+  }
+}
+
 async function askCoordinator($: EngineInterface, session: string, name: string, text: string): Promise<void> {
   if ((await $.session.id()) !== session) return // Another conversation cannot answer.
   await tell($, `Asking the coordinator about ${name}`)
@@ -231,15 +276,25 @@ async function show($: EngineInterface, project: string, name: string | null, fo
   await $.ui.focus({ requestId: PANE, key: focus }).catch(() => undefined)
 }
 
-function details(worker: Worker, nowMinute: number, isStale: boolean): [string, string][] {
+/** An address is free text, which can also be the name of something that every object has. */
+function costOf(spent: Record<string, string>, worker: Worker): string {
+  const id = worker.address ?? ''
+  return Object.hasOwn(spent, id) ? spent[id] ?? '' : ''
+}
+
+function details(worker: Worker, cost: string, nowMinute: number, isStale: boolean): [string, string][] {
   // The first boards had no harness. The coordinator runs their managed workers with Codex.
   const cli = [oneLine(worker.harness ?? (worker.backend === 'managed' ? 'codex' : worker.backend)), worker.backend === 'managed' ? 'managed' : 'native']
   const rows: [string, string][] = [
     ['Status', `${oneLine(worker.status)}, updated ${ago(worker.updated, nowMinute)}`],
     ['Model', `${oneLine(worker.model) || 'CLI default'} (${cli.filter(Boolean).join(', ')})`],
+    ['Cost', cost ? `${cost}${cost.includes('$') ? ', estimated' : ''}` : costSource(worker) ? 'None found' : 'Not available'],
     ['Branch', oneLine(worker.branch) || 'None'],
     ['Undelivered', worker.undelivered ? `${worker.undelivered} message${worker.undelivered > 1 ? 's' : ''}` : 'None'],
   ]
+  const session = sessionOf(worker)
+  if (typeof session === 'string') rows.push(['Session', session])
+  else if (worker.status === 'Resolved' || worker.status === 'Retired') rows.push(['Session', 'Ask the coordinator to reopen it before you give it work.'])
   if (isStale) rows.push(['Note', 'Idle for over 7 days'])
   return rows
 }
@@ -324,11 +379,19 @@ export const register: Register = (on, options) => {
     )
   })
 
+  // The workers come first, so that a line which is always there, such as a usage mod's, stays right above the prompt.
+  on('ui.render', { component: 'AbovePromptList' }, ($, e, next) => {
+    const isOwn = (row: { plugin: string }) => row.plugin === $.plugin.name
+    const { rows } = e.props
+    return next({ ...e, props: { ...e.props, rows: [...rows.filter(isOwn), ...rows.filter(row => !isOwn(row))] } })
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
     const { Box, Button, Link, Text } = $.ui.resolve(e)
     const now = await read($, view)
     const { project, worker, isResolvedShown } = await read($, page)
+    const spent = await read($, costs)
     const board = now?.board
     if (!now || !board) return <Text dimColor>{now ? oneLine(now.problem ?? NO_BOARD) : 'Looking for workers'}</Text>
     // Another project can have a worker of the same name.
@@ -351,30 +414,41 @@ export const register: Register = (on, options) => {
         return <Box flexDirection="column">{hint('b back · Esc to prompt')}{back}<Text>{oneLine(name)} is no longer listed.</Text></Box>
       }
       const url = pullUrl(worker)
-      const attach = attachCommand(worker)
+      const session = sessionOf(worker)
+      const isWindows = (await $.session.info()).platform === 'windows'
       const text = question(worker, board.project)
       return (
         <Box flexDirection="column">
           {hint('Tab moves · Enter presses · Esc to prompt', 'Tab · Enter · Esc to prompt')}
-          <Box flexDirection="column" overflowY="scroll">
+          <Text> </Text>
+          <Box flexDirection="column" overflowY="scroll" rowGap={1}>
             <Box flexWrap="wrap" columnGap={1}>
               {back}
               {url && <Button key="pull" label="Open PR (o)" hotkey="o" onPress={() => openPull($, url)} />}
-              {attach && <Button key="attach" label="Copy Attach Command (c)" hotkey="c" onPress={() => copy($, attach, 'Copied')} />}
+              {typeof session !== 'string' && isWindows && (
+                <Button key="session" label="Open Session (s)" hotkey="s" onPress={() => useSession($, board.project, worker.name, false)} />
+              )}
+              {typeof session !== 'string' && (
+                <Button key="copy" label="Copy Session Command (c)" hotkey="c" onPress={() => useSession($, board.project, worker.name, true)} />
+              )}
               {text && <Button key="ask" label="Ask Coordinator (a)" hotkey="a" onPress={() => askCoordinator($, now.session, worker.name, text)} />}
             </Box>
             {notice}
-            <Text bold>{oneLine(worker.name)}</Text>
-            {details(worker, now.nowMinute, isStale(board, worker, now.nowMinute)).map(([label, value]) => (
-              <Text><Text dimColor>{label}: </Text>{value}</Text>
-            ))}
-            <Text><Text dimColor>PR: </Text>{url ? <Link href={url} /> : oneLine(worker.pr) || 'None'}</Text>
-            <Text> </Text>
-            <Text bold>Role</Text>
-            <Text>{clean(worker.role) || 'None'}</Text>
-            <Text> </Text>
-            <Text bold>Checkpoint</Text>
-            <Text>{clean(worker.checkpoint) || 'None'}</Text>
+            <Box flexDirection="column">
+              <Text bold>{oneLine(worker.name)}</Text>
+              {details(worker, costOf(spent, worker), now.nowMinute, isStale(board, worker, now.nowMinute)).map(([label, value]) => (
+                <Text><Text dimColor>{label}: </Text>{value}</Text>
+              ))}
+              <Text><Text dimColor>PR: </Text>{url ? <Link href={url} /> : oneLine(worker.pr) || 'None'}</Text>
+            </Box>
+            <Box flexDirection="column">
+              <Text bold>Role</Text>
+              <Text>{clean(worker.role) || 'None'}</Text>
+            </Box>
+            <Box flexDirection="column">
+              <Text bold>Checkpoint</Text>
+              <Text>{clean(worker.checkpoint) || 'None'}</Text>
+            </Box>
           </Box>
         </Box>
       )
@@ -390,8 +464,11 @@ export const register: Register = (on, options) => {
     // Two spaces before each column. What does not fit is dropped here, because a wrapped row is hard to read.
     const room = width - (STATUS_WIDTH + 2)
     const isAgeShown = room - (AGE_WIDTH + 2) >= NAME_MINIMUM
-    const isPullShown = pullWidth > 0 && room - (AGE_WIDTH + 2) - (pullWidth + 2) >= NAME_MINIMUM
-    const nameRoom = Math.max(1, room - (isAgeShown ? AGE_WIDTH + 2 : 0) - (isPullShown ? pullWidth + 2 : 0))
+    const costWidth = Math.max(0, ...all.map(worker => costOf(spent, worker).length))
+    const costRoom = costWidth && costWidth + 2
+    const isCostShown = costWidth > 0 && room - (AGE_WIDTH + 2) - costRoom >= NAME_MINIMUM
+    const isPullShown = pullWidth > 0 && room - (AGE_WIDTH + 2) - costRoom - (pullWidth + 2) >= NAME_MINIMUM
+    const nameRoom = Math.max(1, room - (isAgeShown ? AGE_WIDTH + 2 : 0) - (isCostShown ? costRoom : 0) - (isPullShown ? pullWidth + 2 : 0))
     const nameWidth = Math.min(nameRoom, Math.max(0, ...all.map(worker => oneLine(worker.name).length)))
     const row = (worker: Worker) => {
       const flags = [isStale(board, worker, now.nowMinute) && 'Stale', worker.undelivered && `${worker.undelivered} Undelivered`].filter(Boolean)
@@ -402,6 +479,7 @@ export const register: Register = (on, options) => {
             {cut(oneLine(worker.name), nameWidth).padEnd(nameWidth)}{'  '}
             <Text color={STATUS_COLORS[worker.status]}>{cut(oneLine(worker.status), STATUS_WIDTH).padEnd(STATUS_WIDTH)}</Text>
             {isAgeShown && `  ${age(worker.updated, now.nowMinute).padStart(AGE_WIDTH)}`}
+            {isCostShown && `  ${costOf(spent, worker).padStart(costWidth)}`}
             {isPullShown && `  ${pullLabel(worker).padEnd(pullWidth)}`}
           </Button>
           {(flags.length > 0 || note) && (
@@ -427,7 +505,8 @@ export const register: Register = (on, options) => {
           `${all.length ? 'Tab moves · Enter opens · ' : ''}${board.resolved > 0 ? 'r resolved · ' : ''}Esc to prompt`,
           `${all.length ? 'Tab · Enter · ' : ''}${board.resolved > 0 ? 'r · ' : ''}Esc to prompt`,
         )}
-        <Box flexDirection="column" overflowY="scroll">
+        <Text> </Text>
+        <Box flexDirection="column" overflowY="scroll" rowGap={1}>
           {notice}
           {!groups.length && <Text dimColor>No open workers.</Text>}
           {groups.map(group => (

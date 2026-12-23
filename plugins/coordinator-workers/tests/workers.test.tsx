@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
 import type { CommandRunInput, On, PaneOpenArgs } from 'claude-code'
 
+import { amount, dollars, price } from '../hooks/costs'
 import { register } from '../hooks/register'
 import type { Board, Worker } from '../types'
 
@@ -37,6 +38,10 @@ type World = {
   surface: 'terminal' | 'desktop'
   platform: 'linux' | 'windows' | 'macos'
   files: string[]
+  /** Session files by full path. */
+  texts: Record<string, string>
+  /** What was read of them. */
+  reads: { path: string; offset: number; length: number }[]
   /** Changes whenever a board is written. */
   mark: number
   /** Board files that exist, beneath the boards folder. */
@@ -70,7 +75,7 @@ type World = {
 /** Stands for the engine and the helper beneath the mod. */
 function world(on: On, answer: World['answer'], more: Partial<World> = {}): World {
   const state: World = {
-    answer, session: SESSION, surface: 'terminal', platform: 'linux', files: [`${HELPER}/__main__.py`], mark: 1,
+    answer, session: SESSION, surface: 'terminal', platform: 'linux', texts: {}, reads: [], files: [`${HELPER}/__main__.py`], mark: 1,
     boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
     mostLive: 0, delay: 0, toasts: [], copied: [], prompts: [], isOpen: false, opened: [], isPlaced: true, openerExit: 0,
     clock: mock.clock(on, { now: NOW }), ...more,
@@ -85,13 +90,21 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   on('session.load', () => ({ skip: 'stand-in' }))
   on('turn.complete', () => ({ text: '' }))
   on('command.register', () => ({ value: { command: 'workers' } }))
-  on('fs.exists', (_, e) => (state.closedFolder && slashes(e.path).includes(state.closedFolder) ? { deny: `${e.path} failed: EPERM` } : { value: state.files.some(file => e.path.replaceAll('\\', '/').endsWith(file)) }))
+  on('fs.exists', (_, e) => (state.closedFolder && slashes(e.path).includes(state.closedFolder) ? { deny: `${e.path} failed: EPERM` } : { value: slashes(e.path) in state.texts || state.files.some(file => slashes(e.path).endsWith(file)) }))
   on('fs.list', (_, e) => (state.isFolderDenied ? { deny: 'EPERM' } : { value: listing(state, slashes(e.path)) }))
   on('fs.stat', (_, e) => {
     const path = slashes(e.path)
+    const text = state.texts[path]
+    if (text !== undefined) return { value: { kind: 'file', size: new TextEncoder().encode(text).length, mtimeMs: 0, isLink: false } }
     if (state.denied && path.includes(`/${state.denied}/`)) return { deny: `${e.path} failed: EPERM` }
     if (!state.boards.some(file => path.endsWith(`agent-skills/project-coordinator/${file}`))) return { deny: `${e.path} failed: ENOENT` }
     return { value: { kind: 'file', size: 4096, mtimeMs: state.mark, isLink: false } }
+  })
+  on('fs.read', (_, e) => {
+    const { offset = 0, length = 0 } = e
+    const path = slashes(e.path)
+    state.reads.push({ path, offset, length })
+    return { value: new TextDecoder().decode(new TextEncoder().encode(state.texts[path] ?? '').slice(offset, offset + length)) }
   })
   on('process.run', async (_, e) => {
     const argv = [...e.argv]
@@ -137,7 +150,8 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   return state
 }
 
-const slashes = (path: string) => path.replaceAll('\\', '/')
+/** On Windows the engine puts a drive before a Linux path. */
+const slashes = (path: string) => path.replaceAll('\\', '/').replace(/^[a-z]:(?=\/home\/)/i, '')
 
 /** What a folder holds: the boards, or whatever the listed files put there. */
 function listing(state: World, folder: string) {
@@ -145,6 +159,8 @@ function listing(state: World, folder: string) {
   if (folder.endsWith('agent-skills/project-coordinator')) {
     return [...new Set(state.boards.map(file => file.split('/')[0] ?? ''))].map(name => entry(name, 'dir'))
   }
+  const texts = Object.keys(state.texts).filter(file => file.startsWith(`${folder}/`)).map(file => file.slice(folder.length + 1).split('/'))
+  if (texts.length) return texts.map(([name = '', ...rest]) => entry(name, rest.length ? 'dir' : 'file'))
   // On Linux the engine puts the working directory before a Windows path.
   const known = folder.slice(Math.max(0, folder.lastIndexOf('C:/')))
   const inside = state.files.filter(file => file.startsWith(`${known}/`)).map(file => file.slice(known.length + 1).split('/'))
@@ -948,7 +964,7 @@ test('resolved workers are off until asked for', async ($, on) => {
   await ui.unmount()
 })
 
-test('actions open the pull request, copy attach, and ask in a visible prompt', async ($, on) => {
+test('actions open the pull request, copy the session command, and ask in a visible prompt', async ($, on) => {
   const url = 'https://github.com/o/r/pull/7'
   const address = '0123abcd-1111-4222-8333-444444444444'
   const state = world(on, { board: board([worker('one', 'Review', { pr: url, address })]) }, windows())
@@ -957,7 +973,7 @@ test('actions open the pull request, copy attach, and ask in a visible prompt', 
   await ui.press({ key: 'worker:one' })
   await ui.press({ key: 'pull' })
   expect(state.runs.at(-1)).toEqual(['rundll32.exe', 'url.dll,FileProtocolHandler', url])
-  await ui.press({ key: 'attach' })
+  await ui.press({ key: 'copy' })
   expect(state.copied).toEqual(['claude attach 0123abcd'])
   await ui.press({ key: 'ask' })
   expect(state.prompts).toHaveLength(1)
@@ -967,26 +983,149 @@ test('actions open the pull request, copy attach, and ask in a visible prompt', 
   state.openerExit = 1
   await ui.press({ key: 'pull' })
   expect(state.copied.at(-1)).toBe(url)
-  await ui.press({ key: 'attach' })
+  await ui.press({ key: 'copy' })
   await ui.press({ key: 'ask' })
   expect(state.toasts).toHaveLength(2)
   await ui.unmount()
 })
 
-test('attach is offered for native Claude workers only', async ($, on) => {
-  const address = '0123abcd-1111-4222-8333-444444444444'
-  const state = world(on, {
-    board: board([worker('one', 'Idle', { address, backend: 'managed' }), worker('two', 'Idle', { address: '0123abcd & calc' })]),
+const ID = '0123abcd-1111-4222-8333-444444444444'
+const TREE = 'C:\\Users\\me\\trees\\one two'
+const NPM = 'C:/Users/me/AppData/Roaming/npm'
+
+/** Windows with a full install of Claude Code and Codex, and with a Copilot from npm alone. */
+function terminals(): Partial<World> {
+  const base = windows()
+  return {
+    ...base,
+    env: { ...base.env, PATH: `tools;${NPM};C:\\Program Files\\Claude\\;${base.env?.PATH}` },
+    files: [
+      ...(base.files ?? []), 'tools/claude.exe', 'C:/Program Files/Claude/claude.exe', 'C:/Program Files/Claude/codex.exe', `${NPM}/copilot.cmd`,
+      slashes(TREE),
+    ],
+  }
+}
+
+const tabs = (state: World) => state.runs.filter(argv => argv[0] === 'wt.exe')
+
+const OPENED: [string, Partial<Worker>, string[]][] = [
+  ['a native worker in the middle of a turn', { status: 'Active' }, ['-d', 'C:/Users/me', 'C:\\Program Files\\Claude\\claude.exe', 'attach', '0123abcd']],
+  ['a managed Claude worker', { backend: 'managed' }, ['-d', TREE, 'C:\\Program Files\\Claude\\claude.exe', '--resume', ID]],
+  ['a managed Codex worker', { backend: 'managed', harness: 'codex' }, ['-d', TREE, 'C:\\Program Files\\Claude\\codex.exe', 'resume', ID]],
+  ['a managed worker of the first boards', { backend: 'managed', harness: null }, ['-d', TREE, 'C:\\Program Files\\Claude\\codex.exe', 'resume', ID]],
+]
+for (const [who, more, command] of OPENED) {
+  test(`${who} opens in a new tab, by the full path of its CLI`, async ($, on) => {
+    const state = world(on, { board: board([worker('one', 'Idle', { address: ID, workspace: TREE, ...more })]) }, terminals())
+    await start($, state)
+    const ui = await pane($)
+    await ui.press({ key: 'worker:one' })
+    await ui.press({ key: 'session' })
+    expect(tabs(state)).toEqual([['wt.exe', '-w', '0', 'new-tab', '--reloadEnvironment', ...command]])
+    expect(state.copied).toEqual([])
+    await ui.unmount()
   })
+}
+
+const CLOSED: [string, Partial<Worker>, string][] = [
+  ['a managed worker during its turn', { status: 'Active' }, 'still running'],
+  ['a worker without a session', { status: 'Idle', address: null }, 'not recorded'],
+  ['a worker of an older skill', { workspace: undefined }, 'Update the project-coordinator skill'],
+  ['a folder that would add a tab of its own', { workspace: 'C:\\a;new-tab calc' }, 'path that cannot be used'],
+  ['a folder with a quote', { workspace: 'C:\\a" calc' }, 'path that cannot be used'],
+  ['a folder on another machine, in mixed spelling', { workspace: '/\\server\\share' }, 'path that cannot be used'],
+  ['a folder on another machine', { workspace: '\\\\server\\share' }, 'path that cannot be used'],
+  ['an address that is more than an ID', { address: `${ID} & calc` }, 'not recorded'],
+  ['an unknown CLI', { harness: 'constructor' }, 'Only the session that started it'],
+  ['a native worker of another CLI', { harness: 'codex', backend: 'codex' }, 'Only the session that started it'],
+]
+for (const [what, more, reason] of CLOSED) {
+  test(`${what}: no button, and the details say why`, async ($, on) => {
+    const one = worker('one', 'Idle', { address: ID, backend: 'managed', workspace: TREE, ...more })
+    const state = world(on, { board: board([one]) }, terminals())
+    await start($, state)
+    const ui = await pane($)
+    await ui.press({ key: 'worker:one' })
+    expect(await words(ui)).toContain(reason)
+    for (const key of ['session', 'copy']) expect(await ui.find({ key })).toBeUndefined()
+    await ui.unmount()
+  })
+}
+
+test('a turn that started since the last look keeps the session closed', async ($, on) => {
+  const one = (status: string) => ({ board: board([worker('one', status, { address: ID, backend: 'managed', workspace: TREE })]) })
+  const state = world(on, one('Idle'), terminals())
   await start($, state)
-  for (const name of ['one', 'two']) {
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  write(state, one('Active'))
+  await ui.press({ key: 'copy' })
+  expect(state.copied).toEqual([])
+  expect(state.toasts.at(-1)).toContain('still running')
+  write(state, one('Idle'))
+  await state.clock.advance(5000)
+  await state.clock.settle()
+  write(state, one('Active'))
+  await ui.press({ key: 'session' })
+  expect(tabs(state)).toEqual([])
+  expect(state.toasts.at(-1)).toContain('still running')
+  await ui.unmount()
+})
+
+test('a managed session stays closed while the board cannot be read, a native one opens', async ($, on) => {
+  const both = [worker('one', 'Idle', { address: ID, backend: 'managed', workspace: TREE }), worker('two', 'Idle', { address: ID })]
+  const state = world(on, { board: board(both) }, terminals())
+  await start($, state)
+  write(state, 'Coordinator error: locked')
+  for (const [name, count] of [['one', 0], ['two', 1]] as const) {
     const ui = await pane($)
     await ui.press({ key: `worker:${name}` })
-    expect(await ui.find({ key: 'back' })).toBeDefined()
-    expect(await ui.find({ key: 'attach' })).toBeUndefined()
+    await ui.press({ key: 'session' })
+    expect(tabs(state)).toHaveLength(count)
     await ui.press({ key: 'back' })
     await ui.unmount()
   }
+})
+
+test('a session that cannot be opened has its command copied, with the reason', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle', { address: ID, backend: 'managed', workspace: TREE })]) }, terminals())
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  state.openerExit = 1
+  await ui.press({ key: 'session' })
+  expect(state.toasts.at(-1)).toContain('Windows Terminal could not be started')
+  state.files = state.files.filter(file => !file.endsWith('claude.exe'))
+  await ui.press({ key: 'session' })
+  expect(state.toasts.at(-1)).toContain('claude.exe was not found in PATH')
+  state.files = state.files.filter(file => file !== slashes(TREE))
+  await ui.press({ key: 'session' })
+  expect(state.toasts.at(-1)).toContain('folder is gone')
+  expect(state.copied).toEqual(Array(3).fill(`claude --resume ${ID}`))
+  expect(tabs(state)).toHaveLength(1)
+  await ui.unmount()
+})
+
+test('a CLI from npm alone is not started, because it looks for Node in the folder of the worker', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle', { address: ID, backend: 'managed', harness: 'copilot', workspace: TREE })]) }, terminals())
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  await ui.press({ key: 'session' })
+  expect(tabs(state)).toEqual([])
+  expect(state.copied).toEqual([`copilot --resume ${ID}`])
+  await ui.unmount()
+})
+
+test('elsewhere than on Windows the command is only copied', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle', { address: ID, backend: 'managed', workspace: '/home/me/tree' })]) })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  expect(await ui.find({ key: 'session' })).toBeUndefined()
+  await ui.press({ key: 'copy' })
+  expect(state.copied).toEqual([`claude --resume ${ID}`])
+  await ui.unmount()
 })
 
 test('hostile text is shown as plain text and never reaches an action', async ($, on) => {
@@ -1003,7 +1142,7 @@ test('hostile text is shown as plain text and never reaches an action', async ($
   expect(shown).toContain('red evil')
   expect(/[\u0000-\u0009\u000b-\u001f\u202e]/.test(shown)).toBe(false)
   expect(shown).not.toContain('bad.example')
-  for (const key of ['pull', 'ask', 'attach']) expect(await ui.find({ key })).toBeUndefined()
+  for (const key of ['pull', 'ask', 'session', 'copy']) expect(await ui.find({ key })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1013,4 +1152,162 @@ test('a missing or outdated skill is explained by /workers', async ($, on) => {
   expect((await typeWorkers($)).text).toContain('too old')
   state.files = []
   expect((await typeWorkers($)).text).toContain('was not found')
+})
+
+const PROJECT = '/home/me/.claude/projects/-home-me-tree'
+const LOG = `${PROJECT}/${ID}.jsonl`
+
+/** One part of an API response of Opus 5.6: a million input tokens cost $4. */
+function response(id: string, minute: number, inputTokens: number, model = 'claude-opus-5-6') {
+  const usage = { input_tokens: inputTokens, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+  return `${JSON.stringify({ type: 'assistant', timestamp: `2026-12-22T11:${minute}:00.000Z`, message: { id, model, usage } })}\n`
+}
+const total = (usd: number) => `${JSON.stringify({ type: 'cost-state', totalCostUSD: usd })}\n`
+
+/** The cost that the details of worker "one" show, after one more look at the files. */
+async function shownCost($: Engine, state: World) {
+  await state.clock.advance(5000)
+  await state.clock.settle()
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  const line = (await words(ui)).split('\n').find(words => words.startsWith('Cost: '))
+  await ui.press({ key: 'back' })
+  await ui.unmount()
+  return line?.slice('Cost: '.length)
+}
+
+let sessions = 0
+/** A new session ID, because the mod remembers what it read of each. */
+const newId = () => `0123abcd-1111-4222-8333-${String(sessions += 1).padStart(12, '0')}`
+
+test('the cost follows a running session without a process, and counts each response once', async ($, on) => {
+  const id = newId()
+  const log = LOG.replace(ID, id)
+  const state = world(on, { board: board([worker('one', 'Active', { address: id, workspace: '/home/me/tree' })]) })
+  state.texts[log] = `{"type":"user","text":"\u00e9\u20ac\ud83d\ude00"}\n${response('a', 10, 1e6)}${response('a', 10, 1e6)}`
+  await start($, state)
+  expect(await shownCost($, state)).toBe('$4.00, estimated')
+  const [runs, known] = [state.runs.length, new TextEncoder().encode(state.texts[log]).length]
+  const next = response('b', 11, 5e5)
+  state.texts[log] += next.slice(0, 40)
+  expect(await shownCost($, state)).toBe('$4.00, estimated')
+  state.texts[log] += next.slice(40)
+  expect(await shownCost($, state)).toBe('$6.00, estimated')
+  expect(state.reads.at(-1)?.offset).toBe(known)
+  expect(state.runs).toHaveLength(runs)
+  const ui = await pane($, 54)
+  expect((await ui.find({ key: 'worker:one' }))?.text).toContain('$6.00')
+  await ui.unmount()
+})
+
+test("Claude Code's own total replaces what it covers, subagents included", async ($, on) => {
+  const id = newId()
+  const log = LOG.replace(ID, id)
+  const state = world(on, { board: board([worker('one', 'Idle', { address: id, backend: 'managed' })]) })
+  state.texts[log] = response('a', 10, 1e6) + response('b', 20, 1e6) + total(9) + response('c', 30, 1e6)
+  state.texts[`${PROJECT}/${id}/subagents/agent-1.jsonl`] = response('d', 15, 1e6) + response('f', 25, 1e6) + response('e', 31, 1e6)
+  await start($, state)
+  expect(await shownCost($, state)).toBe('$17.00, estimated')
+})
+
+test('a model without a known price adds a plus, or shows its tokens when there is nothing else', async ($, on) => {
+  const [id, other] = [newId(), newId()]
+  const state = world(on, { board: board([worker('one', 'Idle', { address: id }), worker('two', 'Idle', { address: other })]) })
+  state.texts[LOG.replace(ID, id)] = response('a', 10, 1e6) + response('b', 11, 1e6, 'claude-next-9')
+  state.texts[LOG.replace(ID, other)] = response('a', 10, 1.25e6, 'claude-next-9')
+  await start($, state)
+  expect(await shownCost($, state)).toBe('$4.00+, estimated')
+  const ui = await pane($, 54)
+  expect((await ui.find({ key: 'worker:two' }))?.text).toContain('1.3M tok')
+  await ui.unmount()
+})
+
+test('a Codex worker shows the tokens of its thread', async ($, on) => {
+  const id = '019b4888-1c00-7222-8333-444444444444'
+  const day = new Date(parseInt('019b48881c00', 16)).toISOString().slice(0, 10).replaceAll('-', '/')
+  const state = world(on, { board: board([worker('one', 'Idle', { address: id, backend: 'managed', harness: 'codex' })]) })
+  const used = (tokens: number) => `${JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { total_tokens: tokens } } } })}\n`
+  state.texts[`/home/me/.codex/sessions/${day}/rollout-x-${id}.jsonl`] = used(900) + used(26_505)
+  await start($, state)
+  expect(await shownCost($, state)).toBe('27k tok')
+})
+
+test('a transcript that was written anew is counted anew, and one that cannot be read is marked', async ($, on) => {
+  const id = newId()
+  const log = LOG.replace(ID, id)
+  const state = world(on, { board: board([worker('one', 'Idle', { address: id })]) })
+  state.texts[log] = response('a', 10, 1e6) + response('b', 11, 1e6)
+  await start($, state)
+  expect(await shownCost($, state)).toBe('$8.00, estimated')
+  state.texts[log] = response('c', 12, 5e5)
+  expect(await shownCost($, state)).toBe('$2.00, estimated')
+  delete state.texts[log]
+  expect(await shownCost($, state)).toBe('$2.00…, estimated')
+})
+
+test('an address that is the name of an object method draws', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle', { address: 'constructor' }), worker('two', 'Idle', { address: 'toString' })]) })
+  await start($, state)
+  expect(await shownCost($, state)).toBe('Not available')
+})
+
+test('a response that is repeated after the total counts once', async ($, on) => {
+  const id = newId()
+  const state = world(on, { board: board([worker('one', 'Idle', { address: id })]) })
+  state.texts[LOG.replace(ID, id)] = response('a', 10, 1e6) + total(4) + response('a', 10, 1e6) + response('a', 20, 1e6)
+  await start($, state)
+  expect(await shownCost($, state)).toBe('$4.00, estimated')
+})
+
+test('a long history is read in parts, and a line too long for one read is passed over', async ($, on) => {
+  const id = newId()
+  const state = world(on, { board: board([worker('one', 'Idle', { address: id })]) })
+  state.texts[LOG.replace(ID, id)] = `${response('a', 10, 1e6)}{"text":"${'€'.repeat(3 << 20)}"}\n${response('b', 11, 1e6)}`
+  await start($, state)
+  for (let look = 0; look < 4; look += 1) await shownCost($, state)
+  expect(await shownCost($, state)).toBe('$8.00, estimated')
+  expect(Math.max(...state.reads.map(read => read.length))).toBe(4 << 20)
+})
+
+test('no cost is made up for a worker whose history is not there', async ($, on) => {
+  const state = world(on, {
+    board: board([worker('one', 'Idle', { address: newId() }), worker('two', 'Idle', { address: newId(), backend: 'managed', harness: 'copilot' })]),
+  })
+  await start($, state)
+  expect(await shownCost($, state)).toBe('None found')
+  const ui = await pane($)
+  await ui.press({ key: 'worker:two' })
+  expect(await words(ui)).toContain('Not available')
+  await ui.press({ key: 'back' })
+  await ui.unmount()
+})
+
+test('prices cover caching, fast mode, long prompts, and web searches', async () => {
+  const usage = { input_tokens: 12, output_tokens: 166, cache_read_input_tokens: 0, cache_creation_input_tokens: 78_398, cache_creation: { ephemeral_1h_input_tokens: 37_904 } }
+  expect(price('claude-haiku-5-5', usage)?.toFixed(8)).toBe('0.01272675')
+  expect(price('claude-haiku-5-5', { input_tokens: 100_001 })?.toFixed(6)).toBe('0.050001')
+  expect(price('claude-opus-5-6', { output_tokens: 1e6, speed: 'fast' })).toBe(40)
+  expect(price('claude-haiku-4-5-20251001', { cache_read_input_tokens: 1e6, server_tool_use: { web_search_requests: 2 } })?.toFixed(2)).toBe('0.12')
+  expect(price('claude-opus-5-6', { input_tokens: 1e6, inference_geo: 'us' })?.toFixed(2)).toBe('4.40')
+  expect(price('constructor', { input_tokens: 1 })).toBeNull()
+  expect([0.004, 2.444, 123.4].map(dollars)).toEqual(['<$0.01', '$2.44', '$123'])
+  expect([0, 950, 26_505, 999_600].map(amount)).toEqual(['', '950 tok', '27k tok', '1.0M tok'])
+})
+
+test('the workers come before the lines of other mods, whose order stays', async ($, on) => {
+  const row = (plugin: string) => ({ plugin, tree: { type: 'Text', props: {}, children: [plugin] } })
+  let drawn: string[] = []
+  on('ui.render', { component: 'AbovePromptList' }, (_, e, next) => {
+    drawn = e.props.rows.map(found => found.plugin)
+    return next(e)
+  })
+  const ui = await $.ui.mount({
+    plugin: 'coordinator-workers', surface: 'terminal', component: 'AbovePromptList',
+    props: {
+      rows: ['usage-status', 'coordinator-workers', 'other'].map(row), hasSurvey: false, isCollapsed: false, isWorking: false,
+      maxRows: 10, bodyColumns: 120, scroll: SCROLL, view: {},
+    },
+  } as never)
+  expect(drawn).toEqual(['coordinator-workers', 'usage-status', 'other'])
+  await ui.unmount()
 })

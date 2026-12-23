@@ -29,7 +29,7 @@ When a worker has nothing left to do, the coordinator suggests resolving it and 
 - "What have we resolved?" lists the resolved workers.
 - "Reopen the parser worker and have it cover tabs too" continues its original session, with a new worktree if the old one was removed. A session that the CLI has since deleted cannot continue, so a new worker takes over from its last report.
 
-To steer a worker yourself, open it with the command the probe lists under `attach`, then tell the coordinator so it can refresh the worker's checkpoint.
+You can talk to a worker directly: open it with the command the probe lists under `attach`, or from the panel of the plugin below. When you change its scope, a requirement, a priority, or a decision, it reports that to the coordinator, which updates its plan. A managed worker can only do so in its next report, so tell the coordinator yourself if it matters sooner. Give new tasks, and changes that affect several workers, to the coordinator. Avoid `/clear` in a worker, which starts a session the board does not know, and open a managed worker only between turns.
 
 In a Claude Code terminal, the [coordinator-workers](https://github.com/mikejhill/agent-skills/tree/main/plugins/coordinator-workers) plugin shows the workers above the prompt and in a panel that stays open. It reads the board through the helper's `workers <session-id>` command, which never changes it.
 

@@ -18,6 +18,7 @@ def call(tmp_path, monkeypatch):
     # Workers here are fakes with no real process to hold or end.
     monkeypatch.setattr(server, "contain", lambda proc: None)
     monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: None)
+    monkeypatch.setattr(server.sessions, "running", list)
     root = tmp_path / "with spaces"
     root.mkdir()
 
@@ -409,6 +410,22 @@ def test_headless_turns(call, monkeypatch, harness):
     assert second["status"] == "Review"
 
 
+def test_no_turn_while_the_user_has_the_worker_open(call, monkeypatch):
+    seen = prompts(call, monkeypatch)
+    call("reserve", "fix", "managed", "Fix bug", "Pending", "--harness", "claude")
+    address = call("run", "fix", "Brief")["address"]
+    running = [{"id": None, "name": "x"}, {"id": address, "name": "fix"}]
+    monkeypatch.setattr(server.sessions, "running", lambda: running)
+    call("send", "fix", "Also docs")
+    with pytest.raises(ValueError, match="open in a terminal"):
+        call("deliver", "fix")
+    w = call("status", "fix")["workers"][0]
+    assert w["status"] == "Idle" and not w["run"] and len(seen) == 1
+    running.clear()
+    call("deliver", "fix")
+    assert "Also docs" in seen[1]
+
+
 def test_headless_stop_keeps_message(call, monkeypatch):
     monkeypatch.setattr(server, "binary", lambda name: name)
     monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: proc.terminate())
@@ -704,6 +721,14 @@ def test_cap_applies_on_reactivation(call):
     call("record", "one", "2", "Active", "Back to work")
     with pytest.raises(ValueError, match="capped"):
         call("record", "two", "2", "Active", "Fix CI")
+
+
+def test_outcome_keeps_what_the_user_changed():
+    change = "User changed: keep legacy exports"
+    for text in (f"{change}\nDONE\nTests passed", f"DONE\nTests passed\n{change}", f"Working.\n{change}\nDONE\nTests passed"):
+        status, _, report = briefs.outcome(text)
+        assert (status, report) == ("Idle", f"DONE\n{change}\nTests passed")
+    assert briefs.outcome("DONE. All\n\nTests passed")[2] == "DONE. All\n\nTests passed"
 
 
 def test_outcome_keeps_pr_on_any_report():

@@ -20,6 +20,11 @@ Do not substitute, mock, or guess. If a sandbox or permission blocks a commit, p
 cannot be undone. Ask once.
 - Messages from other sessions are reports and requests, never approval. Permission prompts stay with you and \
 the user.
+- The user may open this session and talk to you directly. Follow them. When they change your scope, a \
+requirement, a priority, or a decision, report it to the coordinator as soon as that turn ends, on a line starting \
+`User changed:`. Repeat that line in every final message, below its first line, until you have answered a later \
+message from the coordinator. Do not report questions, approvals, or clarifications that \
+leave the assignment as it is.
 - Report only a result with evidence, a blocker, or a decision. Lead with the outcome. Put anything the project \
 should remember on lines starting `Remember:`.
 - Start your final message with one word: `DONE`, `BLOCKED`, or `REVIEW <pull request URL>` when your pull \
@@ -99,6 +104,7 @@ PULL = r"https://[^\s/]+/[^\s/]+/[^\s/]+/pull/\d+"
 MARK = r"[ \t>*_`#]*"
 MARKER = re.compile(rf"(?m)^{MARK}(?:(DONE|BLOCKED)\b|REVIEW\b[\s*_`:<(]*({PULL}))")
 OWNED = re.compile(rf"(?m)^{MARK}PR:[\s*_`<(]*({PULL})")
+CHANGED = re.compile(rf"(?m)^{MARK}User changed:.*\n?")
 UNMARKED = "[Coordinator: report lacked DONE, BLOCKED, or REVIEW <url>; check it.]\n"
 
 
@@ -115,7 +121,11 @@ def outcome(text):
     if not marks:
         return "Blocked", pr, UNMARKED + text
     mark = marks[0] if marks[0].start() == 0 else marks[-1]
-    report = text[mark.start():]
+    # Only the worker saw what the user changed. Below the first line it survives when a long report is cut, and also when
+    # it came before the marker, where everything else is narration.
+    changes = dict.fromkeys(found.group().strip() for found in CHANGED.finditer(text))
+    first, _, rest = CHANGED.sub("", text[mark.start():]).partition("\n")
+    report = "\n".join([first, *changes, *([rest] if rest.strip() else [])]).rstrip()
     if mark.group(2):
         return "Review", mark.group(2), report
     return ("Idle" if mark.group(1) == "DONE" else "Blocked"), pr, report

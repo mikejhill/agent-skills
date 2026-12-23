@@ -87,10 +87,36 @@ export function pullLabel(worker: Worker): string {
   return number ? `#${number}` : worker.pr ? 'PR' : ''
 }
 
-/** Only a native Claude worker is a background session that attach can open. It takes the ID's first part. */
-export function attachCommand(worker: Worker): string | null {
-  const id = /^([0-9a-f]{8})(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$|^([0-9a-f]{8})$/i.exec(worker.address ?? '')
-  return worker.backend === 'claude' && id ? `claude attach ${id[1] ?? id[2]}` : null
+const RESUME: Record<string, string[]> = {
+  claude: ['claude', '--resume'],
+  codex: ['codex', 'resume'],
+  copilot: ['copilot', '--resume'],
+}
+
+/** How to open a worker's session. A resumed one has to start in the worker's own folder. */
+export type Session = { argv: string[]; folder: string | null }
+
+/**
+ * How to open the session of a worker, or a sentence that says why it cannot be opened. A native Claude worker is a
+ * background session, which can be attached to at any time. A managed one has a process of its own during a turn, and a
+ * second process must not write to the same conversation.
+ */
+export function sessionOf(worker: Worker): Session | string {
+  const [id, short] = /^([0-9a-f]{8})(?:(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/i.exec(worker.address ?? '') ?? []
+  if (worker.backend === 'claude') {
+    return short ? { argv: ['claude', 'attach', short], folder: null } : 'The coordinator has not recorded it.'
+  }
+  // The first boards had no harness. The coordinator runs their managed workers with Codex.
+  const harness = worker.harness ?? 'codex'
+  const resume = Object.hasOwn(RESUME, harness) ? RESUME[harness] : undefined
+  if (worker.backend !== 'managed' || !resume) return 'Only the session that started it can open it.'
+  if (worker.status === 'Active' || worker.status === 'Reserved') return 'Its turn is still running. Open it afterwards.'
+  if (!id || id === short) return 'The coordinator has not recorded it.'
+  if (worker.workspace === undefined) return 'Update the project-coordinator skill to open it.'
+  const folder = worker.workspace ?? ''
+  // It becomes an argument of Windows Terminal, which splits its command line at semicolons.
+  const isPlain = /^(?:[a-z]:[\\/]|\/(?![\\/]))[^;"*?<>|\u0000-\u001f\u007f-\u009f]*$/i.test(folder)
+  return isPlain ? { argv: [...resume, id], folder } : 'Its folder has a path that cannot be used here.'
 }
 
 /** The visible prompt for the coordinator, or null for a name the board would never have accepted. */

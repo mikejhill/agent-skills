@@ -11,6 +11,8 @@ export type Worker = {
   pr: string | null
   address: string | null
   branch: string | null
+  /** The folder it works in. Older skills do not send it. */
+  workspace?: string | null
   undelivered: number
 }
 
@@ -45,6 +47,8 @@ declare module 'claude-code' {
     'coordinator-workers': {
       view: Shaped<View | null>
       page: Shaped<Page>
+      /** What each worker's session has cost, as text by session ID. */
+      costs: Shaped<Record<string, string>>
       /** The sessions in which the user closed the pane. It opens by itself in any other. */
       closedIn: Shaped<string[]>
     }

@@ -84,7 +84,8 @@ def test_worker_fields(state, tmp_path):
     assert view("mine")["board"]["groups"][1]["workers"] == [{
         "name": "one", "role": "Role of one", "status": "Review", "checkpoint": "Note of one",
         "updated": "2026-12-01 10:00:00", "harness": "claude", "backend": "claude", "model": "opus",
-        "pr": "https://github.com/o/r/pull/7", "address": "id-1", "branch": "demo/one", "undelivered": 2}]
+        "pr": "https://github.com/o/r/pull/7", "address": "id-1", "branch": "demo/one", "undelivered": 2,
+        "workspace": str(repo)}]
 
 
 def test_linked_worktree_branch(state, tmp_path):

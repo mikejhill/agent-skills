@@ -9,7 +9,8 @@ import stat
 
 from . import board, sessions
 
-FIELDS = ("name", "role", "status", "checkpoint", "updated", "harness", "backend", "model", "pr", "address", "branch")
+FIELDS = ("name", "role", "status", "checkpoint", "updated", "harness", "backend", "model", "pr", "address", "branch",
+          "workspace")
 TEXT_LIMITS = (20_000, 5_000, 1_000, 200)  # Per role or checkpoint. One long report cannot flood a display.
 # Claude Code gives a mod the first 4 MiB of an answer, and JSON takes up to 12 bytes for a character.
 TEXT_BUDGET = 300_000
@@ -89,7 +90,7 @@ def find(ids, resolved):
 def read(db, resolved):
     """Only the rows. An open read keeps the coordinator from writing, so everything slower waits until it is closed."""
     present = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
-    columns = ",".join(name if name in present else f"NULL AS {name}" for name in (*FIELDS, "workspace"))
+    columns = ",".join(name if name in present else f"NULL AS {name}" for name in FIELDS)
     query = f"SELECT {columns} FROM workers WHERE status {{}} IN (?,?) ORDER BY updated DESC,name LIMIT ?"
     rows = [dict(row) for row in db.execute(query.format("NOT"), (*HIDDEN, -1))]
     hidden = [dict(row) for row in db.execute(query.format(""), (*HIDDEN, RESOLVED_LIMIT if resolved else 0))]
@@ -134,7 +135,6 @@ def entry(row, undelivered, is_open):
     current = branch(row["workspace"]) if is_open else None
     found = {**row, "branch": row["branch"] if current is None else current or None,
              "undelivered": undelivered.get(row["name"], 0)}
-    del found["workspace"]
     return found
 
 
