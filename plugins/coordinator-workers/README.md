@@ -41,7 +41,7 @@ The coordinator does the work in an ordinary turn, after the one that is running
 
 ### Open a Worker's Session
 
-A split pane takes half the width. If fewer than 110 columns are left for the coordinator, the panel moves above the prompt.
+A split pane takes half the width. If fewer than 110 columns are left for the coordinator, the panel moves above the prompt. Windows Terminal splits the pane in use in the window you used last. That is the coordinator's, unless you switch in the second after the key press.
 
 - **Claude background worker**: opens at any time, also in the middle of a turn. A stopped one starts again from its saved conversation. Press `←` on an empty prompt or run `/exit` to leave it running.
 - **Managed worker** (Claude Code, Codex, or Copilot): opens between turns, in the worker's folder. Exit it before the coordinator gives it more work. While a Claude Code worker is open, the coordinator's turn is refused, because it would split the conversation. A Codex worker's turn fails and the worker becomes Lost. The details say so while a turn is running.

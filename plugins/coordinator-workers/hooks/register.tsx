@@ -34,7 +34,7 @@ type Look = (typeof LOOKS)[number]
 const LIST: Page = { project: null, worker: null, selected: null, isResolvedShown: false, resolving: null }
 
 const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null, { shape: 'view-1' })
-const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-3' })
+const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-4' })
 const costs = atom({ plugin: 'coordinator-workers', key: 'costs' } as const, {} as Record<string, string>, { shape: 'costs-1' })
 const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as const, [] as string[], { shape: 'closed-2' })
 
@@ -55,8 +55,10 @@ let lastBoards: { session: string; boards: Map<string, Board> } | undefined
 let isBandCollapsed = false
 /** Whether the pane was on screen when the band was last drawn. */
 let isBandHidden = false
-/** The workers of the list as last drawn, in order. */
+/** The session, project, and workers of the list as last drawn, in order. */
 let drawn = ''
+/** The list has changed, and the highlight is not back on its worker yet. */
+let isUnsettled = false
 let isOpening = false
 let isCounting = false
 
@@ -293,21 +295,27 @@ async function usePull($: EngineInterface, worker: Worker): Promise<void> {
 }
 
 /** Sends the coordinator a visible prompt about a worker, as the user's own words. */
-async function askCoordinator($: EngineInterface, worker: Worker, text: string | null, doing: string, button: string): Promise<void> {
+async function askCoordinator(
+  $: EngineInterface,
+  session: string,
+  worker: Worker,
+  text: string | null,
+  doing: string,
+  button: string,
+): Promise<void> {
   if (!text) return await tell($, `The coordinator cannot be asked about ${oneLine(worker.name)}: its name has an unexpected form.`)
-  const session = await $.session.id()
   await tell($, `Asking the coordinator ${doing} ${worker.name}`)
-  // Another conversation cannot answer, and the user can have left while the toast went out.
-  if ((await $.session.id()) !== session || (await read($, view))?.session !== session) return
+  // Another conversation cannot answer, and the user can have left since the press.
+  if ((await $.session.id()) !== session) return
   await $.prompt.submit({ text, asUser: true, consent: `Pressed ${button} for ${worker.name}` })
 }
 
 /** Reopens a resolved worker, or asks for a second press to resolve an open one. */
-async function offerResolve($: EngineInterface, worker: Worker, project: string): Promise<void> {
-  if (isResolved(worker)) return await askCoordinator($, worker, reopening(worker, project), 'to reopen', 'Reopen')
+async function offerResolve($: EngineInterface, session: string, worker: Worker, project: string): Promise<void> {
+  if (isResolved(worker)) return await askCoordinator($, session, worker, reopening(worker, project), 'to reopen', 'Reopen')
   const text = approval(worker, project)
-  if (!text) return await askCoordinator($, worker, text, 'to resolve', 'Resolve')
-  await update($, page, now => ({ ...now, resolving: { worker: worker.name, updated: worker.updated } }))
+  if (!text) return await askCoordinator($, session, worker, text, 'to resolve', 'Resolve')
+  await update($, page, now => ({ ...now, resolving: { project, worker: worker.name, updated: worker.updated } }))
   await focusDetail($, 'cancel')
 }
 
@@ -322,15 +330,15 @@ async function focusDetail($: EngineInterface, key: string): Promise<void> {
 }
 
 /** Leaves the work to the coordinator, which stops the worker, saves what is left, and cleans up its worktree. */
-async function resolve($: EngineInterface, worker: Worker, project: string): Promise<void> {
-  if (!isResolving(await read($, page), worker)) return
+async function resolve($: EngineInterface, session: string, worker: Worker, project: string): Promise<void> {
+  if (!isResolving(await read($, page), worker, project)) return
   await show($, project, null, `worker:${worker.name}`)
-  await askCoordinator($, worker, approval(worker, project), 'to resolve', 'Resolve and Yes')
+  await askCoordinator($, session, worker, approval(worker, project), 'to resolve', 'Resolve and Yes')
 }
 
 /** The first press was about the worker as it was then, not about one that has changed or been reopened since. */
-function isResolving({ resolving }: Page, worker: Worker): boolean {
-  return resolving?.worker === worker.name && resolving.updated === worker.updated
+function isResolving({ resolving }: Page, worker: Worker, project: string): boolean {
+  return resolving?.project === project && resolving.worker === worker.name && resolving.updated === worker.updated
 }
 
 async function show($: EngineInterface, project: string, name: string | null, focus: string): Promise<void> {
@@ -365,6 +373,7 @@ async function act(
 ): Promise<void> {
   const board = (await read($, view))?.board
   if (!board || (await $.session.id()) !== session) return
+  if (isUnsettled) return await tell($, 'The list has just changed. Press the key again.')
   const worker = targetOf(board, await read($, page))
   if (worker) await action(worker, board.project)
   else await tell($, 'No worker is highlighted.')
@@ -417,6 +426,8 @@ function ago(updated: string, nowMinute: number): string {
 export const register: Register = (on, options) => {
   settings = { helper: String(options.helper ?? ''), python: String(options.python ?? '') }
   isSideOffered = options.side !== false
+  drawn = ''
+  isUnsettled = false
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -547,12 +558,12 @@ export const register: Register = (on, options) => {
       </Button>
     )
     const canOpen = target !== undefined && typeof sessionOf(target) !== 'string'
-    const isAsking = target !== undefined && isResolving(state, target)
+    const isAsking = target !== undefined && isResolving(state, target, board.project)
     const keys = (
       <Box flexWrap="wrap">
         {name !== null && key('back', 'Back', () => show($, board.project, null, `worker:${name}`))}
         {target && isAsking && <Text color="warning">Resolve {oneLine(target.name)}?</Text>}
-        {isAsking && key('confirm', 'Yes', () => act($, now.session, (worker, of) => resolve($, worker, of)))}
+        {isAsking && key('confirm', 'Yes', () => act($, now.session, (worker, of) => resolve($, now.session, worker, of)))}
         {isAsking && key('cancel', 'No', () => keep($))}
         {target && !isAsking && isWindows && (
           key('session', 'Open', () => act($, now.session, (worker, of) => useSession($, of, worker.name, 'tab')), canOpen)
@@ -565,10 +576,10 @@ export const register: Register = (on, options) => {
         )}
         {target && !isAsking && key('pull', 'PR', () => act($, now.session, worker => usePull($, worker)), pullUrl(target) !== null)}
         {target && !isAsking && (
-          key('ask', 'Ask', () => act($, now.session, (worker, of) => askCoordinator($, worker, question(worker, of), 'about', 'Ask')), question(target, board.project) !== null)
+          key('ask', 'Ask', () => act($, now.session, (worker, of) => askCoordinator($, now.session, worker, question(worker, of), 'about', 'Ask')), question(target, board.project) !== null)
         )}
         {target && !isAsking && (
-          key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => act($, now.session, (worker, of) => offerResolve($, worker, of)), question(target, board.project) !== null)
+          key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => act($, now.session, (worker, of) => offerResolve($, now.session, worker, of)), question(target, board.project) !== null)
         )}
       </Box>
     )
@@ -621,8 +632,11 @@ export const register: Register = (on, options) => {
     const all = groups.flatMap(group => group.workers)
     const first = target ?? all[0]
     // The highlight stays at its position, not on its worker, when the list changes. This puts it back after the drawing.
-    const order = JSON.stringify(all.map(worker => worker.name))
-    if (order !== drawn && target && e.props.isFocused) $.clock.after(SETTLE_MS, () => void rejoin($).catch(() => undefined))
+    const order = JSON.stringify([now.session, board.project, ...all.map(worker => worker.name)])
+    if (drawn && order !== drawn && target && e.props.isFocused) {
+      isUnsettled = true
+      $.clock.after(SETTLE_MS, () => void rejoin($).catch(() => undefined).then(() => { isUnsettled = false }))
+    }
     drawn = order
     const pullWidth = Math.max(0, ...all.map(worker => pullLabel(worker).length))
     // Two spaces before each column. What does not fit is dropped here, because a wrapped row is hard to read.

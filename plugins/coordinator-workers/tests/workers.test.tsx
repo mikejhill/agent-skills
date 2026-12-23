@@ -61,6 +61,8 @@ type World = {
   mostLive: number
   delay: number
   toasts: string[]
+  /** What happens while a toast goes out. */
+  onToast?: () => Promise<void>
   copied: string[]
   prompts: { text: string; asUser?: boolean; consent?: string }[]
   isOpen: boolean
@@ -124,8 +126,9 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     state.live -= 1
     return { value: typeof said === 'string' ? result(1, '', said) : result(0, JSON.stringify(said)) }
   })
-  on('ui.toast', (_, e) => {
+  on('ui.toast', async (_, e) => {
     state.toasts.push(e.text ?? '')
+    await state.onToast?.()
     return { value: undefined }
   })
   on('ui.copy', (_, e) => {
@@ -542,6 +545,7 @@ test('a resolved worker is reopened by the coordinator, and an unusable name is 
   await start($, state)
   const ui = await pane($)
   await ui.press({ key: 'resolved' })
+  await state.clock.advance(100)
   for (const [key, label] of [['resolve', '[R]esolve'], ['ask', '[A]sk']] as const) {
     expect(await isDim(ui, label)).toBe(true)
     await ui.press({ key })
@@ -602,6 +606,8 @@ test('the highlight stays with its worker when the list changes, and never passe
   await highlight($, 'one')
   write(state, { board: { ...board([worker('zero', 'Blocked'), worker('one', 'Active')]), project: 'second' }, other_projects: ['demo'] })
   await turn($, state)
+  await words(ui)
+  await state.clock.advance(100)
   await ui.press({ key: 'ask' })
   expect(state.prompts).toHaveLength(1)
   expect(state.prompts[0]?.text).toContain('worker "zero" in project "second"')
@@ -617,7 +623,7 @@ async function strike(key: string, selected: string | null, more: { worker?: str
   }) as never, {} as never)
   const held: Record<string, unknown> = {
     view: { shape: 'view-1', value: { board: board([worker('one', 'Review'), worker('two', 'Active'), worker('three', 'Idle')]) } },
-    page: { shape: 'page-3', value: { project: 'demo', worker: more.worker ?? null, selected, isResolvedShown: false, resolving: null } },
+    page: { shape: 'page-4', value: { project: 'demo', worker: more.worker ?? null, selected, isResolvedShown: false, resolving: null } },
   }
   let done = 'nothing'
   const engine = {
@@ -627,6 +633,48 @@ async function strike(key: string, selected: string | null, more: { worker?: str
   await hooks[0]?.(engine, { key, ...(more.shift && { shift: true }) }, async () => { done = 'passed on' })
   return done
 }
+
+test('a list of the same names in another project takes the highlight anew, and no key acts before that', async ($, on) => {
+  const names = () => [worker('one', 'Active'), worker('two', 'Active')]
+  const state = world(on, { board: board(names()), other_projects: ['second'] })
+  await start($, state)
+  const ui = await pane($)
+  await highlight($, 'one')
+  await ui.press({ key: 'resolve' })
+  expect(await ui.find({ key: 'confirm' })).toBeDefined()
+  state.focused = []
+  write(state, { board: { ...board(names()), project: 'second' }, other_projects: ['demo'] })
+  await turn($, state)
+  // Same name and same time, but not the worker that the first press was about.
+  expect(await words(ui)).toContain('second')
+  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
+  await ui.press({ key: 'ask' })
+  expect(state.prompts).toEqual([])
+  expect(state.toasts.at(-1)).toContain('just changed')
+  await state.clock.advance(100)
+  await state.clock.settle()
+  expect(state.focused).toEqual(['worker:one'])
+  await ui.press({ key: 'ask' })
+  expect(state.prompts[0]?.text).toContain('worker "one" in project "second"')
+  await ui.unmount()
+})
+
+test('a conversation that the user moves to right after Yes is not asked', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'resolve' })
+  // The other session coordinates too, and its view is there before the prompt goes out.
+  state.onToast = async () => {
+    state.session = OTHER
+    await $.session.load({ id: OTHER })
+    await state.clock.settle()
+  }
+  await ui.press({ key: 'confirm' })
+  expect(state.session).toBe(OTHER)
+  expect(state.prompts).toEqual([])
+  await ui.unmount()
+})
 
 test('the arrows move the highlight in the list, and keep their own meaning elsewhere', async () => {
   expect(await strike('down', null)).toBe('worker:two')
