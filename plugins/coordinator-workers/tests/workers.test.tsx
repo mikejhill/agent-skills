@@ -64,6 +64,8 @@ type World = {
   copied: string[]
   prompts: { text: string; asUser?: boolean; consent?: string }[]
   isOpen: boolean
+  /** What the highlight moved to. */
+  focused: string[]
   /** What each `$.ui.open` asked for. */
   opened: PaneOpenArgs[]
   /** Whether the terminal is wide enough for a pane nobody asked for. */
@@ -77,7 +79,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', texts: {}, reads: [], files: [`${HELPER}/__main__.py`], mark: 1,
     boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
-    mostLive: 0, delay: 0, toasts: [], copied: [], prompts: [], isOpen: false, opened: [], isPlaced: true, openerExit: 0,
+    mostLive: 0, delay: 0, toasts: [], copied: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
   mock.env(on, state.env)
@@ -129,6 +131,10 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   on('ui.copy', (_, e) => {
     state.copied.push(e.text)
     return { value: { isCopied: true } }
+  })
+  on('ui.focus', { plugin: '*' }, (_, e) => {
+    state.focused.push(e.element ?? '')
+    return {}
   })
   on('ui.focus', () => ({}))
   on('ui.open', (_, e) => {
@@ -224,6 +230,23 @@ function pane($: Engine, bodyColumns = 50, isFocused = true) {
     props: { title: 'Workers', isFocused, bodyColumns, placement: 'dock', scroll: SCROLL, view: {} },
   })
 }
+
+/** Moves the highlight. The test engine passes on what it gets, while a session's names the element. */
+const highlight = ($: Engine, name: string) => {
+  const key = `worker:${name}`
+  return $.ui.focus({ requestId: 'workers', key, element: key } as never)
+}
+
+/** The buttons that are not workers. */
+type Buttons = { findAll: (query: { type: 'Button' }) => Promise<{ key?: string; text: string; props: Record<string, unknown> }[]> }
+const keysOf = async (ui: Buttons) => (await ui.findAll({ type: 'Button' })).filter(button => !button.key?.startsWith('worker:'))
+/** Whether the button with this label is drawn as one that cannot do anything now. */
+const isDim = async (ui: { findAll: (query: { type: 'Text' }) => Promise<{ text: string; props: Record<string, unknown> }[]> }, label: string) => {
+  const found = (await ui.findAll({ type: 'Text' })).find(({ text }) => text === label)
+  if (!found) throw new Error(`No ${label}`)
+  return found.props.dimColor === true
+}
+const rowsOf = async (ui: Buttons) => (await ui.findAll({ type: 'Button' })).filter(button => button.key?.startsWith('worker:'))
 
 type Drawing = { findAll: (query: { type: 'Text' }) => Promise<{ text: string }[]> }
 const words = async (ui: Drawing) => (await ui.findAll({ type: 'Text' })).map(found => found.text).join('\n')
@@ -513,18 +536,108 @@ test('another conversation is not asked to resolve a worker', async ($, on) => {
   await ui.unmount()
 })
 
-test('a worker that is resolved or has an unusable name cannot be resolved', async ($, on) => {
+test('a resolved worker is reopened by the coordinator, and an unusable name is never sent', async ($, on) => {
   const listed = { ...board([worker('Bad "name"', 'Idle')]), resolved: 1, resolved_workers: [worker('done', 'Resolved')] }
   const state = world(on, { board: listed })
   await start($, state)
   const ui = await pane($)
   await ui.press({ key: 'resolved' })
-  for (const name of ['Bad "name"', 'done']) {
-    await ui.press({ key: `worker:${name}` })
-    expect(await ui.find({ key: 'resolve' })).toBeUndefined()
-    await ui.press({ key: 'back' })
+  for (const [key, label] of [['resolve', '[R]esolve'], ['ask', '[A]sk']] as const) {
+    expect(await isDim(ui, label)).toBe(true)
+    await ui.press({ key })
+    expect(state.toasts.at(-1)).toContain('unexpected form')
   }
+  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
+  expect(state.prompts).toEqual([])
+  await highlight($, 'done')
+  expect((await ui.find({ key: 'resolve' }))?.props.label).toBe('Reopen')
+  await ui.press({ key: 'resolve' })
+  expect(state.prompts.map(prompt => prompt.text)).toEqual(['Reopen worker "done" in project "demo". Then ask me what it should do next.'])
   await ui.unmount()
+})
+
+test('the keys act on the highlighted worker without opening it', async ($, on) => {
+  const workers = [worker('one', 'Review', { pr: 'https://github.com/o/r/pull/1' }), worker('two', 'Active', { address: ID }), worker('three', 'Idle')]
+  const state = world(on, { board: board(workers) }, windows())
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'pull' })
+  expect(state.runs.at(-1)?.at(-1)).toBe('https://github.com/o/r/pull/1')
+  await highlight($, 'two')
+  await ui.press({ key: 'pull' })
+  expect(state.toasts.at(-1)).toBe('two has no pull request.')
+  await ui.press({ key: 'copy' })
+  expect(state.copied).toEqual(['claude attach 0123abcd'])
+  await ui.press({ key: 'resolve' })
+  expect(await words(ui)).toContain('Resolve two?')
+  await highlight($, 'three')
+  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
+  await ui.press({ key: 'resolve' })
+  await ui.press({ key: 'confirm' })
+  expect(state.prompts).toHaveLength(1)
+  expect(state.prompts[0]?.text).toContain('Resolve worker "three"')
+  expect(await ui.find({ key: 'back' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('the highlight stays with its worker when the list changes, and never passes to another', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active'), worker('two', 'Active')]) })
+  await start($, state)
+  const ui = await pane($)
+  await highlight($, 'two')
+  await state.clock.advance(100)
+  state.focused = []
+  write(state, { board: board([worker('one', 'Active'), worker('two', 'Blocked')]) })
+  await state.clock.advance(5000)
+  await state.clock.settle()
+  expect(await words(ui)).toContain('Waiting on You (1)')
+  await state.clock.advance(100)
+  await state.clock.settle()
+  expect(state.focused).toEqual(['worker:two'])
+  write(state, { board: board([worker('one', 'Active')]) })
+  await state.clock.advance(5000)
+  await state.clock.settle()
+  expect(await ui.find({ key: 'resolve' })).toBeUndefined()
+  // The same name in another project is another worker.
+  await highlight($, 'one')
+  write(state, { board: { ...board([worker('zero', 'Blocked'), worker('one', 'Active')]), project: 'second' }, other_projects: ['demo'] })
+  await turn($, state)
+  await ui.press({ key: 'ask' })
+  expect(state.prompts).toHaveLength(1)
+  expect(state.prompts[0]?.text).toContain('worker "zero" in project "second"')
+  await ui.unmount()
+})
+
+/** What a key does in the pane: the worker it highlights, or that it keeps its own meaning. A test cannot press keys. */
+async function strike(key: string, selected: string | null, more: { worker?: string; shift?: true } = {}): Promise<string> {
+  type Press = ($: unknown, e: unknown, next: () => Promise<unknown>) => Promise<unknown>
+  const hooks: Press[] = []
+  register(((name: string, ...rest: unknown[]) => {
+    if (name === 'ui.key') hooks.push(rest.at(-1) as Press)
+  }) as never, {} as never)
+  const held: Record<string, unknown> = {
+    view: { shape: 'view-1', value: { board: board([worker('one', 'Review'), worker('two', 'Active'), worker('three', 'Idle')]) } },
+    page: { shape: 'page-3', value: { project: 'demo', worker: more.worker ?? null, selected, isResolvedShown: false, resolving: null } },
+  }
+  let done = 'nothing'
+  const engine = {
+    state: { get: async (address: { key: string }) => ({ value: held[address.key], version: 1 }) },
+    ui: { focus: async (to: { key: string }) => { done = to.key } },
+  }
+  await hooks[0]?.(engine, { key, ...(more.shift && { shift: true }) }, async () => { done = 'passed on' })
+  return done
+}
+
+test('the arrows move the highlight in the list, and keep their own meaning elsewhere', async () => {
+  expect(await strike('down', null)).toBe('worker:two')
+  expect(await strike('down', 'two')).toBe('worker:three')
+  expect(await strike('up', 'two')).toBe('worker:one')
+  expect(await strike('down', 'three')).toBe('nothing')
+  expect(await strike('up', null)).toBe('nothing')
+  expect(await strike('down', 'gone')).toBe('worker:one')
+  expect(await strike('down', 'one', { shift: true })).toBe('passed on')
+  expect(await strike('pagedown', 'one')).toBe('passed on')
+  expect(await strike('down', 'one', { worker: 'one' })).toBe('passed on')
 })
 
 test('the hint follows the focus, the page, and the width', async ($, on) => {
@@ -533,28 +646,35 @@ test('the hint follows the focus, the page, and the width', async ($, on) => {
   const hint = async (columns: number, isFocused: boolean, isDetails = false) => {
     const ui = await pane($, columns, isFocused)
     if (isDetails) await ui.press({ key: 'worker:one' })
-    const line = (await words(ui)).split('\n').find(words => /Tab|Esc/.test(words)) ?? ''
+    const line = (await words(ui)).split('\n').find(words => /Tab|Esc|↑/.test(words)) ?? ''
     if (isDetails) await ui.press({ key: 'back' })
     await ui.unmount()
     return line
   }
   expect(await hint(54, false)).toBe('Ctrl+X Tab or click to enter')
   expect(await hint(24, false)).toBe('Ctrl+X Tab to enter')
-  expect(await hint(54, true)).toBe('Tab moves · Enter opens · r resolved · Esc to prompt')
-  expect(await hint(40, true)).toBe('Tab · Enter · r · Esc to prompt')
-  expect(await hint(24, true)).toBe('Esc to prompt')
-  expect(await hint(54, true, true)).toBe('Tab moves · Enter presses · Esc to prompt')
+  expect(await hint(54, true)).toBe('↑↓ move · Enter details · h resolved · Esc to prompt')
+  expect(await hint(40, true)).toBe('↑↓ · Enter · h · Esc')
+  expect(await hint(24, true)).toBe('↑↓ · Enter · h · Esc')
+  expect(await hint(54, true, true)).toBe('↑↓ scroll · Esc to prompt')
 })
 
-test("a detail button's label names its key", async ($, on) => {
-  const more = { pr: 'https://github.com/o/r/pull/7', address: '0123abcd-1111-4222-8333-444444444444' }
-  const state = world(on, { board: board([worker('one', 'Review', more)]) })
+test('each action has a key of its own, the same in the list and the details, on one line', async ($, on) => {
+  const more = { pr: 'https://github.com/o/r/pull/7', address: ID }
+  const state = world(on, { board: board([worker('one', 'Review', more)], { resolved: 1 }) }, terminals())
   await start($, state)
-  const ui = await pane($)
+  const ui = await pane($, 54)
+  const legend = async () => {
+    const buttons = await keysOf(ui)
+    for (const { text, props } of buttons) expect(/\[(.)\]/.exec(text)?.[1]?.toLowerCase()).toBe(String(props.hotkey))
+    return buttons.map(button => button.text)
+  }
+  const actions = ['[O]pen', '[S]ide', '[C]opy', '[P]R', '[A]sk', '[R]esolve']
+  expect((await legend()).sort()).toEqual([...actions, 'S[h]ow Resolved: 1'].sort())
+  expect(await isDim(ui, '[O]pen')).toBe(false)
   await ui.press({ key: 'worker:one' })
-  const buttons = await ui.findAll({ type: 'Button' })
-  expect(buttons).toHaveLength(5)
-  for (const button of buttons) expect(button.text).toContain(`(${String(button.props.hotkey)})`)
+  expect(await legend()).toEqual(['[B]ack', ...actions])
+  expect((await legend()).join(' ').length).toBeLessThan(50)
   await ui.unmount()
 })
 
@@ -689,7 +809,7 @@ test('an open worker never turns into the same name in another project', async (
   expect(await ui.find({ key: 'ask' })).toBeDefined()
   write(state, { board: { ...board([worker('parser', 'Active')]), project: 'second' }, other_projects: ['demo'] })
   await state.clock.advance(5000)
-  expect(await ui.find({ key: 'ask' })).toBeUndefined()
+  expect(await ui.find({ key: 'back' })).toBeUndefined()
   expect(await words(ui)).toContain('second')
   await ui.unmount()
 })
@@ -852,7 +972,7 @@ test('long reports in every worker still draw', async ($, on) => {
   await start($, state)
   const ui = await pane($)
   expect((await words(ui)).length).toBeLessThan(10_000)
-  expect(await ui.findAll({ type: 'Button' })).toHaveLength(12)
+  expect(await rowsOf(ui)).toHaveLength(12)
   await ui.unmount()
 })
 
@@ -862,7 +982,7 @@ test('a very long list draws its most urgent workers and counts the rest', async
   await start($, state)
   const ui = await pane($)
   expect(await ui.find({ key: 'worker:stuck' })).toBeDefined()
-  expect(await ui.findAll({ type: 'Button' })).toHaveLength(75)
+  expect(await rowsOf(ui)).toHaveLength(75)
   expect(await words(ui)).toContain('226 more not shown')
   await ui.unmount()
 })
@@ -1005,7 +1125,7 @@ test('the list shows every worker with its flags, wide and narrow', async ($, on
   await start($, state)
   for (const columns of [100, 50, 24]) {
     const ui = await pane($, columns)
-    const buttons = await ui.findAll({ type: 'Button' })
+    const buttons = await rowsOf(ui)
     expect(buttons).toHaveLength(workers.length)
     const old = buttons.find(button => button.text.startsWith('old'))
     expect(old?.text).toMatch(columns > 24 ? /Idle\s+12d\s+#12/ : /Idle\s+$/)
@@ -1085,7 +1205,7 @@ function terminals(): Partial<World> {
   const base = windows()
   return {
     ...base,
-    env: { ...base.env, PATH: `tools;${NPM};C:\\Program Files\\Claude\\;${base.env?.PATH}` },
+    env: { ...base.env, WT_SESSION: 'a', PATH: `tools;${NPM};C:\\Program Files\\Claude\\;${base.env?.PATH}` },
     files: [
       ...(base.files ?? []), 'tools/claude.exe', 'C:/Program Files/Claude/claude.exe', 'C:/Program Files/Claude/codex.exe', `${NPM}/copilot.cmd`,
       slashes(TREE),
@@ -1114,6 +1234,43 @@ for (const [who, more, command] of OPENED) {
   })
 }
 
+test('Side opens the session in a pane on the right', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active', { address: ID })]) }, terminals())
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'side' })
+  expect(tabs(state)).toEqual([[
+    'wt.exe', '-w', '0', 'split-pane', '--vertical', '--reloadEnvironment', '-d', 'C:/Users/me',
+    'C:\\Program Files\\Claude\\claude.exe', 'attach', '0123abcd',
+  ]])
+  await ui.unmount()
+})
+
+const ELSEWHERE: [string, Record<string, string>][] = [
+  ['another terminal', { WT_SESSION: '' }],
+  ['an editor started from Windows Terminal', { TERM_PROGRAM: 'vscode' }],
+]
+for (const [where, env] of ELSEWHERE) {
+  test(`${where} has no Side, only Open`, async ($, on) => {
+    const base = terminals()
+    const state = world(on, { board: board([worker('one', 'Active', { address: ID })]) }, { ...base, env: { ...base.env, ...env } })
+    await start($, state)
+    const ui = await pane($)
+    expect(await ui.find({ key: 'session' })).toBeDefined()
+    expect(await ui.find({ key: 'side' })).toBeUndefined()
+    await ui.unmount()
+  })
+}
+
+test('Side can be turned off in the settings', { options: { side: false } }, async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active', { address: ID })]) }, terminals())
+  await start($, state)
+  const ui = await pane($)
+  expect(await ui.find({ key: 'session' })).toBeDefined()
+  expect(await ui.find({ key: 'side' })).toBeUndefined()
+  await ui.unmount()
+})
+
 const CLOSED: [string, Partial<Worker>, string][] = [
   ['a managed worker during its turn', { status: 'Active' }, 'still running'],
   ['a worker without a session', { status: 'Idle', address: null }, 'not recorded'],
@@ -1127,14 +1284,20 @@ const CLOSED: [string, Partial<Worker>, string][] = [
   ['a native worker of another CLI', { harness: 'codex', backend: 'codex' }, 'Only the session that started it'],
 ]
 for (const [what, more, reason] of CLOSED) {
-  test(`${what}: no button, and the details say why`, async ($, on) => {
+  test(`${what}: the keys are dim and say why, and so do the details`, async ($, on) => {
     const one = worker('one', 'Idle', { address: ID, backend: 'managed', workspace: TREE, ...more })
     const state = world(on, { board: board([one]) }, terminals())
     await start($, state)
     const ui = await pane($)
     await ui.press({ key: 'worker:one' })
     expect(await words(ui)).toContain(reason)
-    for (const key of ['session', 'copy']) expect(await ui.find({ key })).toBeUndefined()
+    for (const [key, label] of [['session', '[O]pen'], ['side', '[S]ide'], ['copy', '[C]opy']] as const) {
+      expect(await isDim(ui, label)).toBe(true)
+      await ui.press({ key })
+      expect(state.toasts.at(-1)).toContain(reason)
+    }
+    expect(tabs(state)).toEqual([])
+    expect(state.copied).toEqual([])
     await ui.unmount()
   })
 }
@@ -1273,7 +1436,12 @@ test('hostile text is shown as plain text and never reaches an action', async ($
   expect(shown).toContain('red evil')
   expect(/[\u0000-\u0009\u000b-\u001f\u202e]/.test(shown)).toBe(false)
   expect(shown).not.toContain('bad.example')
-  for (const key of ['pull', 'ask', 'session', 'copy']) expect(await ui.find({ key })).toBeUndefined()
+  const runs = state.runs.length
+  for (const key of ['pull', 'ask', 'resolve']) await ui.press({ key })
+  expect(state.runs).toHaveLength(runs)
+  await ui.press({ key: 'copy' })
+  expect(state.copied).toEqual([])
+  expect(state.prompts).toEqual([])
   await ui.unmount()
 })
 

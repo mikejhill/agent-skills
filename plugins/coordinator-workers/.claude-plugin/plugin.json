@@ -1,7 +1,7 @@
 {
   "name": "coordinator-workers",
   "displayName": "Coordinator Workers",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Shows a project-coordinator session's workers in the terminal: a summary above the prompt and a panel that stays open.",
   "author": { "name": "mikejhill", "url": "https://github.com/mikejhill" },
   "repository": "https://github.com/mikejhill/agent-skills",
@@ -21,6 +21,12 @@
       "title": "Python",
       "description": "Python 3.10+ to run the helper with. Leave empty to find it.",
       "default": ""
+    },
+    "side": {
+      "type": "boolean",
+      "title": "Side Key",
+      "description": "Offer to open a worker's session in a split pane on the right. Only in Windows Terminal.",
+      "default": true
     }
   }
 }

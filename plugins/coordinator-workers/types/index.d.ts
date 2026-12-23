@@ -44,8 +44,10 @@ export type Page = {
   project: string | null
   worker: string | null
   isResolvedShown: boolean
-  /** When the worker was last updated as the user pressed Resolve once, or null. */
-  resolving: string | null
+  /** The worker last highlighted in the list, which the keys act on, or null before there was one. */
+  selected: string | null
+  /** The worker for which the user pressed Resolve once, and when it was last updated then. */
+  resolving: { worker: string; updated: string } | null
 }
 
 declare module 'claude-code' {

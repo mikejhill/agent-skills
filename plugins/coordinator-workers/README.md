@@ -17,24 +17,31 @@ The panel opens by itself, without taking the keyboard, when the session coordin
 | --- | --- |
 | Ctrl+X Tab | Goes from the prompt to the panel. A click on the panel does too |
 | Esc | Goes back to the prompt. The panel stays open |
-| Tab | Moves between workers and buttons |
-| Enter | Opens the worker, or presses the button |
-| `r` | Shows or hides resolved workers |
-| `b` | Back to the list |
-| `o` | Opens the pull request in the browser |
-| `s` | Opens the worker's session in a new Windows Terminal tab (Windows only) |
+| `↑` `↓` | Moves the highlight between workers. Scrolls in the details |
+| Enter | Shows the worker's details, or presses the button |
+| `o` | Opens the worker's session in a new Windows Terminal tab (Windows only) |
+| `s` | Opens it in a split pane on the right (only while Claude Code runs in Windows Terminal) |
 | `c` | Copies the command that opens the session |
+| `p` | Opens the pull request in the browser |
 | `a` | Sends the coordinator a visible prompt that asks about the worker |
-| `x`, then `y` | Sends the coordinator a visible prompt to resolve the worker. `n` keeps it |
+| `r`, then `y` | Sends the coordinator a visible prompt to resolve the worker. `n` keeps it |
+| `r` on a resolved worker | Sends the coordinator a visible prompt to reopen it |
+| `h` | Shows or hides resolved workers |
+| `b` | Goes from the details back to the list |
+| Tab | Moves between workers and buttons |
 | Ctrl+X X | Closes the panel, from inside it |
 
-The first line of the panel always shows the keys that work now. If another mod has buttons above the prompt, the first Ctrl+X Tab goes to those and the next one to the panel. If you changed the Ctrl+X Tab shortcut, the panel still names the default.
+The keys act on the highlighted worker, in the list and in the details alike. While the highlight is on a button, the worker's name is bold. A dim key cannot do anything for that worker, and pressing it says why.
 
-### Resolve a Worker
+The top of the panel shows the keys, which you can also click. If another mod has buttons above the prompt, the first Ctrl+X Tab goes to those and the next one to the panel. If you changed the Ctrl+X Tab shortcut, the panel still names the default.
 
-The coordinator does the work in an ordinary turn, after the one that is running: it stops the worker, checks for work that is not saved, cleans up the worktree, and records the result. It can come back to you first, for example about an open pull request. The worker leaves the list when the coordinator has resolved it. To undo it, ask the coordinator to reopen the worker.
+### Resolve or Reopen a Worker
+
+The coordinator does the work in an ordinary turn, after the one that is running: it stops the worker, checks for work that is not saved, cleans up the worktree, and records the result. It can come back to you first, for example about an open pull request. The worker leaves the list when the coordinator has resolved it. To undo it, press `h` to show the resolved workers and `r` on the worker. The coordinator reopens it and asks you what it should do next.
 
 ### Open a Worker's Session
+
+A split pane takes half the width. If fewer than 110 columns are left for the coordinator, the panel moves above the prompt.
 
 - **Claude background worker**: opens at any time, also in the middle of a turn. A stopped one starts again from its saved conversation. Press `←` on an empty prompt or run `/exit` to leave it running.
 - **Managed worker** (Claude Code, Codex, or Copilot): opens between turns, in the worker's folder. Exit it before the coordinator gives it more work. While a Claude Code worker is open, the coordinator's turn is refused, because it would split the conversation. A Codex worker's turn fails and the worker becomes Lost. The details say so while a turn is running.
@@ -59,7 +66,7 @@ claude plugin install coordinator-workers@mikejhill
 
 To try it from a clone for one session, resume a coordinator with `claude --plugin-dir plugins/coordinator-workers --resume <session-id>`. A clone uses the skill beside it. An installed plugin uses the skill in your Claude configuration folder or `~/.agents/skills`.
 
-Two options in `/config` cover other setups: **Coordinator Helper** is the full path to the skill's `scripts/coordinator` folder, and **Python** is the Python to run it with (on Windows, the full path of a `pythonw.exe`).
+Options in `/config`: **Side Key** turns off `s` and its button. **Coordinator Helper** is the full path to the skill's `scripts/coordinator` folder, for a skill in another place, and **Python** is the Python to run it with (on Windows, the full path of a `pythonw.exe`).
 
 ## Behavior
 
@@ -69,7 +76,7 @@ Two options in `/config` cover other setups: **Coordinator Helper** is the full 
 - The mod looks for a board when a session starts or changes and after each turn. With a board it checks the times of the board files every 5 seconds while the summary or the pane shows. It starts the helper only after one of them changed, when you run `/workers` or press Show Resolved, or after a turn if the last read failed.
 - On Windows it starts the helper with `pythonw.exe`, which has no console window. It looks for one in `PATH` and in `%LOCALAPPDATA%\Programs\Python`, and never uses `python.exe`, `py`, or a Microsoft Store alias.
 - When a board cannot be read, the last data stays and is marked Not Updating.
-- It only reads. It never changes the board or messages, stops, resolves, or reopens a worker. It reads costs from the workers' session files in `~/.claude/projects` and `~/.codex/sessions`, only while the panel shows. It sends nothing over the network. Open Session starts the worker's own CLI. Ask Coordinator and Resolve start an ordinary turn, which uses your account.
+- It only reads. It never changes the board or messages, stops, resolves, or reopens a worker. It reads costs from the workers' session files in `~/.claude/projects` and `~/.codex/sessions`, only while the panel shows. It sends nothing over the network. Open starts the worker's own CLI. Ask, Resolve, and Reopen start an ordinary turn, which uses your account.
 
 ## Development
 
