@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 
+import pytest
 from evalkit import cases, graders
 
 
@@ -50,6 +51,44 @@ def test_regex_file_and_count(tmp_path):
     (run.workdir / "out.txt").write_text("a\nb\na\n")
     score, res = graders.grade(case, run, "with", False, None, False)
     assert score == 1.0, [r.detail for r in res]
+
+
+def test_temp_target_reads_one_file_from_the_run_temp_folder(tmp_path):
+    case = make_case(tmp_path, {
+        "t": "---\ntype: regex\ntarget: {source: temp, path: '**/note-*'}\npattern: kept\n---\n"})
+    run = make_run(tmp_path)
+    assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
+    notes = tmp_path / "tmp" / "notes"
+    notes.mkdir(parents=True)
+    (notes / "note-1.md").write_text("kept")
+    assert graders.grade(case, run, "with", False, None, False)[0] == 1.0
+    (notes / "note-2.md").write_text("kept")
+    assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
+
+
+@pytest.mark.parametrize("path", ["", ", path: /etc/*", ", path: 'C:/x-*'", ", path: '../x-*'"])
+@pytest.mark.parametrize("head", ["type: regex\npattern: a\ntarget", "type: llm\nfocus"])
+def test_temp_source_needs_a_relative_glob(tmp_path, head, path):
+    with pytest.raises(cases.CaseError, match="relative glob"):
+        make_case(tmp_path, {"t": f"---\n{head}: {{source: temp{path}}}\n---\nRubric.\n"})
+
+
+def test_temp_target_ignores_links_out_of_the_run(tmp_path):
+    case = make_case(tmp_path, {
+        "t": "---\ntype: regex\ntarget: {source: temp, path: 'note-*'}\npattern: private\n---\n"})
+    run = make_run(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "note-1.md").write_text("private")
+    try:
+        (tmp_path / "tmp").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks need extra rights here")
+    assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
+    (tmp_path / "tmp").unlink()
+    (tmp_path / "tmp").mkdir()
+    (tmp_path / "tmp" / "note-1.md").symlink_to(outside / "note-1.md")
+    assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
 
 
 def test_command_grader(tmp_path):
