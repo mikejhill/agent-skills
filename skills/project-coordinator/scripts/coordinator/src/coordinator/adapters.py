@@ -45,7 +45,7 @@ def create(w, project, message):
     return {"create": f"claude --bg --name {project}-{w['name']} --permission-mode auto{flags} {quoted(message)}"}
 
 
-def route(w, reply=None):
+def route(w, project, reply=None):
     """How a native worker reaches the coordinator, or None for a worker whose final message is its report.
 
     Claude Code delivers by a session's current name, which a rename changes, so its workers look the name up by the
@@ -57,7 +57,7 @@ def route(w, reply=None):
         return (f"Report to the coordinator, whose session ID is {session}, and also end each turn with your full "
                 "report. This replaces any earlier reporting address. Messages are delivered by session name, and the "
                 "name and the ID can change at any time. So look the name up before each report and never reuse one from "
-                f"an earlier message. {lookup(session)} Then use SendMessage with that name. If the send fails, look the "
+                f"an earlier message. {lookup(session, project)} Then use SendMessage with that name. If the send fails, look the "
                 "coordinator up once more and retry. If the lookup gives no name or the retry fails, do not send: say so "
                 "in your final message, and the coordinator collects the report from your session.")
     if w["backend"] == "claude":  # A reply name would break or reach another session after a rename.
@@ -69,18 +69,19 @@ def route(w, reply=None):
     return None
 
 
-def lookup(session):
+def lookup(session, project):
     """How a worker finds the coordinator's current name. Only the helper can follow a move to the background."""
-    command = f"{sys.executable} -B {skill.SKILL.parent / 'scripts' / 'coordinator'} locate {session}"
+    named = f" --project {project}" if project else ""  # Without it, no board is asked: it could be another project's.
+    command = f"{sys.executable} -B {skill.SKILL.parent / 'scripts' / 'coordinator'}{named} locate {session}"
     plain = ("run claude agents --json and take the name of the entry whose sessionId is that ID, unless another entry "
              "has the same name.")
-    if re.search(r'[`"$!]', command):  # Not safe in a double-quoted argument.
+    if re.search(r"""[`"'$!]""", command):  # Not safe in a double-quoted argument.
         return plain[0].upper() + plain[1:]
     return (f"Run {command} (quote paths with spaces) and take the name it returns as to. Only if that command cannot "
             f"run at all, {plain}")
 
 
-def doctor(name):
+def doctor(name, project=None):
     exe = binary(name)
     info = {"cli": name, "version": probe(exe, "--version").strip()[:100]}
     if name == "claude":
@@ -111,7 +112,7 @@ def doctor(name):
                     "flags. It keeps its saved options, and any flag starts a copy with a new ID instead. Confirm in "
                     "claude agents --json --all that the same sessionId has a status again. If a new ID appears, stop "
                     "the copy at once so two sessions never edit one workspace."),
-            reporting=route({"backend": "claude"}),
+            reporting=route({"backend": "claude"}, project),
             report=("If a worker went idle without its report arriving, read it with claude logs <short-id> while the "
                     "worker has a status field. That shows only recent output, so if the report is cut off or absent, "
                     "ask the worker, by message or by resume if its process has exited, to save its last report to a file "

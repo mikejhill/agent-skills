@@ -116,6 +116,20 @@ def adopt(directory, source, session, harness, previous):
     move(old, directory)
 
 
+def coordinator(slug):
+    """The Claude Code session that owns a project, read without changing the board, or None when it cannot be told."""
+    path = project(slug) / "board.sqlite3"
+    try:
+        if path.parent.is_symlink() or path.is_symlink() or not private(path.parent):
+            return None
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)) as db:
+            row = db.execute("SELECT session FROM owner WHERE harness='claude'").fetchone()
+    except (sqlite3.Error, OSError):
+        return None
+    # A coordinator that could not tell its session ID made one up.
+    return row[0] if row and sessions.SESSION_ID.fullmatch(row[0]) else None
+
+
 def displaced(directory, session):
     """Point a session at its own old board when another coordinator already upgraded under the same slug."""
     mine = [path for path in legacy(directory.name) if owned(Path(path), session)]

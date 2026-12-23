@@ -277,12 +277,33 @@ def test_moved_coordinator_keeps_its_project(config, running, tmp_path, monkeypa
         call(1, "config")
 
 
+def test_locate_follows_the_owner_of_the_board(config, running, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
+    monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
+
+    def call(*args):
+        return cli.execute(cli.parser().parse_args(["--root", str(tmp_path), *args]))
+
+    transcript(config, 1, continued(1, sid(2)), continued(1, sid(3)))
+    running[:] = [(3, "copy")]
+    assert call("locate", sid(1))["to"] == "copy"  # No board to ask.
+    call("--owner", sid(2), "init", "claude")
+    assert call("locate", sid(1))["to"] == "copy"  # No project named, so no board is asked.
+    assert call("--project", "default", "locate", sid(1))["to"] is None  # The copy does not own the project.
+    running[:] = [(3, "copy"), (9, "next")]
+    call("--owner", sid(9), "init", "claude", "--replace", sid(2))
+    assert call("--project", "default", "locate", sid(1))["to"] == "next"
+    call("--owner", "made-up", "--project", "other", "init", "claude")
+    assert call("--project", "other", "locate", sid(3))["to"] == "copy"
+
+
 def test_worker_is_told_how_to_follow_a_move(monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid(1))
-    assert f"locate {sid(1)}" in adapters.route({"backend": "claude"})
-    monkeypatch.setattr(adapters.sys, "executable", "/odd$/python")
-    text = adapters.route({"backend": "claude"})
-    assert "locate" not in text and "Run claude agents --json" in text and "sessionId" in text
+    assert f"--project web locate {sid(1)}" in adapters.route({"backend": "claude"}, "web")
+    for path in ("/odd$/python", "/o'neil/python"):
+        monkeypatch.setattr(adapters.sys, "executable", path)
+        text = adapters.route({"backend": "claude"}, "web")
+        assert "locate" not in text and "Run claude agents --json" in text and "sessionId" in text
 
 def test_old_session_keeps_its_board_after_a_move(config, tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
