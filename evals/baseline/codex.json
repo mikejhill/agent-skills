@@ -722,8 +722,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 186792,
-            "uncached": 16992,
+            "tokens": 106524,
+            "uncached": 17258,
             "runs": 3
           }
         },
@@ -736,6 +736,15 @@
             "runs": 3,
             "delta": 0.75,
             "tokens_without": 60936
+          }
+        },
+        "handoff/notes-for-next-session": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 67763,
+            "uncached": 6658,
+            "runs": 3
           }
         },
         "handoff/pause-same-chat": {
@@ -760,8 +769,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 90232,
-            "uncached": 8306,
+            "tokens": 92969,
+            "uncached": 9029,
             "runs": 3
           }
         },
