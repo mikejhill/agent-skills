@@ -1342,7 +1342,25 @@ for (const [where, env] of ELSEWHERE) {
   })
 }
 
-test('Side can be turned off in the settings', { options: { side: false } }, async ($, on) => {
+test('a background session, which cannot tell its terminal, has Side', async ($, on) => {
+  const base = terminals()
+  const state = world(on, { board: board([worker('one', 'Active', { address: ID })]) }, { ...base, env: { ...base.env, WT_SESSION: '', CLAUDE_JOB_DIR: 'C:/Users/me/.claude/jobs/a' } })
+  await start($, state)
+  const ui = await pane($)
+  expect(await ui.find({ key: 'side' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('Side can be forced on where Windows Terminal does not name itself', { options: { side: 'Always' } }, async ($, on) => {
+  const base = terminals()
+  const state = world(on, { board: board([worker('one', 'Active', { address: ID })]) }, { ...base, env: { ...base.env, WT_SESSION: '' } })
+  await start($, state)
+  const ui = await pane($)
+  expect(await ui.find({ key: 'side' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('Side can be turned off in the settings', { options: { side: 'Never' } }, async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active', { address: ID })]) }, terminals())
   await start($, state)
   const ui = await pane($)

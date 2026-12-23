@@ -1,7 +1,7 @@
 {
   "name": "coordinator-workers",
   "displayName": "Coordinator Workers",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Shows a project-coordinator session's workers in the terminal: a summary above the prompt and a panel that stays open.",
   "author": { "name": "mikejhill", "url": "https://github.com/mikejhill" },
   "repository": "https://github.com/mikejhill/agent-skills",
@@ -23,10 +23,11 @@
       "default": ""
     },
     "side": {
-      "type": "boolean",
+      "type": "string",
       "title": "Side Key",
-      "description": "Offer to open a worker's session in a split pane on the right. Only in Windows Terminal.",
-      "default": true
+      "description": "Offer to open a worker's session in a split pane of Windows Terminal. Automatic offers it in Windows Terminal and in background sessions.",
+      "options": ["Automatic", "Always", "Never"],
+      "default": "Automatic"
     }
   }
 }
