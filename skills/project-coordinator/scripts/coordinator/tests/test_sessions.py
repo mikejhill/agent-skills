@@ -423,6 +423,16 @@ def test_no_board_is_shown_when_time_ran_out_before_a_later_owner(config, tmp_pa
     assert view.workers(sid(3)) == {"board": None, "undecided": True}
 
 
+def test_view_is_not_sure_after_too_many_moves(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    monkeypatch.setattr(sessions, "MOVE_LIMIT", 3)
+    create(tmp_path / "state", "demo", sid(1))
+    transcript(config, 1, *(continued(1, sid(number)) for number in range(2, 6)))
+    transcript(config, 5, continued(5, sid(6)))
+    assert view.workers(sid(5))["board"]["project"] == "demo"
+    assert view.workers(sid(9)) == {"board": None, "undecided": True}
+
+
 def test_time_limit_covers_job_records(config, monkeypatch):
     moved(config, 2, sid(1))
     with sessions.within(0) as limit:

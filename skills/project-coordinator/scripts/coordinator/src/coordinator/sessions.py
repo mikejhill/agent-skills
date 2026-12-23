@@ -151,6 +151,8 @@ def continuing(session, others):
             new = set(next_ids(current)) - later
             later |= new
             waiting += new
+    if waiting and (limit := LIMIT.get()):
+        limit.incomplete = True  # A session that was not looked at can have moved on.
     return [other for other in others if other in later or not later.isdisjoint(ancestors(other))]
 
 
