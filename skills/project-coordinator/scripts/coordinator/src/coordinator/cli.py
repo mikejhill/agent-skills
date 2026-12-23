@@ -128,8 +128,13 @@ def execute(a):
     if a.action == "workers":
         return view.workers(a.session, a.resolved)
     if a.action == "locate":
-        return sessions.locate(a.project and board.coordinator(a.project) or a.session)
-    a.project = a.project or "default"
+        try:
+            owner = None if a.project is None else board.coordinator(a.project)
+        except LookupError as error:
+            return sessions.unreachable(str(error))
+        return sessions.locate(owner or a.session)
+    if a.project is None:
+        a.project = "default"
     for field in ("assignment", "prompt", "message"):
         if getattr(a, field, None) is not None:
             setattr(a, field, text(getattr(a, field)))

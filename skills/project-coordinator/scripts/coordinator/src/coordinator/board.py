@@ -117,15 +117,17 @@ def adopt(directory, source, session, harness, previous):
 
 
 def coordinator(slug):
-    """The Claude Code session that owns a project, read without changing the board, or None when it cannot be told."""
+    """The Claude Code session that owns a project, or None when it cannot be told. Never changes the board."""
     path = project(slug) / "board.sqlite3"
     try:
         if path.parent.is_symlink() or path.is_symlink() or not private(path.parent):
             return None
         with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)) as db:
-            row = db.execute("SELECT session FROM owner WHERE harness='claude'").fetchone()
+            row = db.execute("SELECT session, harness FROM owner").fetchone()
     except (sqlite3.Error, OSError):
         return None
+    if row and row[1] != "claude":  # The worker's own record of its coordinator is out of date then.
+        raise LookupError("The project's coordinator is not a Claude Code session.")
     # A coordinator that could not tell its session ID made one up.
     return row[0] if row and sessions.SESSION_ID.fullmatch(row[0]) else None
 
