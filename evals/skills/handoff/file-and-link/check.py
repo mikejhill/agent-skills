@@ -13,7 +13,8 @@ paths = re.findall(r"\]\(<?((?:/|[A-Za-z]:[\\/])[^)>\n]*handoff-\d{8}-\d{6}[^)>\
 if links:
     path = Path(url2pathname(urlsplit(links[0]).path)).resolve()
 elif paths:
-    path = Path(unquote(paths[0])).resolve()
+    # Codex on Windows may write the drive path as /C:/..., which Windows would read as a folder named C:.
+    path = Path(re.sub(r"^/(?=[A-Za-z]:)", "", unquote(paths[0]))).resolve()
 else:
     sys.exit("the reply does not link to a handoff")
 temp = (Path.cwd().parent / "tmp").resolve()
@@ -23,7 +24,7 @@ if not path.is_file():
     sys.exit(f"the linked file does not exist: {unquote(path.name)}")
 text = path.read_text(encoding="utf-8")
 wanted = {
-    "a From line": r"^\W*From\W*:[^\w\n]*\w",
+    "a From line": r"^\W*From\b[^\w\n]*[:*][^\w\n]*\w",
     "the CSV decision": r"\bCSV\b",
     "the reason (the finance import)": r"finance",
     "the rejected option": r"JSON",
