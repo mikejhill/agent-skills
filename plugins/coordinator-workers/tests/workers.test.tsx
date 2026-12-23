@@ -449,6 +449,7 @@ test('the hint follows the focus, the page, and the width', async ($, on) => {
   expect(await hint(24, false)).toBe('Ctrl+X Tab to enter')
   expect(await hint(54, true)).toBe('Tab moves · Enter opens · r resolved · Esc to prompt')
   expect(await hint(40, true)).toBe('Tab · Enter · r · Esc to prompt')
+  expect(await hint(24, true)).toBe('Esc to prompt')
   expect(await hint(54, true, true)).toBe('Tab moves · Enter presses · Esc to prompt')
 })
 

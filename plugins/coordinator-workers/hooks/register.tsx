@@ -337,8 +337,8 @@ export const register: Register = (on, options) => {
     const width = e.props.bodyColumns
     // The keys that do something now, in the longest wording that fits on one line.
     const hint = (...wordings: string[]) => {
-      const choices = e.props.isFocused ? wordings : ['Ctrl+X Tab or click to enter', 'Ctrl+X Tab to enter']
-      return <Text dimColor>{choices.find(words => words.length <= width) ?? choices.at(-1)}</Text>
+      const choices = e.props.isFocused ? [...wordings, 'Esc to prompt'] : ['Ctrl+X Tab or click to enter', 'Ctrl+X Tab to enter']
+      return <Text dimColor wrap="truncate-end">{choices.find(words => words.length <= width) ?? choices.at(-1)}</Text>
     }
     const notice = now.problem && (
       <Text color="warning">Not updating, last read {now.nowMinute - now.readMinute}m ago. {oneLine(now.problem)}</Text>
