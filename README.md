@@ -5,7 +5,7 @@
 
 Reusable skills, instructions, agents, and prompts for AI coding assistants that follow the open [Agent Skills](https://agentskills.io) format and work across harnesses (Claude Code, Codex, and any other agent that reads `SKILL.md` folders).
 
-The library is a [SkillSinc](https://github.com/mikejhill/skillsinc) source: it distributes the items to each harness you configure.
+The library is a [SkillSinc](https://github.com/mikejhill/skillsinc) source: SkillSinc distributes the items to each harness you configure.
 
 ## Structure
 
@@ -114,7 +114,7 @@ claude plugin install coordinator-workers@mikejhill
 
 A weekly [Action pins](.github/workflows/action-pins.yml) workflow compares that table with each action's newest release and keeps one `action-pins` issue open while any pin is stale.
 
-Run them locally from the repository root (needs Python 3.11+, Node.js, and PowerShell 7):
+Run them locally from the repository root (needs Python 3.12+, Node.js, and PowerShell 7):
 
 ```bash
 pip install -r .github/ci/requirements.txt -r .github/ci/requirements-test.txt
