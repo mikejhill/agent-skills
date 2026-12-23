@@ -130,6 +130,11 @@ def load_grader(path: Path) -> Grader:
     if gtype == "regex" and not (target in (None, "last_message", "trace", "files")
                                  or (isinstance(target, dict) and target.get("source") in ("file", "temp"))):
         raise CaseError(f"{path}: target must be last_message, trace, files, or {{source: file | temp, path: ...}}")
+    for source in (target, opts.get("focus")):
+        if isinstance(source, dict) and source.get("source") == "temp":
+            glob = str(source.get("path") or "")
+            if not glob or glob.startswith(("/", "\\")) or ":" in glob or ".." in re.split(r"[/\\]", glob):
+                raise CaseError(f"{path}: a temp source needs a relative glob in path, without '..'")
     for key in ("pattern", "input_match"):
         if opts.get(key):
             try:

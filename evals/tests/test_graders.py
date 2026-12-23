@@ -66,6 +66,13 @@ def test_temp_target_reads_one_file_from_the_run_temp_folder(tmp_path):
     assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
 
 
+@pytest.mark.parametrize("path", ["", ", path: /etc/*", ", path: 'C:/x-*'", ", path: '../x-*'"])
+@pytest.mark.parametrize("head", ["type: regex\npattern: a\ntarget", "type: llm\nfocus"])
+def test_temp_source_needs_a_relative_glob(tmp_path, head, path):
+    with pytest.raises(cases.CaseError, match="relative glob"):
+        make_case(tmp_path, {"t": f"---\n{head}: {{source: temp{path}}}\n---\nRubric.\n"})
+
+
 def test_temp_target_ignores_links_out_of_the_run(tmp_path):
     case = make_case(tmp_path, {
         "t": "---\ntype: regex\ntarget: {source: temp, path: 'note-*'}\npattern: private\n---\n"})
