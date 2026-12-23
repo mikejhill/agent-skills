@@ -34,7 +34,9 @@ def moved_from(session):
     try:
         jobs = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "jobs"
         with (jobs / session[:8] / "state.json").open("rb") as file:
-            previous = json.loads(file.read(FILE_LIMIT))["movedFromSessionId"]
+            record = json.loads(file.read(FILE_LIMIT))
+        # The folder has only the first part of the ID, so the record has to say whose it is.
+        previous = record["movedFromSessionId"] if record["sessionId"] == session else ""
         return previous if SESSION_ID.fullmatch(previous) else ""
     except (OSError, ValueError, LookupError, TypeError, RuntimeError):  # RuntimeError: no home, or nested too deep.
         return ""
@@ -43,9 +45,9 @@ def moved_from(session):
 def continued_in(session):
     """The IDs this session went on under, oldest first, or [] when there are none or they cannot be told.
 
-    Claude Code drops the record that ancestors() reads once the moved session stops, which it also does by itself
-    after a while. The transcript of the session that was moved keeps a line that names the next ID. A fork adds no
-    such line. The transcript's format is not documented either.
+    Claude Code drops the record that ancestors() reads at the first turn after the move. The transcript of the session
+    that was moved keeps a line that names the next ID. A fork adds no such line. With several, the last one counts.
+    The transcript's format is not documented either.
     """
     known = [session]
     while len(known) <= MOVE_LIMIT and SESSION_ID.fullmatch(known[-1]):  # Checked before it becomes part of a path.

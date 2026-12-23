@@ -62,9 +62,10 @@ def test_long_chain_is_bounded(config):
 
 
 @pytest.mark.parametrize("content", [
-    b"", b"{", b"\xff\xfe", b"[]", b"null", b"7", b"[" * 100_000, {}, {"movedFromSessionId": None},
-    {"movedFromSessionId": 7}, {"movedFromSessionId": [sid(1)]}, {"movedFromSessionId": "../../x"},
-    {"movedFromSessionId": sid(1) + "\n"}, {"movedFromSessionId": sid(1).upper().replace("0", "A")},
+    b"", b"{", b"\xff\xfe", b"[]", b"null", b"7", b"[" * 100_000, {}, {"sessionId": sid(2)},
+    *({"sessionId": sid(2), "movedFromSessionId": previous} for previous in (
+        None, 7, [sid(1)], "../../x", sid(1) + "\n", sid(1).upper().replace("0", "A"))),
+    {"movedFromSessionId": sid(1)}, {"sessionId": sid(2)[:8] + sid(1)[8:-1] + "5", "movedFromSessionId": sid(1)},
 ], ids=lambda content: repr(content)[:40])
 def test_unusable_record_means_no_earlier_id(config, content):
     job(config, 2, content)
@@ -191,14 +192,14 @@ def test_old_session_keeps_its_board_after_a_move(config, tmp_path, monkeypatch)
     assert [bool(view.workers(sid(number))["board"]) for number in (1, 2, 3)] == [True, False, True]
 
 
-def test_view_finds_the_board_after_the_moved_session_stopped(config, tmp_path, monkeypatch):
-    """The stop drops movedFromSessionId from the session's own record."""
+def test_view_finds_the_board_after_the_first_turn(config, tmp_path, monkeypatch):
+    """That turn drops movedFromSessionId from the session's own record."""
     monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
     create(tmp_path / "state", "demo", sid(1))
     create(tmp_path / "state", "other", sid(7))
     transcript(config, 1, continued(1, sid(2)))
     transcript(config, 2, continued(2, sid(3)))
-    job(config, 3, {"sessionId": sid(3), "state": "stopped"})
+    job(config, 3, {"sessionId": sid(3), "state": "working"})
     assert view.workers(sid(3))["board"]["project"] == "demo"
     assert view.workers(sid(4)) == {"board": None}
     create(tmp_path / "state", "own", sid(3))
