@@ -221,6 +221,14 @@ def test_locate_follows_every_move_by_either_record(config, running, record):
     assert sessions.locate(sid(1))["to"] == "lead"
 
 
+def test_resumed_session_that_moved_again_has_two_successors(config, running):
+    transcript(config, 1, continued(1, sid(2)), continued(1, sid(3)))
+    running[:] = [(2, "owner"), (3, "copy")]
+    assert sessions.locate(sid(1))["to"] is None
+    running[:] = [(2, "owner")]
+    assert sessions.locate(sid(1))["to"] == "owner"
+
+
 def test_moves_recorded_in_different_places(config):
     transcript(config, 1, continued(1, sid(2)))
     moved(config, 3, sid(2))
