@@ -86,6 +86,11 @@ def continued_in(session):
 
 def next_id(session):
     """The ID that the last move of this session gave the conversation, or ""."""
+    return next(next_ids(session), "")
+
+
+def next_ids(session):
+    """The IDs that the moves of this session gave the conversation, last first. One that was resumed can move again."""
     try:
         projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
         check()
@@ -95,12 +100,11 @@ def next_id(session):
                     record = json.loads(line)
                     if (record["type"], record["sessionId"]) == ("continued-in", session) and SESSION_ID.fullmatch(
                             record["continuedInSessionId"]):
-                        return record["continuedInSessionId"]
+                        yield record["continuedInSessionId"]
                 except (ValueError, LookupError, TypeError, RecursionError):
                     continue  # The same words inside a message, or half a line.
     except (OSError, RuntimeError):  # RuntimeError: no home.
-        pass
-    return ""
+        return
 
 
 def records(transcript):
@@ -129,7 +133,13 @@ def moved(old, new):
 
 def continuing(session, others):
     """Which of these IDs belong to the conversation of this session or a later one. Each move may be in either record."""
-    later = {session, *continued_in(session)}
+    later, waiting = {session}, [session]
+    while waiting and len(later) <= MOVE_LIMIT:
+        current = waiting.pop()
+        if SESSION_ID.fullmatch(current):  # Checked before it becomes part of a path.
+            new = set(next_ids(current)) - later
+            later |= new
+            waiting += new
     return [other for other in others if other in later or not later.isdisjoint(ancestors(other))]
 
 
