@@ -465,7 +465,7 @@ def test_board_taken_over_during_the_lookup_is_found(config, tmp_path, monkeypat
 
 def test_job_records_need_no_transcript(config, tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
-    monkeypatch.setattr(view, "MOVE_SECONDS", 0)
+    monkeypatch.setattr(sessions, "records", lambda path: pytest.fail(f"read {path}"))
     create(tmp_path / "state", "demo", sid(1))
     moved(config, 2, sid(1))
     assert view.workers(sid(2))["board"]["project"] == "demo"
@@ -481,6 +481,24 @@ def test_board_that_was_locked_at_first_stays_named(config, tmp_path, monkeypatc
         (found := find(ids, resolved))[0], scans.pop(0), found[2]))
     result = view.workers(sid(2))
     assert result["board"]["project"] == "earlier" and result["unreadable"] == ["later"]
+
+
+def test_board_that_could_be_read_again_is_not_named_unreadable(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "earlier", sid(1))
+    create(tmp_path / "state", "current", sid(2))
+    transcript(config, 1, continued(1, sid(2)))
+    first, find = [True], view.find
+
+    def lookup(ids, resolved):
+        if first.pop() if first else False:
+            return [], ["current"], [sid(1), sid(2)]
+        return find(ids, resolved)
+
+    monkeypatch.setattr(view, "find", lookup)
+    transcript(config, 2, continued(2, sid(3)))
+    result = view.workers(sid(3))
+    assert result["board"]["project"] == "current" and "unreadable" not in result
 
 
 def test_view_is_not_sure_after_too_many_earlier_moves(config, tmp_path, monkeypatch):
