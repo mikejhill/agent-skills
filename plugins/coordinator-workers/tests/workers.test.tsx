@@ -486,18 +486,16 @@ test('a worker is resolved by the coordinator, after a second press', async ($, 
   await ui.unmount()
 })
 
-test('a first press does not outlast the worker: once resolved and reopened, it takes two again', async ($, on) => {
+test('a first press does not outlast a change of the worker, such as a reopen: it takes two again', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Idle')]) })
   await start($, state)
   const ui = await pane($)
   await ui.press({ key: 'worker:one' })
   await ui.press({ key: 'resolve' })
   expect(await ui.find({ key: 'confirm' })).toBeDefined()
-  for (const workers of [[], [worker('one', 'Idle')]]) {
-    write(state, { board: board(workers) })
-    await state.clock.advance(5000)
-    await state.clock.settle()
-  }
+  write(state, { board: board([worker('one', 'Idle', { updated: '2026-12-22 12:00:01' })]) })
+  await state.clock.advance(5000)
+  await state.clock.settle()
   expect(await ui.find({ key: 'resolve' })).toBeDefined()
   expect(await ui.find({ key: 'confirm' })).toBeUndefined()
   await ui.unmount()
@@ -618,8 +616,10 @@ test('a change to the board or only to its write-ahead log is read once, never t
     await state.clock.advance(5000)
   }
   expect(state.mostLive).toBe(1)
+  state.delay = 0
   await state.clock.advance(12_000) // Lets the last read end inside the test.
   await state.clock.settle()
+  expect(state.live).toBe(0)
   await ui.unmount()
 })
 

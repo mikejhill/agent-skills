@@ -28,7 +28,7 @@ const NO_BOARD = "This session is not a project's coordinator, so it has no work
 /** From weakest to strongest: the timer, a new session or finished turn, and what the user typed or pressed. */
 const LOOKS = ['timer', 'event', 'user'] as const
 type Look = (typeof LOOKS)[number]
-const LIST: Page = { project: null, worker: null, isResolvedShown: false, isResolving: false }
+const LIST: Page = { project: null, worker: null, isResolvedShown: false, resolving: null }
 
 const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null, { shape: 'view-1' })
 const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-2' })
@@ -140,10 +140,6 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
     ? { session, board: last?.board ?? null, projects: last?.projects ?? [], problem, readMinute: last?.readMinute ?? nowMinute, nowMinute }
     : { session, board: answer.board, projects, problem: null, readMinute: nowMinute, nowMinute }
   if (JSON.stringify(next) !== JSON.stringify(held)) await update($, view, () => next)
-  const { project, worker, isResolving } = await read($, page)
-  const open = next.board?.project === project && worker !== null ? findWorker(next.board, worker) : undefined
-  // The first press was about the worker as it was then, not about one that is reopened later.
-  if (isResolving && (!open || isResolved(open))) await update($, page, now => ({ ...now, isResolving: false }))
   if (lastBoards?.session !== session) {
     lastBoards = { session, boards: new Map(last?.board ? [[last.board.project, last.board]] : []) }
   }
@@ -290,9 +286,9 @@ async function askCoordinator($: EngineInterface, session: string, name: string,
 }
 
 /** Asks for a second press, with the keyboard on the button that changes nothing. */
-async function offerResolve($: EngineInterface, isResolving: boolean): Promise<void> {
-  await update($, page, now => ({ ...now, isResolving }))
-  await $.ui.focus({ requestId: PANE, key: isResolving ? 'cancel' : 'resolve' }).catch(() => undefined)
+async function offerResolve($: EngineInterface, resolving: string | null): Promise<void> {
+  await update($, page, now => ({ ...now, resolving }))
+  await $.ui.focus({ requestId: PANE, key: resolving ? 'cancel' : 'resolve' }).catch(() => undefined)
 }
 
 /** Leaves the work to the coordinator, which stops the worker, saves what is left, and cleans up its worktree. */
@@ -305,7 +301,7 @@ async function resolve($: EngineInterface, session: string, project: string, nam
 }
 
 async function show($: EngineInterface, project: string, name: string | null, focus: string): Promise<void> {
-  await update($, page, now => ({ ...now, project, worker: name, isResolving: false }))
+  await update($, page, now => ({ ...now, project, worker: name, resolving: null }))
   await $.ui.focus({ requestId: PANE, key: focus }).catch(() => undefined)
 }
 
@@ -424,7 +420,7 @@ export const register: Register = (on, options) => {
     if (e.surface !== 'terminal') return next(e)
     const { Box, Button, Link, Text } = $.ui.resolve(e)
     const now = await read($, view)
-    const { project, worker, isResolvedShown, isResolving } = await read($, page)
+    const { project, worker, isResolvedShown, resolving } = await read($, page)
     const spent = await read($, costs)
     const board = now?.board
     if (!now || !board) return <Text dimColor>{now ? oneLine(now.problem ?? NO_BOARD) : 'Looking for workers'}</Text>
@@ -452,6 +448,8 @@ export const register: Register = (on, options) => {
       const isWindows = (await $.session.info()).platform === 'windows'
       const text = question(worker, board.project)
       const ok = approval(worker, board.project)
+      // The first press was about the worker as it was then, not about one that has changed or been reopened since.
+      const isResolving = resolving === worker.updated
       return (
         <Box flexDirection="column">
           {hint('Tab moves · Enter presses · Esc to prompt', 'Tab · Enter · Esc to prompt')}
@@ -468,13 +466,13 @@ export const register: Register = (on, options) => {
               )}
               {text && <Button key="ask" label="Ask Coordinator (a)" hotkey="a" onPress={() => askCoordinator($, now.session, worker.name, text)} />}
               {ok && !isResolving && (
-                <Button key="resolve" label="Resolve (x)" hotkey="x" onPress={() => offerResolve($, true)} />
+                <Button key="resolve" label="Resolve (x)" hotkey="x" onPress={() => offerResolve($, worker.updated)} />
               )}
               {ok && isResolving && (
                 <Button key="confirm" label="Confirm Resolve (y)" hotkey="y" onPress={() => resolve($, now.session, board.project, worker.name, ok)} />
               )}
               {ok && isResolving && (
-                <Button key="cancel" label="Keep (n)" hotkey="n" onPress={() => offerResolve($, false)} />
+                <Button key="cancel" label="Keep (n)" hotkey="n" onPress={() => offerResolve($, null)} />
               )}
             </Box>
             {notice}
