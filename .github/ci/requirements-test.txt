@@ -2,3 +2,5 @@
 pytest==9.2.0
 # Parses instruction frontmatter in test_layout.py.
 PyYAML==6.0.4
+# Plans harnesses/ in test_layout.py, so SkillSinc itself says what it accepts.
+skillsinc==0.15.0; python_version >= "3.12"
