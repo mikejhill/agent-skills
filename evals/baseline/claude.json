@@ -485,8 +485,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 51174,
-            "uncached": 9781,
+            "tokens": 51553,
+            "uncached": 9991,
             "runs": 3
           }
         },
@@ -494,28 +494,37 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 51431,
-            "uncached": 9922,
+            "tokens": 51102,
+            "uncached": 9738,
             "runs": 3
           }
         },
         "handoff/file-and-link": {
           "full": {
-            "score": 0.917,
-            "fired_rate": 0.833,
-            "tokens": 80315,
-            "uncached": 11180,
-            "runs": 6,
-            "delta": 0.417,
-            "tokens_without": 41217
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 94666,
+            "uncached": 11234,
+            "runs": 3,
+            "delta": 0.5,
+            "tokens_without": 40932
+          }
+        },
+        "handoff/notes-for-next-session": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 52940,
+            "uncached": 10389,
+            "runs": 3
           }
         },
         "handoff/pause-same-chat": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 10419,
-            "uncached": 6194,
+            "tokens": 10236,
+            "uncached": 6196,
             "runs": 3
           }
         },
@@ -523,8 +532,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 45914,
-            "uncached": 7281,
+            "tokens": 34123,
+            "uncached": 7086,
             "runs": 3
           }
         },
@@ -532,8 +541,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 37226,
-            "uncached": 9393,
+            "tokens": 38509,
+            "uncached": 9722,
             "runs": 3
           }
         },
