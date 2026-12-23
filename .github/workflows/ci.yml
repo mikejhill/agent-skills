@@ -93,8 +93,12 @@ jobs:
           require_tests: true
 
   plugins:
-    name: Plugins (validate, type-check, test)
-    runs-on: ubuntu-latest
+    name: Plugins (validate, type-check, test, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     env:
       DISABLE_AUTOUPDATER: "1"
@@ -104,6 +108,7 @@ jobs:
           persist-credentials: false
       - run: npm install --global @anthropic-ai/claude-code@2.1.354
       - name: Marketplace and every plugin (same commands as the README)
+        shell: bash
         run: |
           claude plugin validate . --strict
           for plugin in plugins/*/; do

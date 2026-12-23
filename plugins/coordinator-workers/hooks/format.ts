@@ -119,11 +119,28 @@ export function sessionOf(worker: Worker): Session | string {
   return isPlain ? { argv: [...resume, id], folder } : 'Its folder has a path that cannot be used here.'
 }
 
-/** The visible prompt for the coordinator, or null for a name the board would never have accepted. */
-export function question(worker: Worker, project: string): string | null {
+/** The worker as the coordinator knows it, or null for a name the board would never have accepted. */
+function mention(worker: Worker, project: string): string | null {
   return /^[a-z][a-z0-9-]{0,47}$/.test(worker.name) && /^[a-z0-9][a-z0-9-]*$/.test(project)
-    ? `What is the state of worker "${worker.name}" in project "${project}", and does it need anything from me? Check its board entry and its live session.`
+    ? `worker "${worker.name}" in project "${project}"`
     : null
+}
+
+/** The visible prompt that asks the coordinator about a worker, or null. */
+export function question(worker: Worker, project: string): string | null {
+  const name = mention(worker, project)
+  return name && `What is the state of ${name}, and does it need anything from me? Check its board entry and its live session.`
+}
+
+/** The visible prompt with the user's OK to resolve a worker, or null. */
+export function approval(worker: Worker, project: string): string | null {
+  const name = isResolved(worker) ? null : mention(worker, project)
+  return name && `Resolve ${name}. You have my OK. If it is still running, stop it first.`
+}
+
+/** Older boards call it Retired. */
+export function isResolved(worker: Worker): boolean {
+  return worker.status === 'Resolved' || worker.status === 'Retired'
 }
 
 /** One line about workers that started to need the user since the last poll, or null. */

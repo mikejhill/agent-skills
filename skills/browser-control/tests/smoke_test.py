@@ -214,7 +214,8 @@ def main():
                            "const i = setInterval(() => { if (++n === 5) { clearInterval(i); ok(Date.now() - t0); } }, 150); })]",
                            "-t", bg)
         v = json.loads(o) if code == 0 else [None, 99999]
-        r.check("background tab acts visible, timers unthrottled", v[0] == "visible" and v[1] < 1500, o + e)
+        # Five ticks of 150 ms. Throttled to one tick a second they take 5 s; a slow machine alone has taken 2 s.
+        r.check("background tab acts visible, timers unthrottled", v[0] == "visible" and v[1] < 3000, o + e)
         r.cli("close", "-t", bg)
         # settling: third-party noise doesn't block, first-party chains do, --for-* returns fast
         code, o, e = r.cli("nav", base + "beacon", "-t", tid)

@@ -250,6 +250,7 @@ test('the helper is asked about this session, as separate arguments', async ($, 
 
 test('a board created in a turn shows up after it', async ($, on) => {
   const state = world(on, { board: null })
+  state.isPlaced = false // The band shows only without the pane.
   await start($, state)
   const ui = await band($)
   write(state, { board: board([worker('one', 'Active')]) })
@@ -260,6 +261,7 @@ test('a board created in a turn shows up after it', async ($, on) => {
 
 test('the band counts every status in digest order', async ($, on) => {
   const state = world(on, { board: board(STATUSES.map(status => worker(status.toLowerCase(), status))) })
+  state.isPlaced = false // The band shows only without the pane.
   await start($, state)
   const ui = await band($)
   expect((await words(ui)).split('\n')[0]).toContain('2 Waiting on You · 1 Review · 1 Landing · 2 Working · 2 Idle')
@@ -268,6 +270,7 @@ test('the band counts every status in digest order', async ($, on) => {
 
 test('no open workers: the band and the pane stay and say so', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) })
+  state.isPlaced = false // The band shows only without the pane.
   await start($, state)
   const [above, ui] = [await band($), await pane($)]
   write(state, { board: board([], { resolved: 3 }) })
@@ -417,6 +420,7 @@ test('an unreadable board does not close the pane', async ($, on) => {
 test('an answer that ran out of time keeps the data and never says that there is no project', async ($, on) => {
   const good = { board: board([worker('one', 'Active')]) }
   const state = world(on, good)
+  state.isPlaced = false // The band shows only without the pane.
   await start($, state)
   const ui = await band($)
   write(state, { board: null, undecided: true })
@@ -438,15 +442,88 @@ test('/workers says when it could not tell whose session this is', async ($, on)
   expect(said).not.toContain('not a project')
 })
 
-test('the band names the way into a pane that is on screen, and /workers for one that is not', async ($, on) => {
+test('the band shows only while the pane is not on screen, and names the way to it', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) }, { isPlaced: false })
   await start($, state)
   const narrow = await band($, 'terminal', { bodyColumns: 60 })
   expect(await words(narrow)).toMatch(/ {2}\/workers$/m)
-  await narrow.unmount()
+  // The user makes the terminal wider, and the pane appears without an event.
   state.isPlaced = true
-  const ui = await band($)
-  expect(await words(ui)).toMatch(/ {2}Ctrl\+X Tab: panel$/m)
+  await state.clock.advance(5000)
+  await state.clock.settle()
+  expect(await words(narrow)).not.toContain('Workers')
+  state.isPlaced = false
+  await state.clock.advance(5000)
+  await state.clock.settle()
+  expect(await words(narrow)).toContain('1 Working')
+  await narrow.unmount()
+  const wide = await band($)
+  expect(await words(wide)).toMatch(/ {2}\/workers: panel$/m)
+  await wide.unmount()
+})
+
+test('a worker is resolved by the coordinator, after a second press', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  await ui.press({ key: 'resolve' })
+  expect(state.prompts).toEqual([])
+  await ui.press({ key: 'cancel' })
+  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
+  await ui.press({ key: 'resolve' })
+  await ui.press({ key: 'back' })
+  await ui.press({ key: 'worker:one' })
+  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
+  await ui.press({ key: 'resolve' })
+  await ui.press({ key: 'confirm' })
+  expect(state.prompts).toHaveLength(1)
+  expect(state.prompts[0]).toMatchObject({
+    text: 'Resolve worker "one" in project "demo". You have my OK. If it is still running, stop it first.',
+    origin: { asUser: true },
+  })
+  expect(await ui.find({ key: 'worker:one' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a first press does not outlast a change of the worker, such as a reopen: it takes two again', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  await ui.press({ key: 'resolve' })
+  expect(await ui.find({ key: 'confirm' })).toBeDefined()
+  write(state, { board: board([worker('one', 'Idle', { updated: '2026-12-22 12:00:01' })]) })
+  await state.clock.advance(5000)
+  await state.clock.settle()
+  expect(await ui.find({ key: 'resolve' })).toBeDefined()
+  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('another conversation is not asked to resolve a worker', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  await ui.press({ key: 'resolve' })
+  state.session = 'other'
+  await ui.press({ key: 'confirm' })
+  expect(state.prompts).toEqual([])
+  await ui.unmount()
+})
+
+test('a worker that is resolved or has an unusable name cannot be resolved', async ($, on) => {
+  const listed = { ...board([worker('Bad "name"', 'Idle')]), resolved: 1, resolved_workers: [worker('done', 'Resolved')] }
+  const state = world(on, { board: listed })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'resolved' })
+  for (const name of ['Bad "name"', 'done']) {
+    await ui.press({ key: `worker:${name}` })
+    expect(await ui.find({ key: 'resolve' })).toBeUndefined()
+    await ui.press({ key: 'back' })
+  }
   await ui.unmount()
 })
 
@@ -476,7 +553,7 @@ test("a detail button's label names its key", async ($, on) => {
   const ui = await pane($)
   await ui.press({ key: 'worker:one' })
   const buttons = await ui.findAll({ type: 'Button' })
-  expect(buttons).toHaveLength(4)
+  expect(buttons).toHaveLength(5)
   for (const button of buttons) expect(button.text).toContain(`(${String(button.props.hotkey)})`)
   await ui.unmount()
 })
@@ -539,6 +616,10 @@ test('a change to the board or only to its write-ahead log is read once, never t
     await state.clock.advance(5000)
   }
   expect(state.mostLive).toBe(1)
+  state.delay = 0
+  await state.clock.advance(12_000) // Lets the last read end inside the test.
+  await state.clock.settle()
+  expect(state.live).toBe(0)
   await ui.unmount()
 })
 
@@ -554,6 +635,7 @@ test('every project of this session wakes the timer, and the last answer stays w
   const demo = { board: board([worker('one', 'Active')]), other_projects: ['second'] }
   const second = { ...board([worker('two', 'Blocked')]), project: 'second' }
   const state = world(on, demo, { boards: ['demo/board.sqlite3'] })
+  state.isPlaced = false // The band shows only without the pane.
   await start($, state)
   const ui = await band($)
   state.boards.push('second/board.sqlite3')
@@ -589,6 +671,7 @@ test('a busy second project stays watched and is read again after a turn', async
 
 test('a board that was busy from the start is read again after a turn', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]), unreadable: ['second'] })
+  state.isPlaced = false // The band shows only without the pane.
   await start($, state)
   const ui = await band($)
   state.answer = { board: { ...board([worker('two', 'Blocked')]), project: 'second' }, other_projects: ['demo'] }
@@ -690,6 +773,7 @@ test('a collapsed band without the pane pauses polling', async ($, on) => {
 test('a locked board keeps the last data, marked, until it can be read', async ($, on) => {
   const good = { board: board([worker('one', 'Active')]) }
   const state = world(on, good)
+  state.isPlaced = false // The band shows only without the pane.
   await start($, state)
   const ui = await band($)
   for (const bad of [{ board: null, unreadable: ['demo'] }, 'Coordinator error: disk I/O error'] as const) {
@@ -706,6 +790,7 @@ test('a locked board keeps the last data, marked, until it can be read', async (
 
 test('a first read that failed is tried again after a turn', async ($, on) => {
   const state = world(on, { board: null, unreadable: ['demo'] })
+  state.isPlaced = false // The band shows only without the pane.
   await start($, state)
   const ui = await band($)
   state.answer = { board: board([worker('one', 'Active')]) } // The lock ended, and no file changed.
@@ -716,6 +801,7 @@ test('a first read that failed is tried again after a turn', async ($, on) => {
 
 test('a boards folder that cannot be read keeps the last data, marked', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) })
+  state.isPlaced = false // The band shows only without the pane.
   await start($, state)
   const ui = await band($)
   state.isFolderDenied = true
@@ -731,6 +817,7 @@ test('a boards folder that cannot be read keeps the last data, marked', async ($
 test('a project that cannot be looked at does not hide the others', async ($, on) => {
   const answer = { board: board([worker('one', 'Active')]), unreadable: ['closed'] }
   const state = world(on, answer, { boards: ['closed/board.sqlite3', 'demo/board.sqlite3'], denied: 'closed' })
+  state.isPlaced = false // The band shows only without the pane.
   await start($, state)
   const ui = await band($)
   expect(await words(ui)).toContain('1 Working')
@@ -1097,7 +1184,7 @@ test('a session that cannot be opened has its command copied, with the reason', 
   expect(state.toasts.at(-1)).toContain('Windows Terminal could not be started')
   state.files = state.files.filter(file => !file.endsWith('claude.exe'))
   await ui.press({ key: 'session' })
-  expect(state.toasts.at(-1)).toContain('claude.exe was not found in PATH')
+  expect(state.toasts.at(-1)).toContain('claude was not found in PATH')
   state.files = state.files.filter(file => file !== slashes(TREE))
   await ui.press({ key: 'session' })
   expect(state.toasts.at(-1)).toContain('folder is gone')
@@ -1106,14 +1193,58 @@ test('a session that cannot be opened has its command copied, with the reason', 
   await ui.unmount()
 })
 
-test('a CLI from npm alone is not started, because it looks for Node in the folder of the worker', async ($, on) => {
-  const state = world(on, { board: board([worker('one', 'Idle', { address: ID, backend: 'managed', harness: 'copilot', workspace: TREE })]) }, terminals())
+const SCRIPT = ['C:\\Windows\\System32\\cmd.exe', '/d', '/c', 'set', 'NoDefaultCurrentDirectoryInExePath=1&&', 'call']
+
+const SCRIPTS = [['copilot', `${NPM}/copilot.cmd`, '--resume'], ['claude', `${NPM}/claude.cmd`, '--resume'], ['codex', `${NPM}/codex.bat`, 'resume']] as const
+for (const [harness, file, resume] of SCRIPTS) {
+  test(`a script of ${harness} is run by its full path, without a look in the folder of the worker`, async ($, on) => {
+    const base = terminals()
+    const files = [...(base.files ?? []).filter(name => !/(claude|codex|copilot)\.(exe|cmd)$/.test(name)), file]
+    const state = world(on, { board: board([worker('one', 'Idle', { address: ID, backend: 'managed', harness, workspace: TREE })]) }, { ...base, files })
+    await start($, state)
+    const ui = await pane($)
+    await ui.press({ key: 'worker:one' })
+    await ui.press({ key: 'session' })
+    expect(tabs(state).at(-1)?.slice(5)).toEqual(['-d', TREE, ...SCRIPT, file.replaceAll('/', '\\'), resume, ID])
+    expect(state.copied).toEqual([])
+    await ui.unmount()
+  })
+}
+
+test('the program wins over the script of the same folder, and the first folder over the next', async ($, on) => {
+  const base = terminals()
+  const state = world(on, { board: board([worker('one', 'Idle', { address: ID })]) }, { ...base, files: [...(base.files ?? []), `${NPM}/claude.exe`, `${NPM}/claude.cmd`] })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  await ui.press({ key: 'session' })
+  expect(tabs(state)[0]?.slice(-3)).toEqual([`${NPM}/claude.exe`.replaceAll('/', '\\'), 'attach', '0123abcd'])
+  await ui.unmount()
+})
+
+test('a script in a folder whose name means something to the command interpreter is not run', async ($, on) => {
+  const base = terminals()
+  const state = world(on, { board: board([worker('one', 'Idle', { address: ID })]) }, {
+    ...base, env: { ...base.env, PATH: 'C:\\a&calc;C:\\%x%' }, files: ['C:/Users/me/.claude/skills/project-coordinator/scripts/coordinator/__main__.py', `${PYTHON}/pythonw.exe`, `${PYTHON}/python313.dll`, 'C:/a&calc/claude.cmd', 'C:/%x%/claude.cmd'],
+  })
   await start($, state)
   const ui = await pane($)
   await ui.press({ key: 'worker:one' })
   await ui.press({ key: 'session' })
   expect(tabs(state)).toEqual([])
-  expect(state.copied).toEqual([`copilot --resume ${ID}`])
+  expect(state.toasts.at(-1)).toContain('claude was not found in PATH')
+  await ui.unmount()
+})
+
+test('Claude Code is found where its installer puts it when that folder is not in PATH', async ($, on) => {
+  const base = terminals()
+  const files = [...(base.files ?? []).filter(name => !name.endsWith('claude.exe')), 'C:/Users/me/.local/bin/claude.exe']
+  const state = world(on, { board: board([worker('one', 'Idle', { address: ID })]) }, { ...base, files })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  await ui.press({ key: 'session' })
+  expect(tabs(state)[0]?.slice(-3)).toEqual(['C:\\Users\\me\\.local\\bin\\claude.exe', 'attach', '0123abcd'])
   await ui.unmount()
 })
 
