@@ -356,3 +356,23 @@ def test_board_found_before_time_ran_out_is_shown(config, tmp_path, monkeypatch)
     monkeypatch.setattr(sessions, "moved", lookup)
     result = view.workers(sid(2))
     assert result["board"]["project"] == "demo" and "undecided" not in result
+
+
+def test_only_the_view_has_a_time_limit(config, running, tmp_path, monkeypatch):
+    """For init and locate a slow answer is better than none."""
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
+    monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
+    monkeypatch.setattr(view, "MOVE_SECONDS", 0)
+    limits, moves = [], sessions.next_id
+    monkeypatch.setattr(sessions, "next_id", lambda session: limits.append(sessions.DEADLINE.get()) or moves(session))
+    running[:] = [(1, "lead")]
+
+    def call(number, *args):
+        return cli.execute(cli.parser().parse_args(["--root", str(tmp_path), "--owner", sid(number), *args]))
+
+    call(1, "init", "claude")
+    transcript(config, 1, continued(1, sid(2)))
+    running[:] = [(2, "lead")]
+    assert call(2, "locate", sid(1))["to"] == "lead"
+    assert call(2, "init", "claude")["owner"]["session"] == sid(2)
+    assert limits and not any(limits)

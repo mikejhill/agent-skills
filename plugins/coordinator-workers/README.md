@@ -9,7 +9,7 @@ A Claude Code mod that shows the workers of a [`project-coordinator`](../../skil
 
 ## Use
 
-The panel opens by itself, without taking the keyboard, when the session coordinates a project and the terminal is at least 144 columns wide. In a narrower terminal, run `/workers`.
+The panel opens by itself, without taking the keyboard, when the session coordinates a project and the terminal is at least 144 columns wide. In a narrower terminal, run `/workers`. After that it opens by itself from 110 columns, until you close it.
 
 | Key | What it does |
 | --- | --- |
