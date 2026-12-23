@@ -238,8 +238,9 @@ def claim(db, session, harness, previous, root):
     before = row["session"] if row and harness == "claude" and row["session"] != session else None
     if not previous and before and sessions.moved(before, session):
         # Asking what runs takes a while, so it stays outside the transaction, which checks the owner again.
-        if any(entry["id"] == before for entry in sessions.running()):
-            raise ValueError("This session continues the owner's conversation, but the earlier session still runs too. "
+        live = [entry["id"] for entry in sessions.running() if entry["id"]]
+        if set(sessions.continuing(before, live)) - {session}:
+            raise ValueError("This session continues the owner's conversation, but another session of it runs too. "
                              "Ask the user which one coordinates, and have the other one closed.")
     else:
         before = None

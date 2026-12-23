@@ -94,7 +94,13 @@ def records(transcript):
 
 def moved(old, new):
     """Whether one conversation went on from the old ID to the new one. A fork is another conversation."""
-    return new in continued_in(old) or old in ancestors(new)
+    return old != new and new in continuing(old, [new])
+
+
+def continuing(session, others):
+    """Which of these IDs belong to the conversation of this session or a later one. Each move may be in either record."""
+    later = {session, *continued_in(session)}
+    return [other for other in others if other in later or not later.isdisjoint(ancestors(other))]
 
 
 def running():
@@ -106,9 +112,8 @@ def running():
 def locate(session):
     """The name that reaches a session now, also after a move. Never a guess: a wrong name reaches another session."""
     entries = running()
-    later = {session, *continued_in(session)}
-    found = [entry for entry in entries if entry["id"] and (
-        entry["id"] in later or not later.isdisjoint(ancestors(entry["id"])))]
+    current = continuing(session, [entry["id"] for entry in entries if entry["id"]])
+    found = [entry for entry in entries if entry["id"] in current]
     if len(found) != 1:  # Someone can resume the earlier session after a move. Then nothing tells which one coordinates.
         reason = "The session is not running." if not found else "Several sessions continue from this one."
     elif not found[0]["name"]:

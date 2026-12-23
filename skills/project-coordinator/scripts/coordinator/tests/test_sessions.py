@@ -220,6 +220,13 @@ def test_locate_follows_every_move_by_either_record(config, running, record):
     assert sessions.locate(sid(1))["to"] == "lead"
 
 
+def test_moves_recorded_in_different_places(config):
+    transcript(config, 1, continued(1, sid(2)))
+    moved(config, 3, sid(2))
+    assert sessions.moved(sid(1), sid(3)) and not sessions.moved(sid(3), sid(1))
+    assert not sessions.moved(sid(1), sid(1))
+
+
 def test_locate_refuses_when_the_earlier_session_was_resumed(config, running):
     transcript(config, 1, continued(1, sid(2)))
     running[:] = [(1, "again"), (2, "lead")]
@@ -246,8 +253,12 @@ def test_moved_coordinator_keeps_its_project(config, running, tmp_path, monkeypa
         call(2, "init", "claude")
     transcript(config, 1, continued(1, sid(2)))
     running[:] = [(1, "again"), (2, "lead")]
-    with pytest.raises(ValueError, match="earlier session still runs"):
+    with pytest.raises(ValueError, match="another session of it runs"):
         call(2, "init", "claude")
+    transcript(config, 2, continued(2, sid(3)))
+    running[:] = [(2, "again"), (3, "lead")]  # Not the owner's ID, but the same conversation.
+    with pytest.raises(ValueError, match="another session of it runs"):
+        call(3, "init", "claude")
     running[:] = [(2, "lead")]
     with pytest.raises(ValueError, match="Run init"):
         call(2, "config")
@@ -261,7 +272,8 @@ def test_worker_is_told_how_to_follow_a_move(monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", sid(1))
     assert f"locate {sid(1)}" in adapters.route({"backend": "claude"})
     monkeypatch.setattr(adapters.sys, "executable", "/odd$/python")
-    assert "locate" not in adapters.route({"backend": "claude"})
+    text = adapters.route({"backend": "claude"})
+    assert "locate" not in text and "Run claude agents --json" in text and "sessionId" in text
 
 def test_old_session_keeps_its_board_after_a_move(config, tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "state")

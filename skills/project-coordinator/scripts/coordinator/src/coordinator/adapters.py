@@ -55,12 +55,11 @@ def route(w, reply=None):
     session = os.getenv("CLAUDE_CODE_SESSION_ID")
     if w["backend"] == "claude" and session:
         return (f"Report to the coordinator, whose session ID is {session}, and also end each turn with your full "
-                "report. This replaces any earlier reporting address. Messages are delivered by session name, and a "
-                "name can change at any time. So before each report, run claude agents --json, find the entry whose "
-                f"sessionId is that ID, and use SendMessage with its current name. {successor(session)}Never reuse a name or address from "
-                "an earlier message. If the send fails, look the coordinator up once more and retry. If it still cannot "
-                "be reached, or another session has the same name, do not send: say so in your final message, and the "
-                "coordinator collects the report from your session.")
+                "report. This replaces any earlier reporting address. Messages are delivered by session name, and the "
+                "name and the ID can change at any time. So look the name up before each report and never reuse one from "
+                f"an earlier message. {lookup(session)} Then use SendMessage with that name. If the send fails, look the "
+                "coordinator up once more and retry. If the lookup gives no name or the retry fails, do not send: say so "
+                "in your final message, and the coordinator collects the report from your session.")
     if w["backend"] == "claude":  # A reply name would break or reach another session after a rename.
         return ("Do not message the coordinator. Your final message of each turn is your report, and the coordinator "
                 "collects it from your session. This replaces any earlier reporting address.")
@@ -70,13 +69,15 @@ def route(w, reply=None):
     return None
 
 
-def successor(session):
-    """How a worker follows a coordinator that was moved to the background, which gives a session a new ID."""
+def lookup(session):
+    """How a worker finds the coordinator's current name. Only the helper can follow a move to the background."""
     command = f"{sys.executable} -B {skill.SKILL.parent / 'scripts' / 'coordinator'} locate {session}"
-    if re.search(r'[`"$!]', command):
-        return ""  # Not safe in a double-quoted argument. The worker then leaves the report in its session.
-    return (f"If no entry has that ID, or a send fails, the session may have been moved: run {command} (quote paths "
-            "with spaces) and send to the name it returns as to. ")
+    plain = ("run claude agents --json and take the name of the entry whose sessionId is that ID, unless another entry "
+             "has the same name.")
+    if re.search(r'[`"$!]', command):  # Not safe in a double-quoted argument.
+        return plain[0].upper() + plain[1:]
+    return (f"Run {command} (quote paths with spaces) and take the name it returns as to. Only if that command cannot "
+            f"run at all, {plain}")
 
 
 def doctor(name):
