@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import site
 import subprocess
 import sys
 from pathlib import Path
@@ -110,6 +111,8 @@ def refused_items(source: Path, harness: str, tmp: Path) -> list[str]:
     )
     env = {k: v for k, v in os.environ.items() if not k.startswith("SKILLSINC_")}
     env |= {"HOME": str(tmp), "USERPROFILE": str(tmp), "XDG_STATE_HOME": str(tmp / "state")}
+    # A new HOME would also hide packages installed with pip install --user.
+    env["PYTHONUSERBASE"] = site.getuserbase()
     run = subprocess.run(
         [sys.executable, "-m", "skillsinc", "plan", "--json", "--config", str(config)],
         capture_output=True,
@@ -217,12 +220,12 @@ def test_instructions_apply_everywhere() -> None:
 
 # The library's own form, stricter than YAML frontmatter in general: the file
 # starts with a line of exactly "---" and a second one closes the block.
-FRONTMATTER = re.compile(r"\A---\n(?P<yaml>.*?)^---\n", re.DOTALL | re.MULTILINE)
+FRONTMATTER = re.compile(r"\A---\r?\n(?P<yaml>.*?)^---\r?\n", re.DOTALL | re.MULTILINE)
 
 
 def apply_to(path: Path) -> object:
     """The top-level applyTo value of a file's frontmatter, or None."""
-    match = FRONTMATTER.match(path.read_text(encoding="utf-8"))
+    match = FRONTMATTER.match(path.read_bytes().decode("utf-8"))
     if match is None:
         return None
     data = yaml.safe_load(match.group("yaml"))
@@ -240,8 +243,14 @@ def test_apply_to_parses_yaml(tmp_path: Path) -> None:
         f = tmp_path / "x.instructions.md"
         f.write_text(f"---\n{body}\n---\n# X\n", encoding="utf-8")
         assert apply_to(f) == expected
-    for text in ('\ufeff---\napplyTo: "**"\n---\n', '  ---\napplyTo: "**"\n  ---\n', '--- \napplyTo: "**"\n---\n'):
-        f.write_text(text, encoding="utf-8")
+    malformed = (
+        '\ufeff---\napplyTo: "**"\n---\n',
+        '  ---\napplyTo: "**"\n  ---\n',
+        '--- \napplyTo: "**"\n---\n',
+        '---\rapplyTo: "**"\r---\r',
+    )
+    for text in malformed:
+        f.write_bytes(text.encode("utf-8"))
         assert apply_to(f) is None
     f.write_bytes(b'---\r\napplyTo: "**"\r\n---\r\n')
     assert apply_to(f) == "**"
