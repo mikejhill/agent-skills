@@ -1,10 +1,11 @@
 ---
 name: handoff
 description: >-
-  Write a handoff that lets a recipient without this conversation (a
-  fresh session, another agent, or a person) take over the current work, saved
-  to the user's temp directory with a link. Use when the user asks for a
-  handoff, or when unfinished work passes to someone outside this conversation.
+  Write a handoff document so a new session, another agent, or a person can
+  continue unfinished work without this conversation. Use, instead of writing
+  your own notes, when work will resume in a new session or change hands, or
+  the user asks for a handoff. Not for a pause in the same chat or a status
+  report.
 argument-hint: "[optional recipient and focus]"
 ---
 
@@ -15,7 +16,7 @@ Write one compact Markdown document that lets a recipient without this conversat
 ## When to start it
 
 - The user asks for a handoff, a write-up to resume from, or to continue in a new session. An explicit request always runs.
-- Work remains and the user says it will resume without this conversation: in a fresh session, another chat, or another tool.
+- Work remains and the user says it will resume without this conversation: in a fresh session, another chat, or another tool. "Write this down for tomorrow's session" counts; the word "handoff" is not needed.
 - Another session, agent, or person that cannot read this conversation is taking over the unfinished work.
 
 Without an explicit request, do not start it because the session is long, because a context limit is near, because the work is finished, or because the user is pausing and will continue in this same conversation. A delegated subtask whose result comes back here is not a handoff. Neither is a status report or update for someone who is not taking over.
