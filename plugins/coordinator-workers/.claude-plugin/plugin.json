@@ -1,7 +1,7 @@
 {
   "name": "coordinator-workers",
   "displayName": "Coordinator Workers",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Shows a project-coordinator session's workers in the terminal: a summary above the prompt and a panel that stays open.",
   "author": { "name": "mikejhill", "url": "https://github.com/mikejhill" },
   "repository": "https://github.com/mikejhill/agent-skills",

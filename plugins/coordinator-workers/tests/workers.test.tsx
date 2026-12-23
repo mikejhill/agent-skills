@@ -948,7 +948,7 @@ test('resolved workers are off until asked for', async ($, on) => {
   await ui.unmount()
 })
 
-test('actions open the pull request, copy attach, and ask in a visible prompt', async ($, on) => {
+test('actions open the pull request, copy the session command, and ask in a visible prompt', async ($, on) => {
   const url = 'https://github.com/o/r/pull/7'
   const address = '0123abcd-1111-4222-8333-444444444444'
   const state = world(on, { board: board([worker('one', 'Review', { pr: url, address })]) }, windows())
@@ -957,7 +957,7 @@ test('actions open the pull request, copy attach, and ask in a visible prompt', 
   await ui.press({ key: 'worker:one' })
   await ui.press({ key: 'pull' })
   expect(state.runs.at(-1)).toEqual(['rundll32.exe', 'url.dll,FileProtocolHandler', url])
-  await ui.press({ key: 'attach' })
+  await ui.press({ key: 'copy' })
   expect(state.copied).toEqual(['claude attach 0123abcd'])
   await ui.press({ key: 'ask' })
   expect(state.prompts).toHaveLength(1)
@@ -967,26 +967,131 @@ test('actions open the pull request, copy attach, and ask in a visible prompt', 
   state.openerExit = 1
   await ui.press({ key: 'pull' })
   expect(state.copied.at(-1)).toBe(url)
-  await ui.press({ key: 'attach' })
+  await ui.press({ key: 'copy' })
   await ui.press({ key: 'ask' })
   expect(state.toasts).toHaveLength(2)
   await ui.unmount()
 })
 
-test('attach is offered for native Claude workers only', async ($, on) => {
-  const address = '0123abcd-1111-4222-8333-444444444444'
-  const state = world(on, {
-    board: board([worker('one', 'Idle', { address, backend: 'managed' }), worker('two', 'Idle', { address: '0123abcd & calc' })]),
+const ID = '0123abcd-1111-4222-8333-444444444444'
+const TREE = 'C:\\Users\\me\\trees\\one two'
+const NPM = 'C:/Users/me/AppData/Roaming/npm'
+
+/** Windows with a native Claude Code and with a Codex and a Copilot from npm. */
+function terminals(): Partial<World> {
+  const base = windows()
+  return {
+    ...base,
+    env: { ...base.env, PATH: `tools;${NPM};C:\\Program Files\\Claude\\;${base.env?.PATH}` },
+    files: [
+      ...(base.files ?? []), 'tools/claude.exe', 'C:/Program Files/Claude/claude.exe', `${NPM}/codex.cmd`, `${NPM}/copilot.cmd`,
+      slashes(TREE),
+    ],
+  }
+}
+
+const tabs = (state: World) => state.runs.filter(argv => argv[0] === 'wt.exe')
+
+const OPENED: [string, Partial<Worker>, string[]][] = [
+  ['a native worker in the middle of a turn', { status: 'Active' }, ['C:\\Program Files\\Claude\\claude.exe', 'attach', '0123abcd']],
+  ['a managed Claude worker', { backend: 'managed' }, ['-d', TREE, 'C:\\Program Files\\Claude\\claude.exe', '--resume', ID]],
+  ['a managed Codex worker', { backend: 'managed', harness: 'codex' }, ['-d', TREE, 'cmd.exe', '/d', '/c', 'C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd', 'resume', ID]],
+  ['a managed worker of the first boards', { backend: 'managed', harness: null }, ['-d', TREE, 'cmd.exe', '/d', '/c', 'C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd', 'resume', ID]],
+  ['a managed Copilot worker', { backend: 'managed', harness: 'copilot' }, ['-d', TREE, 'cmd.exe', '/d', '/c', 'C:\\Users\\me\\AppData\\Roaming\\npm\\copilot.cmd', '--resume', ID]],
+]
+for (const [who, more, command] of OPENED) {
+  test(`${who} opens in a new tab, by the full path of its CLI`, async ($, on) => {
+    const state = world(on, { board: board([worker('one', 'Idle', { address: ID, workspace: TREE, ...more })]) }, terminals())
+    await start($, state)
+    const ui = await pane($)
+    await ui.press({ key: 'worker:one' })
+    await ui.press({ key: 'session' })
+    expect(tabs(state)).toEqual([['wt.exe', '-w', '0', 'new-tab', ...command]])
+    expect(state.copied).toEqual([])
+    await ui.unmount()
   })
+}
+
+const CLOSED: [string, Partial<Worker>, string][] = [
+  ['a managed worker during its turn', { status: 'Active' }, 'still running'],
+  ['a worker without a session', { status: 'Idle', address: null }, 'not recorded'],
+  ['a worker of an older skill', { workspace: undefined }, 'Update the project-coordinator skill'],
+  ['a folder that would add a tab of its own', { workspace: 'C:\\a;new-tab calc' }, 'path that cannot be used'],
+  ['a folder with a quote', { workspace: 'C:\\a" calc' }, 'path that cannot be used'],
+  ['a folder on another machine', { workspace: '\\\\server\\share' }, 'path that cannot be used'],
+  ['an address that is more than an ID', { address: `${ID} & calc` }, 'not recorded'],
+  ['an unknown CLI', { harness: 'constructor' }, 'Only the session that started it'],
+  ['a native worker of another CLI', { harness: 'codex', backend: 'codex' }, 'Only the session that started it'],
+]
+for (const [what, more, reason] of CLOSED) {
+  test(`${what}: no button, and the details say why`, async ($, on) => {
+    const one = worker('one', 'Idle', { address: ID, backend: 'managed', workspace: TREE, ...more })
+    const state = world(on, { board: board([one]) }, terminals())
+    await start($, state)
+    const ui = await pane($)
+    await ui.press({ key: 'worker:one' })
+    expect(await words(ui)).toContain(reason)
+    for (const key of ['session', 'copy']) expect(await ui.find({ key })).toBeUndefined()
+    await ui.unmount()
+  })
+}
+
+test('a turn that started since the last look keeps the session closed', async ($, on) => {
+  const one = (status: string) => ({ board: board([worker('one', status, { address: ID, backend: 'managed', workspace: TREE })]) })
+  const state = world(on, one('Idle'), terminals())
   await start($, state)
-  for (const name of ['one', 'two']) {
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  write(state, one('Active'))
+  await ui.press({ key: 'session' })
+  expect(tabs(state)).toEqual([])
+  expect(state.toasts.at(-1)).toContain('still running')
+  await ui.unmount()
+})
+
+test('a managed session stays closed while the board cannot be read, a native one opens', async ($, on) => {
+  const both = [worker('one', 'Idle', { address: ID, backend: 'managed', workspace: TREE }), worker('two', 'Idle', { address: ID })]
+  const state = world(on, { board: board(both) }, terminals())
+  await start($, state)
+  write(state, 'Coordinator error: locked')
+  for (const [name, count] of [['one', 0], ['two', 1]] as const) {
     const ui = await pane($)
     await ui.press({ key: `worker:${name}` })
-    expect(await ui.find({ key: 'back' })).toBeDefined()
-    expect(await ui.find({ key: 'attach' })).toBeUndefined()
+    await ui.press({ key: 'session' })
+    expect(tabs(state)).toHaveLength(count)
     await ui.press({ key: 'back' })
     await ui.unmount()
   }
+})
+
+test('a session that cannot be opened has its command copied, with the reason', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle', { address: ID, backend: 'managed', workspace: TREE })]) }, terminals())
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  state.openerExit = 1
+  await ui.press({ key: 'session' })
+  expect(state.toasts.at(-1)).toContain('Windows Terminal could not be started')
+  state.files = state.files.filter(file => !file.endsWith('claude.exe'))
+  await ui.press({ key: 'session' })
+  expect(state.toasts.at(-1)).toContain('claude was not found in PATH')
+  state.files = state.files.filter(file => file !== slashes(TREE))
+  await ui.press({ key: 'session' })
+  expect(state.toasts.at(-1)).toContain('folder is gone')
+  expect(state.copied).toEqual(Array(3).fill(`claude --resume ${ID}`))
+  expect(tabs(state)).toHaveLength(1)
+  await ui.unmount()
+})
+
+test('elsewhere than on Windows the command is only copied', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle', { address: ID, backend: 'managed', workspace: '/home/me/tree' })]) })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  expect(await ui.find({ key: 'session' })).toBeUndefined()
+  await ui.press({ key: 'copy' })
+  expect(state.copied).toEqual([`claude --resume ${ID}`])
+  await ui.unmount()
 })
 
 test('hostile text is shown as plain text and never reaches an action', async ($, on) => {
@@ -1003,7 +1108,7 @@ test('hostile text is shown as plain text and never reaches an action', async ($
   expect(shown).toContain('red evil')
   expect(/[\u0000-\u0009\u000b-\u001f\u202e]/.test(shown)).toBe(false)
   expect(shown).not.toContain('bad.example')
-  for (const key of ['pull', 'ask', 'attach']) expect(await ui.find({ key })).toBeUndefined()
+  for (const key of ['pull', 'ask', 'session', 'copy']) expect(await ui.find({ key })).toBeUndefined()
   await ui.unmount()
 })
 

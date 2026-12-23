@@ -11,6 +11,8 @@ export type Worker = {
   pr: string | null
   address: string | null
   branch: string | null
+  /** The folder it works in. Older skills do not send it. */
+  workspace?: string | null
   undelivered: number
 }
 

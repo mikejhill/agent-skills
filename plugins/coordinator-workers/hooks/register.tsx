@@ -4,11 +4,12 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { Board, Page, View, Worker } from '../types'
 import {
-  GROUP_LABELS, STATUS_COLORS, age, alert, attachCommand, clean, cut, findWorker, isStale, needsUser, oneLine, openWorkers, pullLabel,
-  pullUrl, question,
+  GROUP_LABELS, STATUS_COLORS, age, alert, clean, cut, findWorker, isStale, needsUser, oneLine, openWorkers, pullLabel,
+  pullUrl, question, sessionOf,
 } from './format'
 import { ask } from './helper'
 import type { Answer, Options } from './helper'
+import { openTab } from './terminal'
 import { boardMarks } from './watch'
 import type { Marks } from './watch'
 
@@ -46,6 +47,7 @@ let isAnyBusy = false
 /** The last board of each project of this session, to tell which workers changed after another was shown. */
 let lastBoards: { session: string; boards: Map<string, Board> } | undefined
 let isBandCollapsed = false
+let isOpening = false
 
 /** Looks now, or once more after the look under way. Two never overlap. */
 async function refresh($: EngineInterface, look: Look): Promise<void> {
@@ -220,6 +222,29 @@ async function copy($: EngineInterface, text: string, done: string): Promise<voi
   await tell($, copied.isCopied ? `${done}: ${text}` : `Nothing was copied. Use this: ${text}`)
 }
 
+/** Opens a worker's session in a new tab, judged by the board as it is now: a turn can have started since the last look. */
+async function openSession($: EngineInterface, project: string, name: string): Promise<void> {
+  if (isOpening) return // A second press would open a second tab.
+  isOpening = true
+  try {
+    await refresh($, 'user')
+    const now = await read($, view)
+    const worker = now?.board?.project === project ? findWorker(now.board, name) : undefined
+    if (!now || !worker) return
+    const session = sessionOf(worker)
+    if (typeof session === 'string') return await tell($, `${name} was not opened. ${session}`)
+    if (now.problem && worker.backend === 'managed') return await tell($, `${name} was not opened. ${oneLine(now.problem)}`)
+    try {
+      await openTab($, session)
+    } catch (error) {
+      return await copy($, session.argv.join(' '), `${error instanceof Error ? error.message : String(error)} Copied`)
+    }
+    if (worker.backend === 'managed') await tell($, `Exit ${name} before the coordinator gives it more work.`, 8000)
+  } finally {
+    isOpening = false
+  }
+}
+
 async function askCoordinator($: EngineInterface, session: string, name: string, text: string): Promise<void> {
   if ((await $.session.id()) !== session) return // Another conversation cannot answer.
   await tell($, `Asking the coordinator about ${name}`)
@@ -240,6 +265,9 @@ function details(worker: Worker, nowMinute: number, isStale: boolean): [string, 
     ['Branch', oneLine(worker.branch) || 'None'],
     ['Undelivered', worker.undelivered ? `${worker.undelivered} message${worker.undelivered > 1 ? 's' : ''}` : 'None'],
   ]
+  const session = sessionOf(worker)
+  if (typeof session === 'string') rows.push(['Session', session])
+  else if (worker.status === 'Resolved' || worker.status === 'Retired') rows.push(['Session', 'Ask the coordinator to reopen it before you give it work.'])
   if (isStale) rows.push(['Note', 'Idle for over 7 days'])
   return rows
 }
@@ -351,7 +379,8 @@ export const register: Register = (on, options) => {
         return <Box flexDirection="column">{hint('b back · Esc to prompt')}{back}<Text>{oneLine(name)} is no longer listed.</Text></Box>
       }
       const url = pullUrl(worker)
-      const attach = attachCommand(worker)
+      const session = sessionOf(worker)
+      const isWindows = (await $.session.info()).platform === 'windows'
       const text = question(worker, board.project)
       return (
         <Box flexDirection="column">
@@ -360,7 +389,12 @@ export const register: Register = (on, options) => {
             <Box flexWrap="wrap" columnGap={1}>
               {back}
               {url && <Button key="pull" label="Open PR (o)" hotkey="o" onPress={() => openPull($, url)} />}
-              {attach && <Button key="attach" label="Copy Attach Command (c)" hotkey="c" onPress={() => copy($, attach, 'Copied')} />}
+              {typeof session !== 'string' && isWindows && (
+                <Button key="session" label="Open Session (s)" hotkey="s" onPress={() => openSession($, board.project, worker.name)} />
+              )}
+              {typeof session !== 'string' && (
+                <Button key="copy" label="Copy Session Command (c)" hotkey="c" onPress={() => copy($, session.argv.join(' '), 'Copied')} />
+              )}
               {text && <Button key="ask" label="Ask Coordinator (a)" hotkey="a" onPress={() => askCoordinator($, now.session, worker.name, text)} />}
             </Box>
             {notice}

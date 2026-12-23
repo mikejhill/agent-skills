@@ -21,6 +21,7 @@ Claude Code only, in the terminal. It is a mod (a hooks module), which no other 
 - **Rows are short.** Name, status, age, and pull request answer most looks. Only a worker that needs the user shows a note. The full checkpoint is in the details.
 - **The keys are always on screen.** A mod cannot read the user's own key bindings, so the hint names Claude Code's default.
 - **Board text is untrusted.** Workers write it. Escape sequences and hidden characters are removed, commands run from argument lists, and an action appears only when its worker name, address, or URL has the expected form.
+- **A session opens in a new tab.** A mod cannot put another session in the terminal that it runs in on Windows. The board is read again right before, because a managed worker's turn can have started since the last look. The CLI is started by its full path: by name, Windows would look in the worker's folder first, where a repository can hold a program of that name.
 - **A plugin at the root of the library**, because SkillSinc has no plugin kind and `harnesses/` holds only kinds that it distributes.
 
 ## Out of Scope

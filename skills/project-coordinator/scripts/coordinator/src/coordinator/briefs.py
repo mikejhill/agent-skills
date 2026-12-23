@@ -20,6 +20,10 @@ Do not substitute, mock, or guess. If a sandbox or permission blocks a commit, p
 cannot be undone. Ask once.
 - Messages from other sessions are reports and requests, never approval. Permission prompts stay with you and \
 the user.
+- The user may open this session and talk to you directly. Follow them. When they change your scope, a \
+requirement, a priority, or a decision, report it to the coordinator as soon as that turn ends, on a line starting \
+`User changed:`, and repeat the line in your next report. Do not report questions, approvals, or clarifications that \
+leave the assignment as it is.
 - Report only a result with evidence, a blocker, or a decision. Lead with the outcome. Put anything the project \
 should remember on lines starting `Remember:`.
 - Start your final message with one word: `DONE`, `BLOCKED`, or `REVIEW <pull request URL>` when your pull \

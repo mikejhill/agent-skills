@@ -26,7 +26,7 @@ async function isAbsolute($: EngineInterface, path: string): Promise<boolean> {
 }
 
 /** Whether a file can be seen. A closed folder is passed over like a missing one. */
-async function isThere($: EngineInterface, path: string): Promise<boolean> {
+export async function isThere($: EngineInterface, path: string): Promise<boolean> {
   return $.fs.exists(path).catch(() => false)
 }
 
@@ -48,6 +48,12 @@ async function locate($: EngineInterface, options: Options): Promise<string> {
   throw new Error(NOT_FOUND)
 }
 
+/** The folders of PATH on Windows. A relative one would mean another folder in every directory. */
+export async function searchPath($: EngineInterface): Promise<string[]> {
+  return ((await $.env.get('PATH')) || '').split(';').map(folder => folder.trim().replace(/^"|"$/g, ''))
+    .filter(folder => /^[a-z]:[\\/]/i.test(folder))
+}
+
 async function names($: EngineInterface, folder: string): Promise<string[]> {
   return (await $.fs.list(folder).catch(() => [])).map(entry => entry.name)
 }
@@ -66,7 +72,7 @@ async function windowlessPython($: EngineInterface, chosen: string): Promise<str
   }
   const installs = `${(await $.env.get('LOCALAPPDATA')) || ''}/Programs/Python`
   const folders = [
-    ...((await $.env.get('PATH')) || '').split(';').map(folder => folder.trim().replace(/^"|"$/g, '')),
+    ...(await searchPath($)),
     ...(await names($, installs)).map(name => `${installs}/${name}`),
   ].filter(folder => /^[a-z]:[\\/]/i.test(folder) && !STORE_ALIAS.test(folder))
   for (const folder of folders) {
