@@ -359,7 +359,7 @@ def test_time_limit_covers_all_owners_together(config, tmp_path, monkeypatch):
         create(tmp_path / "state", f"p{number}", sid(number))
         transcript(config, number, b"x" * 25)
     assert view.workers(sid(9)) == {"board": None, "undecided": True}
-    assert next(clock) <= view.MOVE_SECONDS + 1 + 5  # Then one look at the clock for each owner, and no reading.
+    assert next(clock) <= view.MOVE_SECONDS + 1 + 2 * 5 + 1  # Then only looks at the clock, and no reading.
 
 
 def test_view_is_not_sure_about_a_transcript_over_the_limit(config, tmp_path, monkeypatch):
@@ -395,6 +395,28 @@ def test_view_prefers_the_latest_owner_whichever_board_changed_last(config, tmp_
     transcript(config, 1, continued(1, sid(2)))
     transcript(config, 2, continued(2, sid(3)))
     assert view.workers(sid(3))["board"]["project"] == "current"
+
+
+def test_no_board_is_shown_when_time_ran_out_before_a_later_owner(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    os.utime(create(tmp_path / "state", "current", sid(2)), (1, 1))
+    create(tmp_path / "state", "earlier", sid(1))
+    now = [0]
+    monkeypatch.setattr(sessions.time, "monotonic", lambda: now[0])
+
+    def lookup(old, new):
+        now[0] += view.MOVE_SECONDS  # The first owner takes all the time.
+        return True
+
+    monkeypatch.setattr(sessions, "moved", lookup)
+    assert view.workers(sid(3)) == {"board": None, "undecided": True}
+
+
+def test_time_limit_covers_job_records(config, monkeypatch):
+    moved(config, 2, sid(1))
+    with sessions.within(0) as limit:
+        assert sessions.ancestors(sid(2)) == [] and limit.incomplete
+    assert sessions.ancestors(sid(2)) == [sid(1)]
 
 
 def test_only_the_view_has_a_time_limit(config, running, tmp_path, monkeypatch):

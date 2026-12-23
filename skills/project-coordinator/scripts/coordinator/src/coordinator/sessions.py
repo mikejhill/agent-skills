@@ -64,6 +64,8 @@ def ancestors(session):
 
 def moved_from(session):
     """The ID that the move to this one recorded, or ""."""
+    if expired():
+        return ""
     try:
         jobs = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "jobs"
         with (jobs / session[:8] / "state.json").open("rb") as file:

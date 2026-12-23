@@ -48,7 +48,8 @@ def owners_before(session, owners):
         found = [owner for owner in owners if sessions.moved(owner, session)]
         # The latest of them is the one that the fewest others continue from.
         found = sorted(found, key=lambda owner: len(sessions.continuing(owner, found)))
-        return found, limit.incomplete
+        # After the time ran out, a later owner can be missing or in the wrong place. Another project must not be shown.
+        return ([], True) if sessions.expired() else (found, limit.incomplete)
 
 
 def find(ids, resolved):
