@@ -15,7 +15,8 @@ The library is a [SkillSinc](https://github.com/mikejhill/skillsinc) source: Ski
 | `instructions/` | Always-on instruction files (`<name>.instructions.md`) |
 | `agents/`       | Custom agent definitions (`<name>.agent.md`)                 |
 | `prompts/`      | Explicit, repeatable prompt files (`<name>.prompt.md`)       |
-| `harnesses/<harness>/` | Items for one harness only, in the same kind folders (`skills/`, `instructions/`, `agents/`, `prompts/`); see [Harness-specific items](#harness-specific-items) |
+| `hooks/`, `mcp/`, `resources/` | Hooks (`<name>.json`), MCP servers (`<name>.json`), and reference files (`<name>.md`). None at the root today |
+| `harnesses/<harness>/` | Items for one harness only, in the same kind folders; see [Harness-specific items](#harness-specific-items) |
 | `plugins/`      | Claude Code plugins; see [Plugins](#plugins) |
 | `evals/`        | Behavioral evals for skills (trigger, no-trigger, outcome) and their runner; not distributed. See [Evals](#evals) |
 

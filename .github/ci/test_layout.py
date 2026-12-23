@@ -35,6 +35,9 @@ SUFFIX = {
     "instructions": ".instructions.md",
     "agents": ".agent.md",
     "prompts": ".prompt.md",
+    "hooks": ".json",
+    "mcp": ".json",
+    "resources": ".md",
 }
 KINDS = {"skills", *SUFFIX}
 # AGENTS.md: names are lowercase and hyphen-separated.
@@ -142,6 +145,19 @@ needs_skillsinc = pytest.mark.skipif(sys.version_info < (3, 12), reason="the pin
 def test_skillsinc_delivers_every_harness_item(harness: str, tmp_path: Path) -> None:
     problems = refused_items(HARNESSES / harness, harness, tmp_path)
     assert not problems, f"harnesses/{harness}: {problems}"
+
+
+@needs_skillsinc
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+def test_harness_hooks_and_mcp_servers_are_allowed(harness: str, tmp_path: Path) -> None:
+    hook = {"version": 1, "hooks": {"PreToolUse": [{"type": "command", "command": "echo check"}]}}
+    contents = {"hooks": hook, "mcp": {"command": "example-server"}}
+    for kind, content in contents.items():
+        folder = tmp_path / "library" / kind
+        folder.mkdir(parents=True)
+        (folder / "example.json").write_text(json.dumps(content), encoding="utf-8")
+        assert kind in KINDS and items(folder) == {"example"}
+    assert not refused_items(tmp_path / "library", harness, tmp_path)
 
 
 @needs_skillsinc
