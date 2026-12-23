@@ -356,14 +356,14 @@ export const register: Register = (on, options) => {
       return (
         <Box flexDirection="column">
           {hint('Tab moves · Enter presses · Esc to prompt', 'Tab · Enter · Esc to prompt')}
-          <Box flexWrap="wrap" columnGap={1}>
-            {back}
-            {url && <Button key="pull" label="Open PR (o)" hotkey="o" onPress={() => openPull($, url)} />}
-            {attach && <Button key="attach" label="Copy Attach Command (c)" hotkey="c" onPress={() => copy($, attach, 'Copied')} />}
-            {text && <Button key="ask" label="Ask Coordinator (a)" hotkey="a" onPress={() => askCoordinator($, now.session, worker.name, text)} />}
-          </Box>
-          {notice}
           <Box flexDirection="column" overflowY="scroll">
+            <Box flexWrap="wrap" columnGap={1}>
+              {back}
+              {url && <Button key="pull" label="Open PR (o)" hotkey="o" onPress={() => openPull($, url)} />}
+              {attach && <Button key="attach" label="Copy Attach Command (c)" hotkey="c" onPress={() => copy($, attach, 'Copied')} />}
+              {text && <Button key="ask" label="Ask Coordinator (a)" hotkey="a" onPress={() => askCoordinator($, now.session, worker.name, text)} />}
+            </Box>
+            {notice}
             <Text bold>{oneLine(worker.name)}</Text>
             {details(worker, now.nowMinute, isStale(board, worker, now.nowMinute)).map(([label, value]) => (
               <Text><Text dimColor>{label}: </Text>{value}</Text>
@@ -427,8 +427,8 @@ export const register: Register = (on, options) => {
           `${all.length ? 'Tab moves · Enter opens · ' : ''}${board.resolved > 0 ? 'r resolved · ' : ''}Esc to prompt`,
           `${all.length ? 'Tab · Enter · ' : ''}${board.resolved > 0 ? 'r · ' : ''}Esc to prompt`,
         )}
-        {notice}
         <Box flexDirection="column" overflowY="scroll">
+          {notice}
           {!groups.length && <Text dimColor>No open workers.</Text>}
           {groups.map(group => (
             <Box flexDirection="column">
