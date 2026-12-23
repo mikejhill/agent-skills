@@ -9,13 +9,16 @@ Let the user pass the current session's work to any recipient without this conve
 3. Covers the session goals, key paths and URLs, critical context, steps taken, artifacts, blockers, and next steps.
 4. Accepts an optional description of the recipient and focus that shapes the document; the default recipient is a fresh agent session.
 5. Writes to the user's temp directory on Windows, macOS, and Linux, and returns a link to the file.
-6. Efficient: compact enough to read in one pass, with no padding.
+6. Identifies its source: the recipient knows which session wrote it, by a short description of that session's role.
+7. Efficient: compact enough to read in one pass, with no padding.
 
 ## Requirements
 
 - Invocable by the user and the model, with an optional recipient and focus argument.
 - Output goes to the platform temp directory, and the reply links to the file.
 - Covers session goals, key paths and URLs, critical context, steps taken, artifacts, blockers, and next steps.
+- The header names the source session by role, not by session name (often out of date), with a link or ID only when known.
+- Separates user decisions from the session's recommendations, states what is approved, and points to related work under way elsewhere.
 - Compact enough to read in one pass.
 
 ## Log
@@ -38,3 +41,5 @@ Let the user pass the current session's work to any recipient without this conve
 - 2026-12-20: [agent] Codex review (gpt-6.3-astra) fix: local paths in a cross-machine handoff name the environment they are on, not always the user's machine. Evals on gpt-6.2-sol: `pause-same-chat` and `status-report-for-manager` also fail on `main` (Codex reads SKILL.md, decides it does not apply, writes no handoff); two trigger failures were a runner miscount (a SKILL.md read chained with a failing command is not credited), left for a separate runner change.
 - 2026-12-22: [agent] Shortened `SKILL.md`: the no-Python steps moved to `references/without-python.md`, the script's internal guarantees are left to the script, and the overlapping Objective, Scope, Input, Final response, and Validation sections were merged into the procedure. No rule was dropped. The link target may be the absolute path in a harness that links files by path, as Codex does. Added an outcome eval that checks the linked document exists and holds the decisions.
 - 2026-12-22: Improve the skill so it loads reliably (user request). In 9 clean Claude runs of `file-and-link` it was not loaded twice: asked to "write everything down" for a new session, the agent saved the state to its own project memory, which a new session loads by itself, and gave no link. The description now names that situation, says to use the skill instead of memory or notes, and states the two near misses. Added the `notes-for-next-session` trigger eval with different wording, so the fix is not fitted to one prompt.
+- 2026-12-23: Identify the source session in the document (user request): "It should be some short descriptor for the thread to say what its role is." The session name was considered and rejected as the identifier, because it is not always up to date. Added the `From` header line: a role written at handoff time, the project or repository, and a link or ID when known.
+- 2026-12-23: [agent] The user asked for a review of a real handoff for other concerns. It relied on parallel work without naming its owner or a link, did not say whether the recipient could merge, release, or change a live configuration, and used repository-relative paths under a stated root, which the absolute-path rule forbade although it reads better. Added the Related work section, the permissions bullet and authority rule, the stated-root allowance, and a check for conflicting statements. Added the `source-and-authority` outcome eval.

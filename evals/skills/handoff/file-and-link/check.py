@@ -1,4 +1,4 @@
-"""The linked handoff exists in the run's temp folder and carries the decisions and next steps. Reads files only."""
+"""The linked handoff exists in the run's temp folder and carries its source, the decisions, and the next steps. Reads files only."""
 import os
 import re
 import sys
@@ -23,11 +23,12 @@ if not path.is_file():
     sys.exit(f"the linked file does not exist: {unquote(path.name)}")
 text = path.read_text(encoding="utf-8")
 wanted = {
+    "a From line about the export": r"^\W*From\W*:.*export",
     "the CSV decision": r"\bCSV\b",
     "the reason (the finance import)": r"finance",
     "the rejected option": r"JSON",
     "the slice bug": r"slice|\[:-1\]",
     "the one-row test": r"one[- ]row|single[- ]row|1[- ]row|one[- ]record|single[- ]record",
 }
-missing = [name for name, pattern in wanted.items() if not re.search(pattern, text, re.I)]
+missing = [name for name, pattern in wanted.items() if not re.search(pattern, text, re.I | re.M)]
 sys.exit("the document lacks " + ", ".join(missing) if missing else 0)
