@@ -43,8 +43,12 @@ export type Place = 'tab' | 'side'
 
 const PLACES: Record<Place, string[]> = { tab: ['new-tab'], side: ['split-pane', '--vertical'] }
 
-/** Whether this runs in Windows Terminal itself. An editor started from there passes the variable on, but names itself. */
+/**
+ * Whether the user may be looking at this in Windows Terminal. An editor started from there passes the variable on, but
+ * names itself. Claude Code takes the variable out of a background session, which can be opened from any terminal.
+ */
 export async function isWindowsTerminal($: EngineInterface): Promise<boolean> {
+  if (await $.env.get('CLAUDE_JOB_DIR')) return true
   return Boolean(await $.env.get('WT_SESSION')) && !(await $.env.get('TERM_PROGRAM'))
 }
 

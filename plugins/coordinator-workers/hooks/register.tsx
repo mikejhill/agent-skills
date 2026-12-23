@@ -39,7 +39,7 @@ const costs = atom({ plugin: 'coordinator-workers', key: 'costs' } as const, {} 
 const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as const, [] as string[], { shape: 'closed-2' })
 
 let settings: Options = { helper: '', python: '' }
-let isSideOffered = true
+let side = 'Automatic'
 /** The most workers a list draws. A drawing of over 100,000 characters is refused whole. */
 const LIST_LIMIT = 75
 
@@ -435,7 +435,7 @@ function ago(updated: string, nowMinute: number): string {
 
 export const register: Register = (on, options) => {
   settings = { helper: String(options.helper ?? ''), python: String(options.python ?? '') }
-  isSideOffered = options.side !== false
+  side = String(options.side ?? 'Automatic')
   drawn = ''
   unsettled = null
 
@@ -557,6 +557,7 @@ export const register: Register = (on, options) => {
     const width = e.props.bodyColumns
     const target = targetOf(board, state)
     const isWindows = (await $.session.info()).platform === 'windows'
+    const isSideOffered = isWindows && side !== 'Never' && (side === 'Always' || (await isWindowsTerminal($)))
     /** A button that shows its key in brackets: the first letter, or the one given. A dim one says why it cannot do it now. */
     const key = (id: string, label: string, onPress: () => Promise<void>, isUsable = true, at = 0) => (
       <Button key={id} label={label} hotkey={label.charAt(at).toLowerCase()} onPress={onPress}>
@@ -578,7 +579,7 @@ export const register: Register = (on, options) => {
         {target && !isAsking && isWindows && (
           key('session', 'Open', () => act($, now.session, board.project, (worker, of) => useSession($, of, worker.name, 'tab')), canOpen)
         )}
-        {target && !isAsking && isWindows && isSideOffered && (await isWindowsTerminal($)) && (
+        {target && !isAsking && isSideOffered && (
           key('side', 'Side', () => act($, now.session, board.project, (worker, of) => useSession($, of, worker.name, 'side')), canOpen)
         )}
         {target && !isAsking && (

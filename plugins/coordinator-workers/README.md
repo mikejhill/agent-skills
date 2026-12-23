@@ -20,7 +20,7 @@ The panel opens by itself, without taking the keyboard, when the session coordin
 | `↑` `↓` | Moves the highlight between workers. Scrolls in the details |
 | Enter | Shows the worker's details, or presses the button |
 | `o` | Opens the worker's session in a new Windows Terminal tab (Windows only) |
-| `s` | Opens it in a split pane on the right (only while Claude Code runs in Windows Terminal) |
+| `s` | Opens it in a split pane on the right (in Windows Terminal, see below) |
 | `c` | Copies the command that opens the session |
 | `p` | Opens the pull request in the browser |
 | `a` | Sends the coordinator a visible prompt that asks about the worker |
@@ -40,6 +40,8 @@ The top of the panel shows the keys, which you can also click. If another mod ha
 The coordinator does the work in an ordinary turn, after the one that is running: it stops the worker, checks for work that is not saved, cleans up the worktree, and records the result. It can come back to you first, for example about an open pull request. The worker leaves the list when the coordinator has resolved it. To undo it, press `h` to show the resolved workers and `r` on the worker. The coordinator reopens it and asks you what it should do next.
 
 ### Open a Worker's Session
+
+`s` shows when Claude Code runs in Windows Terminal, and in every background session on Windows, because Claude Code does not tell those which terminal shows them. If you open a background session elsewhere, such as in an editor, `s` splits your last Windows Terminal window instead, or opens a new one if there is none. If `s` is missing in Windows Terminal, the shell was probably started outside it, such as from the Start menu. Set **Side Key** in `/config` to Always.
 
 A split pane takes half the width. If fewer than 110 columns are left for the coordinator, the panel moves above the prompt. Windows Terminal splits the pane in use in the window you used last. That is the coordinator's, unless you switch in the second after the key press.
 
@@ -66,7 +68,7 @@ claude plugin install coordinator-workers@mikejhill
 
 To try it from a clone for one session, resume a coordinator with `claude --plugin-dir plugins/coordinator-workers --resume <session-id>`. A clone uses the skill beside it. An installed plugin uses the skill in your Claude configuration folder or `~/.agents/skills`.
 
-Options in `/config`: **Side Key** turns off `s` and its button. **Coordinator Helper** is the full path to the skill's `scripts/coordinator` folder, for a skill in another place, and **Python** is the Python to run it with (on Windows, the full path of a `pythonw.exe`).
+Options in `/config`: **Side Key** sets when `s` is offered: Automatic, Always, or Never. **Coordinator Helper** is the full path to the skill's `scripts/coordinator` folder, for a skill in another place, and **Python** is the Python to run it with (on Windows, the full path of a `pythonw.exe`).
 
 ## Behavior
 
