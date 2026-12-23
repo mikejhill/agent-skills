@@ -422,6 +422,26 @@ def test_outside_instructions_are_labelled_and_block_baseline(tmp_path, monkeypa
     assert {p["kind"] for p in problems} == {"instructions"}
 
 
+def test_own_skills_and_plugins_are_labelled_and_block_baseline(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Leaks(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.isolation = r.error = "isolation: your own skills or plugins loaded: plugin mine@inline"
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Leaks())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--out", str(out)])
+    assert code == 2
+    summary = (out / "summary.md").read_text()
+    assert "skills or plugins of your own" in summary and "mine@inline" not in summary
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert {p["kind"] for p in problems} == {"account"}
+
+
 def test_judge_leak_blocks_baseline(tmp_path, monkeypatch):
     from evalkit import harness_claude
 

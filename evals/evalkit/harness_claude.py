@@ -13,6 +13,12 @@ event, one file each. A file outside the working folder (by its path or its targ
 loaded) is an isolation error; an unreadable event or a missing SessionStart leaves isolation
 unverified, which also blocks the baseline. Agent runs and judge calls alike.
 
+Two more sources bypass a fresh config dir. The copied login makes the CLI download the skills and
+plugins enabled on the user's claude.ai account, in the background, so only some runs get them: the
+temp settings turn both syncs off. And a runner started from a Claude Code session or a shell with
+Claude variables passes them on (CLAUDE_CODE_PLUGIN_DIRS loads the user's own plugins), so runs keep
+only the variables in KEEP_ENV. A synced skill or a plugin that is not built in is an isolation error.
+
 Auth: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY if set;
 otherwise the runner copies .credentials.json from the real config dir into the temp dir
 for the run and deletes it after (Linux and Windows; macOS keeps it in the keychain, so
@@ -44,6 +50,15 @@ INSTRUCTIONS_LOG = "instructions"  # folder: one file per hook event
 JUDGE_ISOLATION = "judge-isolation.txt"
 # Instruction files Claude Code reads from each folder above the working folder.
 ANCESTOR_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude/**")
+# The only CLAUDE* and ANTHROPIC* variables a run inherits: login, endpoint, and machine setup. Any other
+# can change behavior (plugins, sync, model, effort) depending on where the runner was started.
+KEEP_ENV = {
+    "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_GIT_BASH_PATH", "CLAUDE_CODE_CERT_STORE", "CLAUDE_CODE_CLIENT_CERT",
+    "CLAUDE_CODE_CLIENT_KEY", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
+}
+SYNCED_SKILL_PREFIX = "anthropic-skills:"  # reserved by Claude Code for skills synced from claude.ai
+RUN_PLUGIN_ORIGINS = ("builtin", "skills-dir")  # shipped with the CLI, or a folder inside the run
 API_ERROR = re.compile(r"(API Error|rate.?limit|usage limit|overloaded|authentication|401|429|5\d\d )", re.I)
 
 
@@ -77,10 +92,13 @@ def _hook_command() -> str:
 
 
 def write_settings(cfg: Path, workdir: Path) -> None:
-    """User settings for the temp config: ancestor exclusions and the instructions log hook."""
+    """User settings for the temp config: ancestor exclusions, no claude.ai sync, and the
+    instructions log hook."""
     hook = [{"hooks": [{"type": "command", "command": _hook_command()}]}]
     settings = {
         "claudeMdExcludes": ancestor_excludes(workdir),
+        "syncClaudeAiSkills": False,
+        "syncClaudeAiPlugins": False,
         # SessionStart proves the hook runs, so an empty log can't pass for a clean one.
         "hooks": {"SessionStart": hook, "InstructionsLoaded": hook},
     }
@@ -134,6 +152,37 @@ def instruction_isolation(log_dir: Path, workdir: Path, who: str = "") -> str | 
     return None
 
 
+def outside_items(event: dict) -> list:
+    """Skills and plugins in an init event that came from the user's account or machine."""
+    skills = event.get("skills")
+    plugins = event.get("plugins")
+    out = [s for s in (skills if isinstance(skills, list) else [])
+           if isinstance(s, str) and s.startswith(SYNCED_SKILL_PREFIX)]
+    for plugin in plugins if isinstance(plugins, list) else []:
+        source = plugin.get("source") if isinstance(plugin, dict) else None
+        if isinstance(source, str) and source.rpartition("@")[2] not in RUN_PLUGIN_ORIGINS:
+            out.append(f"plugin {source}")
+    return out
+
+
+def synced_items(cfg: Path) -> list:
+    """Skills and plugins the CLI downloaded from claude.ai into the temp config. The download runs in
+    the background, so it can land after the init event listed what was loaded."""
+    out = [SYNCED_SKILL_PREFIX + f.parent.name for f in sorted((cfg / "skills" / "synced").rglob("SKILL.md"))]
+    out += [f"plugin {f.parent.parent.name}@synced"
+            for f in sorted((cfg / "plugins" / "synced").rglob("plugin.json")) if f.parent.name == ".claude-plugin"]
+    return out
+
+
+def account_isolation(items: list, who: str = "") -> str | None:
+    """The isolation error for skills or plugins of the user's own, or None when there are none."""
+    names = list(dict.fromkeys(items))
+    if not names:
+        return None
+    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+    return f"isolation: your own skills or plugins loaded{who}: " + ", ".join(names[:5]) + more
+
+
 class ClaudeHarness:
     name = NAME
 
@@ -161,10 +210,10 @@ class ClaudeHarness:
         return cfg
 
     def _env(self, cfg: Path) -> dict:
-        env = dict(workspace.git_env(gitconfig=cfg.parent / "empty.gitconfig"), CLAUDE_CONFIG_DIR=str(cfg),
-                   EVALS_INSTRUCTIONS_LOG=str(cfg.parent / INSTRUCTIONS_LOG), **workspace.run_temp_env(cfg.parent))
-        env.pop("CLAUDECODE", None)
-        return env
+        base = {k: v for k, v in os.environ.items()
+                if k in KEEP_ENV or not k.upper().startswith(("CLAUDE", "ANTHROPIC"))}
+        return dict(workspace.git_env(base, gitconfig=cfg.parent / "empty.gitconfig"), CLAUDE_CONFIG_DIR=str(cfg),
+                    EVALS_INSTRUCTIONS_LOG=str(cfg.parent / INSTRUCTIONS_LOG), **workspace.run_temp_env(cfg.parent))
 
     # -- one agent run -----------------------------------------------------------------
     def run(self, case, workdir: Path, run_dir: Path, skill_dir: Path | None) -> Run:
@@ -217,6 +266,10 @@ class ClaudeHarness:
         if loaded is not None and skill_dir is None and case.skill in loaded:
             run.isolation = f"isolation: skill {case.skill} leaked into the without-arm"
             run.error = run.error or run.isolation
+        own = account_isolation(run.outside_items + synced_items(cfg))
+        if own:
+            run.isolation = run.isolation or own
+            run.error = run.error or own
         # A confirmed leak (skill or instruction file) outranks missing instruction evidence.
         if instructions and (not run.isolation or "outside the run" in instructions):
             run.isolation = instructions
@@ -225,37 +278,37 @@ class ClaudeHarness:
 
     # -- judge -------------------------------------------------------------------------
     def judge_isolation(self, run_dir: Path) -> str | None:
-        """An isolation error if any judge call for this run loaded outside instructions."""
+        """An isolation error if any judge call for this run loaded outside instructions, skills, or plugins."""
         marker = run_dir / JUDGE_ISOLATION
         if not marker.is_file():
             return None
         lines = marker.read_text(encoding="utf-8").splitlines()
         # A confirmed leak outranks missing evidence.
-        return next((x for x in lines if "outside the run" in x), lines[0] if lines else "isolation: judge")
+        return next((x for x in lines if "unverified" not in x), lines[0] if lines else "isolation: judge")
 
     def judge(self, prompt: str, run_dir: Path) -> str:
         jdir = workspace.new_run_dir("judge")
         try:
             cfg = self._config_dir(jdir, None, jdir)
             cmd = [
-                self.cli, "-p", "--output-format", "json", "--model", self.judge_model,
+                self.cli, "-p", "--output-format", "stream-json", "--verbose", "--model", self.judge_model,
                 "--max-turns", "1", "--tools", "", "--disable-slash-commands",
                 "--strict-mcp-config", "--no-session-persistence",
             ]
             code, _, _ = workspace.run_process(
                 cmd, cwd=jdir, env=self._env(cfg), stdin_text=prompt, timeout=180,
-                stdout_path=jdir / "out.json", stderr_path=jdir / "err.txt",
+                stdout_path=jdir / "out.jsonl", stderr_path=jdir / "err.txt",
             )
-            problem = instruction_isolation(jdir / INSTRUCTIONS_LOG, jdir, " (judge)")
+            out = (jdir / "out.jsonl").read_text(encoding="utf-8", errors="replace")
+            verdict = parse_stream(out.splitlines(), jdir)
+            problem = (account_isolation(verdict.outside_items + synced_items(cfg), " (judge)")
+                       or instruction_isolation(jdir / INSTRUCTIONS_LOG, jdir, " (judge)"))
             if problem:
                 # No verdict, and the run that asked records the problem (see judge_isolation).
                 with open(run_dir / JUDGE_ISOLATION, "a", encoding="utf-8") as fh:
                     fh.write(problem + "\n")
                 return ""
-            try:
-                return str(json.loads((jdir / "out.json").read_text(encoding="utf-8")).get("result", ""))
-            except ValueError:
-                return ""
+            return verdict.final_message
         finally:
             workspace.release_credential(jdir / "claude-config" / ".credentials.json", _real_credentials())
             workspace.remove_tree(jdir)
@@ -280,6 +333,7 @@ def parse_stream(lines: list, workdir: Path) -> Run:
     trace, calls = [], []
     final, usage, turns, cost, error = "", {}, None, None, None
     loaded = None
+    outside = []
     model = None
     has_result = False
     acted = False
@@ -299,6 +353,7 @@ def parse_stream(lines: list, workdir: Path) -> Run:
             # A missing or malformed list is not evidence of an empty one: keep None.
             skills = ev.get("skills")
             loaded = [str(s).split(":")[-1] for s in skills] if isinstance(skills, list) else None
+            outside.extend(x for x in outside_items(ev) if x not in outside)
             model = ev.get("model")
         elif etype == "assistant":
             acted = True
@@ -320,4 +375,5 @@ def parse_stream(lines: list, workdir: Path) -> Run:
                     error = f"claude {subtype or 'error'}: {final[:200]}"
     return Run(final_message=final, trace=trace, tool_calls=calls, created_files=[], workdir=workdir,
                usage=usage, turns=turns, cost_usd=cost, error=error, loaded_skills=loaded,
+               outside_items=outside,
                trace_has_result=has_result, model=model, acted=acted)
