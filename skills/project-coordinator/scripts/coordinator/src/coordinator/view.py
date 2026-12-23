@@ -15,20 +15,31 @@ TEXT_LIMITS = (20_000, 5_000, 1_000, 200)  # Per role or checkpoint. One long re
 TEXT_BUDGET = 300_000
 SHORTENED = "\n[Shortened]"
 RESOLVED_LIMIT = 50
+# For following moved sessions. A display waits 15 seconds for the whole answer, which includes reading the boards.
+MOVE_SECONDS = 5
 # Retired was the name of Resolved before workers could be reopened.
 HIDDEN = ("Resolved", "Retired")
 
 
 def workers(session, resolved=False):
-    """The board this session coordinates, or board: None. Unreadable boards are named, since one could be the match."""
-    matches, unreadable, others = find([session, *sessions.ancestors(session)], resolved)
-    if not matches:
-        chains = {owner: sessions.continued_in(owner) for owner in others}
-        moved = sorted((owner for owner in others if session in chains[owner]),
-                       key=lambda owner: chains[owner].index(session))
-        if moved:
-            matches, unreadable, _ = find(moved, resolved)
+    """The board this session coordinates, or board: None. Unreadable boards are named, since one could be the match.
+
+    With undecided, it could not be told whether this session continues an owner's conversation.
+    """
+    with sessions.within(MOVE_SECONDS) as limit:
+        # Its own records name the sessions right before it, without reading a transcript.
+        matches, unreadable, others = find([session, *sessions.ancestors(session)], resolved)
+        earlier = [] if matches else owners_before(session, others)
+        if limit.stopped:  # A later owner can be missing or in the wrong place. Another project must not be shown.
+            earlier = []
+    if earlier:
+        # This session can have taken the board over in the meantime.
+        matches, still, _ = find([session, *earlier], resolved)
+        # A board that could not be read the first time can be a later owner's, so the caller has to look again.
+        unreadable = sorted({*unreadable, *still} - {match[1] for match in matches})
     result = {"board": show(*matches[0][1:], resolved) if matches else None}
+    if limit.incomplete and not matches:
+        result["undecided"] = True
     if len(matches) > 1:
         result["other_projects"] = [match[1] for match in matches[1:]]
     if unreadable:
@@ -36,9 +47,17 @@ def workers(session, resolved=False):
     return result
 
 
+def owners_before(session, owners):
+    """The owners whose conversation this session continues, latest first."""
+    found = [owner for owner in owners if sessions.moved(owner, session)]
+    if len(found) > 1:  # The latest of them is the one that the fewest others continue from.
+        found = sorted(found, key=lambda owner: len(sessions.continuing(owner, found)))
+    return found
+
+
 def find(ids, resolved):
-    """The boards of the first of these IDs that owns any, the unreadable boards, and the owners of all others."""
-    matches, unreadable, others = [], [], set()
+    """The boards of the first of these IDs that owns any, the unreadable boards, and all other owners, newest first."""
+    matches, unreadable, others = [], [], {}
     home = board.home()
     # Not glob, is_file, or exists: they pass over a folder that cannot be opened as if nothing were there.
     for folder in sorted(home.iterdir()) if home.is_dir() else ():
@@ -56,7 +75,7 @@ def find(ids, resolved):
                 if owner and owner["session"] in ids:
                     matches.append((ids.index(owner["session"]), changed, folder.name, *read(db, resolved)))
                 elif owner and owner["session"]:
-                    others.add(owner["session"])
+                    others[owner["session"]] = max(changed, others.get(owner["session"], 0))
         except (FileNotFoundError, NotADirectoryError):
             continue
         except (sqlite3.Error, OSError):
@@ -64,7 +83,7 @@ def find(ids, resolved):
     first = min((match[0] for match in matches), default=0)
     # A session can own several projects. The one that changed last is the one in use.
     matches = sorted((match[1:] for match in matches if match[0] == first), key=lambda match: match[0], reverse=True)
-    return matches, unreadable, sorted(others)
+    return matches, unreadable, sorted(others, key=others.get, reverse=True)
 
 
 def read(db, resolved):

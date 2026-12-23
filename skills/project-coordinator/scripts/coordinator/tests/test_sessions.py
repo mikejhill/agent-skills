@@ -1,6 +1,7 @@
 """Follow a session that was moved to the background to its earlier IDs."""
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -316,11 +317,12 @@ def test_worker_is_told_how_to_follow_a_move(monkeypatch):
         text = adapters.route({"backend": "claude"}, "web")
         assert "locate" not in text and "Run claude agents --json" in text and "sessionId" in text
 
+
 def test_old_session_keeps_its_board_after_a_move(config, tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
     create(tmp_path / "state", "demo", sid(1))
-    transcript(config, 1, continued(1, sid(2)), continued(1, sid(3)))
-    assert [bool(view.workers(sid(number))["board"]) for number in (1, 2, 3)] == [True, False, True]
+    transcript(config, 1, continued(1, sid(2)))
+    assert view.workers(sid(1))["board"]["project"] == "demo"
 
 
 def test_view_finds_the_board_after_the_first_turn(config, tmp_path, monkeypatch):
@@ -335,3 +337,211 @@ def test_view_finds_the_board_after_the_first_turn(config, tmp_path, monkeypatch
     assert view.workers(sid(4)) == {"board": None}
     create(tmp_path / "state", "own", sid(3))
     assert view.workers(sid(3))["board"]["project"] == "own"
+
+
+def test_view_follows_moves_recorded_in_different_places(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "earlier", sid(1))
+    transcript(config, 1, continued(1, sid(2)))
+    moved(config, 3, sid(2))
+    assert view.workers(sid(3))["board"]["project"] == "earlier"
+    create(tmp_path / "state", "current", sid(2))
+    result = view.workers(sid(3))
+    assert result["board"]["project"] == "current" and "other_projects" not in result
+
+
+def test_view_says_when_time_ran_out(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "demo", sid(1))
+    transcript(config, 1, continued(1, sid(2)))
+    monkeypatch.setattr(view, "MOVE_SECONDS", 0)
+    assert view.workers(sid(2)) == {"board": None, "undecided": True}
+    assert view.workers(sid(1))["board"]["project"] == "demo"  # Its owner needs no lookup.
+    assert sessions.moved(sid(1), sid(2))  # The limit ends with the view.
+
+
+def test_time_limit_covers_all_owners_together(config, tmp_path, monkeypatch):
+    """One long transcript cannot add its own limit to the next one's."""
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    clock = iter(range(1000))
+    monkeypatch.setattr(sessions.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(sessions, "BLOCK", 10)
+    for number in range(1, 6):
+        create(tmp_path / "state", f"p{number}", sid(number))
+        transcript(config, number, b"x" * 25)
+    assert view.workers(sid(9)) == {"board": None, "undecided": True}
+    assert next(clock) <= view.MOVE_SECONDS + 1 + 2 * 5 + 1  # Then only looks at the clock, and no reading.
+
+
+def test_view_is_not_sure_about_a_transcript_over_the_limit(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    monkeypatch.setattr(sessions, "BLOCK", 100)
+    monkeypatch.setattr(sessions, "TRANSCRIPT_LIMIT", 1000)
+    create(tmp_path / "state", "demo", sid(1))
+    transcript(config, 1, continued(1, sid(2)), b"x" * 2000)
+    assert view.workers(sid(2)) == {"board": None, "undecided": True}
+
+
+def test_transcript_over_the_limit_hides_no_known_move(config, tmp_path, monkeypatch):
+    """Neither its own nor that of another owner, whose board changed last and is looked up first."""
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    monkeypatch.setattr(sessions, "BLOCK", 100)
+    monkeypatch.setattr(sessions, "TRANSCRIPT_LIMIT", 1000)
+    os.utime(create(tmp_path / "state", "demo", sid(1)), (1, 1))
+    create(tmp_path / "state", "other", sid(7))
+    transcript(config, 7, b"x" * 2000)
+    transcript(config, 1, b"x" * 2000, continued(1, sid(2)))
+    moved(config, 3, sid(1))
+    for number in (2, 3):
+        result = view.workers(sid(number))
+        assert result["board"]["project"] == "demo" and "undecided" not in result
+
+
+@pytest.mark.parametrize("last", ["earlier", "current"])
+def test_view_prefers_the_latest_owner_whichever_board_changed_last(config, tmp_path, monkeypatch, last):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    paths = {"earlier": create(tmp_path / "state", "earlier", sid(1)), "current": create(tmp_path / "state", "current", sid(2))}
+    for project, path in paths.items():
+        os.utime(path, (2, 2) if project == last else (1, 1))
+    transcript(config, 1, continued(1, sid(2)))
+    transcript(config, 2, continued(2, sid(3)))
+    assert view.workers(sid(3))["board"]["project"] == "current"
+
+
+def test_no_board_is_shown_when_time_ran_out_before_a_later_owner(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    os.utime(create(tmp_path / "state", "current", sid(2)), (1, 1))
+    create(tmp_path / "state", "earlier", sid(1))
+    now = [0]
+    monkeypatch.setattr(sessions.time, "monotonic", lambda: now[0])
+
+    def lookup(old, new):
+        if sessions.expired():
+            return False
+        now[0] += view.MOVE_SECONDS  # The first owner takes all the time.
+        return True
+
+    monkeypatch.setattr(sessions, "moved", lookup)
+    assert view.workers(sid(3)) == {"board": None, "undecided": True}
+
+
+def test_view_is_not_sure_after_too_many_moves(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    monkeypatch.setattr(sessions, "MOVE_LIMIT", 3)
+    create(tmp_path / "state", "demo", sid(1))
+    transcript(config, 1, *(continued(1, sid(number)) for number in range(2, 6)))
+    transcript(config, 5, continued(5, sid(6)))
+    assert view.workers(sid(5))["board"]["project"] == "demo"
+    assert view.workers(sid(9)) == {"board": None, "undecided": True}
+
+
+def test_only_owner_found_in_time_is_shown_without_reading_again(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "demo", sid(1))
+    now = [0]
+    monkeypatch.setattr(sessions.time, "monotonic", lambda: now[0])
+
+    def lookup(old, new):
+        now[0] += view.MOVE_SECONDS
+        return True
+
+    monkeypatch.setattr(sessions, "moved", lookup)
+    assert view.workers(sid(2))["board"]["project"] == "demo"
+
+
+def test_board_taken_over_during_the_lookup_is_found(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    path = create(tmp_path / "state", "demo", sid(1))
+
+    def lookup(old, new):
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("UPDATE owner SET session=?", (new,))
+            db.commit()
+        return True
+
+    monkeypatch.setattr(sessions, "moved", lookup)
+    assert view.workers(sid(2))["board"]["project"] == "demo"
+
+
+def test_job_records_need_no_transcript(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    monkeypatch.setattr(sessions, "records", lambda path: pytest.fail(f"read {path}"))
+    create(tmp_path / "state", "demo", sid(1))
+    moved(config, 2, sid(1))
+    assert view.workers(sid(2))["board"]["project"] == "demo"
+
+
+def test_board_that_was_locked_at_first_stays_named(config, tmp_path, monkeypatch):
+    """It can belong to a later owner than the one that was found."""
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "earlier", sid(1))
+    transcript(config, 1, continued(1, sid(2)))
+    scans, find = [["later"], []], view.find
+    monkeypatch.setattr(view, "find", lambda ids, resolved: (
+        (found := find(ids, resolved))[0], scans.pop(0), found[2]))
+    result = view.workers(sid(2))
+    assert result["board"]["project"] == "earlier" and result["unreadable"] == ["later"]
+
+
+def test_board_that_could_be_read_again_is_not_named_unreadable(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "earlier", sid(1))
+    create(tmp_path / "state", "current", sid(2))
+    transcript(config, 1, continued(1, sid(2)))
+    first, find = [True], view.find
+
+    def lookup(ids, resolved):
+        if first.pop() if first else False:
+            return [], ["current"], [sid(1), sid(2)]
+        return find(ids, resolved)
+
+    monkeypatch.setattr(view, "find", lookup)
+    transcript(config, 2, continued(2, sid(3)))
+    result = view.workers(sid(3))
+    assert result["board"]["project"] == "current" and "unreadable" not in result
+
+
+def test_view_is_not_sure_after_too_many_earlier_moves(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    monkeypatch.setattr(sessions, "MOVE_LIMIT", 3)
+    create(tmp_path / "state", "demo", sid(1))
+    for number in range(2, 7):
+        moved(config, number, sid(number - 1))
+    assert view.workers(sid(4))["board"]["project"] == "demo"
+    assert view.workers(sid(6)) == {"board": None, "undecided": True}
+
+
+def test_time_limit_covers_job_records(config, monkeypatch):
+    moved(config, 2, sid(1))
+    with sessions.within(0) as limit:
+        assert sessions.ancestors(sid(2)) == [] and limit.incomplete
+    assert sessions.ancestors(sid(2)) == [sid(1)]
+
+
+def test_only_the_view_has_a_time_limit(config, running, tmp_path, monkeypatch):
+    """For init and locate a slow answer is better than none."""
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
+    monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
+    monkeypatch.setattr(view, "MOVE_SECONDS", 0)
+    limits, moves = [], sessions.next_ids
+    monkeypatch.setattr(sessions, "next_ids", lambda session: limits.append(sessions.LIMIT.get()) or moves(session))
+    running[:] = [(1, "lead")]
+
+    def call(number, *args):
+        return cli.execute(cli.parser().parse_args(["--root", str(tmp_path), "--owner", sid(number), *args]))
+
+    call(1, "init", "claude")
+    transcript(config, 1, continued(1, sid(2)))
+    running[:] = [(2, "lead")]
+    assert call(2, "locate", sid(1))["to"] == "lead"
+    assert call(2, "init", "claude")["owner"]["session"] == sid(2)
+    assert limits and not any(limits)
+
+
+def test_view_finds_the_board_from_the_earlier_of_two_successors(config, tmp_path, monkeypatch):
+    """The owner was moved, resumed, and moved again. The first moved session still continues its conversation."""
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "demo", sid(1))
+    transcript(config, 1, continued(1, sid(2)), {"type": "user"}, continued(1, sid(3)))
+    assert [view.workers(sid(number))["board"]["project"] for number in (2, 3)] == ["demo", "demo"]
+    assert view.workers(sid(4)) == {"board": None}

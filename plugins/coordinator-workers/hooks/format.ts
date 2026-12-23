@@ -71,6 +71,11 @@ export function findWorker(board: Board | null, name: string): Worker | undefine
   return [...openWorkers(board), ...(board?.resolved_workers ?? [])].find(worker => worker.name === name)
 }
 
+/** Whether the user has to do something about this worker, so that its row says what. */
+export function needsUser(worker: Worker): boolean {
+  return Object.hasOwn(ALERTS, worker.status)
+}
+
 /** The pull request address when it is a plain https URL that is safe to hand to the system's opener. */
 export function pullUrl(worker: Worker): string | null {
   const url = worker.pr ?? ''

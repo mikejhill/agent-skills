@@ -2,15 +2,19 @@
 
 A Claude Code mod that shows the workers of a [`project-coordinator`](../../skills/project-coordinator/README.md) session while you view that session in the terminal. It draws nothing in other sessions, and nothing in Claude Desktop or other apps.
 
-- **Summary above the prompt**: how many workers wait on you or are in review, landing, working, or idle. It is hidden when there are none.
-- **`/workers` pane**: every open worker with its status, time since the coordinator last recorded it, pull request, and checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are behind a button.
+- **Summary above the prompt**: how many workers wait on you or are in review, landing, working, or idle. It also names the way into the panel, and stays when no worker is open.
+- **Workers panel**: every open worker with its status, time since the coordinator last recorded it, and pull request. Blocked, Lost, and Review workers also show the first line of their checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are behind a button.
 - **Details**: a worker's full role and checkpoint, model, branch, pull request, and undelivered message count.
 - **Notifications**: when a worker becomes Blocked, Lost, or ready for Review.
 
 ## Use
 
+The panel opens by itself, without taking the keyboard, when the session coordinates a project and the terminal is at least 144 columns wide. In a narrower terminal, run `/workers`. After that it opens by itself from 110 columns, until you close it.
+
 | Key | What it does |
 | --- | --- |
+| Ctrl+X Tab | Goes from the prompt to the panel. A click on the panel does too |
+| Esc | Goes back to the prompt. The panel stays open |
 | Tab | Moves between workers and buttons |
 | Enter | Opens the worker, or presses the button |
 | `r` | Shows or hides resolved workers |
@@ -18,13 +22,15 @@ A Claude Code mod that shows the workers of a [`project-coordinator`](../../skil
 | `o` | Opens the pull request in the browser |
 | `c` | Copies `claude attach <id>` (native Claude workers only) |
 | `a` | Sends the coordinator a visible prompt that asks about the worker |
-| Esc | Closes the pane |
+| Ctrl+X X | Closes the panel, from inside it |
 
-The arrow keys scroll when the list is taller than the pane. The pane sits beside the conversation in a wide terminal and above the prompt in a narrow one.
+The first line of the panel always shows the keys that work now. If another mod has buttons above the prompt, the first Ctrl+X Tab goes to those and the next one to the panel. If you changed the Ctrl+X Tab shortcut, the panel still names the default.
+
+After you close the panel, it stays closed in that session until you run `/workers`. A resume keeps this. A session moved to the background opens the panel again. The panel sits beside the conversation in a wide terminal and above the prompt in a narrow one.
 
 ## Install
 
-Requires Claude Code 2.1.287 or later, Python 3.10 or later, and a `project-coordinator` skill with the `workers` helper command.
+Requires Claude Code 2.1.354 or later, Python 3.10 or later, and a `project-coordinator` skill with the `workers` helper command.
 
 ```bash
 claude plugin marketplace add mikejhill/agent-skills
@@ -37,8 +43,9 @@ Two options in `/config` cover other setups: **Coordinator Helper** is the full 
 
 ## Behavior
 
-- A session shows a board only when its session ID is the board's owner. The ID stays the same after a resume. `/clear` starts a new session, so the workers disappear until you resume the coordinator.
-- The mod looks for a board when a session starts or changes and after each turn. With open workers it checks the times of the board files every 5 seconds while the summary or the pane shows. It starts the helper only after one of them changed, when you run `/workers` or press Show Resolved, or after a turn if the last read failed.
+- A session shows a board when its session ID is the board's owner. The ID stays the same after a resume. `/clear` starts a new session, so the workers disappear until you resume the coordinator.
+- Moving a session to the background gives it a new ID. The moved session still shows the board, because the helper follows the move. If you resume the earlier session too, both show it. A fork never does. If following a move takes over 5 seconds, the mod says that it could not tell and tries again after the next turn.
+- The mod looks for a board when a session starts or changes and after each turn. With a board it checks the times of the board files every 5 seconds while the summary or the pane shows. It starts the helper only after one of them changed, when you run `/workers` or press Show Resolved, or after a turn if the last read failed.
 - On Windows it starts the helper with `pythonw.exe`, which has no console window. It looks for one in `PATH` and in `%LOCALAPPDATA%\Programs\Python`, and never uses `python.exe`, `py`, or a Microsoft Store alias.
 - When a board cannot be read, the last data stays and is marked Not Updating.
 - It only reads. It never changes the board or messages, stops, resolves, or reopens a worker. It sends nothing over the network. Ask Coordinator starts an ordinary turn, which uses your account.

@@ -1,10 +1,12 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
-import type { CommandRunInput, On } from 'claude-code'
+import type { CommandRunInput, On, PaneOpenArgs } from 'claude-code'
 
+import { register } from '../hooks/register'
 import type { Board, Worker } from '../types'
 
 const SESSION = '5e551011-aaaa-4bbb-8ccc-000000000001'
+const OTHER = '5e551011-aaaa-4bbb-8ccc-000000000002'
 const NOW = Date.parse('2026-12-22T12:00:00Z')
 const HELPER = '/home/me/.claude/skills/project-coordinator/scripts/coordinator'
 const GROUPS: [string, string[]][] = [
@@ -30,7 +32,7 @@ function board(workers: Worker[], more: Partial<Board> = {}): Board {
 
 type World = {
   /** What the helper prints: a board answer, or a failure with this text on standard error. */
-  answer: { board: Board | null; unreadable?: string[]; other_projects?: string[] } | string
+  answer: { board: Board | null; unreadable?: string[]; undecided?: boolean; other_projects?: string[] } | string
   session: string
   surface: 'terminal' | 'desktop'
   platform: 'linux' | 'windows' | 'macos'
@@ -57,6 +59,10 @@ type World = {
   copied: string[]
   prompts: { text: string; asUser?: boolean; consent?: string }[]
   isOpen: boolean
+  /** What each `$.ui.open` asked for. */
+  opened: PaneOpenArgs[]
+  /** Whether the terminal is wide enough for a pane nobody asked for. */
+  isPlaced: boolean
   openerExit: number
   clock: MockClock
 }
@@ -66,7 +72,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', files: [`${HELPER}/__main__.py`], mark: 1,
     boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
-    mostLive: 0, delay: 0, toasts: [], copied: [], prompts: [], isOpen: false, openerExit: 0,
+    mostLive: 0, delay: 0, toasts: [], copied: [], prompts: [], isOpen: false, opened: [], isPlaced: true, openerExit: 0,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
   mock.env(on, state.env)
@@ -112,8 +118,9 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     return { value: { isCopied: true } }
   })
   on('ui.focus', () => ({}))
-  on('ui.open', () => {
+  on('ui.open', (_, e) => {
     state.isOpen = true
+    state.opened.push(e)
     return { value: { isPlaced: true } }
   })
   on('ui.close', () => {
@@ -121,7 +128,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     return { value: undefined }
   })
   on('ui.panes', () => ({
-    value: state.isOpen ? [{ id: 'workers', title: 'Workers', isShown: true, isFocused: true, isPlaced: true }] : [],
+    value: state.isOpen ? [{ id: 'workers', title: 'Workers', isShown: true, isFocused: true, isPlaced: state.isPlaced }] : [],
   }))
   on('prompt.submit', (_, e) => {
     state.prompts.push(e as World['prompts'][number])
@@ -179,6 +186,11 @@ async function start($: Engine, state: World) {
   await state.clock.settle()
 }
 
+async function turn($: Engine, state: World) {
+  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
+  await state.clock.settle()
+}
+
 const typeWorkers = ($: Engine) => $.command.run({ command: 'workers', args: '' } as CommandRunInput)
 
 const SCROLL = { offset: 0, bodyRows: 30 }
@@ -190,10 +202,10 @@ function band($: Engine, surface: 'terminal' | 'desktop' = 'terminal', more = {}
   })
 }
 
-function pane($: Engine, bodyColumns = 100) {
+function pane($: Engine, bodyColumns = 50, isFocused = true) {
   return $.ui.mount({
     plugin: 'coordinator-workers', surface: 'terminal', component: 'Pane', requestId: 'workers',
-    props: { title: 'Workers', isFocused: true, bodyColumns, placement: 'dock', scroll: SCROLL, view: {} },
+    props: { title: 'Workers', isFocused, bodyColumns, placement: 'dock', scroll: SCROLL, view: {} },
   })
 }
 
@@ -208,7 +220,7 @@ test('no board: nothing is drawn and polling stops', async ($, on) => {
   await state.clock.advance(60_000)
   expect(helperRuns(state)).toBe(1)
   const { text } = await typeWorkers($)
-  expect(text).toContain('does not coordinate')
+  expect(text).toContain("not a project's coordinator")
   expect(state.isOpen).toBe(false)
   await ui.unmount()
 })
@@ -225,8 +237,7 @@ test('a board created in a turn shows up after it', async ($, on) => {
   await start($, state)
   const ui = await band($)
   write(state, { board: board([worker('one', 'Active')]) })
-  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
-  await state.clock.settle()
+  await turn($, state)
   expect(await words(ui)).toContain('1 Working')
   await ui.unmount()
 })
@@ -239,13 +250,229 @@ test('the band counts every status in digest order', async ($, on) => {
   await ui.unmount()
 })
 
-test('only resolved workers: no band', async ($, on) => {
-  const state = world(on, { board: board([], { resolved: 3 }) })
+test('no open workers: the band and the pane stay and say so', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  const [above, ui] = [await band($), await pane($)]
+  write(state, { board: board([], { resolved: 3 }) })
+  await state.clock.advance(5000)
+  expect(state.isOpen).toBe(true)
+  expect(await words(above)).toContain('Workers  None open')
+  expect(await words(ui)).toContain('No open workers.')
+  write(state, { board: board([worker('two', 'Active')]) })
+  await state.clock.advance(5000)
+  expect(await words(above)).toContain('1 Working')
+  expect(await ui.find({ key: 'worker:two' })).toBeDefined()
+  await state.clock.advance(60_000)
+  expect(helperRuns(state)).toBe(3)
+  await above.unmount()
+  await ui.unmount()
+})
+
+test('the pane opens by itself once a board is found, see-through and without the keyboard', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  expect(state.opened).toHaveLength(1)
+  expect(state.opened[0]).toMatchObject({ id: 'workers', backgroundColor: 'transparent' })
+  for (const key of ['focus', 'closeOnEscape'] as const) expect(state.opened[0]?.[key]).toBeUndefined()
+  write(state, state.answer)
+  await state.clock.advance(5000)
+  expect(state.opened).toHaveLength(1)
+})
+
+test('the pane opens for a board created in a turn, and never without a board', async ($, on) => {
+  const state = world(on, { board: null })
+  await start($, state)
+  expect(state.opened).toEqual([])
+  write(state, { board: board([]) })
+  await turn($, state)
+  expect(state.isOpen).toBe(true)
+})
+
+test('the pane opens after a resume in the same window', async ($, on) => {
+  const state = world(on, { board: null })
+  await start($, state)
+  state.session = OTHER
+  write(state, { board: board([worker('one', 'Active')]) })
+  await $.session.load({ id: OTHER })
+  await state.clock.settle()
+  expect(state.isOpen).toBe(true)
+})
+
+/** The mod's `ui.close` hook with an engine that only knows the session. A test cannot close a pane as the user. */
+async function closedBy(kind: 'person' | 'plugin' | 'unload'): Promise<unknown[]> {
+  type Close = ($: unknown, e: unknown, next: (e: unknown) => Promise<unknown>) => Promise<unknown>
+  const hooks: Close[] = []
+  register(((name: string, ...rest: unknown[]) => {
+    if (name === 'ui.close') hooks.push(rest.at(-1) as Close)
+  }) as never, {} as never)
+  const written: unknown[] = []
+  const state = {
+    get: async () => ({ value: undefined, version: 0 }),
+    set: async (_: unknown, held: unknown) => {
+      written.push(held)
+      return { isSet: true, version: 1 }
+    },
+  }
+  const passed: unknown[] = []
+  const input = { id: 'workers', origin: { kind } }
+  await hooks[0]?.({ session: { id: async () => SESSION }, state }, input, async e => passed.push(e))
+  expect(passed).toEqual([input])
+  return written
+}
+
+test('only a close by the user is remembered, with its session', async () => {
+  expect(JSON.stringify(await closedBy('person'))).toContain(SESSION)
+  expect(await closedBy('plugin')).toEqual([])
+  expect(await closedBy('unload')).toEqual([])
+})
+
+/** The user closed the pane in this session. The mod's own later writes count again. */
+function closed(on: On, session: string) {
+  let isWritten = false
+  on('state.set', { plugin: 'coordinator-workers', key: 'closedIn' }, ($, e, next) => {
+    isWritten = true
+    return next(e)
+  })
+  on('state.get', { plugin: 'coordinator-workers', key: 'closedIn' }, ($, e, next) => (
+    isWritten ? next(e) : { value: { value: { shape: 'closed-2', value: [session] }, version: 1 } } as never
+  ))
+}
+
+test('a pane the user closed stays closed in that session until /workers', async ($, on) => {
+  closed(on, SESSION)
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  const above = await band($)
+  expect(await words(above)).toContain('/workers')
+  write(state, { board: board([worker('one', 'Blocked')]) })
+  await state.clock.advance(5000)
+  await turn($, state)
+  expect(state.opened).toEqual([])
+  await typeWorkers($)
+  expect(state.opened).toHaveLength(1)
+  expect(state.opened[0]).toMatchObject({ focus: true, backgroundColor: 'transparent' })
+  expect(state.opened[0]?.closeOnEscape).toBeUndefined()
+  await above.unmount()
+})
+
+test('a close by the user in one session does not hold in another', async ($, on) => {
+  closed(on, OTHER)
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  expect(state.opened).toHaveLength(1)
+})
+
+test('a pane that another session opened closes in a session where the user closed it', async ($, on) => {
+  closed(on, OTHER)
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  expect(state.isOpen).toBe(true)
+  state.session = OTHER
+  await $.session.load({ id: OTHER })
+  await state.clock.settle()
+  expect(state.isOpen).toBe(false)
+})
+
+test('that pane closes also while the board cannot be read', async ($, on) => {
+  closed(on, OTHER)
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  state.session = OTHER
+  write(state, { board: null, unreadable: ['demo'] })
+  await $.session.load({ id: OTHER })
+  await state.clock.settle()
+  expect(state.isOpen).toBe(false)
+})
+
+test('an unreadable board does not close the pane', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  state.session = OTHER
+  write(state, { board: null, unreadable: ['demo'] })
+  await $.session.load({ id: OTHER })
+  await state.clock.settle()
+  const ui = await pane($)
+  expect(state.isOpen).toBe(true)
+  expect(await words(ui)).toContain('could not be read')
+  await ui.unmount()
+})
+
+test('an answer that ran out of time keeps the data and never says that there is no project', async ($, on) => {
+  const good = { board: board([worker('one', 'Active')]) }
+  const state = world(on, good)
   await start($, state)
   const ui = await band($)
-  expect(await words(ui)).not.toContain('Workers')
-  await state.clock.advance(60_000)
-  expect(helperRuns(state)).toBe(1)
+  write(state, { board: null, undecided: true })
+  await state.clock.advance(5000)
+  expect(state.isOpen).toBe(true)
+  expect(await words(ui)).toContain('1 Working')
+  expect(await words(ui)).toContain('Not Updating')
+  state.answer = good // Reading again was quicker, and no file changed.
+  await turn($, state)
+  expect(await words(ui)).not.toContain('Not Updating')
+  await ui.unmount()
+})
+
+test('/workers says when it could not tell whose session this is', async ($, on) => {
+  const state = world(on, { board: null, undecided: true })
+  await start($, state)
+  const said = JSON.stringify(await typeWorkers($))
+  expect(said).toContain('could not be told')
+  expect(said).not.toContain('not a project')
+})
+
+test('the band names the way into a pane that is on screen, and /workers for one that is not', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { isPlaced: false })
+  await start($, state)
+  const narrow = await band($, 'terminal', { bodyColumns: 60 })
+  expect(await words(narrow)).toMatch(/ {2}\/workers$/m)
+  await narrow.unmount()
+  state.isPlaced = true
+  const ui = await band($)
+  expect(await words(ui)).toMatch(/ {2}Ctrl\+X Tab: panel$/m)
+  await ui.unmount()
+})
+
+test('the hint follows the focus, the page, and the width', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')], { resolved: 2 }) })
+  await start($, state)
+  const hint = async (columns: number, isFocused: boolean, isDetails = false) => {
+    const ui = await pane($, columns, isFocused)
+    if (isDetails) await ui.press({ key: 'worker:one' })
+    const line = (await words(ui)).split('\n').find(words => /Tab|Esc/.test(words)) ?? ''
+    if (isDetails) await ui.press({ key: 'back' })
+    await ui.unmount()
+    return line
+  }
+  expect(await hint(54, false)).toBe('Ctrl+X Tab or click to enter')
+  expect(await hint(24, false)).toBe('Ctrl+X Tab to enter')
+  expect(await hint(54, true)).toBe('Tab moves · Enter opens · r resolved · Esc to prompt')
+  expect(await hint(40, true)).toBe('Tab · Enter · r · Esc to prompt')
+  expect(await hint(24, true)).toBe('Esc to prompt')
+  expect(await hint(54, true, true)).toBe('Tab moves · Enter presses · Esc to prompt')
+})
+
+test("a detail button's label names its key", async ($, on) => {
+  const more = { pr: 'https://github.com/o/r/pull/7', address: '0123abcd-1111-4222-8333-444444444444' }
+  const state = world(on, { board: board([worker('one', 'Review', more)]) })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  const buttons = await ui.findAll({ type: 'Button' })
+  expect(buttons).toHaveLength(4)
+  for (const button of buttons) expect(button.text).toContain(`(${String(button.props.hotkey)})`)
+  await ui.unmount()
+})
+
+test('only a worker that needs the user has a note in the list', async ($, on) => {
+  const state = world(on, { board: board(STATUSES.map(status => worker(status.toLowerCase(), status))) })
+  await start($, state)
+  const ui = await pane($)
+  const shown = await words(ui)
+  for (const status of STATUSES) {
+    expect(shown.includes(`Note of ${status.toLowerCase()}`)).toBe(['Blocked', 'Lost', 'Review'].includes(status))
+  }
   await ui.unmount()
 })
 
@@ -320,8 +547,7 @@ test('every project of this session wakes the timer, and the last answer stays w
   expect(await words(ui)).toContain('1 Working')
   expect(await words(ui)).toContain('Not Updating')
   state.answer = { board: second, other_projects: ['demo'] } // The lock ended, and no file changed.
-  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
-  await state.clock.settle()
+  await turn($, state)
   expect(await words(ui)).toContain('1 Waiting on You')
   expect(await words(ui)).not.toContain('Not Updating')
   await ui.unmount()
@@ -340,8 +566,7 @@ test('a busy second project stays watched and is read again after a turn', async
   expect(helperRuns(state)).toBe(3)
   await state.clock.advance(60_000)
   expect(helperRuns(state)).toBe(3)
-  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
-  await state.clock.settle()
+  await turn($, state)
   expect(helperRuns(state)).toBe(4)
   await ui.unmount()
 })
@@ -351,8 +576,7 @@ test('a board that was busy from the start is read again after a turn', async ($
   await start($, state)
   const ui = await band($)
   state.answer = { board: { ...board([worker('two', 'Blocked')]), project: 'second' }, other_projects: ['demo'] }
-  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
-  await state.clock.settle()
+  await turn($, state)
   expect(await words(ui)).toContain('1 Waiting on You')
   await ui.unmount()
 })
@@ -411,8 +635,7 @@ test('a closed folder in PATH does not hide a later Python', async ($, on) => {
 test('without any board, sessions and turns start no process', async ($, on) => {
   const state = world(on, { board: null }, { boards: [] })
   await start($, state)
-  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
-  await state.clock.settle()
+  await turn($, state)
   expect(state.runs).toEqual([])
 })
 
@@ -470,8 +693,7 @@ test('a first read that failed is tried again after a turn', async ($, on) => {
   await start($, state)
   const ui = await band($)
   state.answer = { board: board([worker('one', 'Active')]) } // The lock ended, and no file changed.
-  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
-  await state.clock.settle()
+  await turn($, state)
   expect(await words(ui)).toContain('1 Working')
   await ui.unmount()
 })
@@ -481,8 +703,7 @@ test('a boards folder that cannot be read keeps the last data, marked', async ($
   await start($, state)
   const ui = await band($)
   state.isFolderDenied = true
-  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
-  await state.clock.settle()
+  await turn($, state)
   expect(await words(ui)).toContain('1 Working')
   expect(await words(ui)).toContain('Not Updating')
   state.isFolderDenied = false
@@ -616,8 +837,7 @@ test('an unrelated project starts nothing after the timer has read this one', as
   await state.clock.advance(5000)
   const runs = helperRuns(state)
   expect(runs).toBe(2)
-  await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
-  await state.clock.settle()
+  await turn($, state)
   expect(helperRuns(state)).toBe(runs)
   await ui.unmount()
 })
@@ -680,12 +900,13 @@ test('the list shows every worker with its flags, wide and narrow', async ($, on
   ]
   const state = world(on, { board: board(workers) })
   await start($, state)
-  for (const columns of [100, 40]) {
+  for (const columns of [100, 50, 24]) {
     const ui = await pane($, columns)
     const buttons = await ui.findAll({ type: 'Button' })
     expect(buttons).toHaveLength(workers.length)
     const old = buttons.find(button => button.text.startsWith('old'))
-    expect(old?.text).toMatch(/Idle\s+12d\s+#12/)
+    expect(old?.text).toMatch(columns > 24 ? /Idle\s+12d\s+#12/ : /Idle\s+$/)
+    for (const button of buttons) expect(button.text.length).toBeLessThanOrEqual(columns)
     expect(await words(ui)).toContain('Stale, 2 Undelivered')
     expect(await words(ui)).toContain('Waiting on You (2)')
     await ui.unmount()

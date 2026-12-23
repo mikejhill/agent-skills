@@ -1,8 +1,11 @@
 """Claude Code sessions: the earlier IDs of one that was moved to the background, and where to reach it now."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 import json
 import os
 from pathlib import Path
 import re
+import time
 
 from . import adapters
 
@@ -13,6 +16,37 @@ RECORD = b'"continued-in"'
 RECORD_LIMIT = 4096
 BLOCK = 4 * 1024 * 1024
 TRANSCRIPT_LIMIT = 512 * 1024 * 1024
+LIMIT = ContextVar("limit", default=None)
+
+
+class Limit:
+    """One time limit for several lookups.
+
+    With incomplete, a move can be missing from what they found. With stopped, that is because the time ran out.
+    """
+
+    def __init__(self, seconds):
+        self.deadline = time.monotonic() + seconds
+        self.incomplete = self.stopped = False
+
+
+@contextmanager
+def within(seconds):
+    """Apply one limit to every lookup inside this block. At its end they stop reading and return what they have."""
+    limit = Limit(seconds)
+    token = LIMIT.set(limit)
+    try:
+        yield limit
+    finally:
+        LIMIT.reset(token)
+
+
+def expired():
+    limit = LIMIT.get()
+    if limit is None or time.monotonic() < limit.deadline:
+        return False
+    limit.incomplete = limit.stopped = True
+    return True
 
 
 def ancestors(session):
@@ -28,11 +62,15 @@ def ancestors(session):
         if not previous or previous in known:
             break
         known.append(previous)
+    if len(known) > MOVE_LIMIT and (limit := LIMIT.get()):
+        limit.incomplete = True  # There can be earlier ones.
     return known[1:]
 
 
 def moved_from(session):
     """The ID that the move to this one recorded, or ""."""
+    if expired():
+        return ""
     try:
         jobs = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "jobs"
         with (jobs / session[:8] / "state.json").open("rb") as file:
@@ -69,6 +107,8 @@ def next_ids(session):
     """The IDs that the moves of this session gave the conversation, last first. One that was resumed can move again."""
     try:
         projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+        if expired():
+            return
         for transcript in projects.glob(f"*/{session}.jsonl"):
             for line in records(transcript):
                 try:
@@ -88,6 +128,8 @@ def records(transcript):
         size = start = file.seek(0, os.SEEK_END)
         rest = b""
         while start > 0 and size - start < TRANSCRIPT_LIMIT:
+            if expired():
+                return
             end, start = start, max(0, start - BLOCK)
             file.seek(start)
             data = file.read(end - start) + rest
@@ -96,6 +138,8 @@ def records(transcript):
             rest = data.partition(b"\n")[0]  # Its beginning is in the block before.
             if len(rest) > RECORD_LIMIT:
                 rest = b""
+        if start > 0 and (limit := LIMIT.get()):
+            limit.incomplete = True  # The move can be in the part that was not read.
 
 
 def moved(old, new):
@@ -112,6 +156,8 @@ def continuing(session, others):
             new = set(next_ids(current)) - later
             later |= new
             waiting += new
+    if waiting and (limit := LIMIT.get()):
+        limit.incomplete = True  # A session that was not looked at can have moved on.
     return [other for other in others if other in later or not later.isdisjoint(ancestors(other))]
 
 

@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Board } from '../types'
 
-export type Answer = { board: Board | null; unreadable?: string[]; other_projects?: string[] }
+export type Answer = { board: Board | null; unreadable?: string[]; undecided?: boolean; other_projects?: string[] }
 export type Options = { helper: string; python: string }
 
 const NOT_FOUND = 'The project-coordinator skill was not found. Set Coordinator Helper in /config.'
