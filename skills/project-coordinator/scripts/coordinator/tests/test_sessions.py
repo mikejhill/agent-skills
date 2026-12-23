@@ -288,8 +288,8 @@ def test_worker_is_told_how_to_follow_a_move(monkeypatch):
 def test_old_session_keeps_its_board_after_a_move(config, tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
     create(tmp_path / "state", "demo", sid(1))
-    transcript(config, 1, continued(1, sid(2)), continued(1, sid(3)))
-    assert [bool(view.workers(sid(number))["board"]) for number in (1, 2, 3)] == [True, False, True]
+    transcript(config, 1, continued(1, sid(2)))
+    assert view.workers(sid(1))["board"]["project"] == "demo"
 
 
 def test_view_finds_the_board_after_the_first_turn(config, tmp_path, monkeypatch):
@@ -371,8 +371,8 @@ def test_only_the_view_has_a_time_limit(config, running, tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
     monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
     monkeypatch.setattr(view, "MOVE_SECONDS", 0)
-    limits, moves = [], sessions.next_id
-    monkeypatch.setattr(sessions, "next_id", lambda session: limits.append(sessions.DEADLINE.get()) or moves(session))
+    limits, moves = [], sessions.next_ids
+    monkeypatch.setattr(sessions, "next_ids", lambda session: limits.append(sessions.DEADLINE.get()) or moves(session))
     running[:] = [(1, "lead")]
 
     def call(number, *args):
@@ -384,3 +384,12 @@ def test_only_the_view_has_a_time_limit(config, running, tmp_path, monkeypatch):
     assert call(2, "locate", sid(1))["to"] == "lead"
     assert call(2, "init", "claude")["owner"]["session"] == sid(2)
     assert limits and not any(limits)
+
+
+def test_view_finds_the_board_from_the_earlier_of_two_successors(config, tmp_path, monkeypatch):
+    """The owner was moved, resumed, and moved again. The first moved session still continues its conversation."""
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "demo", sid(1))
+    transcript(config, 1, continued(1, sid(2)), {"type": "user"}, continued(1, sid(3)))
+    assert [view.workers(sid(number))["board"]["project"] for number in (2, 3)] == ["demo", "demo"]
+    assert view.workers(sid(4)) == {"board": None}
