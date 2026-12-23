@@ -41,7 +41,7 @@ The coordinator does the work in an ordinary turn, after the one that is running
 
 ### Open a Worker's Session
 
-`s` shows when Claude Code runs in Windows Terminal, and in every background session on Windows, because Claude Code does not tell those which terminal shows them. If you open a background session elsewhere, such as in an editor, `s` splits your last Windows Terminal window instead. If `s` is missing in Windows Terminal, the shell was probably started outside it, such as from the Start menu. Set **Side Key** in `/config` to Always.
+`s` shows when Claude Code runs in Windows Terminal, and in every background session on Windows, because Claude Code does not tell those which terminal shows them. If you open a background session elsewhere, such as in an editor, `s` splits your last Windows Terminal window instead, or opens a new one if there is none. If `s` is missing in Windows Terminal, the shell was probably started outside it, such as from the Start menu. Set **Side Key** in `/config` to Always.
 
 A split pane takes half the width. If fewer than 110 columns are left for the coordinator, the panel moves above the prompt. Windows Terminal splits the pane in use in the window you used last. That is the coordinator's, unless you switch in the second after the key press.
 

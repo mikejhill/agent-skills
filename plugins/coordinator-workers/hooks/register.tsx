@@ -435,8 +435,7 @@ function ago(updated: string, nowMinute: number): string {
 
 export const register: Register = (on, options) => {
   settings = { helper: String(options.helper ?? ''), python: String(options.python ?? '') }
-  // Version 0.5.0 had a switch.
-  side = options.side === false ? 'Never' : String(options.side ?? 'Automatic')
+  side = String(options.side ?? 'Automatic')
   drawn = ''
   unsettled = null
 
