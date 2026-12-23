@@ -416,6 +416,8 @@ def test_no_board_is_shown_when_time_ran_out_before_a_later_owner(config, tmp_pa
     monkeypatch.setattr(sessions.time, "monotonic", lambda: now[0])
 
     def lookup(old, new):
+        if sessions.expired():
+            return False
         now[0] += view.MOVE_SECONDS  # The first owner takes all the time.
         return True
 
@@ -431,6 +433,44 @@ def test_view_is_not_sure_after_too_many_moves(config, tmp_path, monkeypatch):
     transcript(config, 5, continued(5, sid(6)))
     assert view.workers(sid(5))["board"]["project"] == "demo"
     assert view.workers(sid(9)) == {"board": None, "undecided": True}
+
+
+def test_only_owner_found_in_time_is_shown_without_reading_again(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "demo", sid(1))
+    now = [0]
+    monkeypatch.setattr(sessions.time, "monotonic", lambda: now[0])
+
+    def lookup(old, new):
+        now[0] += view.MOVE_SECONDS
+        return True
+
+    monkeypatch.setattr(sessions, "moved", lookup)
+    assert view.workers(sid(2))["board"]["project"] == "demo"
+
+
+def test_board_taken_over_during_the_lookup_is_found(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    path = create(tmp_path / "state", "demo", sid(1))
+
+    def lookup(old, new):
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("UPDATE owner SET session=?", (new,))
+            db.commit()
+        return True
+
+    monkeypatch.setattr(sessions, "moved", lookup)
+    assert view.workers(sid(2))["board"]["project"] == "demo"
+
+
+def test_view_is_not_sure_after_too_many_earlier_moves(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    monkeypatch.setattr(sessions, "MOVE_LIMIT", 3)
+    create(tmp_path / "state", "demo", sid(1))
+    for number in range(2, 7):
+        moved(config, number, sid(number - 1))
+    assert view.workers(sid(4))["board"]["project"] == "demo"
+    assert view.workers(sid(6)) == {"board": None, "undecided": True}
 
 
 def test_time_limit_covers_job_records(config, monkeypatch):

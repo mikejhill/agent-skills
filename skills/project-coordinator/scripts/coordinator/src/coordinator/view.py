@@ -31,7 +31,8 @@ def workers(session, resolved=False):
     if not matches:
         earlier, undecided = owners_before(session, others)
         if earlier:
-            matches, unreadable, _ = find(earlier, resolved)
+            # This session can have taken the board over in the meantime.
+            matches, unreadable, _ = find([session, *earlier], resolved)
     result = {"board": show(*matches[0][1:], resolved) if matches else None}
     if undecided and not matches:
         result["undecided"] = True
@@ -46,10 +47,10 @@ def owners_before(session, owners):
     """The owners whose conversation this session continues, latest first, and whether some could be missing."""
     with sessions.within(MOVE_SECONDS) as limit:
         found = [owner for owner in owners if sessions.moved(owner, session)]
-        # The latest of them is the one that the fewest others continue from.
-        found = sorted(found, key=lambda owner: len(sessions.continuing(owner, found)))
+        if len(found) > 1:  # The latest of them is the one that the fewest others continue from.
+            found = sorted(found, key=lambda owner: len(sessions.continuing(owner, found)))
         # After the time ran out, a later owner can be missing or in the wrong place. Another project must not be shown.
-        return ([], True) if sessions.expired() else (found, limit.incomplete)
+        return ([], True) if limit.stopped else (found, limit.incomplete)
 
 
 def find(ids, resolved):

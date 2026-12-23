@@ -20,11 +20,14 @@ LIMIT = ContextVar("limit", default=None)
 
 
 class Limit:
-    """One time limit for several lookups. With incomplete, a move can be missing from what they found."""
+    """One time limit for several lookups.
+
+    With incomplete, a move can be missing from what they found. With stopped, that is because the time ran out.
+    """
 
     def __init__(self, seconds):
         self.deadline = time.monotonic() + seconds
-        self.incomplete = False
+        self.incomplete = self.stopped = False
 
 
 @contextmanager
@@ -42,7 +45,7 @@ def expired():
     limit = LIMIT.get()
     if limit is None or time.monotonic() < limit.deadline:
         return False
-    limit.incomplete = True
+    limit.incomplete = limit.stopped = True
     return True
 
 
@@ -59,6 +62,8 @@ def ancestors(session):
         if not previous or previous in known:
             break
         known.append(previous)
+    if len(known) > MOVE_LIMIT and (limit := LIMIT.get()):
+        limit.incomplete = True  # There can be earlier ones.
     return known[1:]
 
 
