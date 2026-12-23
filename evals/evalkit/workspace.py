@@ -511,6 +511,25 @@ def snapshot(workdir: Path) -> set:
     return out
 
 
+JUDGE_ISOLATION = "judge-isolation.txt"
+
+
+def record_judge_isolation(run_dir: Path, problem: str) -> None:
+    """Note, in the run that asked for a verdict, that a judge call was not isolated."""
+    with open(run_dir / JUDGE_ISOLATION, "a", encoding="utf-8") as fh:
+        fh.write(problem + "\n")
+
+
+def judge_isolation(run_dir: Path) -> str | None:
+    """The isolation error recorded by any judge call for this run, or None."""
+    marker = run_dir / JUDGE_ISOLATION
+    if not marker.is_file():
+        return None
+    lines = marker.read_text(encoding="utf-8").splitlines()
+    # A confirmed leak outranks missing evidence.
+    return next((x for x in lines if "unverified" not in x), lines[0] if lines else "isolation: judge")
+
+
 def git_env(base: dict | None = None, gitconfig: Path | None = None) -> dict:
     """Environment that hides the user's global and system git config (identity, aliases, hooks).
 

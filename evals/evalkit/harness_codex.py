@@ -4,7 +4,10 @@ Isolation: a fresh CODEX_HOME holds a copy of the user's auth.json, their model,
 effort, and [windows] settings (nothing else from config.toml), with an elevated Windows
 sandbox switched to unelevated (so no run asks for UAC), plus
 `[[skills.config]] enabled = false` entries for every skill in the user's skill folders,
-so they do not load. The with-arm places the skill under test in the run's repository at
+so they do not load. The copied login would also bring in the user's ChatGPT account: its
+connected apps (Slack, Gmail, Drive, GitHub) as tools of a hosted MCP server, and its installed
+plugins, which Codex downloads. ACCOUNT_OFF turns both features off, and a call to any MCP server,
+in a run or a judge call, is an isolation error. The with-arm places the skill under test in the run's repository at
 .agents/skills/<name>/, which Codex discovers as a repo-scoped skill. Codex 0.176+
 preloads only names and paths by default, and the evals keep that default, so a trigger case
 tests the skill's name. A skill counts as used when the agent's reads of its SKILL.md show
@@ -29,6 +32,8 @@ from . import frontmatter, workspace
 from .graders import Run
 
 NAME = "codex"
+# Features that load content from the user's ChatGPT account through the copied login.
+ACCOUNT_OFF = "\n[features]\napps = false\nplugins = false\n"
 API_ERROR = re.compile(r"(rate.?limit|usage limit|429|401|unauthorized|quota|stream disconnected)", re.I)
 
 
@@ -156,7 +161,7 @@ class CodexHarness:
             workspace.lend_credential(real / "auth.json", home / "auth.json")
         config = windows_sandbox_setup(minimal_config(real / "config.toml"))
         blocks = [f"\n[[skills.config]]\npath = {_toml_str(str(p))}\nenabled = false\n" for p in user_skill_files()]
-        (home / "config.toml").write_text(config + "".join(blocks), encoding="utf-8")
+        (home / "config.toml").write_text(config + ACCOUNT_OFF + "".join(blocks), encoding="utf-8")
         return home
 
     def _cmd(self, model: str, sandbox: str, network: bool, extra: list) -> list:
@@ -225,8 +230,14 @@ class CodexHarness:
             run.isolation = f"isolation: skill {case.skill} was read in the without-arm"
         elif run.user_skill_reads:
             run.isolation = f"isolation: the agent read {run.user_skill_reads} file(s) from your own skill folders"
+        # A call that reached the user's accounts is reported ahead of any other leak.
+        run.isolation = outside_calls_isolation(run.outside_items) or run.isolation
         run.error = run.error or run.isolation
         return run
+
+    def judge_isolation(self, run_dir: Path) -> str | None:
+        """An isolation error if any judge call for this run called an app or MCP server."""
+        return workspace.judge_isolation(run_dir)
 
     def judge(self, prompt: str, run_dir: Path) -> str:
         jdir = workspace.new_run_dir("codex-judge")
@@ -244,6 +255,11 @@ class CodexHarness:
                                   timeout=300, stdout_path=jdir / "out.jsonl", stderr_path=jdir / "err.txt")
             run = parse_jsonl((jdir / "out.jsonl").read_text(encoding="utf-8", errors="replace").splitlines(),
                               work, "")
+            problem = outside_calls_isolation(run.outside_items, " (judge)")
+            if problem:
+                # No verdict, and the run that asked records the problem (see judge_isolation).
+                workspace.record_judge_isolation(run_dir, problem)
+                return ""
             return run.final_message
         finally:
             release_auth(jdir / "codex-home")
@@ -359,6 +375,20 @@ def _user_skill_rx():
     return re.compile("(" + "|".join(alts) + ")", re.I)
 
 
+# Codex reports its own list_mcp_resources tools, which exist in every run, under this server name.
+BUILTIN_MCP_SERVER = "codex"
+
+
+def outside_calls_isolation(calls: list, who: str = "") -> str | None:
+    """The isolation error for calls to the user's apps or MCP servers, or None when there are none.
+    Names only: arguments and results can hold private content."""
+    names = list(dict.fromkeys(calls))
+    if not names:
+        return None
+    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+    return f"isolation: your own connected apps or MCP servers were called{who}: " + ", ".join(names[:5]) + more
+
+
 def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None) -> Run:
     """Turn `codex exec --json` lines into a Run. Tool items map to Claude tool names.
 
@@ -376,6 +406,7 @@ def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None
     user_reads = 0
     seen, fired = set(), False
     acted = False
+    outside = []
     pending_error = None
     last_terminal = None
     for line in lines:
@@ -388,6 +419,12 @@ def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None
             continue
         trace.append(line)
         etype = ev.get("type", "")
+        if etype in ("item.started", "item.completed"):
+            # Runs configure no MCP servers, so any call is to the user's. A started call counts: it
+            # may have reached the service even if the run timed out before it completed.
+            called = ev.get("item") or {}
+            if called.get("type") == "mcp_tool_call" and called.get("server") != BUILTIN_MCP_SERVER:
+                outside.append(f"{called.get('server')}/{called.get('tool')}")
         if etype in ("turn.completed", "turn.failed"):
             last_terminal = etype
         if etype == "turn.completed":
@@ -455,4 +492,4 @@ def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None
     final = messages[-1] if messages else ""
     return Run(final_message=final, trace=trace, tool_calls=calls, created_files=[], workdir=workdir,
                usage=usage, turns=turns or None, error=error, trace_has_result=has_result,
-               user_skill_reads=user_reads, acted=acted)
+               user_skill_reads=user_reads, outside_items=outside, acted=acted)

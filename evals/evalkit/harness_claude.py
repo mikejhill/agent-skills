@@ -47,7 +47,7 @@ DEFAULT_JUDGE_MODEL = DEFAULT_MODEL
 NETWORK_TOOLS = ("WebFetch", "WebSearch")
 HOOK_SCRIPT = Path(__file__).with_name("instructions_hook.py")
 INSTRUCTIONS_LOG = "instructions"  # folder: one file per hook event
-JUDGE_ISOLATION = "judge-isolation.txt"
+JUDGE_ISOLATION = workspace.JUDGE_ISOLATION
 # Instruction files Claude Code reads from each folder above the working folder.
 ANCESTOR_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude/**")
 # The only CLAUDE* and ANTHROPIC* variables a run inherits: login, endpoint, and machine setup. Any other
@@ -279,12 +279,7 @@ class ClaudeHarness:
     # -- judge -------------------------------------------------------------------------
     def judge_isolation(self, run_dir: Path) -> str | None:
         """An isolation error if any judge call for this run loaded outside instructions, skills, or plugins."""
-        marker = run_dir / JUDGE_ISOLATION
-        if not marker.is_file():
-            return None
-        lines = marker.read_text(encoding="utf-8").splitlines()
-        # A confirmed leak outranks missing evidence.
-        return next((x for x in lines if "unverified" not in x), lines[0] if lines else "isolation: judge")
+        return workspace.judge_isolation(run_dir)
 
     def judge(self, prompt: str, run_dir: Path) -> str:
         jdir = workspace.new_run_dir("judge")
@@ -305,8 +300,7 @@ class ClaudeHarness:
                        or instruction_isolation(jdir / INSTRUCTIONS_LOG, jdir, " (judge)"))
             if problem:
                 # No verdict, and the run that asked records the problem (see judge_isolation).
-                with open(run_dir / JUDGE_ISOLATION, "a", encoding="utf-8") as fh:
-                    fh.write(problem + "\n")
+                workspace.record_judge_isolation(run_dir, problem)
                 return ""
             return verdict.final_message
         finally:

@@ -312,3 +312,85 @@ def test_listing_the_user_folder_is_not_a_read(tmp_path):
     for command in ("cd ~/.agents/skills && ls | head", "cd ~/.agents/skills && rg --files | grep 'SKILL.md$'"):
         run = parse_jsonl([_chain(command, "demo-skill/SKILL.md\n", 0)], tmp_path, "demo-skill", body)
         assert not _fired(run) and run.user_skill_reads == 0, command
+
+
+def _mcp(server, tool="slack_search", etype="item.completed"):
+    return json.dumps({"type": etype, "item": {"type": "mcp_tool_call", "server": server, "tool": tool,
+                                               "arguments": {"query": "PRIVATE"}}})
+
+
+def test_home_turns_off_account_apps_and_plugins(tmp_path, monkeypatch):
+    from evalkit import harness_codex
+
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "config.toml").write_text('model = "x"\n[features]\napps = true\nplugins = true\n[windows]\nsandbox = "elevated"\n')
+    monkeypatch.setattr(harness_codex, "real_codex_home", lambda: real)
+    monkeypatch.setattr(harness_codex, "user_skill_files", lambda: [tmp_path / "s" / "SKILL.md"])
+    home = harness_codex.CodexHarness.__new__(harness_codex.CodexHarness)._home(tmp_path / "run")
+    config = (home / "config.toml").read_text(encoding="utf-8")  # no tomllib: tests also run on Python 3.10
+    assert config.split("[features]")[1].split("[[skills.config]]")[0].split() == [
+        "apps", "=", "false", "plugins", "=", "false"]
+    assert config.count("[features]") == 1 and "true" not in config
+
+
+def test_app_calls_are_recorded_even_when_unfinished(tmp_path):
+    for etype in ("item.started", "item.completed"):
+        run = parse_jsonl([_mcp("codex_apps", etype=etype)], tmp_path, "demo-skill")
+        assert run.outside_items == ["codex_apps/slack_search"], etype
+    assert parse_jsonl([_mcp("codex", "list_mcp_resources"), _cmd("ls")], tmp_path, "demo-skill").outside_items == []
+
+
+def test_app_call_message_has_no_arguments(tmp_path):
+    from evalkit.harness_codex import outside_calls_isolation
+
+    assert outside_calls_isolation([]) is None
+    calls = parse_jsonl([_mcp("codex_apps", f"t{i}") for i in range(7)] * 2, tmp_path, "x").outside_items
+    text = outside_calls_isolation(calls, " (judge)")
+    assert text.startswith("isolation: your own connected apps or MCP servers were called (judge): codex_apps/t0, ")
+    assert text.endswith("t4 and 2 more") and "PRIVATE" not in text
+
+
+def _harness(monkeypatch, tmp_path, lines):
+    from evalkit import harness_codex
+
+    monkeypatch.setattr(harness_codex, "real_codex_home", lambda: tmp_path / "none")
+    monkeypatch.setattr(harness_codex, "user_skill_files", lambda: [])
+
+    def fake_process(_cmd, stdout_path, stderr_path, **_kw):
+        stdout_path.write_text("\n".join(lines), encoding="utf-8")
+        stderr_path.write_text("", encoding="utf-8")
+        return 0, 1.0, False
+
+    monkeypatch.setattr(harness_codex.workspace, "run_process", fake_process)
+    harness = harness_codex.CodexHarness.__new__(harness_codex.CodexHarness)
+    harness.cli, harness.model, harness.judge_model, harness.allow_unsandboxed = "codex", "m", "m", False
+    return harness
+
+
+DONE = [json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "PASS"}}),
+        json.dumps({"type": "turn.completed", "usage": {"input_tokens": 5, "output_tokens": 1}})]
+
+
+def test_run_that_calls_an_app_is_an_isolation_error(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    case = SimpleNamespace(git_write=False, network=False, timeout_seconds=5, kind="outcome", skill="demo",
+                           message=lambda _with, _prefix: "hi")
+    for name, lines, expected in (
+            ("clean", DONE, None),
+            ("app", [_mcp("codex_apps"), *DONE],
+             "isolation: your own connected apps or MCP servers were called: codex_apps/slack_search")):
+        work = tmp_path / name / "work"
+        work.mkdir(parents=True)
+        run = _harness(monkeypatch, tmp_path, lines).run(case, work, tmp_path / name, None)
+        assert run.isolation == run.error == expected, name
+
+
+def test_judge_that_calls_an_app_gives_no_verdict(tmp_path, monkeypatch):
+    clean = _harness(monkeypatch, tmp_path, DONE)
+    assert clean.judge("rubric", tmp_path) == "PASS" and clean.judge_isolation(tmp_path) is None
+    leaky = _harness(monkeypatch, tmp_path, [_mcp("codex_apps"), *DONE])
+    assert leaky.judge("rubric", tmp_path) == ""
+    assert leaky.judge_isolation(tmp_path) == (
+        "isolation: your own connected apps or MCP servers were called (judge): codex_apps/slack_search")

@@ -55,7 +55,7 @@ class Run:
     error: str | None = None
     note: str | None = None  # e.g. timed out; the run is still graded
     loaded_skills: list | None = None  # skills the harness reported as available, if it reports them
-    outside_items: list = field(default_factory=list)  # the user's own skills and plugins that loaded
+    outside_items: list = field(default_factory=list)  # the user's own skills and plugins that loaded, or apps called
     trace_has_result: bool = False
     model: str | None = None  # model id the harness reported, if any
     user_skill_reads: int = 0  # commands that touched the user's own skill folders (Codex)

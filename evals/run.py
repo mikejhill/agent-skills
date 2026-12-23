@@ -284,6 +284,8 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
                     kind = "unverified"
                 elif "your own skills or plugins loaded" in rec["isolation"]:
                     kind = "account"  # synced from claude.ai, or passed on by the runner's environment
+                elif "connected apps or MCP servers were called" in rec["isolation"]:
+                    kind = "apps"  # reached the user's accounts through the copied login
                 else:
                     kind = "contaminated" if "own skill folders" in rec["isolation"] or arm == "with" else "leak"
                 problems.append({"case": cid, "kind": kind, "arm": arm, "error": rec["isolation"]})
