@@ -40,7 +40,7 @@ The request, or the text after the invocation, may name either: "for Dana, who t
 
    `<skill-dir>` is the folder that holds this `SKILL.md`. The script creates a new, private, empty file and prints `{"path": "...", "uri": "file:///..."}`. Write only to that file. If it exits non-zero, report the error and stop; do not pick another location. Without Python, follow [without-python.md](references/without-python.md).
 4. **Write** the document from the [template](#document-template) and the [writing rules](#writing-rules).
-5. **Check** that "Start here" names the single next action, that every path is absolute and every URL complete, that the recipient and focus shape the document, and that it holds no secrets.
+5. **Check** that "Start here" names the single next action, that "From" names a role a stranger would recognize, that every path is absolute (or relative to a root the document states) and every URL complete, that no two statements conflict, that the recipient and focus shape the document, and that it holds no secrets.
 6. **Reply** with only the link (Markdown, text the absolute path, target the `file://` URI, or the absolute path in a harness that links files by path) and one line with the goal and next step, plus the retrieval step in a [remote session](#remote-sessions). Do not paste the document. If the handoff came with another request, answer that first.
 
 Do not commit, upload, or send the document to anyone, including the recipient. Do not save it to long-term memory, and do not start the next session.
@@ -57,6 +57,7 @@ Omit a section that would be empty. Keep the headings.
 # Handoff: <goal in one line>
 
 - Created: <ISO 8601 local timestamp with offset>
+- From: <role of this session>, <project or repository> (<link or session ID, if known>)
 - Working directory: <absolute path, or "n/a">
 - Repository and branch: <remote URL or path> @ <branch> (<short SHA>, <clean | N uncommitted files>)
 - Recipient: <who the user named, or "A fresh agent session">
@@ -73,7 +74,8 @@ Omit a section that would be empty. Keep the headings.
 
 ## Critical context
 
-- <Decisions made, each with its reason>
+- <Decisions made, each with its reason and who made it: the user, or this session (not confirmed by the user)>
+- <Permissions: what the user approved, and what still needs their approval>
 - <User preferences and constraints that must keep holding>
 - <Non-obvious facts learned the hard way: quirks, gotchas, environment details>
 - <Approaches tried and rejected, and why, so they are not retried>
@@ -100,6 +102,10 @@ Omit a section that would be empty. Keep the headings.
 - <Blocker: what is stuck, why, and what would unblock it>
 - <Risk or known failure: symptom and current hypothesis>
 
+## Related work
+
+- <Work under way elsewhere that this depends on or affects: who owns it, its link or location, its state, and what to do if it is not ready>
+
 ## Open questions
 
 - <Question the recipient or the user must answer, and who can answer it>
@@ -113,7 +119,13 @@ Omit a section that would be empty. Keep the headings.
 ## Writing rules
 
 - Write for a reader with zero context. Expand acronyms and internal names on first use. Never write "as discussed", "the earlier approach", or "the file above".
-- Be specific. Use absolute paths, full URLs, exact branch names, exact error messages, exact commands. A vague pointer costs the recipient a search. When the recipient works on another machine, prefer shareable locations (repository URL, branch, PR, issue) and label each local path with the machine or environment it is on (the user's machine, or the cloud container, devcontainer, or SSH host this session runs in, as in [Remote sessions](#remote-sessions)).
+- Identify the source in "From", so the recipient knows who wrote this and can trace it.
+  - Role: 3 to 8 words for what this session is responsible for, judged from the whole conversation as it stands now: "release workflow maintenance session", not "coding session" or "fixing the failing test". If the user or a coordinating agent gave this session a role, use their wording.
+  - Do not use the session's name or title as the role; it is often out of date. Without a link or ID, it may follow the role as `titled <name> when written`.
+  - Link or ID: only one this session was given or can read from its environment. Never guess or construct one; omit it when there is none.
+  - Name the session, not the user it worked for. When a person takes over and the conversation says who hands the work to them, name that person in "Start here".
+- Keep authority clear. Do not present this session's recommendation as the user's decision. Approval given to this session does not automatically pass to the recipient: state what the user approved, and mark each next step that still needs approval, such as a merge, a release, or a change to a live system.
+- Be specific. Use absolute paths, full URLs, exact branch names, exact error messages, exact commands. A vague pointer costs the recipient a search. For many files in one repository, state the root once (absolute path, or URL at a commit) and list paths relative to it. When the recipient works on another machine, prefer shareable locations (repository URL, branch, PR, issue) and label each local path with the machine or environment it is on (the user's machine, or the cloud container, devcontainer, or SSH host this session runs in, as in [Remote sessions](#remote-sessions)).
 - Keep it short. Target under 150 lines. Prefer bullets and tables over prose. Summarize logs and long outputs; quote only the decisive lines.
 - Separate fact from guess. Mark anything unverified or inferred with "(unverified)" or "(hypothesis)".
 - Record why, not only what, for every decision and rejected approach.
