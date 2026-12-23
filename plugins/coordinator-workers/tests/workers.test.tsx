@@ -101,7 +101,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     return { value: { kind: 'file', size: 4096, mtimeMs: state.mark, isLink: false } }
   })
   on('fs.read', (_, e) => {
-    const { offset = 0, length = 0 } = e.options ?? {}
+    const { offset = 0, length = 0 } = e
     const path = slashes(e.path)
     state.reads.push({ path, offset, length })
     return { value: new TextDecoder().decode(new TextEncoder().encode(state.texts[path] ?? '').slice(offset, offset + length)) }
@@ -1268,9 +1268,9 @@ test('prices cover caching, fast mode, long prompts, and web searches', async ()
 test('the workers come before the lines of other mods, whose order stays', async ($, on) => {
   const row = (plugin: string) => ({ plugin, tree: { type: 'Text', props: {}, children: [plugin] } })
   let drawn: string[] = []
-  on('ui.render', { component: 'AbovePromptList' }, (_, e) => {
+  on('ui.render', { component: 'AbovePromptList' }, (_, e, next) => {
     drawn = e.props.rows.map(found => found.plugin)
-    return null
+    return next(e)
   })
   const ui = await $.ui.mount({
     plugin: 'coordinator-workers', surface: 'terminal', component: 'AbovePromptList',
