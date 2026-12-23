@@ -2,15 +2,16 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Board, Page, View, Worker } from '../types'
+import type { Board, Group, Page, View, Worker } from '../types'
 import { costSource, readCosts } from './costs'
 import {
   GROUP_LABELS, STATUS_COLORS, age, alert, approval, clean, cut, findWorker, isResolved, isStale, needsUser, oneLine,
-  openWorkers, pullLabel, pullUrl, question, sessionOf,
+  openWorkers, pullLabel, pullUrl, question, reopening, sessionOf,
 } from './format'
 import { ask } from './helper'
 import type { Answer, Options } from './helper'
-import { openTab } from './terminal'
+import { isWindowsTerminal, openSession } from './terminal'
+import type { Place } from './terminal'
 import { boardMarks } from './watch'
 import type { Marks } from './watch'
 
@@ -22,20 +23,23 @@ const COLUMNS = 54
 const ROWS = 24
 const STATUS_WIDTH = 8
 const AGE_WIDTH = 4
+/** Long enough for a drawing to reach the screen. */
+const SETTLE_MS = 50
 /** Below this, a row drops its pull request, then its cost, and then its age before it cuts the name further. */
 const NAME_MINIMUM = 12
 const NO_BOARD = "This session is not a project's coordinator, so it has no workers to show. Start or resume a project with /project-coordinator."
 /** From weakest to strongest: the timer, a new session or finished turn, and what the user typed or pressed. */
 const LOOKS = ['timer', 'event', 'user'] as const
 type Look = (typeof LOOKS)[number]
-const LIST: Page = { project: null, worker: null, isResolvedShown: false, resolving: null }
+const LIST: Page = { project: null, worker: null, selected: null, isResolvedShown: false, resolving: null }
 
 const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null, { shape: 'view-1' })
-const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-2' })
+const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-4' })
 const costs = atom({ plugin: 'coordinator-workers', key: 'costs' } as const, {} as Record<string, string>, { shape: 'costs-1' })
 const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as const, [] as string[], { shape: 'closed-2' })
 
 let settings: Options = { helper: '', python: '' }
+let isSideOffered = true
 /** The most workers a list draws. A drawing of over 100,000 characters is refused whole. */
 const LIST_LIMIT = 75
 
@@ -51,6 +55,11 @@ let lastBoards: { session: string; boards: Map<string, Board> } | undefined
 let isBandCollapsed = false
 /** Whether the pane was on screen when the band was last drawn. */
 let isBandHidden = false
+/** The session, project, and workers of the list as last drawn, in order. */
+let drawn = ''
+/** Counts the changes of the list, and holds the one after which the highlight is not back on its worker yet. */
+let changes = 0
+let unsettled: number | null = null
 let isOpening = false
 let isCounting = false
 
@@ -255,9 +264,9 @@ async function copy($: EngineInterface, text: string, done: string): Promise<voi
   await tell($, copied.isCopied ? `${done}: ${text}` : `Nothing was copied. Use this: ${text}`)
 }
 
-/** Opens a worker's session in a new tab or copies its command, by the board as it is now: a turn can have started since the last look. */
-async function useSession($: EngineInterface, project: string, name: string, isCopy: boolean): Promise<void> {
-  if (isOpening) return // A second press would open a second tab.
+/** Opens a worker's session in a tab or pane, or copies its command, by the board as it is now: a turn can have started since the last look. */
+async function useSession($: EngineInterface, project: string, name: string, to: Place | 'clipboard'): Promise<void> {
+  if (isOpening) return // A second press would open it twice.
   isOpening = true
   try {
     await refresh($, 'user')
@@ -267,9 +276,9 @@ async function useSession($: EngineInterface, project: string, name: string, isC
     const session = sessionOf(worker)
     if (typeof session === 'string') return await tell($, `${name} cannot be opened. ${session}`)
     if (now.problem && worker.backend === 'managed') return await tell($, `${name} cannot be opened. ${oneLine(now.problem)}`)
-    if (isCopy) return await copy($, session.argv.join(' '), 'Copied')
+    if (to === 'clipboard') return await copy($, session.argv.join(' '), 'Copied')
     try {
-      await openTab($, session)
+      await openSession($, session, to)
     } catch (error) {
       return await copy($, session.argv.join(' '), `${error instanceof Error ? error.message : String(error)} Copied`)
     }
@@ -279,30 +288,121 @@ async function useSession($: EngineInterface, project: string, name: string, isC
   }
 }
 
-async function askCoordinator($: EngineInterface, session: string, name: string, text: string): Promise<void> {
-  if ((await $.session.id()) !== session) return // Another conversation cannot answer.
-  await tell($, `Asking the coordinator about ${name}`)
-  await $.prompt.submit({ text, asUser: true, consent: `Pressed Ask Coordinator for ${name}` })
+/** Copies its address when no browser can be opened. */
+async function usePull($: EngineInterface, worker: Worker): Promise<void> {
+  const url = pullUrl(worker)
+  if (url) return openPull($, url)
+  await tell($, `${oneLine(worker.name)} has no pull request${worker.pr ? ' address that can be opened' : ''}.`)
 }
 
-/** Asks for a second press, with the keyboard on the button that changes nothing. */
-async function offerResolve($: EngineInterface, resolving: string | null): Promise<void> {
-  await update($, page, now => ({ ...now, resolving }))
-  await $.ui.focus({ requestId: PANE, key: resolving ? 'cancel' : 'resolve' }).catch(() => undefined)
+/** Sends the coordinator a visible prompt about a worker, as the user's own words. */
+async function askCoordinator(
+  $: EngineInterface,
+  session: string,
+  worker: Worker,
+  text: string | null,
+  doing: string,
+  button: string,
+): Promise<void> {
+  if (!text) return await tell($, `The coordinator cannot be asked about ${oneLine(worker.name)}: its name has an unexpected form.`)
+  await tell($, `Asking the coordinator ${doing} ${worker.name}`)
+  // Another conversation cannot answer, and the user can have left since the press.
+  if ((await $.session.id()) !== session) return
+  await $.prompt.submit({ text, asUser: true, consent: `Pressed ${button} for ${worker.name}` })
+}
+
+/** Reopens a resolved worker, or asks for a second press to resolve an open one. */
+async function offerResolve($: EngineInterface, session: string, worker: Worker, project: string): Promise<void> {
+  if (isResolved(worker)) return await askCoordinator($, session, worker, reopening(worker, project), 'to reopen', 'Reopen')
+  const text = approval(worker, project)
+  if (!text) return await askCoordinator($, session, worker, text, 'to resolve', 'Resolve')
+  await update($, page, now => ({ ...now, resolving: { project, worker: worker.name, updated: worker.updated } }))
+  await focusSafely($, 'cancel', worker.name)
+}
+
+async function keep($: EngineInterface, worker: Worker): Promise<void> {
+  await update($, page, now => ({ ...now, resolving: null }))
+  await focusSafely($, 'resolve', worker.name)
+}
+
+/** Keeps Enter off Yes, which can take the place of a highlighted button: on a button in the details, on the worker in the list. */
+async function focusSafely($: EngineInterface, button: string, name: string): Promise<void> {
+  const key = (await read($, page)).worker === null ? `worker:${name}` : button
+  await $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
 }
 
 /** Leaves the work to the coordinator, which stops the worker, saves what is left, and cleans up its worktree. */
-async function resolve($: EngineInterface, session: string, project: string, name: string, text: string): Promise<void> {
-  if ((await $.session.id()) !== session) return
-  await show($, project, null, `worker:${name}`)
-  await tell($, `Asking the coordinator to resolve ${name}`)
-  if ((await $.session.id()) !== session) return // The user can have left while the toast went out.
-  await $.prompt.submit({ text, asUser: true, consent: `Pressed Confirm Resolve for ${name}` })
+async function resolve($: EngineInterface, session: string, worker: Worker, project: string): Promise<void> {
+  if (!isResolving(await read($, page), worker, project)) return
+  await show($, project, null, `worker:${worker.name}`)
+  await askCoordinator($, session, worker, approval(worker, project), 'to resolve', 'Resolve and Yes')
+}
+
+/** The first press was about the worker as it was then, not about one that has changed or been reopened since. */
+function isResolving({ resolving }: Page, worker: Worker, project: string): boolean {
+  return resolving?.project === project && resolving.worker === worker.name && resolving.updated === worker.updated
 }
 
 async function show($: EngineInterface, project: string, name: string | null, focus: string): Promise<void> {
   await update($, page, now => ({ ...now, project, worker: name, resolving: null }))
   await $.ui.focus({ requestId: PANE, key: focus }).catch(() => undefined)
+}
+
+/** The groups of the list, most urgent first. A very long list loses its idle and resolved workers. */
+function listGroups(board: Board, isResolvedShown: boolean): (Group & { count: number })[] {
+  const groups = [...board.groups, { key: 'resolved', workers: (isResolvedShown && board.resolved_workers) || [] }]
+  let room = LIST_LIMIT
+  return groups.map(({ key, workers }) => {
+    const shown = workers.slice(0, room)
+    room -= shown.length
+    return { key, workers: shown, count: workers.length }
+  }).filter(group => group.workers.length)
+}
+
+/** The worker that a key acts on: the one on the page, or the one last highlighted in the list. */
+function targetOf(board: Board, state: Page): Worker | undefined {
+  if (state.project === board.project && state.worker !== null) return findWorker(board, state.worker)
+  const listed = listGroups(board, state.isResolvedShown).flatMap(group => group.workers)
+  const selected = state.project === board.project ? state.selected : null
+  return selected === null ? listed[0] : listed.find(worker => worker.name === selected)
+}
+
+/** Acts on the worker highlighted now: the highlight can have moved since the button was drawn. */
+async function act(
+  $: EngineInterface,
+  session: string,
+  project: string,
+  action: (worker: Worker, project: string) => Promise<void>,
+): Promise<void> {
+  const board = (await read($, view))?.board
+  if ((await $.session.id()) !== session) return
+  if (unsettled !== null || board?.project !== project) {
+    if (unsettled !== null) await rejoin($, unsettled)
+    return await tell($, 'The list has just changed. Press the key again.')
+  }
+  const worker = targetOf(board, await read($, page))
+  if (worker) await action(worker, board.project)
+  else await tell($, 'No worker is highlighted.')
+}
+
+/** Puts the highlight back on the worker that the keys act on. They wait until that worked for the latest change. */
+async function rejoin($: EngineInterface, change: number): Promise<void> {
+  const board = (await read($, view))?.board
+  const state = await read($, page)
+  const target = board && targetOf(board, state)
+  if (target && (state.worker === null || state.project !== board.project)) {
+    const moved = await $.ui.focus({ requestId: PANE, key: `worker:${target.name}` }).catch(() => ({ deny: 'failed' }))
+    if (moved.deny) return
+  }
+  if (unsettled === change) unsettled = null
+}
+
+/** Moves the highlight to the next worker of the list. */
+async function step($: EngineInterface, board: Board, state: Page, by: 1 | -1): Promise<void> {
+  const listed = listGroups(board, state.isResolvedShown).flatMap(group => group.workers)
+  const at = listed.findIndex(worker => worker.name === (targetOf(board, state)?.name ?? null))
+  const next = listed[at < 0 ? 0 : at + by]
+  if (next) await $.ui.focus({ requestId: PANE, key: `worker:${next.name}` })
 }
 
 /** An address is free text, which can also be the name of something that every object has. */
@@ -335,6 +435,9 @@ function ago(updated: string, nowMinute: number): string {
 
 export const register: Register = (on, options) => {
   settings = { helper: String(options.helper ?? ''), python: String(options.python ?? '') }
+  isSideOffered = options.side !== false
+  drawn = ''
+  unsettled = null
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -416,11 +519,35 @@ export const register: Register = (on, options) => {
     return next({ ...e, props: { ...e.props, rows: [...rows.filter(isOwn), ...rows.filter(row => !isOwn(row))] } })
   })
 
+  on('ui.focus', { requestId: PANE }, async ($, e, next) => {
+    const moved = await next(e)
+    const project = (await read($, view))?.board?.project
+    if (!moved.deny && project !== undefined && e.element?.startsWith('worker:')) {
+      const selected = e.element.slice('worker:'.length)
+      await update($, page, now => {
+        if (now.project === project) return now.selected === selected ? now : { ...now, selected, resolving: null }
+        return { ...now, project, worker: null, selected, resolving: null }
+      })
+    }
+    return moved
+  })
+
+  // The arrows would scroll the list. Moving the highlight scrolls it too.
+  on('ui.key', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    if ((e.key !== 'up' && e.key !== 'down') || e.ctrl || e.shift || e.meta) return next(e)
+    const board = (await read($, view))?.board
+    const state = await read($, page)
+    if (!board || (state.project === board.project && state.worker !== null)) return next(e)
+    await step($, board, state, e.key === 'up' ? -1 : 1)
+    return {}
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
     const { Box, Button, Link, Text } = $.ui.resolve(e)
     const now = await read($, view)
-    const { project, worker, isResolvedShown, resolving } = await read($, page)
+    const state = await read($, page)
+    const { project, worker, isResolvedShown } = state
     const spent = await read($, costs)
     const board = now?.board
     if (!now || !board) return <Text dimColor>{now ? oneLine(now.problem ?? NO_BOARD) : 'Looking for workers'}</Text>
@@ -428,53 +555,68 @@ export const register: Register = (on, options) => {
     const name = project === board.project ? worker : null
 
     const width = e.props.bodyColumns
-    // The keys that do something now, in the longest wording that fits on one line.
-    const hint = (...wordings: string[]) => {
-      const choices = e.props.isFocused ? [...wordings, 'Esc to prompt'] : ['Ctrl+X Tab or click to enter', 'Ctrl+X Tab to enter']
-      return <Text dimColor wrap="truncate-end">{choices.find(words => words.length <= width) ?? choices.at(-1)}</Text>
+    const target = targetOf(board, state)
+    const isWindows = (await $.session.info()).platform === 'windows'
+    /** A button that shows its key in brackets: the first letter, or the one given. A dim one says why it cannot do it now. */
+    const key = (id: string, label: string, onPress: () => Promise<void>, isUsable = true, at = 0) => (
+      <Button key={id} label={label} hotkey={label.charAt(at).toLowerCase()} onPress={onPress}>
+        <Box>
+          <Text dimColor={!isUsable}>
+            {label.slice(0, at)}[<Text color={isUsable ? 'suggestion' : undefined}>{label.charAt(at)}</Text>]{label.slice(at + 1)}
+          </Text>
+        </Box>
+      </Button>
+    )
+    const canOpen = target !== undefined && typeof sessionOf(target) !== 'string'
+    const isAsking = target !== undefined && isResolving(state, target, board.project)
+    const keys = (
+      <Box flexWrap="wrap">
+        {name !== null && key('back', 'Back', () => show($, board.project, null, `worker:${name}`))}
+        {target && isAsking && <Text color="warning">Resolve {oneLine(target.name)}?</Text>}
+        {isAsking && key('confirm', 'Yes', () => act($, now.session, board.project, (worker, of) => resolve($, now.session, worker, of)))}
+        {target && isAsking && key('cancel', 'No', () => keep($, target))}
+        {target && !isAsking && isWindows && (
+          key('session', 'Open', () => act($, now.session, board.project, (worker, of) => useSession($, of, worker.name, 'tab')), canOpen)
+        )}
+        {target && !isAsking && isWindows && isSideOffered && (await isWindowsTerminal($)) && (
+          key('side', 'Side', () => act($, now.session, board.project, (worker, of) => useSession($, of, worker.name, 'side')), canOpen)
+        )}
+        {target && !isAsking && (
+          key('copy', 'Copy', () => act($, now.session, board.project, (worker, of) => useSession($, of, worker.name, 'clipboard')), canOpen)
+        )}
+        {target && !isAsking && key('pull', 'PR', () => act($, now.session, board.project, worker => usePull($, worker)), pullUrl(target) !== null)}
+        {target && !isAsking && (
+          key('ask', 'Ask', () => act($, now.session, board.project, (worker, of) => askCoordinator($, now.session, worker, question(worker, of), 'about', 'Ask')), question(target, board.project) !== null)
+        )}
+        {target && !isAsking && (
+          key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => act($, now.session, board.project, (worker, of) => offerResolve($, now.session, worker, of)), question(target, board.project) !== null)
+        )}
+      </Box>
+    )
+    // The buttons stay without the keyboard too: entering the pane highlights by position, before it draws again.
+    const legend = (...wordings: string[]) => {
+      const choices = e.props.isFocused ? wordings : ['Ctrl+X Tab or click to enter', 'Ctrl+X Tab to enter']
+      return (
+        <Box flexDirection="column">
+          {keys}
+          <Text dimColor wrap="truncate-end">{choices.find(words => words.length <= width) ?? choices.at(-1)}</Text>
+          <Text> </Text>
+        </Box>
+      )
     }
     const notice = now.problem && (
       <Text color="warning">Not updating, last read {now.nowMinute - now.readMinute}m ago. {oneLine(now.problem)}</Text>
     )
 
     if (name !== null) {
-      const worker = findWorker(board, name)
-      const back = <Button key="back" label="Back (b)" hotkey="b" autoFocus onPress={() => show($, board.project, null, `worker:${name}`)} />
-      if (!worker) {
-        return <Box flexDirection="column">{hint('b back · Esc to prompt')}{back}<Text>{oneLine(name)} is no longer listed.</Text></Box>
-      }
+      const worker = target
+      const hints = legend('↑↓ scroll · Esc to prompt')
+      if (!worker) return <Box flexDirection="column">{hints}<Text>{oneLine(name)} is no longer listed.</Text></Box>
       const url = pullUrl(worker)
-      const session = sessionOf(worker)
-      const isWindows = (await $.session.info()).platform === 'windows'
-      const text = question(worker, board.project)
-      const ok = approval(worker, board.project)
-      // The first press was about the worker as it was then, not about one that has changed or been reopened since.
-      const isResolving = resolving === worker.updated
       return (
         <Box flexDirection="column">
-          {hint('Tab moves · Enter presses · Esc to prompt', 'Tab · Enter · Esc to prompt')}
-          <Text> </Text>
+          {hints}
           <Box flexDirection="column" overflowY="scroll" rowGap={1}>
-            <Box flexWrap="wrap" columnGap={1}>
-              {back}
-              {url && <Button key="pull" label="Open PR (o)" hotkey="o" onPress={() => openPull($, url)} />}
-              {typeof session !== 'string' && isWindows && (
-                <Button key="session" label="Open Session (s)" hotkey="s" onPress={() => useSession($, board.project, worker.name, false)} />
-              )}
-              {typeof session !== 'string' && (
-                <Button key="copy" label="Copy Session Command (c)" hotkey="c" onPress={() => useSession($, board.project, worker.name, true)} />
-              )}
-              {text && <Button key="ask" label="Ask Coordinator (a)" hotkey="a" onPress={() => askCoordinator($, now.session, worker.name, text)} />}
-              {ok && !isResolving && (
-                <Button key="resolve" label="Resolve (x)" hotkey="x" onPress={() => offerResolve($, worker.updated)} />
-              )}
-              {ok && isResolving && (
-                <Button key="confirm" label="Confirm Resolve (y)" hotkey="y" onPress={() => resolve($, now.session, board.project, worker.name, ok)} />
-              )}
-              {ok && isResolving && (
-                <Button key="cancel" label="Keep (n)" hotkey="n" onPress={() => offerResolve($, null)} />
-              )}
-            </Box>
             {notice}
             <Box flexDirection="column">
               <Text bold>{oneLine(worker.name)}</Text>
@@ -496,12 +638,17 @@ export const register: Register = (on, options) => {
       )
     }
 
-    const groups = board.groups.filter(group => group.workers.length)
-      .map(group => ({ label: GROUP_LABELS[group.key] ?? oneLine(group.key), workers: group.workers }))
-    if (isResolvedShown && board.resolved_workers?.length) {
-      groups.push({ label: 'Resolved', workers: board.resolved_workers })
-    }
+    const groups = listGroups(board, isResolvedShown)
     const all = groups.flatMap(group => group.workers)
+    const first = target ?? all[0]
+    // The highlight stays at its position, not on its worker, when the list changes. This puts it back after the drawing.
+    const order = JSON.stringify([now.session, board.project, ...all.map(worker => worker.name)])
+    if (drawn && order !== drawn && target && e.props.isFocused) {
+      const change = ++changes
+      unsettled = change
+      $.clock.after(SETTLE_MS, () => void rejoin($, change).catch(() => undefined))
+    }
+    drawn = order
     const pullWidth = Math.max(0, ...all.map(worker => pullLabel(worker).length))
     // Two spaces before each column. What does not fit is dropped here, because a wrapped row is hard to read.
     const room = width - (STATUS_WIDTH + 2)
@@ -517,8 +664,8 @@ export const register: Register = (on, options) => {
       const note = needsUser(worker) ? cut(oneLine(worker.checkpoint), width) : ''
       return (
         <Box flexDirection="column">
-          <Button key={`worker:${worker.name}`} plain onPress={() => show($, board.project, worker.name, 'back')}>
-            {cut(oneLine(worker.name), nameWidth).padEnd(nameWidth)}{'  '}
+          <Button key={`worker:${worker.name}`} plain autoFocus={worker === first || undefined} onPress={() => show($, board.project, worker.name, 'back')}>
+            <Text bold={worker === target}>{cut(oneLine(worker.name), nameWidth).padEnd(nameWidth)}</Text>{'  '}
             <Text color={STATUS_COLORS[worker.status]}>{cut(oneLine(worker.status), STATUS_WIDTH).padEnd(STATUS_WIDTH)}</Text>
             {isAgeShown && `  ${age(worker.updated, now.nowMinute).padStart(AGE_WIDTH)}`}
             {isCostShown && `  ${costOf(spent, worker).padStart(costWidth)}`}
@@ -535,39 +682,34 @@ export const register: Register = (on, options) => {
         </Box>
       )
     }
-    // Groups come most urgent first, so a very long list loses its idle and resolved workers.
-    const listed = new Set(groups.flatMap(group => group.workers).slice(0, LIST_LIMIT))
     // The helper sends only the newest resolved workers.
-    const unsent = isResolvedShown && board.resolved_workers ? board.resolved - board.resolved_workers.length : 0
-    const left = all.length - listed.size + Math.max(0, unsent)
+    const total = openWorkers(board).length + (isResolvedShown && board.resolved_workers ? board.resolved : 0)
+    const left = Math.max(0, total - all.length)
+    // Drawn from the bottom up, so that the workers are the first stops of the highlight, whatever keys are above them.
     return (
-      <Box flexDirection="column">
-        <Text bold wrap="truncate-end">{oneLine(board.project)}</Text>
-        {hint(
-          `${all.length ? 'Tab moves · Enter opens · ' : ''}${board.resolved > 0 ? 'r resolved · ' : ''}Esc to prompt`,
-          `${all.length ? 'Tab · Enter · ' : ''}${board.resolved > 0 ? 'r · ' : ''}Esc to prompt`,
-        )}
-        <Text> </Text>
+      <Box flexDirection="column-reverse" justifyContent="flex-end">
         <Box flexDirection="column" overflowY="scroll" rowGap={1}>
           {notice}
           {!groups.length && <Text dimColor>No open workers.</Text>}
           {groups.map(group => (
             <Box flexDirection="column">
-              <Text bold>{group.label} ({group.workers.length})</Text>
-              {group.workers.filter(worker => listed.has(worker)).map(row)}
+              <Text bold>{GROUP_LABELS[group.key] ?? oneLine(group.key)} ({group.count})</Text>
+              {group.workers.map(row)}
             </Box>
           ))}
           {left > 0 && <Text dimColor>{left} more not shown. Ask the coordinator about them.</Text>}
           {board.resolved > 0 && (
-            <Button
-              key="resolved"
-              hotkey="r"
-              label={isResolvedShown ? 'Hide Resolved (r)' : `Show Resolved: ${board.resolved} (r)`}
-              onPress={async () => {
-                await update($, page, state => ({ ...state, isResolvedShown: !state.isResolvedShown }))
-                await refresh($, 'user')
-              }}
-            />
+            key('resolved', isResolvedShown ? 'Hide Resolved' : `Show Resolved: ${board.resolved}`, async () => {
+              await update($, page, state => ({ ...state, isResolvedShown: !state.isResolvedShown }))
+              await refresh($, 'user')
+            }, true, isResolvedShown ? 0 : 1)
+          )}
+        </Box>
+        <Box flexDirection="column" flexShrink={0}>
+          <Text bold wrap="truncate-end">{oneLine(board.project)}</Text>
+          {legend(
+            [all.length && '↑↓ move', all.length && 'Enter details', board.resolved && 'h resolved', 'Esc to prompt'].filter(Boolean).join(' · '),
+            [all.length && '↑↓', all.length && 'Enter', board.resolved && 'h', 'Esc'].filter(Boolean).join(' · '),
           )}
         </Box>
       </Box>

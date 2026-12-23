@@ -38,8 +38,18 @@ async function script($: EngineInterface, path: string): Promise<string[]> {
   return [`${windows}\\System32\\cmd.exe`, '/d', '/c', 'set', 'NoDefaultCurrentDirectoryInExePath=1&&', 'call', path]
 }
 
+/** Where a session opens: a new tab, or a split pane on the right of the one in use. */
+export type Place = 'tab' | 'side'
+
+const PLACES: Record<Place, string[]> = { tab: ['new-tab'], side: ['split-pane', '--vertical'] }
+
+/** Whether this runs in Windows Terminal itself. An editor started from there passes the variable on, but names itself. */
+export async function isWindowsTerminal($: EngineInterface): Promise<boolean> {
+  return Boolean(await $.env.get('WT_SESSION')) && !(await $.env.get('TERM_PROGRAM'))
+}
+
 /** Rejects with a sentence for the user. */
-export async function openTab($: EngineInterface, session: Session): Promise<void> {
+export async function openSession($: EngineInterface, session: Session, place: Place): Promise<void> {
   const { folder } = session
   if (folder && !/^[a-z]:/i.test(folder)) throw new Error('Its folder is not on a drive of this computer.')
   if (folder && !(await isThere($, folder))) throw new Error(`Its folder is gone: ${folder}`)
@@ -49,7 +59,7 @@ export async function openTab($: EngineInterface, session: Session): Promise<voi
   // keeps this session's own variables, among them credentials of a background session, out of the worker's.
   // Without a folder it would hold on to the plugin's, which could then not be updated.
   const start = folder ?? ((await $.env.get('USERPROFILE')) || '')
-  const argv = ['wt.exe', '-w', '0', 'new-tab', '--reloadEnvironment', ...(start && !/[;"]/.test(start) ? ['-d', start] : []), ...command]
+  const argv = ['wt.exe', '-w', '0', ...PLACES[place], '--reloadEnvironment', ...(start && !/[;"]/.test(start) ? ['-d', start] : []), ...command]
   const ran = await $.process.run(argv, { cwd: $.plugin.root }).catch(() => null)
   if (ran?.exitCode !== 0) throw new Error(NO_TERMINAL)
 }
