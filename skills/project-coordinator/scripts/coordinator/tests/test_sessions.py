@@ -276,6 +276,7 @@ def test_worker_is_told_how_to_follow_a_move(monkeypatch):
     text = adapters.route({"backend": "claude"})
     assert "locate" not in text and "Run claude agents --json" in text and "sessionId" in text
 
+
 def test_old_session_keeps_its_board_after_a_move(config, tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
     create(tmp_path / "state", "demo", sid(1))
@@ -295,3 +296,63 @@ def test_view_finds_the_board_after_the_first_turn(config, tmp_path, monkeypatch
     assert view.workers(sid(4)) == {"board": None}
     create(tmp_path / "state", "own", sid(3))
     assert view.workers(sid(3))["board"]["project"] == "own"
+
+
+def test_view_follows_moves_recorded_in_different_places(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "earlier", sid(1))
+    transcript(config, 1, continued(1, sid(2)))
+    moved(config, 3, sid(2))
+    assert view.workers(sid(3))["board"]["project"] == "earlier"
+    create(tmp_path / "state", "current", sid(2))
+    result = view.workers(sid(3))
+    assert result["board"]["project"] == "current" and "other_projects" not in result
+
+
+def test_view_says_when_time_ran_out(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "demo", sid(1))
+    transcript(config, 1, continued(1, sid(2)))
+    monkeypatch.setattr(view, "MOVE_SECONDS", 0)
+    assert view.workers(sid(2)) == {"board": None, "undecided": True}
+    assert view.workers(sid(1))["board"]["project"] == "demo"  # Its owner needs no lookup.
+    assert sessions.moved(sid(1), sid(2))  # The limit ends with the view.
+
+
+def test_time_limit_covers_all_owners_together(config, tmp_path, monkeypatch):
+    """One long transcript cannot add its own limit to the next one's."""
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    clock = iter(range(1000))
+    monkeypatch.setattr(sessions.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(sessions, "BLOCK", 10)
+    for number in range(1, 6):
+        create(tmp_path / "state", f"p{number}", sid(number))
+        transcript(config, number, b"x" * 25)
+    assert view.workers(sid(9)) == {"board": None, "undecided": True}
+    assert next(clock) <= view.MOVE_SECONDS + 2
+
+
+def test_view_is_not_sure_about_a_transcript_over_the_limit(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    monkeypatch.setattr(sessions, "BLOCK", 100)
+    monkeypatch.setattr(sessions, "TRANSCRIPT_LIMIT", 1000)
+    create(tmp_path / "state", "demo", sid(1))
+    transcript(config, 1, continued(1, sid(2)), b"x" * 2000)
+    assert view.workers(sid(2)) == {"board": None, "undecided": True}
+
+
+def test_board_found_before_time_ran_out_is_shown(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "demo", sid(1))
+    create(tmp_path / "state", "other", sid(7))
+
+    def lookup(old, new):
+        if old == sid(7):
+            raise sessions.Undecided
+        return True
+
+    monkeypatch.setattr(view, "find", lambda ids, resolved, find=view.find: (
+        *find(ids, resolved)[:2], [sid(1), sid(7)]))
+    monkeypatch.setattr(sessions, "moved", lookup)
+    result = view.workers(sid(2))
+    assert result["board"]["project"] == "demo" and "undecided" not in result

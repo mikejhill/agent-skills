@@ -1,8 +1,11 @@
 """Claude Code sessions: the earlier IDs of one that was moved to the background, and where to reach it now."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 import json
 import os
 from pathlib import Path
 import re
+import time
 
 from . import adapters
 
@@ -13,6 +16,27 @@ RECORD = b'"continued-in"'
 RECORD_LIMIT = 4096
 BLOCK = 4 * 1024 * 1024
 TRANSCRIPT_LIMIT = 512 * 1024 * 1024
+DEADLINE = ContextVar("deadline", default=None)
+
+
+class Undecided(Exception):
+    """Whether a session was moved could not be told in time. That is not the same as "it was not"."""
+
+
+@contextmanager
+def within(seconds):
+    """Give every lookup inside this block one time limit together. They raise Undecided at its end."""
+    token = DEADLINE.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        DEADLINE.reset(token)
+
+
+def check():
+    deadline = DEADLINE.get()
+    if deadline is not None and time.monotonic() >= deadline:
+        raise Undecided
 
 
 def ancestors(session):
@@ -64,6 +88,7 @@ def next_id(session):
     """The ID that the last move of this session gave the conversation, or ""."""
     try:
         projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+        check()
         for transcript in projects.glob(f"*/{session}.jsonl"):
             for line in records(transcript):
                 try:
@@ -84,6 +109,7 @@ def records(transcript):
         size = start = file.seek(0, os.SEEK_END)
         rest = b""
         while start > 0 and size - start < TRANSCRIPT_LIMIT:
+            check()
             end, start = start, max(0, start - BLOCK)
             file.seek(start)
             data = file.read(end - start) + rest
@@ -92,6 +118,8 @@ def records(transcript):
             rest = data.partition(b"\n")[0]  # Its beginning is in the block before.
             if len(rest) > RECORD_LIMIT:
                 rest = b""
+        if start > 0 and DEADLINE.get() is not None:
+            raise Undecided  # The move can be in the part that was not read.
 
 
 def moved(old, new):
