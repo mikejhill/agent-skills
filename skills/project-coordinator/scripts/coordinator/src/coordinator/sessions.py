@@ -1,8 +1,10 @@
-"""Earlier IDs of a Claude Code session that was moved to the background."""
+"""Claude Code sessions: the earlier IDs of one that was moved to the background, and where to reach it now."""
 import json
 import os
 from pathlib import Path
 import re
+
+from . import adapters
 
 SESSION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 MOVE_LIMIT = 20
@@ -34,3 +36,30 @@ def moved_from(session):
         return previous if SESSION_ID.fullmatch(previous) else ""
     except (OSError, ValueError, LookupError, TypeError, RuntimeError):  # RuntimeError: no home, or nested too deep.
         return ""
+
+
+def running():
+    """Every session that runs now, as {id, name}. Closed background sessions are left out."""
+    listed = json.loads(adapters.probe(adapters.binary("claude"), "agents", "--json"))
+    return [{"id": entry.get("sessionId"), "name": entry.get("name")} for entry in listed]
+
+
+def moved(old, new):
+    """Whether one conversation went on from the old ID to the new one, and nothing runs under the old one."""
+    return old in ancestors(new) and all(entry["id"] != old for entry in running())
+
+
+def locate(session):
+    """The name that reaches a session now, also after a move. Never a guess: a wrong name reaches another session."""
+    entries = running()
+    found = ([entry for entry in entries if entry["id"] == session]
+             or [entry for entry in entries if entry["id"] and session in ancestors(entry["id"])])
+    if len(found) != 1:
+        reason = "The session is not running." if not found else "Several sessions continue from this one."
+    elif not found[0]["name"]:
+        reason = "The session has no name."
+    elif sum(entry["name"] == found[0]["name"] for entry in entries) > 1:
+        reason = "Another session has the same name."
+    else:
+        return {"to": found[0]["name"], "session": found[0]["id"]}
+    return {"to": None, "reason": f"{reason} Do not send. Put the report in your final message."}

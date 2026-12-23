@@ -11,7 +11,7 @@ import sqlite3
 import sys
 import tempfile
 
-from . import skill, worktrees
+from . import sessions, skill, worktrees
 
 HARNESSES = ("claude", "codex", "copilot")
 # What record accepts. Resolved is set and cleared only by resolve and reopen.
@@ -234,14 +234,20 @@ def seed(path, text):
 
 def claim(db, session, harness, previous, root):
     """Take or keep ownership. Returns whether this owner last ran init with other skill instructions."""
+    row = db.execute("SELECT * FROM owner").fetchone()
+    # Asking which sessions run takes a while, so it stays outside the transaction, which checks the owner again.
+    before = row["session"] if row and harness == "claude" and row["session"] != session else None
+    moved = bool(before) and sessions.moved(before, session)
     with db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM owner").fetchone()
-        if row and (row["session"], row["harness"]) != (session, harness):
+        continued = moved and row and row["session"] == before
+        same = bool(row) and (row["session"] == session or continued)
+        if row and not (same and row["harness"] == harness):
             if previous != row["session"] or db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
                 raise ValueError("Already owned. Check status and reconcile live workers before an explicit takeover.")
         current = skill.fingerprint()  # Read once: an update between two reads would go unnoticed.
-        changed = bool(row) and row["session"] == session and skill.stale(db, current)
+        changed = same and skill.stale(db, current)
         if row:
             # Older boards kept one model and effort for every CLI, chosen for the coordinator's CLI at the time.
             for key in ("worker_model", "worker_effort"):

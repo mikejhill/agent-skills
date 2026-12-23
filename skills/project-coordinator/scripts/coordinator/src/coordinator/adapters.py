@@ -3,6 +3,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
+
+from . import skill
 
 
 def binary(name):
@@ -54,7 +57,7 @@ def route(w, reply=None):
         return (f"Report to the coordinator, whose session ID is {session}, and also end each turn with your full "
                 "report. This replaces any earlier reporting address. Messages are delivered by session name, and a "
                 "name can change at any time. So before each report, run claude agents --json, find the entry whose "
-                "sessionId is that ID, and use SendMessage with its current name. Never reuse a name or address from "
+                f"sessionId is that ID, and use SendMessage with its current name. {successor(session)}Never reuse a name or address from "
                 "an earlier message. If the send fails, look the name up once more and retry. If the coordinator is "
                 "not listed, another session has the same name, or the retry fails, do not send: say so in your "
                 "final message, and the coordinator collects the report from your session.")
@@ -65,6 +68,15 @@ def route(w, reply=None):
         return (f"Report to the coordinator at {reply} with the session messaging available to you, and also end "
                 "each turn with your report.")
     return None
+
+
+def successor(session):
+    """How a worker follows a coordinator that was moved to the background, which gives a session a new ID."""
+    command = f"{sys.executable} -B {skill.SKILL.parent / 'scripts' / 'coordinator'} locate {session}"
+    if re.search(r'[`"$!]', command):
+        return ""  # Not safe in a double-quoted argument. The worker then leaves the report in its session.
+    return (f"If no entry has that ID, the session may have been moved: run {command} (quote paths with spaces) and "
+            "send to the name it returns as to. ")
 
 
 def doctor(name):
