@@ -26,13 +26,16 @@ def workers(session, resolved=False):
 
     With undecided, it could not be told whether this session continues an owner's conversation.
     """
-    matches, unreadable, others = find([session], resolved)
+    # Its own records name the sessions right before it, without reading a transcript.
+    matches, unreadable, others = find([session, *sessions.ancestors(session)], resolved)
     undecided = False
     if not matches:
         earlier, undecided = owners_before(session, others)
         if earlier:
             # This session can have taken the board over in the meantime.
-            matches, unreadable, _ = find([session, *earlier], resolved)
+            matches, still, _ = find([session, *earlier], resolved)
+            # A board that could not be read the first time can be a later owner's, so the caller has to look again.
+            unreadable = sorted({*unreadable, *still})
     result = {"board": show(*matches[0][1:], resolved) if matches else None}
     if undecided and not matches:
         result["undecided"] = True

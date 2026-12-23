@@ -463,6 +463,26 @@ def test_board_taken_over_during_the_lookup_is_found(config, tmp_path, monkeypat
     assert view.workers(sid(2))["board"]["project"] == "demo"
 
 
+def test_job_records_need_no_transcript(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    monkeypatch.setattr(view, "MOVE_SECONDS", 0)
+    create(tmp_path / "state", "demo", sid(1))
+    moved(config, 2, sid(1))
+    assert view.workers(sid(2))["board"]["project"] == "demo"
+
+
+def test_board_that_was_locked_at_first_stays_named(config, tmp_path, monkeypatch):
+    """It can belong to a later owner than the one that was found."""
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "earlier", sid(1))
+    transcript(config, 1, continued(1, sid(2)))
+    scans, find = [["later"], []], view.find
+    monkeypatch.setattr(view, "find", lambda ids, resolved: (
+        (found := find(ids, resolved))[0], scans.pop(0), found[2]))
+    result = view.workers(sid(2))
+    assert result["board"]["project"] == "earlier" and result["unreadable"] == ["later"]
+
+
 def test_view_is_not_sure_after_too_many_earlier_moves(config, tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
     monkeypatch.setattr(sessions, "MOVE_LIMIT", 3)
