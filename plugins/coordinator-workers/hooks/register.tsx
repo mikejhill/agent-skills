@@ -276,7 +276,13 @@ async function show($: EngineInterface, project: string, name: string | null, fo
   await $.ui.focus({ requestId: PANE, key: focus }).catch(() => undefined)
 }
 
-function details(worker: Worker, cost: string | undefined, nowMinute: number, isStale: boolean): [string, string][] {
+/** An address is free text, which can also be the name of something that every object has. */
+function costOf(spent: Record<string, string>, worker: Worker): string {
+  const id = worker.address ?? ''
+  return Object.hasOwn(spent, id) ? spent[id] ?? '' : ''
+}
+
+function details(worker: Worker, cost: string, nowMinute: number, isStale: boolean): [string, string][] {
   // The first boards had no harness. The coordinator runs their managed workers with Codex.
   const cli = [oneLine(worker.harness ?? (worker.backend === 'managed' ? 'codex' : worker.backend)), worker.backend === 'managed' ? 'managed' : 'native']
   const rows: [string, string][] = [
@@ -430,7 +436,7 @@ export const register: Register = (on, options) => {
             {notice}
             <Box flexDirection="column">
               <Text bold>{oneLine(worker.name)}</Text>
-              {details(worker, spent[worker.address ?? ''], now.nowMinute, isStale(board, worker, now.nowMinute)).map(([label, value]) => (
+              {details(worker, costOf(spent, worker), now.nowMinute, isStale(board, worker, now.nowMinute)).map(([label, value]) => (
                 <Text><Text dimColor>{label}: </Text>{value}</Text>
               ))}
               <Text><Text dimColor>PR: </Text>{url ? <Link href={url} /> : oneLine(worker.pr) || 'None'}</Text>
@@ -458,8 +464,7 @@ export const register: Register = (on, options) => {
     // Two spaces before each column. What does not fit is dropped here, because a wrapped row is hard to read.
     const room = width - (STATUS_WIDTH + 2)
     const isAgeShown = room - (AGE_WIDTH + 2) >= NAME_MINIMUM
-    const cost = (worker: Worker) => spent[worker.address ?? ''] ?? ''
-    const costWidth = Math.max(0, ...all.map(worker => cost(worker).length))
+    const costWidth = Math.max(0, ...all.map(worker => costOf(spent, worker).length))
     const costRoom = costWidth && costWidth + 2
     const isCostShown = costWidth > 0 && room - (AGE_WIDTH + 2) - costRoom >= NAME_MINIMUM
     const isPullShown = pullWidth > 0 && room - (AGE_WIDTH + 2) - costRoom - (pullWidth + 2) >= NAME_MINIMUM
@@ -474,7 +479,7 @@ export const register: Register = (on, options) => {
             {cut(oneLine(worker.name), nameWidth).padEnd(nameWidth)}{'  '}
             <Text color={STATUS_COLORS[worker.status]}>{cut(oneLine(worker.status), STATUS_WIDTH).padEnd(STATUS_WIDTH)}</Text>
             {isAgeShown && `  ${age(worker.updated, now.nowMinute).padStart(AGE_WIDTH)}`}
-            {isCostShown && `  ${cost(worker).padStart(costWidth)}`}
+            {isCostShown && `  ${costOf(spent, worker).padStart(costWidth)}`}
             {isPullShown && `  ${pullLabel(worker).padEnd(pullWidth)}`}
           </Button>
           {(flags.length > 0 || note) && (

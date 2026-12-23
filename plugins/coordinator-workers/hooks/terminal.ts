@@ -28,7 +28,9 @@ export async function openTab($: EngineInterface, session: Session): Promise<voi
   const command = [await program($, cli), ...rest]
   // The most recently used window is the one with this panel. Without any, Windows Terminal opens one. A fresh environment
   // keeps this session's own variables, among them credentials of a background session, out of the worker's.
-  const argv = ['wt.exe', '-w', '0', 'new-tab', '--reloadEnvironment', ...(folder ? ['-d', folder] : []), ...command]
+  // Without a folder it would hold on to the plugin's, which could then not be updated.
+  const start = folder ?? ((await $.env.get('USERPROFILE')) || '')
+  const argv = ['wt.exe', '-w', '0', 'new-tab', '--reloadEnvironment', ...(start && !/[;"]/.test(start) ? ['-d', start] : []), ...command]
   const ran = await $.process.run(argv, { cwd: $.plugin.root }).catch(() => null)
   if (ran?.exitCode !== 0) throw new Error(NO_TERMINAL)
 }

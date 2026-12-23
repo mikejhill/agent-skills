@@ -43,6 +43,7 @@ type Usage = {
   cache_creation?: { ephemeral_1h_input_tokens?: number }
   server_tool_use?: { web_search_requests?: number }
   speed?: string
+  inference_geo?: string
 }
 type Entry = { at: string; usd: number | null; tokens: number }
 type File = { path: string; offset: number; chunk: number; isSkipping: boolean }
@@ -52,12 +53,14 @@ type Tally = {
   retryAt: number
   /** One for each API response, since a response is written once for every part of it. */
   entries: Map<string, Entry>
-  /** Claude Code's own total, and the time of the last response in it. */
+  /** Claude Code's own total. It covers what came before the session went on, at `resumedAt`: LATER until it does. */
   total: number
-  totalAt: string
-  lastAt: string
+  resumedAt: string
   tokens: number
 }
+
+/** After every time. */
+const LATER = '~'
 
 const tallies = new Map<string, Tally>()
 
@@ -70,7 +73,8 @@ export function price(model: string, usage: Usage): number | null {
   const read = usage.cache_read_input_tokens ?? 0
   const written = usage.cache_creation_input_tokens ?? 0
   const long = Math.min(written, usage.cache_creation?.ephemeral_1h_input_tokens ?? 0)
-  const factor = (usage.speed === 'fast' ? 2 : 1) * (name === 'haiku-5-5' && fresh + read + written > HAIKU_LONG ? 5 : 1)
+  const place = usage.inference_geo === 'us' ? 1.1 : 1
+  const factor = place * (usage.speed === 'fast' ? 2 : 1) * (name === 'haiku-5-5' && fresh + read + written > HAIKU_LONG ? 5 : 1)
   const tokens = input * (fresh + 1.25 * (written - long) + 2 * long) + cacheRead * read + output * (usage.output_tokens ?? 0)
   return (factor * tokens) / 1e6 + WEB_SEARCH * (usage.server_tool_use?.web_search_requests ?? 0)
 }
@@ -85,19 +89,21 @@ function parse(line: string): Record<string, any> | null {
 }
 
 function takeClaude(tally: Tally, line: string, isMain: boolean): void {
-  if (!line.includes('"usage"') && !line.includes('"cost-state"')) return
+  const isResuming = isMain && tally.resumedAt === LATER && line.includes('"timestamp"')
+  if (!isResuming && !line.includes('"usage"') && !line.includes('"cost-state"')) return
   const record = parse(line)
   if (record?.type === 'cost-state' && isMain && typeof record.totalCostUSD === 'number') {
     tally.total = record.totalCostUSD
-    tally.totalAt = tally.lastAt
+    tally.resumedAt = LATER
     return
   }
+  if (isResuming && typeof record?.timestamp === 'string') tally.resumedAt = record.timestamp
   const { id, model, usage } = record?.message ?? {}
   if (record?.type !== 'assistant' || typeof id !== 'string' || typeof model !== 'string' || !usage || model === '<synthetic>') return
-  const at = String(record.timestamp ?? '')
+  // The first part tells when: a repeated one must not move a response past Claude Code's total.
+  const at = tally.entries.get(id)?.at ?? String(record.timestamp ?? '')
   const tokens = (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)
   tally.entries.set(id, { at, usd: price(model, usage), tokens })
-  if (isMain && at > tally.lastAt) tally.lastAt = at
 }
 
 function takeCodex(tally: Tally, line: string): void {
@@ -117,20 +123,21 @@ function bytes(text: string): number {
   return total
 }
 
-/** Hands over the lines that are new since the last look. Returns what is left of the budget, or 0 if it ran out. */
-async function advance($: EngineInterface, file: File, budget: number, take: (line: string) => void): Promise<number> {
+/** Hands over the lines that are new since the last look. Returns whether it came to the end. */
+async function advance($: EngineInterface, file: File, budget: { left: number }, take: (line: string) => void): Promise<boolean> {
   const { size } = await $.fs.stat(file.path)
-  if (size < file.offset) Object.assign(file, { offset: 0, chunk: CHUNK, isSkipping: false }) // It was written anew.
   while (file.offset < size) {
-    if (budget <= 0) return 0
+    if (budget.left <= 0) return false
     const length = Math.min(file.chunk, size - file.offset)
     const text = await $.fs.read(file.path, { offset: file.offset, length })
-    budget -= length
+    budget.left -= length
     const end = text.lastIndexOf('\n') + 1
     if (end) {
       const lines = text.slice(0, end).split('\n')
       for (const line of file.isSkipping ? lines.slice(1) : lines) take(line)
-      Object.assign(file, { offset: file.offset + bytes(text.slice(0, end)), chunk: CHUNK, isSkipping: false })
+      // A part can start inside a character. Each byte that is left of it reads as one mark, which takes three bytes itself.
+      const torn = file.isSkipping ? /^\ufffd*/.exec(text)?.[0].length ?? 0 : 0
+      Object.assign(file, { offset: file.offset + bytes(text.slice(0, end)) - 2 * torn, chunk: CHUNK, isSkipping: false })
     } else if (file.offset + length >= size) {
       break // A line that is still being written.
     } else if (file.chunk < LARGEST_CHUNK) {
@@ -139,7 +146,16 @@ async function advance($: EngineInterface, file: File, budget: number, take: (li
       Object.assign(file, { offset: file.offset + length, isSkipping: true })
     }
   }
-  return Math.max(1, budget)
+  return true
+}
+
+/** Whether a file is shorter than what was read of it, so that it was written anew. */
+async function isRewritten($: EngineInterface, files: File[]): Promise<boolean> {
+  for (const file of files) {
+    const stat = await $.fs.stat(file.path).catch(() => null)
+    if (stat && stat.size < file.offset) return true
+  }
+  return false
 }
 
 /** The transcript of a Claude session. Its folder is named after the one that the session started in. */
@@ -170,7 +186,7 @@ function sum(tally: Tally): string {
   let usd = tally.total
   let tokens = 0
   for (const entry of tally.entries.values()) {
-    if (entry.at <= tally.totalAt) continue // Claude Code's own total has it.
+    if (entry.at < tally.resumedAt) continue // Claude Code's own total has it.
     if (entry.usd === null) tokens += entry.tokens
     else usd += entry.usd
   }
@@ -194,17 +210,18 @@ export function costSource(worker: Worker): 'claude' | 'codex' | null {
   return (cli === 'claude' || cli === 'codex') && ID.test(worker.address ?? '') ? cli : null
 }
 
-/** The cost of each of these workers by session ID, as text. One whose history is not read to its end yet has "…". */
+/** The cost of each of these workers by session ID, as text. One that is not read to its end has "…" after it. */
 export async function readCosts($: EngineInterface, workers: Worker[]): Promise<Record<string, string>> {
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
   const now = await $.clock.now()
   const found: Record<string, string> = {}
-  let budget = BUDGET
+  const budget = { left: BUDGET }
   for (const worker of workers) {
     const source = costSource(worker)
     const id = worker.address ?? ''
     if (!source) continue
-    const tally: Tally = tallies.get(id) ?? { files: [], retryAt: 0, entries: new Map(), total: 0, totalAt: '', lastAt: '', tokens: 0 }
+    if (await isRewritten($, tallies.get(id)?.files ?? [])) tallies.delete(id)
+    const tally: Tally = tallies.get(id) ?? { files: [], retryAt: 0, entries: new Map(), total: 0, resumedAt: '', tokens: 0 }
     tallies.set(id, tally)
     const add = (path: string) => {
       if (!tally.files.some(file => file.path === path)) tally.files.push({ path, offset: 0, chunk: CHUNK, isSkipping: false })
@@ -220,11 +237,12 @@ export async function readCosts($: EngineInterface, workers: Worker[]): Promise<
       const folder = `${main.path.replace(/\.jsonl$/, '')}/subagents`
       for (const name of await names($, folder)) if (name.endsWith('.jsonl')) add(`${folder}/${name}`)
     }
+    let isWhole = true
     for (const file of tally.files) {
       const take = (line: string) => (source === 'claude' ? takeClaude(tally, line, file === main) : takeCodex(tally, line))
-      if (budget) budget = await advance($, file, budget, take).catch(() => budget)
+      isWhole = (await advance($, file, budget, take).catch(() => false)) && isWhole
     }
-    found[id] = budget ? sum(tally) : '…'
+    found[id] = `${sum(tally)}${isWhole ? '' : '…'}`
   }
   return found
 }

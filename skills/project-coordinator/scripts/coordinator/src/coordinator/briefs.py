@@ -22,8 +22,8 @@ cannot be undone. Ask once.
 the user.
 - The user may open this session and talk to you directly. Follow them. When they change your scope, a \
 requirement, a priority, or a decision, report it to the coordinator as soon as that turn ends, on a line starting \
-`User changed:`. Repeat the line at the top of every final message until you have answered a later message from the \
-coordinator. Do not report questions, approvals, or clarifications that \
+`User changed:`. Repeat that line in every final message, below its first line, until you have answered a later \
+message from the coordinator. Do not report questions, approvals, or clarifications that \
 leave the assignment as it is.
 - Report only a result with evidence, a blocker, or a decision. Lead with the outcome. Put anything the project \
 should remember on lines starting `Remember:`.
@@ -104,6 +104,7 @@ PULL = r"https://[^\s/]+/[^\s/]+/[^\s/]+/pull/\d+"
 MARK = r"[ \t>*_`#]*"
 MARKER = re.compile(rf"(?m)^{MARK}(?:(DONE|BLOCKED)\b|REVIEW\b[\s*_`:<(]*({PULL}))")
 OWNED = re.compile(rf"(?m)^{MARK}PR:[\s*_`<(]*({PULL})")
+CHANGED = re.compile(rf"(?m)^{MARK}User changed:.*$")
 UNMARKED = "[Coordinator: report lacked DONE, BLOCKED, or REVIEW <url>; check it.]\n"
 
 
@@ -120,7 +121,9 @@ def outcome(text):
     if not marks:
         return "Blocked", pr, UNMARKED + text
     mark = marks[0] if marks[0].start() == 0 else marks[-1]
-    report = text[mark.start():]
+    # What comes before the marker is narration, except for what the user changed: only the worker saw that.
+    changes = [found.group().strip() for found in CHANGED.finditer(text, 0, mark.start())]
+    report = "\n".join([text[mark.start():], *dict.fromkeys(changes)])
     if mark.group(2):
         return "Review", mark.group(2), report
     return ("Idle" if mark.group(1) == "DONE" else "Blocked"), pr, report

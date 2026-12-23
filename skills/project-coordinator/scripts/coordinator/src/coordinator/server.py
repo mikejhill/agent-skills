@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 
-from . import board, briefs
+from . import board, briefs, sessions
 from .adapters import binary
 
 
@@ -33,6 +33,9 @@ def run(db, w, prompt, access, seconds, roots=(), brief=None):
         raise ValueError("Use a reserved or inactive managed worker.")
     if w["status"] != "Reserved" and not w["address"]:
         raise ValueError("Verify the original thread before retrying.")
+    if opened(w):
+        raise ValueError(f"The user has {w['name']} open in a terminal, and a turn now would split its conversation. "
+                         "Nothing was sent. Ask them to exit it, then run this again.")
     token, reports = uuid.uuid4().hex, []
     with db:
         board.update(db, w, "Reserved", w["checkpoint"], run=token)
@@ -51,6 +54,16 @@ def run(db, w, prompt, access, seconds, roots=(), brief=None):
     if waiting:
         w["undelivered"] = waiting
     return w
+
+
+def opened(w):
+    """Whether a Claude Code session is open elsewhere. Claude Code itself lets two processes write to one conversation."""
+    if w["harness"] != "claude" or not w["address"]:
+        return False
+    try:
+        return any(entry["id"] == w["address"] for entry in sessions.running())
+    except (OSError, ValueError, AttributeError, TypeError, subprocess.SubprocessError):  # Unknown is no reason to hold up the work.
+        return False
 
 
 def turn(db, w, token, prompt, access, seconds, roots, reports, follow):

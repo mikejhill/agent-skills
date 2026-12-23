@@ -150,7 +150,8 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   return state
 }
 
-const slashes = (path: string) => path.replaceAll('\\', '/')
+/** On Windows the engine puts a drive before a Linux path. */
+const slashes = (path: string) => path.replaceAll('\\', '/').replace(/^[a-z]:(?=\/home\/)/i, '')
 
 /** What a folder holds: the boards, or whatever the listed files put there. */
 function listing(state: World, folder: string) {
@@ -1008,7 +1009,7 @@ function terminals(): Partial<World> {
 const tabs = (state: World) => state.runs.filter(argv => argv[0] === 'wt.exe')
 
 const OPENED: [string, Partial<Worker>, string[]][] = [
-  ['a native worker in the middle of a turn', { status: 'Active' }, ['C:\\Program Files\\Claude\\claude.exe', 'attach', '0123abcd']],
+  ['a native worker in the middle of a turn', { status: 'Active' }, ['-d', 'C:/Users/me', 'C:\\Program Files\\Claude\\claude.exe', 'attach', '0123abcd']],
   ['a managed Claude worker', { backend: 'managed' }, ['-d', TREE, 'C:\\Program Files\\Claude\\claude.exe', '--resume', ID]],
   ['a managed Codex worker', { backend: 'managed', harness: 'codex' }, ['-d', TREE, 'C:\\Program Files\\Claude\\codex.exe', 'resume', ID]],
   ['a managed worker of the first boards', { backend: 'managed', harness: null }, ['-d', TREE, 'C:\\Program Files\\Claude\\codex.exe', 'resume', ID]],
@@ -1204,7 +1205,7 @@ test("Claude Code's own total replaces what it covers, subagents included", asyn
   const log = LOG.replace(ID, id)
   const state = world(on, { board: board([worker('one', 'Idle', { address: id, backend: 'managed' })]) })
   state.texts[log] = response('a', 10, 1e6) + response('b', 20, 1e6) + total(9) + response('c', 30, 1e6)
-  state.texts[`${PROJECT}/${id}/subagents/agent-1.jsonl`] = response('d', 15, 1e6) + response('e', 31, 1e6)
+  state.texts[`${PROJECT}/${id}/subagents/agent-1.jsonl`] = response('d', 15, 1e6) + response('f', 25, 1e6) + response('e', 31, 1e6)
   await start($, state)
   expect(await shownCost($, state)).toBe('$17.00, estimated')
 })
@@ -1231,10 +1232,37 @@ test('a Codex worker shows the tokens of its thread', async ($, on) => {
   expect(await shownCost($, state)).toBe('27k tok')
 })
 
+test('a transcript that was written anew is counted anew, and one that cannot be read is marked', async ($, on) => {
+  const id = newId()
+  const log = LOG.replace(ID, id)
+  const state = world(on, { board: board([worker('one', 'Idle', { address: id })]) })
+  state.texts[log] = response('a', 10, 1e6) + response('b', 11, 1e6)
+  await start($, state)
+  expect(await shownCost($, state)).toBe('$8.00, estimated')
+  state.texts[log] = response('c', 12, 5e5)
+  expect(await shownCost($, state)).toBe('$2.00, estimated')
+  delete state.texts[log]
+  expect(await shownCost($, state)).toBe('$2.00…, estimated')
+})
+
+test('an address that is the name of an object method draws', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle', { address: 'constructor' }), worker('two', 'Idle', { address: 'toString' })]) })
+  await start($, state)
+  expect(await shownCost($, state)).toBe('Not available')
+})
+
+test('a response that is repeated after the total counts once', async ($, on) => {
+  const id = newId()
+  const state = world(on, { board: board([worker('one', 'Idle', { address: id })]) })
+  state.texts[LOG.replace(ID, id)] = response('a', 10, 1e6) + total(4) + response('a', 20, 1e6)
+  await start($, state)
+  expect(await shownCost($, state)).toBe('$4.00, estimated')
+})
+
 test('a long history is read in parts, and a line too long for one read is passed over', async ($, on) => {
   const id = newId()
   const state = world(on, { board: board([worker('one', 'Idle', { address: id })]) })
-  state.texts[LOG.replace(ID, id)] = `${response('a', 10, 1e6)}{"text":"${'x'.repeat(9 << 20)}"}\n${response('b', 11, 1e6)}`
+  state.texts[LOG.replace(ID, id)] = `${response('a', 10, 1e6)}{"text":"${'€'.repeat(3 << 20)}"}\n${response('b', 11, 1e6)}`
   await start($, state)
   for (let look = 0; look < 4; look += 1) await shownCost($, state)
   expect(await shownCost($, state)).toBe('$8.00, estimated')
@@ -1260,6 +1288,7 @@ test('prices cover caching, fast mode, long prompts, and web searches', async ()
   expect(price('claude-haiku-5-5', { input_tokens: 100_001 })?.toFixed(6)).toBe('0.050001')
   expect(price('claude-opus-5-6', { output_tokens: 1e6, speed: 'fast' })).toBe(40)
   expect(price('claude-haiku-4-5-20251001', { cache_read_input_tokens: 1e6, server_tool_use: { web_search_requests: 2 } })?.toFixed(2)).toBe('0.12')
+  expect(price('claude-opus-5-6', { input_tokens: 1e6, inference_geo: 'us' })?.toFixed(2)).toBe('4.40')
   expect(price('constructor', { input_tokens: 1 })).toBeNull()
   expect([0.004, 2.444, 123.4].map(dollars)).toEqual(['<$0.01', '$2.44', '$123'])
   expect([0, 950, 26_505, 999_600].map(amount)).toEqual(['', '950 tok', '27k tok', '1.0M tok'])

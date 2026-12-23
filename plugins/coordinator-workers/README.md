@@ -4,7 +4,7 @@ A Claude Code mod that shows the workers of a [`project-coordinator`](../../skil
 
 - **Summary above the prompt**: how many workers wait on you or are in review, landing, working, or idle. It also names the way into the panel, and stays when no worker is open.
 - **Workers panel**: every open worker with its status, time since the coordinator last recorded it, cost, and pull request. Blocked, Lost, and Review workers also show the first line of their checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are behind a button.
-- **Cost**: an estimate in dollars at list price for Claude Code workers, which your plan may already cover, and the tokens for Codex workers. `+` means that a model without a known price is left out, and `…` that a long history is still being read. Copilot workers have none.
+- **Cost**: an estimate in dollars at list price for Claude Code workers, which your plan may already cover, and the tokens for Codex workers. `+` means that a model without a known price is left out, and `…` that the history is not read to its end, because it is long or could not be read. Requests that Claude Code does not log are missing until the session exits. Copilot workers have none.
 - **Details**: a worker's full role and checkpoint, model, branch, pull request, and undelivered message count.
 - **Other mods**: the summary comes before the lines that other mods draw above the prompt.
 - **Notifications**: when a worker becomes Blocked, Lost, or ready for Review.
@@ -32,8 +32,10 @@ The first line of the panel always shows the keys that work now. If another mod 
 ### Open a Worker's Session
 
 - **Claude background worker**: opens at any time, also in the middle of a turn. A stopped one starts again from its saved conversation. Press `←` on an empty prompt or run `/exit` to leave it running.
-- **Managed worker** (Claude Code, Codex, or Copilot): opens between turns, in the worker's folder. Exit it before the coordinator gives it more work, because two processes must not write to one conversation. The details say so while a turn is running.
+- **Managed worker** (Claude Code, Codex, or Copilot): opens between turns, in the worker's folder. Exit it before the coordinator gives it more work. While a Claude Code worker is open, the coordinator's turn is refused, because it would split the conversation. A Codex worker's turn fails and the worker becomes Lost. The details say so while a turn is running.
 - **Resolved worker**: opens to read, as long as its folder exists. Ask the coordinator to reopen it before you give it work.
+
+The CLI can ask something first: Claude Code whether to trust a folder that is new to it, and Codex whether to update, with Update Now already selected. A tab that closes at once had an error. Copy the command and run it in an open terminal to read it.
 
 If the tab cannot be opened, the command is copied instead. That includes a CLI that is installed only through npm. The tab gets your normal Windows environment, not that of the coordinator's terminal, so a `CLAUDE_CONFIG_DIR` that is set only there does not reach it. On macOS and Linux, copy the command and run it in another terminal. A managed worker's command has to run in the worker's folder.
 
