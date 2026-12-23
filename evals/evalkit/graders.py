@@ -88,6 +88,11 @@ def _target_text(run: Run, target) -> str:
         if run.workdir.resolve() not in path.parents or not path.is_file():
             return ""
         return path.read_text(encoding="utf-8", errors="replace")
+    if isinstance(target, dict) and target.get("source") == "temp":
+        # The run's private temp folder, for files a skill saves outside the working directory.
+        temp = (run.workdir.parent / "tmp").resolve()
+        found = [p for p in temp.glob(str(target.get("path", ""))) if p.is_file() and temp in p.resolve().parents]
+        return found[0].read_text(encoding="utf-8", errors="replace") if len(found) == 1 else ""
     raise ValueError(f"unknown target {target!r}")
 
 

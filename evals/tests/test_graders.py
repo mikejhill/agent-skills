@@ -52,6 +52,19 @@ def test_regex_file_and_count(tmp_path):
     assert score == 1.0, [r.detail for r in res]
 
 
+def test_temp_target_reads_one_file_from_the_run_temp_folder(tmp_path):
+    case = make_case(tmp_path, {
+        "t": "---\ntype: regex\ntarget: {source: temp, path: '**/note-*'}\npattern: kept\n---\n"})
+    run = make_run(tmp_path)
+    assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
+    notes = tmp_path / "tmp" / "notes"
+    notes.mkdir(parents=True)
+    (notes / "note-1.md").write_text("kept")
+    assert graders.grade(case, run, "with", False, None, False)[0] == 1.0
+    (notes / "note-2.md").write_text("kept")
+    assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
+
+
 def test_command_grader(tmp_path):
     case = make_case(tmp_path, {"c": "---\ntype: command\nrun: '{python} -c \"import sys; sys.exit(3)\"'\n---\n"})
     score, res = graders.grade(case, make_run(tmp_path), "with", False, None, False)

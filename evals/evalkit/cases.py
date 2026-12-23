@@ -128,8 +128,8 @@ def load_grader(path: Path) -> Grader:
         raise CaseError(f"{path}: match must be contains, not_contains, or count:N")
     target = opts.get("target")
     if gtype == "regex" and not (target in (None, "last_message", "trace", "files")
-                                 or (isinstance(target, dict) and target.get("source") == "file")):
-        raise CaseError(f"{path}: target must be last_message, trace, files, or {{source: file, path: ...}}")
+                                 or (isinstance(target, dict) and target.get("source") in ("file", "temp"))):
+        raise CaseError(f"{path}: target must be last_message, trace, files, or {{source: file | temp, path: ...}}")
     for key in ("pattern", "input_match"):
         if opts.get(key):
             try:
