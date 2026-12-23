@@ -113,10 +113,16 @@ def skills_fired(run: graders.Run) -> list:
     return out
 
 
+def auth_failed(error: str | None) -> bool:
+    """Whether a run's error is a login failure worth one retry. An isolation error never is: it can
+    name an app's tool (`get_authentication_status`), and a retry could call that app again."""
+    return bool(error) and not error.startswith("isolation:") and bool(AUTH_ERROR.search(error))
+
+
 def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path, keep: bool,
             grade: bool = True) -> dict:
     rec = execute_once(harness, case, arm, index, two_arm, use_judge, out_dir, keep, grade, attempt=1)
-    if rec.get("error") and AUTH_ERROR.search(rec["error"]):
+    if auth_failed(rec.get("error")):
         # Another run may have rotated the shared login mid-run. Save any refresh a running copy
         # holds, then retry with a fresh copy. Each attempt keeps its own trace files.
         workspace.sync_credentials()
@@ -174,7 +180,7 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
                 record["score"] = None
         dest = out_dir / harness.name / case.skill / case.name
         dest.mkdir(parents=True, exist_ok=True, mode=0o700)
-        retrying = attempt == 1 and record.get("error") and AUTH_ERROR.search(record["error"])
+        retrying = attempt == 1 and auth_failed(record.get("error"))
         stem = f"{arm}-{index}.attempt1" if retrying else f"{arm}-{index}"
         (dest / f"{stem}.jsonl").write_text("\n".join(run.trace) + "\n", encoding="utf-8")
         (dest / f"{stem}.final.md").write_text(run.final_message, encoding="utf-8")

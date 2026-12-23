@@ -375,9 +375,25 @@ def _user_skill_rx():
     return re.compile("(" + "|".join(alts) + ")", re.I)
 
 
-# Codex's own discovery tools, which exist in every run and only list what is configured. Reading a
-# resource is not exempt: it reaches a server.
-BUILTIN_MCP_CALLS = {("codex", "list_mcp_resources"), ("codex", "list_mcp_resource_templates")}
+# Codex's own discovery tools, which exist in every run and list what the available servers offer.
+# Reading a resource is not among them: it reaches a server.
+DISCOVERY_CALLS = {("codex", "list_mcp_resources"), ("codex", "list_mcp_resource_templates")}
+
+
+def is_outside_call(item: dict) -> bool:
+    """Whether an item is an MCP call that reached a server. Runs configure none, so any such server
+    is the user's. A discovery call that found nothing, failed, or has no result yet did not."""
+    if (item.get("type") or item.get("item_type")) != "mcp_tool_call":
+        return False
+    if (item.get("server"), item.get("tool")) not in DISCOVERY_CALLS:
+        return True
+    if not item.get("result"):
+        return False
+    try:
+        found = json.loads(item["result"]["content"][0]["text"])
+        return any(found.values())  # resources, templates, deferred servers: empty lists when isolated
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return True  # an unknown shape is not evidence of an empty listing
 
 
 def outside_calls_isolation(calls: list, who: str = "") -> str | None:
@@ -421,12 +437,11 @@ def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None
         trace.append(line)
         etype = ev.get("type", "")
         if etype in ("item.started", "item.completed"):
-            # Runs configure no MCP servers, so any call is to the user's. A started call counts: it
-            # may have reached the service even if the run timed out before it completed.
+            # A started call counts: it may have reached the service even if the run timed out
+            # before it completed.
             called = ev.get("item") or {}
-            call = (called.get("server"), called.get("tool"))
-            if (called.get("type") or called.get("item_type")) == "mcp_tool_call" and call not in BUILTIN_MCP_CALLS:
-                outside.append(f"{call[0]}/{call[1]}")
+            if is_outside_call(called):
+                outside.append(f"{called.get('server')}/{called.get('tool')}")
         if etype in ("turn.completed", "turn.failed"):
             last_terminal = etype
         if etype == "turn.completed":

@@ -349,6 +349,24 @@ def test_only_builtin_discovery_calls_are_exempt(tmp_path):
     assert read.outside_items == ["codex/read_mcp_resource"]
 
 
+def _listing(result, tool="list_mcp_resources"):
+    return json.dumps({"type": "item.completed", "item": {"type": "mcp_tool_call", "server": "codex", "tool": tool,
+                                                          "arguments": {}, "result": result}})
+
+
+def test_discovery_that_finds_resources_is_an_outside_call(tmp_path):
+    def text(payload):
+        return {"content": [{"type": "text", "text": json.dumps(payload)}], "structured_content": None}
+
+    for result in (None, text({"resources": []}), text({"resourceTemplates": []})):
+        assert parse_jsonl([_listing(result)], tmp_path, "demo-skill").outside_items == [], result
+    for result in (text({"resources": [{"server": "codex_apps", "uri": "x://PRIVATE"}]}),
+                   text({"resources": [], "deferredServers": [{"server": "mine"}]}),
+                   {"content": []}, {"content": [{"type": "text", "text": "not json"}]}):
+        assert parse_jsonl([_listing(result)], tmp_path, "demo-skill").outside_items == [
+            "codex/list_mcp_resources"], result
+
+
 def test_app_call_message_has_no_arguments(tmp_path):
     from evalkit.harness_codex import outside_calls_isolation
 
