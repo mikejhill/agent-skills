@@ -375,8 +375,9 @@ def _user_skill_rx():
     return re.compile("(" + "|".join(alts) + ")", re.I)
 
 
-# Codex reports its own list_mcp_resources tools, which exist in every run, under this server name.
-BUILTIN_MCP_SERVER = "codex"
+# Codex's own discovery tools, which exist in every run and only list what is configured. Reading a
+# resource is not exempt: it reaches a server.
+BUILTIN_MCP_CALLS = {("codex", "list_mcp_resources"), ("codex", "list_mcp_resource_templates")}
 
 
 def outside_calls_isolation(calls: list, who: str = "") -> str | None:
@@ -423,8 +424,9 @@ def parse_jsonl(lines: list, workdir: Path, skill: str, body: list | None = None
             # Runs configure no MCP servers, so any call is to the user's. A started call counts: it
             # may have reached the service even if the run timed out before it completed.
             called = ev.get("item") or {}
-            if called.get("type") == "mcp_tool_call" and called.get("server") != BUILTIN_MCP_SERVER:
-                outside.append(f"{called.get('server')}/{called.get('tool')}")
+            call = (called.get("server"), called.get("tool"))
+            if (called.get("type") or called.get("item_type")) == "mcp_tool_call" and call not in BUILTIN_MCP_CALLS:
+                outside.append(f"{call[0]}/{call[1]}")
         if etype in ("turn.completed", "turn.failed"):
             last_terminal = etype
         if etype == "turn.completed":

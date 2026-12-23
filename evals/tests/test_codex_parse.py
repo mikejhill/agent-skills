@@ -338,7 +338,15 @@ def test_app_calls_are_recorded_even_when_unfinished(tmp_path):
     for etype in ("item.started", "item.completed"):
         run = parse_jsonl([_mcp("codex_apps", etype=etype)], tmp_path, "demo-skill")
         assert run.outside_items == ["codex_apps/slack_search"], etype
-    assert parse_jsonl([_mcp("codex", "list_mcp_resources"), _cmd("ls")], tmp_path, "demo-skill").outside_items == []
+        old = _mcp("codex_apps", etype=etype).replace('"type": "mcp_tool_call"', '"item_type": "mcp_tool_call"')
+        assert parse_jsonl([old], tmp_path, "demo-skill").outside_items == ["codex_apps/slack_search"], etype
+
+
+def test_only_builtin_discovery_calls_are_exempt(tmp_path):
+    listing = [_mcp("codex", "list_mcp_resources"), _mcp("codex", "list_mcp_resource_templates"), _cmd("ls")]
+    assert parse_jsonl(listing, tmp_path, "demo-skill").outside_items == []
+    read = parse_jsonl([_mcp("codex", "read_mcp_resource")], tmp_path, "demo-skill")
+    assert read.outside_items == ["codex/read_mcp_resource"]
 
 
 def test_app_call_message_has_no_arguments(tmp_path):
