@@ -7,7 +7,7 @@ from pathlib import Path, PureWindowsPath
 import sqlite3
 import stat
 
-from . import board
+from . import board, sessions
 
 FIELDS = ("name", "role", "status", "checkpoint", "updated", "harness", "backend", "model", "pr", "address", "branch")
 TEXT_LIMITS = (20_000, 5_000, 1_000, 200)  # Per role or checkpoint. One long report cannot flood a display.
@@ -21,7 +21,24 @@ HIDDEN = ("Resolved", "Retired")
 
 def workers(session, resolved=False):
     """The board this session coordinates, or board: None. Unreadable boards are named, since one could be the match."""
-    matches, unreadable = [], []
+    matches, unreadable, others = find([session, *sessions.ancestors(session)], resolved)
+    if not matches:
+        chains = {owner: sessions.continued_in(owner) for owner in others}
+        moved = sorted((owner for owner in others if session in chains[owner]),
+                       key=lambda owner: chains[owner].index(session))
+        if moved:
+            matches, unreadable, _ = find(moved, resolved)
+    result = {"board": show(*matches[0][1:], resolved) if matches else None}
+    if len(matches) > 1:
+        result["other_projects"] = [match[1] for match in matches[1:]]
+    if unreadable:
+        result["unreadable"] = unreadable
+    return result
+
+
+def find(ids, resolved):
+    """The boards of the first of these IDs that owns any, the unreadable boards, and the owners of all others."""
+    matches, unreadable, others = [], [], set()
     home = board.home()
     # Not glob, is_file, or exists: they pass over a folder that cannot be opened as if nothing were there.
     for folder in sorted(home.iterdir()) if home.is_dir() else ():
@@ -35,20 +52,19 @@ def workers(session, resolved=False):
             with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=1)) as db:
                 db.row_factory = sqlite3.Row
                 db.execute("BEGIN")  # One snapshot: the owner, workers, and messages belong together.
-                if db.execute("SELECT 1 FROM owner WHERE session=?", (session,)).fetchone():
-                    matches.append((changed, folder.name, *read(db, resolved)))
+                owner = db.execute("SELECT session FROM owner").fetchone()
+                if owner and owner["session"] in ids:
+                    matches.append((ids.index(owner["session"]), changed, folder.name, *read(db, resolved)))
+                elif owner and owner["session"]:
+                    others.add(owner["session"])
         except (FileNotFoundError, NotADirectoryError):
             continue
         except (sqlite3.Error, OSError):
             unreadable.append(folder.name)
+    first = min((match[0] for match in matches), default=0)
     # A session can own several projects. The one that changed last is the one in use.
-    matches.sort(key=lambda match: match[0], reverse=True)
-    result = {"board": show(*matches[0][1:], resolved) if matches else None}
-    if len(matches) > 1:
-        result["other_projects"] = [match[1] for match in matches[1:]]
-    if unreadable:
-        result["unreadable"] = unreadable
-    return result
+    matches = sorted((match[1:] for match in matches if match[0] == first), key=lambda match: match[0], reverse=True)
+    return matches, unreadable, sorted(others)
 
 
 def read(db, resolved):

@@ -21,7 +21,7 @@ Things to tell it, which it saves for the project:
 
 Workers open pull requests for concrete changes and own them until they merge: the coordinator checks them and sends failing checks or review comments back to the owning worker. Say "End coordination" to close the project session. To recover in a fresh chat, invoke again and ask to resume the same slug.
 
-Messages reach workers that have gone idle or stopped: the coordinator checks the session first, wakes it with the message, or hands the message to a successor. Undelivered messages stay on the board and appear in the digest. You can rename the coordinator or a worker session at any time: both sides find each other by session ID.
+Messages reach workers that have gone idle or stopped: the coordinator checks the session first, wakes it with the message, or hands the message to a successor. Undelivered messages stay on the board and appear in the digest. You can rename the coordinator or a worker session at any time, or move the coordinator to the background: both sides look each other up again before each message.
 
 When a worker has nothing left to do, the coordinator suggests resolving it and waits for your OK, as Claude Projects does with threads:
 

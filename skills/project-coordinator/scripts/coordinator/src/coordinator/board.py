@@ -11,7 +11,7 @@ import sqlite3
 import sys
 import tempfile
 
-from . import skill, worktrees
+from . import sessions, skill, worktrees
 
 HARNESSES = ("claude", "codex", "copilot")
 # What record accepts. Resolved is set and cleared only by resolve and reopen.
@@ -114,6 +114,22 @@ def adopt(directory, source, session, harness, previous):
         finally:
             db.close()
     move(old, directory)
+
+
+def coordinator(slug):
+    """The Claude Code session that owns a project, or None when it cannot be told. Never changes the board."""
+    path = project(slug) / "board.sqlite3"
+    try:
+        if path.parent.is_symlink() or path.is_symlink() or not private(path.parent):
+            return None
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=5)) as db:
+            row = db.execute("SELECT session, harness FROM owner").fetchone()
+    except (sqlite3.Error, OSError):
+        return None
+    if row and row[1] != "claude":  # The worker's own record of its coordinator is out of date then.
+        raise LookupError("The project's coordinator is not a Claude Code session.")
+    # A coordinator that could not tell its session ID made one up.
+    return row[0] if row and sessions.SESSION_ID.fullmatch(row[0]) else None
 
 
 def displaced(directory, session):
@@ -234,14 +250,25 @@ def seed(path, text):
 
 def claim(db, session, harness, previous, root):
     """Take or keep ownership. Returns whether this owner last ran init with other skill instructions."""
+    row = db.execute("SELECT * FROM owner").fetchone()
+    before = row["session"] if row and harness == "claude" and row["session"] != session else None
+    if not previous and before and sessions.moved(before, session):
+        # Asking what runs takes a while, so it stays outside the transaction, which checks the owner again.
+        live = [entry["id"] for entry in sessions.running() if entry["id"]]
+        if set(sessions.continuing(before, live)) - {session}:
+            raise ValueError("This session continues the owner's conversation, but another session of it runs too. "
+                             "Ask the user which one coordinates, and have the other one closed.")
+    else:
+        before = None
     with db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM owner").fetchone()
-        if row and (row["session"], row["harness"]) != (session, harness):
+        same = bool(row) and row["session"] in (session, before)
+        if row and not (same and row["harness"] == harness):
             if previous != row["session"] or db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
                 raise ValueError("Already owned. Check status and reconcile live workers before an explicit takeover.")
         current = skill.fingerprint()  # Read once: an update between two reads would go unnoticed.
-        changed = bool(row) and row["session"] == session and skill.stale(db, current)
+        changed = same and skill.stale(db, current)
         if row:
             # Older boards kept one model and effort for every CLI, chosen for the coordinator's CLI at the time.
             for key in ("worker_model", "worker_effort"):

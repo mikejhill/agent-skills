@@ -300,7 +300,7 @@ def test_claude_worker_finds_the_coordinator_by_session_id(call, monkeypatch):
     brief = call("brief", "one", "Fix it", "--reply", "old-name", project="web")
     text = Path(brief["path"]).read_text(encoding="utf-8")
     assert "session-a" in text and "claude agents --json" in text and "old-name" not in text
-    assert "session-a" in adapters.route({"backend": "claude"})
+    assert "session-a" in adapters.route({"backend": "claude"}, "web")
     # A reopened worker learns the session that runs the coordinator now.
     call("record", "one", "1", "Idle", "Done", "--address", "w-1", project="web")
     call("resolve", "one", "Done", project="web")
@@ -310,13 +310,13 @@ def test_claude_worker_finds_the_coordinator_by_session_id(call, monkeypatch):
 
 def test_reporting_route_without_a_session_lookup(monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "session-a")
-    assert "at coord " in adapters.route({"backend": "codex"}, "coord")
-    assert adapters.route({"backend": "codex"}) is None
-    assert adapters.route({"backend": "managed"}, "coord") is None
-    assert not set('`"$\'') & set(adapters.route({"backend": "claude"}))  # Goes into a double-quoted argument.
+    assert "at coord " in adapters.route({"backend": "codex"}, "web", "coord")
+    assert adapters.route({"backend": "codex"}, "web") is None
+    assert adapters.route({"backend": "managed"}, "web", "coord") is None
+    assert not set('`"$\'') & set(adapters.route({"backend": "claude"}, "web"))  # Goes into a double-quoted argument.
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
-    assert "replaces any earlier" in adapters.route({"backend": "claude"})
-    assert "coord " not in adapters.route({"backend": "claude"}, "coord").replace("coordinator", "")
+    assert "replaces any earlier" in adapters.route({"backend": "claude"}, "web")
+    assert "coord " not in adapters.route({"backend": "claude"}, "web", "coord").replace("coordinator", "")
 
 
 def test_create_command_quotes_every_argument():
