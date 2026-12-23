@@ -5,8 +5,8 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import type { Board, Page, View, Worker } from '../types'
 import { costSource, readCosts } from './costs'
 import {
-  GROUP_LABELS, STATUS_COLORS, age, alert, clean, cut, findWorker, isStale, needsUser, oneLine, openWorkers, pullLabel,
-  pullUrl, question, sessionOf,
+  GROUP_LABELS, STATUS_COLORS, age, alert, approval, clean, cut, findWorker, isResolved, isStale, needsUser, oneLine,
+  openWorkers, pullLabel, pullUrl, question, sessionOf,
 } from './format'
 import { ask } from './helper'
 import type { Answer, Options } from './helper'
@@ -28,10 +28,10 @@ const NO_BOARD = "This session is not a project's coordinator, so it has no work
 /** From weakest to strongest: the timer, a new session or finished turn, and what the user typed or pressed. */
 const LOOKS = ['timer', 'event', 'user'] as const
 type Look = (typeof LOOKS)[number]
-const LIST: Page = { project: null, worker: null, isResolvedShown: false }
+const LIST: Page = { project: null, worker: null, isResolvedShown: false, isResolving: false }
 
 const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null, { shape: 'view-1' })
-const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-1' })
+const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-2' })
 const costs = atom({ plugin: 'coordinator-workers', key: 'costs' } as const, {} as Record<string, string>, { shape: 'costs-1' })
 const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as const, [] as string[], { shape: 'closed-2' })
 
@@ -49,6 +49,8 @@ let isAnyBusy = false
 /** The last board of each project of this session, to tell which workers changed after another was shown. */
 let lastBoards: { session: string; boards: Map<string, Board> } | undefined
 let isBandCollapsed = false
+/** Whether the pane was on screen when the band was last drawn. */
+let isBandHidden = false
 let isOpening = false
 let isCounting = false
 
@@ -176,11 +178,22 @@ async function keepOpen($: EngineInterface, session: string): Promise<void> {
   await open($, false).catch(() => undefined) // The band still shows the workers.
 }
 
+/** Whether the user can see the pane: not waiting for a wider terminal, nor behind another one. */
+async function isPaneSeen($: EngineInterface): Promise<boolean> {
+  return (await $.ui.panes()).some(pane => pane.id === PANE && pane.isShown && pane.isPlaced)
+}
+
+/** The band gives way to the pane. Nothing says when a pane appears or disappears, so this looks. */
+async function matchBand($: EngineInterface): Promise<void> {
+  if ((await isPaneSeen($)) !== isBandHidden) $.ui.invalidate('ui.render')
+}
+
 async function open($: EngineInterface, isAsked: boolean): Promise<void> {
   await $.ui.open({
     id: PANE, title: TITLE, backgroundColor: 'transparent', columns: COLUMNS, rows: ROWS,
     ...(isAsked ? { focus: true as const } : {}),
   })
+  await matchBand($)
 }
 
 /** Shows a toast. It would go to every attached surface, and this mod is for the terminal only. */
@@ -203,8 +216,9 @@ function schedule($: EngineInterface, current: View): void {
 }
 
 async function tick($: EngineInterface): Promise<void> {
+  await matchBand($)
   if (polling) return
-  const isPaneShown = (await $.ui.panes()).some(pane => pane.id === PANE && pane.isShown && pane.isPlaced)
+  const isPaneShown = await isPaneSeen($)
   if (isPaneShown || !isBandCollapsed) await refresh($, 'timer')
   if (isPaneShown) await countCosts($)
 }
@@ -271,8 +285,22 @@ async function askCoordinator($: EngineInterface, session: string, name: string,
   await $.prompt.submit({ text, asUser: true, consent: `Pressed Ask Coordinator for ${name}` })
 }
 
+/** Asks for a second press, with the keyboard on the button that changes nothing. */
+async function offerResolve($: EngineInterface, isResolving: boolean): Promise<void> {
+  await update($, page, now => ({ ...now, isResolving }))
+  await $.ui.focus({ requestId: PANE, key: isResolving ? 'cancel' : 'resolve' }).catch(() => undefined)
+}
+
+/** Leaves the work to the coordinator, which stops the worker, saves what is left, and cleans up its worktree. */
+async function resolve($: EngineInterface, session: string, project: string, name: string, text: string): Promise<void> {
+  if ((await $.session.id()) !== session) return
+  await show($, project, null, `worker:${name}`)
+  await tell($, `Asking the coordinator to resolve ${name}`)
+  await $.prompt.submit({ text, asUser: true, consent: `Pressed Confirm Resolve for ${name}` })
+}
+
 async function show($: EngineInterface, project: string, name: string | null, focus: string): Promise<void> {
-  await update($, page, now => ({ ...now, project, worker: name }))
+  await update($, page, now => ({ ...now, project, worker: name, isResolving: false }))
   await $.ui.focus({ requestId: PANE, key: focus }).catch(() => undefined)
 }
 
@@ -294,7 +322,7 @@ function details(worker: Worker, cost: string, nowMinute: number, isStale: boole
   ]
   const session = sessionOf(worker)
   if (typeof session === 'string') rows.push(['Session', session])
-  else if (worker.status === 'Resolved' || worker.status === 'Retired') rows.push(['Session', 'Ask the coordinator to reopen it before you give it work.'])
+  else if (isResolved(worker)) rows.push(['Session', 'Ask the coordinator to reopen it before you give it work.'])
   if (isStale) rows.push(['Note', 'Idle for over 7 days'])
   return rows
 }
@@ -355,11 +383,12 @@ export const register: Register = (on, options) => {
     if (e.surface !== 'terminal') return next(e)
     isBandCollapsed = e.props.isCollapsed
     const now = await read($, view)
-    if (!now?.board || e.props.hasSurvey || e.props.view.agentId) return next(e)
+    // Reading this redraws the band when the user closes the pane or opens it again.
+    const isClosed = Boolean(now && (await read($, closedIn)).includes(now.session))
+    isBandHidden = !isClosed && (await isPaneSeen($))
+    if (!now?.board || isBandHidden || e.props.hasSurvey || e.props.view.agentId) return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const counts = now.board.groups.filter(group => group.workers.length)
-    // Reading this redraws the band when the user closes the pane or opens it again.
-    const isPaneDrawn = !(await read($, closedIn)).includes(now.session) && (await $.ui.panes()).some(pane => pane.id === PANE && pane.isPlaced)
     return (
       <Box>
         <Text wrap="truncate-end">
@@ -373,7 +402,7 @@ export const register: Register = (on, options) => {
           ))}
         </Text>
         <Box flexShrink={0}>
-          <Text dimColor>  {isPaneDrawn ? 'Ctrl+X Tab' : '/workers'}{e.props.bodyColumns >= 70 && ': panel'}</Text>
+          <Text dimColor>  /workers{e.props.bodyColumns >= 70 && ': panel'}</Text>
         </Box>
       </Box>
     )
@@ -390,7 +419,7 @@ export const register: Register = (on, options) => {
     if (e.surface !== 'terminal') return next(e)
     const { Box, Button, Link, Text } = $.ui.resolve(e)
     const now = await read($, view)
-    const { project, worker, isResolvedShown } = await read($, page)
+    const { project, worker, isResolvedShown, isResolving } = await read($, page)
     const spent = await read($, costs)
     const board = now?.board
     if (!now || !board) return <Text dimColor>{now ? oneLine(now.problem ?? NO_BOARD) : 'Looking for workers'}</Text>
@@ -417,6 +446,7 @@ export const register: Register = (on, options) => {
       const session = sessionOf(worker)
       const isWindows = (await $.session.info()).platform === 'windows'
       const text = question(worker, board.project)
+      const ok = approval(worker, board.project)
       return (
         <Box flexDirection="column">
           {hint('Tab moves · Enter presses · Esc to prompt', 'Tab · Enter · Esc to prompt')}
@@ -432,6 +462,15 @@ export const register: Register = (on, options) => {
                 <Button key="copy" label="Copy Session Command (c)" hotkey="c" onPress={() => useSession($, board.project, worker.name, true)} />
               )}
               {text && <Button key="ask" label="Ask Coordinator (a)" hotkey="a" onPress={() => askCoordinator($, now.session, worker.name, text)} />}
+              {ok && !isResolving && (
+                <Button key="resolve" label="Resolve (x)" hotkey="x" onPress={() => offerResolve($, true)} />
+              )}
+              {ok && isResolving && (
+                <Button key="confirm" label="Confirm Resolve (y)" hotkey="y" onPress={() => resolve($, now.session, board.project, worker.name, ok)} />
+              )}
+              {ok && isResolving && (
+                <Button key="cancel" label="Keep (n)" hotkey="n" onPress={() => offerResolve($, false)} />
+              )}
             </Box>
             {notice}
             <Box flexDirection="column">

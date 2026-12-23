@@ -39,8 +39,8 @@ export type View = {
   nowMinute: number
 }
 
-/** What the pane shows: one worker of a project, or the list when there is none. */
-export type Page = { project: string | null; worker: string | null; isResolvedShown: boolean }
+/** What the pane shows, and whether the user has pressed Resolve once: one worker of a project, or the list when there is none. */
+export type Page = { project: string | null; worker: string | null; isResolvedShown: boolean; isResolving: boolean }
 
 declare module 'claude-code' {
   interface PluginState {

@@ -2,7 +2,7 @@
 
 A Claude Code mod that shows the workers of a [`project-coordinator`](../../skills/project-coordinator/README.md) session while you view that session in the terminal. It draws nothing in other sessions, and nothing in Claude Desktop or other apps.
 
-- **Summary above the prompt**: how many workers wait on you or are in review, landing, working, or idle. It also names the way into the panel, and stays when no worker is open.
+- **Summary above the prompt**: how many workers wait on you or are in review, landing, working, or idle. It shows only while the panel is not on screen, and names the command that opens it.
 - **Workers panel**: every open worker with its status, time since the coordinator last recorded it, cost, and pull request. Blocked, Lost, and Review workers also show the first line of their checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are behind a button.
 - **Cost**: an estimate in dollars at list price for Claude Code workers, which your plan may already cover, and the tokens for Codex workers. `+` means that a model without a known price is left out, and `…` that the history is not read to its end, because it is long or could not be read. Requests that Claude Code does not log are missing until the session exits. Copilot workers have none.
 - **Details**: a worker's full role and checkpoint, model, branch, pull request, and undelivered message count.
@@ -25,9 +25,14 @@ The panel opens by itself, without taking the keyboard, when the session coordin
 | `s` | Opens the worker's session in a new Windows Terminal tab (Windows only) |
 | `c` | Copies the command that opens the session |
 | `a` | Sends the coordinator a visible prompt that asks about the worker |
+| `x`, then `y` | Sends the coordinator a visible prompt to resolve the worker. `n` keeps it |
 | Ctrl+X X | Closes the panel, from inside it |
 
 The first line of the panel always shows the keys that work now. If another mod has buttons above the prompt, the first Ctrl+X Tab goes to those and the next one to the panel. If you changed the Ctrl+X Tab shortcut, the panel still names the default.
+
+### Resolve a Worker
+
+The coordinator does the work in an ordinary turn, after the one that is running: it stops the worker, checks for work that is not saved, cleans up the worktree, and records the result. It can come back to you first, for example about an open pull request. The worker leaves the list when the coordinator has resolved it. To undo it, ask the coordinator to reopen the worker.
 
 ### Open a Worker's Session
 
@@ -37,7 +42,7 @@ The first line of the panel always shows the keys that work now. If another mod 
 
 The CLI can ask something first: Claude Code whether to trust a folder that is new to it, and Codex whether to update, with Update Now already selected. A tab that closes at once had an error. Copy the command and run it in an open terminal to read it.
 
-If the tab cannot be opened, the command is copied instead. That includes a CLI that is installed only through npm. The tab gets your normal Windows environment, not that of the coordinator's terminal, so a `CLAUDE_CONFIG_DIR` that is set only there does not reach it. On macOS and Linux, copy the command and run it in another terminal. A managed worker's command has to run in the worker's folder.
+The CLI can be a program or a script, such as the `claude.cmd` that npm installs. If the tab cannot be opened, the command is copied instead. The tab gets your normal Windows environment, not that of the coordinator's terminal, so a `CLAUDE_CONFIG_DIR` that is set only there does not reach it. On macOS and Linux, copy the command and run it in another terminal. A managed worker's command has to run in the worker's folder.
 
 You can talk to a worker directly. It reports to the coordinator when you change its task. Do not use `/clear` in a worker: that starts a new session, which the board does not know.
 
@@ -58,12 +63,13 @@ Two options in `/config` cover other setups: **Coordinator Helper** is the full 
 
 ## Behavior
 
+- The agents view (`←`, or `claude agents`) shows nothing of this mod. Claude Code runs no mods there.
 - A session shows a board when its session ID is the board's owner. The ID stays the same after a resume. `/clear` starts a new session, so the workers disappear until you resume the coordinator.
 - Moving a session to the background gives it a new ID. The moved session still shows the board, because the helper follows the move. If you resume the earlier session too, both show it. A fork never does. If following a move takes over 5 seconds, the mod says that it could not tell and tries again after the next turn.
 - The mod looks for a board when a session starts or changes and after each turn. With a board it checks the times of the board files every 5 seconds while the summary or the pane shows. It starts the helper only after one of them changed, when you run `/workers` or press Show Resolved, or after a turn if the last read failed.
 - On Windows it starts the helper with `pythonw.exe`, which has no console window. It looks for one in `PATH` and in `%LOCALAPPDATA%\Programs\Python`, and never uses `python.exe`, `py`, or a Microsoft Store alias.
 - When a board cannot be read, the last data stays and is marked Not Updating.
-- It only reads. It never changes the board or messages, stops, resolves, or reopens a worker. It reads costs from the workers' session files in `~/.claude/projects` and `~/.codex/sessions`, only while the panel shows. It sends nothing over the network. Open Session starts the worker's own CLI. Ask Coordinator starts an ordinary turn, which uses your account.
+- It only reads. It never changes the board or messages, stops, resolves, or reopens a worker. It reads costs from the workers' session files in `~/.claude/projects` and `~/.codex/sessions`, only while the panel shows. It sends nothing over the network. Open Session starts the worker's own CLI. Ask Coordinator and Resolve start an ordinary turn, which uses your account.
 
 ## Development
 
