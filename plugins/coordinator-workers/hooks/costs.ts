@@ -10,7 +10,7 @@ import { names } from './helper'
 const CHUNK = 1 << 20
 /** The most that the engine hands over in one read. */
 const LARGEST_CHUNK = 1 << 22
-/** For all workers together in one look. A longer history takes several looks. */
+/** About as much as one look reads for all workers together. A longer history takes several looks. */
 const BUDGET = 1 << 23
 const RETRY_MS = 60_000
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
@@ -45,7 +45,7 @@ type Usage = {
   speed?: string
   inference_geo?: string
 }
-type Entry = { at: string; usd: number | null; tokens: number }
+type Entry = { at: string; usd: number | null; tokens: number; isCovered: boolean }
 type File = { path: string; offset: number; chunk: number; isSkipping: boolean }
 type Tally = {
   files: File[]
@@ -95,15 +95,16 @@ function takeClaude(tally: Tally, line: string, isMain: boolean): void {
   if (record?.type === 'cost-state' && isMain && typeof record.totalCostUSD === 'number') {
     tally.total = record.totalCostUSD
     tally.resumedAt = LATER
+    for (const entry of tally.entries.values()) entry.isCovered = true
     return
   }
   if (isResuming && typeof record?.timestamp === 'string') tally.resumedAt = record.timestamp
   const { id, model, usage } = record?.message ?? {}
   if (record?.type !== 'assistant' || typeof id !== 'string' || typeof model !== 'string' || !usage || model === '<synthetic>') return
-  // The first part tells when: a repeated one must not move a response past Claude Code's total.
-  const at = tally.entries.get(id)?.at ?? String(record.timestamp ?? '')
+  if (tally.entries.get(id)?.isCovered) return
+  const at = String(record.timestamp ?? '')
   const tokens = (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)
-  tally.entries.set(id, { at, usd: price(model, usage), tokens })
+  tally.entries.set(id, { at, usd: price(model, usage), tokens, isCovered: false })
 }
 
 function takeCodex(tally: Tally, line: string): void {
@@ -186,7 +187,7 @@ function sum(tally: Tally): string {
   let usd = tally.total
   let tokens = 0
   for (const entry of tally.entries.values()) {
-    if (entry.at < tally.resumedAt) continue // Claude Code's own total has it.
+    if (entry.isCovered || entry.at < tally.resumedAt) continue // Claude Code's own total has it.
     if (entry.usd === null) tokens += entry.tokens
     else usd += entry.usd
   }

@@ -1254,7 +1254,7 @@ test('an address that is the name of an object method draws', async ($, on) => {
 test('a response that is repeated after the total counts once', async ($, on) => {
   const id = newId()
   const state = world(on, { board: board([worker('one', 'Idle', { address: id })]) })
-  state.texts[LOG.replace(ID, id)] = response('a', 10, 1e6) + total(4) + response('a', 20, 1e6)
+  state.texts[LOG.replace(ID, id)] = response('a', 10, 1e6) + total(4) + response('a', 10, 1e6) + response('a', 20, 1e6)
   await start($, state)
   expect(await shownCost($, state)).toBe('$4.00, estimated')
 })

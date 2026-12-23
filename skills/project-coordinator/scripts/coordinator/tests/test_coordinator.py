@@ -727,7 +727,8 @@ def test_outcome_keeps_what_the_user_changed():
     change = "User changed: keep legacy exports"
     for text in (f"{change}\nDONE\nTests passed", f"DONE\nTests passed\n{change}", f"Working.\n{change}\nDONE\nTests passed"):
         status, _, report = briefs.outcome(text)
-        assert status == "Idle" and report.startswith("DONE") and report.count(change) == 1 and "Tests passed" in report
+        assert (status, report) == ("Idle", f"DONE\n{change}\nTests passed")
+    assert briefs.outcome("DONE. All\n\nTests passed")[2] == "DONE. All\n\nTests passed"
 
 
 def test_outcome_keeps_pr_on_any_report():

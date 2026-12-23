@@ -104,7 +104,7 @@ PULL = r"https://[^\s/]+/[^\s/]+/[^\s/]+/pull/\d+"
 MARK = r"[ \t>*_`#]*"
 MARKER = re.compile(rf"(?m)^{MARK}(?:(DONE|BLOCKED)\b|REVIEW\b[\s*_`:<(]*({PULL}))")
 OWNED = re.compile(rf"(?m)^{MARK}PR:[\s*_`<(]*({PULL})")
-CHANGED = re.compile(rf"(?m)^{MARK}User changed:.*$")
+CHANGED = re.compile(rf"(?m)^{MARK}User changed:.*\n?")
 UNMARKED = "[Coordinator: report lacked DONE, BLOCKED, or REVIEW <url>; check it.]\n"
 
 
@@ -121,9 +121,11 @@ def outcome(text):
     if not marks:
         return "Blocked", pr, UNMARKED + text
     mark = marks[0] if marks[0].start() == 0 else marks[-1]
-    # What comes before the marker is narration, except for what the user changed: only the worker saw that.
-    changes = [found.group().strip() for found in CHANGED.finditer(text, 0, mark.start())]
-    report = "\n".join([text[mark.start():], *dict.fromkeys(changes)])
+    # Only the worker saw what the user changed. Below the first line it survives when a long report is cut, and also when
+    # it came before the marker, where everything else is narration.
+    changes = dict.fromkeys(found.group().strip() for found in CHANGED.finditer(text))
+    first, _, rest = CHANGED.sub("", text[mark.start():]).partition("\n")
+    report = "\n".join([first, *changes, *([rest] if rest.strip() else [])]).rstrip()
     if mark.group(2):
         return "Review", mark.group(2), report
     return ("Idle" if mark.group(1) == "DONE" else "Blocked"), pr, report
