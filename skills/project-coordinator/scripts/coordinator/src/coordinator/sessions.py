@@ -1,0 +1,36 @@
+"""Earlier IDs of a Claude Code session that was moved to the background."""
+import json
+import os
+from pathlib import Path
+import re
+
+SESSION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+MOVE_LIMIT = 20
+FILE_LIMIT = 4 * 1024 * 1024
+
+
+def ancestors(session):
+    """The IDs this session had before, newest first, or [] when there are none or they cannot be told.
+
+    Moving a session to the background gives the conversation a new ID, and Claude Code records the old one in a file
+    it does not document. So whatever is wrong with that file means no earlier ID, never an error. The transcript also
+    says where a conversation came from, but it says the same of a fork, which is another session.
+    """
+    known = [session]
+    while len(known) <= MOVE_LIMIT and SESSION_ID.fullmatch(known[-1]):  # Checked before it becomes part of a path.
+        previous = moved_from(known[-1])
+        if not previous or previous in known:
+            break
+        known.append(previous)
+    return known[1:]
+
+
+def moved_from(session):
+    """The ID that the move to this one recorded, or ""."""
+    try:
+        jobs = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "jobs"
+        with (jobs / session[:8] / "state.json").open("rb") as file:
+            previous = json.loads(file.read(FILE_LIMIT))["movedFromSessionId"]
+        return previous if SESSION_ID.fullmatch(previous) else ""
+    except (OSError, ValueError, LookupError, TypeError, RuntimeError):  # RuntimeError: no home, or nested too deep.
+        return ""
