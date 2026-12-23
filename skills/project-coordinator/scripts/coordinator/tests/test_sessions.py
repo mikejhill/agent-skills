@@ -92,6 +92,67 @@ def test_fork_is_not_a_move(config):
     assert sessions.ancestors(sid(2)) == []
 
 
+def transcript(config, number, *lines):
+    path = config / "projects" / "work" / f"{sid(number)}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"".join((line if isinstance(line, bytes) else json.dumps(line).encode()) + b"\n" for line in lines))
+
+
+def continued(number, following):
+    return {"type": "continued-in", "sessionId": sid(number), "continuedInSessionId": following}
+
+
+def test_every_later_id_oldest_first(config):
+    transcript(config, 1, {"type": "user"}, continued(1, sid(2)), {"type": "cost-state"})
+    transcript(config, 2, continued(2, sid(3)))
+    transcript(config, 3, {"type": "user"})
+    assert sessions.continued_in(sid(1)) == [sid(2), sid(3)]
+
+
+def test_last_move_counts_and_a_loop_ends(config):
+    transcript(config, 1, continued(1, sid(9)), continued(1, sid(2)))
+    transcript(config, 2, continued(2, sid(1)))
+    assert sessions.continued_in(sid(1)) == [sid(2)]
+
+
+def test_old_session_that_was_resumed_after_its_move(config):
+    """Its own ID still owns the board, and the ID it moved to stays a later one of the same conversation."""
+    transcript(config, 1, continued(1, sid(2)), *[{"type": "user", "text": "more"}] * 50)
+    assert sessions.continued_in(sid(1)) == [sid(2)]
+
+
+@pytest.mark.parametrize("block", range(1, 400, 7))
+def test_record_across_blocks(config, monkeypatch, block):
+    monkeypatch.setattr(sessions, "BLOCK", block)
+    transcript(config, 1, {"type": "user"}, continued(1, sid(2)), {"type": "user", "text": "x" * 100})
+    assert sessions.continued_in(sid(1)) == [sid(2)]
+
+
+def test_transcript_over_the_limit_is_read_from_its_end(config, monkeypatch):
+    monkeypatch.setattr(sessions, "BLOCK", 100)
+    monkeypatch.setattr(sessions, "TRANSCRIPT_LIMIT", 1000)
+    transcript(config, 1, continued(1, sid(2)), b"x" * 2000)
+    transcript(config, 3, b"x" * 2000, continued(3, sid(4)))
+    assert (sessions.continued_in(sid(1)), sessions.continued_in(sid(3))) == ([], [sid(4)])
+
+
+@pytest.mark.parametrize("line", [
+    b'{"type":"continued-in"', b'["continued-in"]', b'"continued-in"', {"type": "continued-in"}, continued(1, None),
+    continued(1, 7), continued(1, "../../x"), continued(3, sid(2)),
+    {"type": "continued-in", "continuedInSessionId": sid(2)},
+    {**continued(1, sid(2)), "type": "user", "x": "continued-in"}, {"type": "user", "text": json.dumps(continued(1, sid(2)))},
+], ids=lambda line: repr(line)[:40])
+def test_unusable_line_means_no_later_id(config, line):
+    transcript(config, 1, line)
+    assert sessions.continued_in(sid(1)) == []
+
+
+@pytest.mark.parametrize("session", ["", "mine", "*", "../../x"])
+def test_owner_is_checked_before_a_path_is_built(config, monkeypatch, session):
+    monkeypatch.setattr(sessions, "next_id", lambda found: pytest.fail(f"looked up {found!r}"))
+    assert sessions.continued_in(session) == []
+
+
 def create(state, project, owner):
     folder = state / project
     folder.mkdir(mode=0o700, parents=True)
@@ -148,16 +209,21 @@ def test_locate_never_guesses(config, running, listed):
     assert found["to"] is None and "final message" in found["reason"]
 
 
-def test_locate_prefers_the_newest_of_a_chain(config, running):
-    moved(config, 2, sid(1))
-    moved(config, 3, sid(2))
-    running[:] = [(1, "old"), (2, "older"), (3, "lead")]
+@pytest.mark.parametrize("record", ["job", "transcript"])
+def test_locate_follows_every_move_by_either_record(config, running, record):
+    for number in (1, 2):
+        if record == "job":
+            moved(config, number + 1, sid(number))
+        else:
+            transcript(config, number, continued(number, sid(number + 1)))
+    running[:] = [(3, "lead"), (7, "other")]
     assert sessions.locate(sid(1))["to"] == "lead"
 
 
-def test_fork_does_not_take_the_project(config):
-    job(config, 2, {"sessionId": sid(2), "forkParentSessionId": sid(1), "interactiveLineage": True})
-    assert sessions.ancestors(sid(2)) == []
+def test_locate_refuses_when_the_earlier_session_was_resumed(config, running):
+    transcript(config, 1, continued(1, sid(2)))
+    running[:] = [(1, "again"), (2, "lead")]
+    assert sessions.locate(sid(1))["to"] is None
 
 
 def test_locate_refuses_two_successors(config, running):
@@ -167,7 +233,7 @@ def test_locate_refuses_two_successors(config, running):
     assert sessions.locate(sid(1))["to"] is None
 
 
-def test_moved_coordinator_keeps_its_project(config, tmp_path, monkeypatch):
+def test_moved_coordinator_keeps_its_project(config, running, tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
     monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
 
@@ -178,7 +244,11 @@ def test_moved_coordinator_keeps_its_project(config, tmp_path, monkeypatch):
     call(1, "reserve", "one", "claude", "Fix", "Pending")
     with pytest.raises(ValueError, match="Already owned"):
         call(2, "init", "claude")
-    moved(config, 2, sid(1))
+    transcript(config, 1, continued(1, sid(2)))
+    running[:] = [(1, "again"), (2, "lead")]
+    with pytest.raises(ValueError, match="earlier session still runs"):
+        call(2, "init", "claude")
+    running[:] = [(2, "lead")]
     with pytest.raises(ValueError, match="Run init"):
         call(2, "config")
     back = call(2, "init", "claude")
@@ -192,3 +262,23 @@ def test_worker_is_told_how_to_follow_a_move(monkeypatch):
     assert f"locate {sid(1)}" in adapters.route({"backend": "claude"})
     monkeypatch.setattr(adapters.sys, "executable", "/odd$/python")
     assert "locate" not in adapters.route({"backend": "claude"})
+
+def test_old_session_keeps_its_board_after_a_move(config, tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "demo", sid(1))
+    transcript(config, 1, continued(1, sid(2)), continued(1, sid(3)))
+    assert [bool(view.workers(sid(number))["board"]) for number in (1, 2, 3)] == [True, False, True]
+
+
+def test_view_finds_the_board_after_the_moved_session_stopped(config, tmp_path, monkeypatch):
+    """The stop drops movedFromSessionId from the session's own record."""
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
+    create(tmp_path / "state", "demo", sid(1))
+    create(tmp_path / "state", "other", sid(7))
+    transcript(config, 1, continued(1, sid(2)))
+    transcript(config, 2, continued(2, sid(3)))
+    job(config, 3, {"sessionId": sid(3), "state": "stopped"})
+    assert view.workers(sid(3))["board"]["project"] == "demo"
+    assert view.workers(sid(4)) == {"board": None}
+    create(tmp_path / "state", "own", sid(3))
+    assert view.workers(sid(3))["board"]["project"] == "own"

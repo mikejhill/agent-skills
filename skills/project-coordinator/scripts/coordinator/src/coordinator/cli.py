@@ -154,7 +154,7 @@ def execute(a):
                     **board.snapshot(db, directory, a.worker, a.digest, a.resolved)}
         if not mine:
             board.displaced(directory, a.owner)
-            if owner and owner["session"] in sessions.ancestors(a.owner):
+            if owner and sessions.moved(owner["session"], a.owner):
                 raise ValueError("Claude Code gave this session a new ID when it moved to the background. Run init with "
                                  "the new ID as --owner and without --replace, then repeat the command.")
             raise ValueError("Coordinator ID mismatch. Check status.")

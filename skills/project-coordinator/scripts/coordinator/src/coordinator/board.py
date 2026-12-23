@@ -234,11 +234,19 @@ def seed(path, text):
 
 def claim(db, session, harness, previous, root):
     """Take or keep ownership. Returns whether this owner last ran init with other skill instructions."""
-    earlier = sessions.ancestors(session) if harness == "claude" else []
+    row = db.execute("SELECT * FROM owner").fetchone()
+    before = row["session"] if row and harness == "claude" and row["session"] != session else None
+    if not previous and before and sessions.moved(before, session):
+        # Asking what runs takes a while, so it stays outside the transaction, which checks the owner again.
+        if any(entry["id"] == before for entry in sessions.running()):
+            raise ValueError("This session continues the owner's conversation, but the earlier session still runs too. "
+                             "Ask the user which one coordinates, and have the other one closed.")
+    else:
+        before = None
     with db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM owner").fetchone()
-        same = bool(row) and row["session"] in (session, *earlier)
+        same = bool(row) and row["session"] in (session, before)
         if row and not (same and row["harness"] == harness):
             if previous != row["session"] or db.execute("SELECT 1 FROM workers WHERE run IS NOT NULL").fetchone():
                 raise ValueError("Already owned. Check status and reconcile live workers before an explicit takeover.")
