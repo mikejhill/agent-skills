@@ -1,7 +1,7 @@
 ---
 name: handoff
 description: >-
-  Write a handoff document so a new session, another agent, or a person can
+  Write a handoff so a new session, another agent, or a person can
   continue unfinished work without this conversation. Use, instead of writing
   your own notes, when work will resume in a new session or change hands, or
   the user asks for a handoff. Not for a pause in the same chat or a status
