@@ -140,6 +140,10 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
     ? { session, board: last?.board ?? null, projects: last?.projects ?? [], problem, readMinute: last?.readMinute ?? nowMinute, nowMinute }
     : { session, board: answer.board, projects, problem: null, readMinute: nowMinute, nowMinute }
   if (JSON.stringify(next) !== JSON.stringify(held)) await update($, view, () => next)
+  const { project, worker, isResolving } = await read($, page)
+  const open = next.board?.project === project && worker !== null ? findWorker(next.board, worker) : undefined
+  // The first press was about the worker as it was then, not about one that is reopened later.
+  if (isResolving && (!open || isResolved(open))) await update($, page, now => ({ ...now, isResolving: false }))
   if (lastBoards?.session !== session) {
     lastBoards = { session, boards: new Map(last?.board ? [[last.board.project, last.board]] : []) }
   }
@@ -211,7 +215,7 @@ function schedule($: EngineInterface, current: View): void {
     timer?.cancel()
     timer = undefined
   } else {
-    timer ??= $.clock.every(POLL_MS, () => void tick($))
+    timer ??= $.clock.every(POLL_MS, () => void tick($).catch(() => undefined))
   }
 }
 
@@ -296,6 +300,7 @@ async function resolve($: EngineInterface, session: string, project: string, nam
   if ((await $.session.id()) !== session) return
   await show($, project, null, `worker:${name}`)
   await tell($, `Asking the coordinator to resolve ${name}`)
+  if ((await $.session.id()) !== session) return // The user can have left while the toast went out.
   await $.prompt.submit({ text, asUser: true, consent: `Pressed Confirm Resolve for ${name}` })
 }
 

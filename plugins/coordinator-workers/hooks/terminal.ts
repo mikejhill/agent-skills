@@ -15,12 +15,14 @@ const ENDINGS = ['exe', 'bat', 'cmd'] as const
  */
 async function program($: EngineInterface, cli: string): Promise<string[]> {
   // Where Claude Code's own installer puts it, in case that folder is not in PATH.
-  const own = cli === 'claude' ? [`${(await $.env.get('USERPROFILE')) || ''}\\.local\\bin`] : []
+  const home = (await $.env.get('USERPROFILE')) || ''
+  const own = cli === 'claude' && /^[a-z]:[\\/]/i.test(home) ? [`${home}\\.local\\bin`] : []
   for (const folder of [...(await searchPath($)), ...own]) {
     for (const ending of ENDINGS) {
       const path = `${folder.replace(/\//g, '\\').replace(/\\+$/, '')}\\${cli}.${ending}`
-      // Windows Terminal splits its command line at semicolons. The command interpreter gives meaning to more characters.
-      if ((ending === 'exe' ? /[;"]/ : /[;"%^&<>|,=!]/).test(path) || !(await isThere($, path))) continue
+      // Windows Terminal splits its command line at semicolons and fills in %NAME%. The command interpreter gives meaning
+      // to more characters.
+      if ((ending === 'exe' ? /[;"%]/ : /[;"%^&<>|,=!]/).test(path) || !(await isThere($, path))) continue
       return ending === 'exe' ? [path] : await script($, path)
     }
   }
