@@ -374,6 +374,17 @@ test('a pane that another session opened closes in a session where the user clos
   expect(state.isOpen).toBe(false)
 })
 
+test('that pane closes also while the board cannot be read', async ($, on) => {
+  closed(on, OTHER)
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  state.session = OTHER
+  write(state, { board: null, unreadable: ['demo'] })
+  await $.session.load({ id: OTHER })
+  await state.clock.settle()
+  expect(state.isOpen).toBe(false)
+})
+
 test('an unreadable board does not close the pane', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) })
   await start($, state)

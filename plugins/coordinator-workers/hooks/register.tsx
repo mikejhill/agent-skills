@@ -140,8 +140,8 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
   if (!problem && next.board) lastBoards.boards.set(next.board.project, next.board)
   if (text) await tell($, text, 8000)
   if (next.board) await keepOpen($, session)
-  // A board that is unreadable or undecided can be this session's, so only a clear answer closes the pane.
-  else if (!problem && (await isPaneOpen($))) await $.ui.close({ id: PANE })
+  // A board that is unreadable or undecided can be this session's, so only a clear answer closes the pane, or the user who closed it here before.
+  else if ((!problem || (await read($, closedIn)).includes(session)) && (await isPaneOpen($))) await $.ui.close({ id: PANE })
   schedule($, next)
 }
 
