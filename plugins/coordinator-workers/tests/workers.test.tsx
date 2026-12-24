@@ -83,6 +83,8 @@ type World = {
   /** Whether the terminal is wide enough for a pane nobody asked for. */
   isPlaced: boolean
   openerExit: number
+  /** Why no program but the helper can start. */
+  openerDenied: string
   clock: MockClock
 }
 
@@ -91,7 +93,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', texts: {}, reads: [], files: [`${HELPER}/__main__.py`], mark: 1,
     boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
-    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0,
+    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, openerDenied: '',
     clock: mock.clock(on, { now: NOW }), ...more,
   }
   mock.env(on, state.env)
@@ -129,6 +131,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     const argv = [...e.argv]
     state.runs.push(argv)
     state.folders.push(e.init?.cwd ?? '')
+    if (!argv.includes('workers') && state.openerDenied) return { deny: state.openerDenied }
     if (!argv.includes('workers')) return { value: result(state.openerExit) }
     if (state.isHung) {
       await state.clock.sleep(15_000)
@@ -1656,7 +1659,7 @@ function terminals(): Partial<World> {
     env: { ...base.env, WT_SESSION: 'a', PATH: `tools;${NPM};C:\\Program Files\\Claude\\;${base.env?.PATH}` },
     files: [
       ...(base.files ?? []), 'tools/claude.exe', 'C:/Program Files/Claude/claude.exe', 'C:/Program Files/Claude/codex.exe', `${NPM}/copilot.cmd`,
-      slashes(TREE),
+      slashes(TREE), 'C:/Users/me/AppData/Local/Microsoft/WindowsApps/wt.exe',
     ],
   }
 }
@@ -1803,6 +1806,19 @@ test('a managed session stays closed while the board cannot be read, a native on
   }
 })
 
+test('Windows Terminal is found without its folder in PATH', async ($, on) => {
+  const base = terminals()
+  const env = { ...base.env, PATH: 'tools;C:\\Program Files\\Claude' }
+  const state = world(on, { board: board([worker('one', 'Idle', { address: ID, backend: 'managed', workspace: TREE })]) }, { ...base, env })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  await ui.press({ key: 'session' })
+  expect(state.runs.at(-1)?.slice(0, 4)).toEqual(['C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe', '-w', '0', 'new-tab'])
+  expect(state.copied).toEqual([])
+  await ui.unmount()
+})
+
 test('a session that cannot be opened has its command copied, with the reason', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Idle', { address: ID, backend: 'managed', workspace: TREE })]) }, terminals())
   await start($, state)
@@ -1810,15 +1826,18 @@ test('a session that cannot be opened has its command copied, with the reason', 
   await ui.press({ key: 'worker:one' })
   state.openerExit = 1
   await ui.press({ key: 'session' })
-  expect(state.toasts.at(-1)).toContain('Windows Terminal could not be started')
+  expect(state.toasts.at(-1)).toContain('Windows Terminal could not be started. It ended with code 1.')
+  state.openerDenied = 'ENOENT: wt.exe'
+  await ui.press({ key: 'session' })
+  expect(state.toasts.at(-1)).toMatch(/Windows Terminal could not be started\. .*ENOENT: wt\.exe/)
   state.files = state.files.filter(file => !file.endsWith('claude.exe'))
   await ui.press({ key: 'session' })
   expect(state.toasts.at(-1)).toContain('claude was not found in PATH')
   state.files = state.files.filter(file => file !== slashes(TREE))
   await ui.press({ key: 'session' })
   expect(state.toasts.at(-1)).toContain('folder is gone')
-  expect(state.copied).toEqual(Array(3).fill(`claude --resume ${ID}`))
-  expect(tabs(state)).toHaveLength(1)
+  expect(state.copied).toEqual(Array(4).fill(`claude --resume ${ID}`))
+  expect(tabs(state)).toHaveLength(2)
   await ui.unmount()
 })
 
