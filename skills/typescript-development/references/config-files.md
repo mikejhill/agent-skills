@@ -81,7 +81,8 @@ Shown versions were verified together on 2026-12-24. `pnpm add -D -E` writes the
 }
 ```
 
-- Libraries keep `exports` and `types`; CLIs keep `bin`; services and apps drop all three plus `files` and `package:check`, and set `"private": true`.
+- This package is a library with a CLI. A CLI alone drops `exports`, `types`, and `src/index.ts`, including from `knip.json`, and the `attw` step of `package:check`. A library alone drops `bin`, `dev`, `test:e2e`, and `src/main.ts`, and sets `"verify": "pnpm run check && pnpm run package:check"`.
+- Services and apps: [service.md](service.md#packagejson-changes), [browser.md](browser.md#configuration-changes). Scripts without `src/`: [modes.md](modes.md#script).
 - `engines` is the real supported range; widen it only with tests on each promised major.
 
 ## tsconfig.json
@@ -190,16 +191,28 @@ const CLASS_FIRST = [
 const CONTROL_FLOW =
   "Program > :matches(IfStatement, ForStatement, ForOfStatement, ForInStatement, WhileStatement, DoWhileStatement, SwitchStatement, TryStatement, BlockStatement)";
 
-const NO_IMPORT_TIME_WORK = {
-  selector: `${CONTROL_FLOW}, Program > ExpressionStatement, ${EXPORT} > VariableDeclaration AwaitExpression`,
-  message: "Modules only declare; start work from the entry file's class.",
+const IMPORT_TIME_CALL = {
+  selector: `${EXPORT} > VariableDeclaration :matches(AwaitExpression, CallExpression[callee.object.name!="Object"], NewExpression[callee.name!=/^(Map|Set)$/])`,
+  message:
+    "Module constants hold plain data; compute values in a class, started from the entry file.",
 };
 
-const ONE_START_STATEMENT = {
-  selector: `${CONTROL_FLOW}, Program > ExpressionStatement ~ ExpressionStatement`,
-  message:
-    "An entry file ends with one statement that starts its class; move other logic into the class.",
-};
+const NO_IMPORT_TIME_WORK = [
+  IMPORT_TIME_CALL,
+  {
+    selector: `${CONTROL_FLOW}, Program > ExpressionStatement`,
+    message: "Modules only declare; start work from the entry file's class.",
+  },
+];
+
+const ONE_START_STATEMENT = [
+  IMPORT_TIME_CALL,
+  {
+    selector: `${CONTROL_FLOW}, Program > ExpressionStatement ~ ExpressionStatement`,
+    message:
+      "An entry file ends with one statement that starts its class; move other logic into the class.",
+  },
+];
 
 export default defineConfig(
   { ignores: ["dist/", "coverage/", "reports/", ".stryker-tmp/"] },
@@ -222,7 +235,7 @@ export default defineConfig(
     settings: { jsdoc: { mode: "typescript" } },
     rules: {
       // Class-first design
-      "no-restricted-syntax": ["error", ...CLASS_FIRST, NO_IMPORT_TIME_WORK],
+      "no-restricted-syntax": ["error", ...CLASS_FIRST, ...NO_IMPORT_TIME_WORK],
       "@typescript-eslint/no-extraneous-class": [
         "error",
         { allowStaticOnly: true },
@@ -376,7 +389,7 @@ export default defineConfig(
     // Entry files: one statement starts one class
     files: ["src/main.ts", "scripts/**/*.{ts,mts}"],
     rules: {
-      "no-restricted-syntax": ["error", ...CLASS_FIRST, ONE_START_STATEMENT],
+      "no-restricted-syntax": ["error", ...CLASS_FIRST, ...ONE_START_STATEMENT],
       "no-restricted-properties": "off",
     },
   },
@@ -390,11 +403,11 @@ export default defineConfig(
   },
   {
     // Suites register at the top level
-    files: ["tests/**/*.ts"],
+    files: ["tests/**/*.{ts,tsx}"],
     rules: { "no-restricted-syntax": ["error", ...CLASS_FIRST] },
   },
   {
-    files: ["tests/**/*.{test,bench}.ts"],
+    files: ["tests/**/*.{test,bench}.{ts,tsx}"],
     extends: [vitest.configs.recommended],
     rules: {
       "vitest/consistent-test-it": ["error", { fn: "it" }],
@@ -411,7 +424,7 @@ export default defineConfig(
 | Rule group | Enforces |
 | --- | --- |
 | `CLASS_FIRST` | No top-level functions, function-valued constants, or module-level `let`; `#private` over `private` |
-| `NO_IMPORT_TIME_WORK`, `ONE_START_STATEMENT` | Modules only declare; an entry file has one start statement |
+| `NO_IMPORT_TIME_WORK`, `ONE_START_STATEMENT` | Modules only declare; module constants hold plain data, with no calls; an entry file has one start statement. Static field initializers also run at import and are not checked: keep them to constants and schemas |
 | `class-methods-use-this` | A method that ignores its instance is `static`, unless its class implements an interface |
 | `strictTypeChecked`, `no-unsafe-type-assertion`, `strict-boolean-expressions` | No `any` flows, floating promises, unchecked casts, or truthiness checks on nullable strings and numbers |
 | `complexity`, `max-depth`, `max-params` | Small methods; an options object beyond 4 parameters |

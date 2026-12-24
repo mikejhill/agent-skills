@@ -172,23 +172,10 @@ export class FileTextSource implements TextSource {
     try {
       return await readFile(name, { encoding: "utf8" });
     } catch (error: unknown) {
-      throw new InputError(
-        `Cannot read ${name}: ${FileTextSource.#reason(error)}`,
-        { cause: error },
-      );
+      throw new InputError(`Cannot read ${name}: ${String(error)}`, {
+        cause: error,
+      });
     }
-  }
-
-  /** Describe a caught file-system error without assuming its shape. */
-  static #reason(error: unknown): string {
-    if (
-      error instanceof Error &&
-      "code" in error &&
-      typeof error.code === "string"
-    ) {
-      return error.code;
-    }
-    return "unknown error";
   }
 }
 ```
@@ -463,7 +450,7 @@ Adapters are tested against the real technology, here a temporary directory.
 
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -474,7 +461,7 @@ describe("FileTextSource.read", () => {
   let directory = "";
 
   beforeEach(async () => {
-    directory = await mkdtemp(join(tmpdir(), "word-stats-"));
+    directory = await mkdtemp(path.join(tmpdir(), "word-stats-"));
   });
 
   afterEach(async () => {
@@ -482,20 +469,21 @@ describe("FileTextSource.read", () => {
   });
 
   it("returns the file's UTF-8 text", async () => {
-    const path = join(directory, "input.txt");
-    await writeFile(path, "héllo\n", { encoding: "utf8" });
+    const file = path.join(directory, "input.txt");
+    await writeFile(file, "héllo\n", { encoding: "utf8" });
 
-    const text = await new FileTextSource().read(path);
+    const text = await new FileTextSource().read(file);
 
     expect(text, "file content").toBe("héllo\n");
   });
 
-  it("throws InputError naming the code for a missing file", async () => {
-    const path = join(directory, "missing.txt");
+  it("throws InputError with the reason for a missing file", async () => {
+    const missing = path.join(directory, "missing.txt");
 
-    await expect(new FileTextSource().read(path)).rejects.toThrow(
-      new InputError(`Cannot read ${path}: ENOENT`),
-    );
+    const reading = new FileTextSource().read(missing);
+
+    await expect(reading).rejects.toBeInstanceOf(InputError);
+    await expect(reading).rejects.toThrow("ENOENT");
   });
 });
 ```

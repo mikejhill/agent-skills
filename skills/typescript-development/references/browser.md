@@ -33,7 +33,7 @@ React, Vue, and Svelte components follow the framework: React needs function com
   files: ["src/**/ui/**/*.tsx"],
   extends: [reactHooks.configs.flat.recommended],
   rules: {
-    "no-restricted-syntax": ["error", NO_IMPORT_TIME_WORK],
+    "no-restricted-syntax": ["error", ...NO_IMPORT_TIME_WORK],
     "unicorn/filename-case": [
       "error",
       { case: "pascalCase", checkDirectories: false },
@@ -146,7 +146,8 @@ List each feature's test folder in `include`.
     "*.config.ts",
     "*.config.mjs",
     ".dependency-cruiser.mjs",
-    "tests/e2e"
+    "tests/e2e",
+    "scripts"
   ]
 }
 ```
@@ -182,7 +183,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "unit",
-          include: ["tests/**/*.test.ts"],
+          include: ["tests/**/*.test.{ts,tsx}"],
           exclude: ["tests/ui/**"],
         },
       },
@@ -190,14 +191,14 @@ export default defineConfig({
         extends: true,
         test: {
           name: "ui",
-          include: ["tests/ui/**/*.test.ts"],
+          include: ["tests/ui/**/*.test.{ts,tsx}"],
           environment: "jsdom",
         },
       },
     ],
     coverage: {
       provider: "v8",
-      include: ["src/**/*.ts"],
+      include: ["src/**/*.{ts,tsx}"],
       exclude: ["src/main.ts"],
       reporter: ["text", "lcov"],
       thresholds: { lines: 90, branches: 90, functions: 90, statements: 90 },

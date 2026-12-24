@@ -2,12 +2,14 @@
 
 from pathlib import Path
 
-SOURCE = """export function slugify(title: string): string {
-  return title
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+SOURCE = """export class Slug {
+  static fromTitle(title: string): string {
+    return title
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+  }
 }
 """
 

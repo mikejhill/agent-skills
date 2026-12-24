@@ -30,7 +30,7 @@ Default to **FullProject** when ambiguous, and pick its target: library, CLI, se
 
 - Prefer classes strongly. Put behavior in methods; stateless behavior is a `static` method on the class that owns it.
 - No top-level functions, function-valued constants, or module-level `let` (enforced). The only exceptions are callbacks passed inline, components and hooks a UI framework requires, and exports a third-party API requires as functions.
-- Modules only declare: imports, constants, types, and classes. The entry file (`src/main.ts` or a script) ends with one statement that starts its class, such as `process.exitCode = await Main.run(process.argv.slice(2));` (enforced).
+- Modules only declare: imports, plain-data constants, types, and classes. The entry file (`src/main.ts` or a script) ends with one statement that starts its class, such as `process.exitCode = await Main.run(process.argv.slice(2));` (enforced).
 - Inject collaborators through the constructor; keep internals in `#private` members. Plain records are readonly interfaces; a value with rules is a class with a private constructor and a static factory that validates.
 - Guard clauses first; at most 3 levels of nesting, complexity 10, and 4 parameters (enforced).
 

@@ -532,6 +532,58 @@ export class RecordingLogger implements Logger {
 }
 ```
 
+## tests/support/built-service.ts
+
+```typescript
+/** @file Runs the built service in its own process, for the end-to-end and load tests. */
+
+import { type ChildProcess, spawn } from "node:child_process";
+import { once } from "node:events";
+import process from "node:process";
+import { createInterface } from "node:readline";
+
+import { z } from "zod";
+
+/** Starts and stops the built service on a free port. */
+export class BuiltService {
+  static readonly #listening = z.object({ address: z.url() });
+  #child: ChildProcess | undefined;
+
+  /** Start the service and return its address from the startup log entry. */
+  async start(): Promise<string> {
+    const child = spawn(process.execPath, ["dist/main.js"], {
+      env: { PORT: "0" },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    this.#child = child;
+    const lines = createInterface({ input: child.stderr });
+    for await (const line of lines) {
+      const entry = BuiltService.#listening.safeParse(JSON.parse(line));
+      if (entry.success) {
+        // Keep draining, so a full pipe never blocks the service
+        child.stderr.resume();
+        return entry.data.address;
+      }
+    }
+    throw new Error("Service exited before it was listening");
+  }
+
+  /** Request shutdown and return the exit code, or null when a signal ended it. */
+  async stop(): Promise<number | null> {
+    const child = this.#child;
+    if (child === undefined) {
+      return null;
+    }
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, "exit");
+      child.kill("SIGTERM");
+      await exited;
+    }
+    return child.exitCode;
+  }
+}
+```
+
 ## tests/api/http-server.test.ts
 
 ```typescript
@@ -703,62 +755,37 @@ describe("Note.create", () => {
 ```typescript
 /** @file End-to-end tests of the built service in a separate process. */
 
-import { type ChildProcess, spawn } from "node:child_process";
-import { once } from "node:events";
 import process from "node:process";
-import { createInterface } from "node:readline";
 
-import { afterEach, describe, expect, it } from "vitest";
-import { z } from "zod";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-/** Starts and stops the built service on a free port. */
-class BuiltService {
-  static readonly #entry = z.object({ address: z.url() });
-  #child: ChildProcess | undefined;
-
-  /** Start the service and return its address from the startup log entry. */
-  async start(): Promise<string> {
-    const child = spawn(process.execPath, ["dist/main.js"], {
-      env: { PORT: "0" },
-      stdio: ["ignore", "ignore", "pipe"],
-    });
-    this.#child = child;
-    for await (const line of createInterface({ input: child.stderr })) {
-      const entry = BuiltService.#entry.safeParse(JSON.parse(line));
-      if (entry.success) {
-        return entry.data.address;
-      }
-    }
-    throw new Error("Service exited before it was listening");
-  }
-
-  /** Request shutdown and return the exit code. */
-  async stop(): Promise<number | null> {
-    const child = this.#child;
-    if (child?.exitCode !== null) {
-      return child?.exitCode ?? null;
-    }
-    const exited = once(child, "exit");
-    child.kill("SIGTERM");
-    await exited;
-    return child.exitCode;
-  }
-}
+import { BuiltService } from "../support/built-service.ts";
 
 describe("notes-service", () => {
-  const service = new BuiltService();
+  let service = new BuiltService();
+
+  beforeEach(() => {
+    service = new BuiltService();
+  });
 
   afterEach(async () => {
     await service.stop();
   });
 
-  it("serves requests and exits 0 on SIGTERM", async () => {
+  it("serves requests", async () => {
     const address = await service.start();
 
     const response = await fetch(`${address}/health`);
-    const code = await service.stop();
 
     expect(response.status, "health status").toBe(200);
+  });
+
+  // Windows ends the process on kill() without delivering a signal
+  it.skipIf(process.platform === "win32")("exits 0 on SIGTERM", async () => {
+    await service.start();
+
+    const code = await service.stop();
+
     expect(code, "exit code").toBe(0);
   });
 });
@@ -769,11 +796,11 @@ describe("notes-service", () => {
 ```typescript
 /** @file Check the built service against its latency and error budgets under load. */
 
-import { type ChildProcess, spawn } from "node:child_process";
 import process from "node:process";
-import { setTimeout as delay } from "node:timers/promises";
 
 import autocannon from "autocannon";
+
+import { BuiltService } from "../tests/support/built-service.ts";
 
 /** Limits a load run must stay within. */
 interface LoadBudget {
@@ -781,9 +808,8 @@ interface LoadBudget {
   readonly minRequestsPerSecond: number;
 }
 
-/** Runs the service, loads one endpoint, and compares the result with a budget. */
+/** Loads one endpoint of the built service and compares the result with a budget. */
 class LoadTest {
-  static readonly #address = "http://127.0.0.1:3999";
   readonly #budget: LoadBudget;
 
   constructor(budget: LoadBudget) {
@@ -792,14 +818,11 @@ class LoadTest {
 
   /** Return 0 when the run is within budget, else 1. */
   async run(): Promise<number> {
-    const child = spawn(process.execPath, ["dist/main.js"], {
-      env: { PORT: "3999", LOG_LEVEL: "error" },
-      stdio: "inherit",
-    });
+    const service = new BuiltService();
     try {
-      await LoadTest.#waitUntilHealthy(child);
+      const address = await service.start();
       const result = await autocannon({
-        url: `${LoadTest.#address}/health`,
+        url: `${address}/health`,
         connections: 20,
         duration: 5,
       });
@@ -815,25 +838,8 @@ class LoadTest {
         report.requestsPerSecond >= this.#budget.minRequestsPerSecond;
       return isWithinBudget ? 0 : 1;
     } finally {
-      child.kill("SIGTERM");
+      await service.stop();
     }
-  }
-
-  /** Poll the health endpoint until the service answers. */
-  static async #waitUntilHealthy(child: ChildProcess): Promise<void> {
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      if (child.exitCode !== null) {
-        break;
-      }
-      try {
-        await fetch(`${LoadTest.#address}/health`);
-        return;
-      } catch {
-        // Not listening yet
-        await delay(100);
-      }
-    }
-    throw new Error("Service did not become healthy");
   }
 }
 

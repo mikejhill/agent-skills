@@ -44,7 +44,20 @@ A single file in a project's `scripts/` folder, for tasks that do not ship in th
 - Parse arguments with `node:util` `parseArgs`, as in [cli.md](cli.md).
 - Expose a frequently used script as a package.json script: `"refresh-data": "node scripts/refresh-data.ts"`.
 
-**No project:** keep related scripts in one small FullProject that has `scripts/` and no `src/`. For a single throwaway-sized file that must stand alone, name it `<name>.mts`, use only `node:` built-ins, and type-check it from a temporary install:
+**No project:** keep related scripts in one small project that has `scripts/` and no `src/` or `tests/`. Use the [configuration files](config-files.md) without the dependency-cruiser, build, Vitest, and Stryker ones or their dependencies (keep `vitest` and its ESLint plugin, which the ESLint configuration loads), point `knip.json` at `scripts/`, and check what applies:
+
+```json
+{
+  "private": true,
+  "scripts": {
+    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run unused"
+  }
+}
+```
+
+A script that needs tests has outgrown this: move its logic into a FullProject's `src/`.
+
+For a single throwaway-sized file that must stand alone, name it `<name>.mts`, use only `node:` built-ins, and type-check it from a temporary install:
 
 ```bash
 npm install --prefix <temp-dir> typescript@6.0.3 @types/node@24

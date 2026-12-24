@@ -12,7 +12,13 @@ For a host that loads one file without `node_modules`: a CI action, a serverless
 import { defineConfig } from "vite";
 
 export default defineConfig({
-  build: { ssr: "src/main.ts", target: "node24", sourcemap: true },
+  build: {
+    ssr: "src/main.ts",
+    target: "node24",
+    sourcemap: true,
+    // Keep dynamic imports in the one file
+    rolldownOptions: { output: { codeSplitting: false } },
+  },
   ssr: { noExternal: true },
 });
 ```
