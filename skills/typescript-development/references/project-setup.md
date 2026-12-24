@@ -17,11 +17,11 @@ The skill's `assets/` folder holds complete projects that pass `pnpm check`. Cop
 1. Copy the folders' contents. In a folder that already has files, compare first and merge; never overwrite the user's.
 2. Rename every `dot-<name>` file to `.<name>`: `dot-gitignore` becomes `.gitignore`.
 3. Write the current Node LTS version to `.node-version`, and run `git init` if there is no repository.
-4. Rename the sample project and replace its sample feature (`stats/`, `notes/`, or `word-count/`) with the real one, tests included. To add configuration only, leave out `src/`, `scripts/`, and every test except `tests/setup.ts`.
+4. Rename the sample project and replace its sample feature (`stats/`, `notes/`, or `word-count/`) with the real one, tests included. To add configuration only, leave out `src/`, `scripts/`, `index.html`, and every test except `tests/setup.ts`, then remove what points at a missing file: `bin`, `exports`, and `types`, `knip.json` entries, and the `dev`, `start`, `test:e2e`, `test:performance`, and `test:load` scripts, `verify` steps included.
 5. Trim `package.json` to the target ([config-files.md](config-files.md#packagejson)). A browser app also needs [two edits](browser.md#configuration-changes).
 6. Run `pnpm install`, then `pnpm fix` and `pnpm check`. Remove a tool knip reports as unused, such as fast-check before the first property test.
 
-**Versions.** The copied versions work together. Upgrade them with `pnpm update --latest`, except two. TypeScript stays on the newest 6.0.x until typescript-eslint's peer range includes TypeScript 7 (`npm view typescript-eslint peerDependencies`); then upgrade both together. Do not run two compilers: they can disagree on types. `@types/node` matches the oldest Node major in `engines`, so newer APIs fail the type check. Record exact versions (`pnpm add -D -E <name>@<version>`): a major-only spec such as `@types/node@24` is saved as a range even with `-E`.
+**Versions.** The copied versions work together. Upgrade them with `pnpm update --latest '!typescript' '!@types/node'`, which leaves out two. TypeScript stays on the newest 6.0.x until typescript-eslint's peer range includes TypeScript 7 (`npm view typescript-eslint peerDependencies`); then upgrade both together. Do not run two compilers: they can disagree on types. `@types/node` matches the oldest Node major in `engines`, so newer APIs fail the type check. Record exact versions (`pnpm add -D -E <name>@<version>`): a major-only spec such as `@types/node@24` is saved as a range even with `-E`.
 
 ## Runtime and pnpm
 
@@ -134,7 +134,7 @@ package.json scripts are the task runner; no Make, Gulp, or Nx.
 | `test:mutation` | Mutation score | On a schedule; never a merge gate |
 
 - Every repeatable command (codegen, data refresh, release steps) is a script, so humans, agents, and CI run the same thing.
-- `check` never writes files.
+- `check` never changes source files. It replaces `dist/` and `coverage/`.
 - Scripts are portable: Node built-ins instead of `rm`, `cp`, inline `VAR=value`, or arguments in single quotes.
 
 ## Verification

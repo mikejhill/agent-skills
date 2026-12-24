@@ -15,6 +15,7 @@ In existing repositories the agent keeps the current package manager, linter, mo
 ## Requirements
 
 - Node.js (current LTS), pnpm, and access to the npm registry. Every other tool is a local devDependency.
+- Browser apps only: end-to-end tests need a Playwright browser, which the agent downloads to your user cache.
 
 ## Results
 

@@ -27,6 +27,7 @@
     "unused": "knip",
     "test": "vitest run --coverage",
     "test:e2e": "pnpm run build && playwright test",
+    "test:mutation": "stryker run",
     "fix": "pnpm run lint:fix && pnpm run format",
     "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run boundaries && pnpm run unused && pnpm run test && pnpm run build",
     "verify": "pnpm run check && pnpm run test:e2e"
@@ -36,6 +37,8 @@
     "@eslint-community/eslint-plugin-eslint-comments": "4.8.1",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.1",
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/vitest-runner": "10.2.0",
     "@types/node": "24.19.5",
     "@vitest/coverage-v8": "5.1.2",
     "@vitest/eslint-plugin": "1.6.28",

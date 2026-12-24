@@ -45,4 +45,4 @@ After copying the files, change the two shared ones:
 - `.dependency-cruiser.mjs`: `tsConfig: { fileName: "tsconfig.app.json" }`.
 - `eslint.config.mjs`: import `eslint-plugin-playwright` as `playwright`, and add `{ files: ["**/tests/e2e/**/*.spec.ts"], extends: [playwright.configs["flat/recommended"]] }`.
 
-Delete `tsconfig.build.json` and `stryker.config.json`: Vite builds the app, and mutation testing needs its own setup here. Run `pnpm exec playwright install chromium` once before `pnpm test:e2e`. Add Firefox and WebKit projects to `playwright.config.ts` when the app supports them.
+Delete `tsconfig.build.json`: Vite builds the app. Run `pnpm exec playwright install chromium` once before `pnpm test:e2e`; it downloads a browser to the user's cache, outside the project. Add Firefox and WebKit projects to `playwright.config.ts` when the app supports them.

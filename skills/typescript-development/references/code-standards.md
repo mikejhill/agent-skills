@@ -88,7 +88,7 @@ Order members: static fields, instance fields, constructor, static factories, pu
 
 ## Imports
 
-ESLint enforces import order, `node:` prefixes, `import type`, and named exports, and `pnpm fix` corrects most of them. Beyond that:
+ESLint checks import form and order, and `pnpm fix` corrects most of it. Beyond that:
 
 - Relative paths with the `.ts` extension. No `paths` aliases: they change type resolution only, not what runs.
 - Default exports only where a tool loads the file (configuration) or a framework requires it.
@@ -99,19 +99,19 @@ ESLint enforces import order, `node:` prefixes, `import type`, and named exports
 
 ## Naming
 
-ESLint `naming-convention` and `unicorn/filename-case` enforce casing: kebab-case files, PascalCase types without an `I` prefix, camelCase members. Choose the rest:
+ESLint `naming-convention` and `unicorn/filename-case` enforce casing in code and file names. The rest:
 
 | Element | Convention | Example |
 | --- | --- | --- |
 | Constants | `static readonly` camelCase on the owning class; UPPER_SNAKE_CASE at module level when several classes share one | `#maxLength`, `DEFAULT_TIMEOUT_MS` |
 | `as const` lookup objects | PascalCase, paired with a same-named type | `ExitCode` |
-| Folders | Named for features, not roles | `stats/` |
+| Folders and package names | kebab-case; folders named for features, not roles | `word-stats`, `order-export/` |
 
 Names describe intent; booleans read as predicates (`isExpired`, `hasErrors`). Units go in the name when a type can't carry them (`timeoutMs`). Honor framework conventions where a framework requires them (PascalCase components, route file names, default exports in config files).
 
 ## Typing
 
-Strict `tsc` and typed ESLint reject `any`, unchecked `as`, non-null `!`, enums, floating promises, non-exhaustive `switch`, missing return types, and truthiness checks on nullable values. Beyond the gate:
+Strict `tsc` and typed ESLint are the gate; the [rule groups](config-files.md#eslintconfigmjs) list what they reject. Beyond it:
 
 - `readonly` on value properties and array parameters; accept `readonly T[]` or `ReadonlyMap`, return concrete types.
 - Discriminated unions for states and results.

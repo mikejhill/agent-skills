@@ -8,7 +8,13 @@ Versions in the `package.json` files were verified together on 2026-12-24; `npm 
 
 [CLI and library](../assets/cli/package.json), [service](../assets/service/package.json), [browser app](../assets/browser/package.json).
 
-- The CLI package is also a library. A CLI alone drops `exports`, `types`, and `src/index.ts`, including from `knip.json`, and the `attw` step of `package:check`. A library alone drops `bin`, `dev`, `test:e2e`, and `src/main.ts`, and sets `"verify": "pnpm run check && pnpm run package:check"`.
+- The CLI package is also a library. To keep only one:
+
+| Target | Remove from `package.json` | Remove elsewhere |
+| --- | --- | --- |
+| CLI alone | `exports`, `types`, the `attw` step of `package:check`, and `@arethetypeswrong/cli` | `src/index.ts`, also from `knip.json`; the type exports in `src/stats/index.ts` only it used |
+| Library alone | `bin`, `dev`, `test:e2e`, and the end-to-end step of `verify` | `src/main.ts`, `src/cli/`, `tests/cli/`, `tests/e2e/`, and `UsageError` in `src/shared/errors.ts` and `src/index.ts` |
+
 - `engines` is the real supported range; widen it only with tests on each promised major.
 - Add `license` after the user confirms which one.
 
@@ -31,7 +37,7 @@ Versions in the `package.json` files were verified together on 2026-12-24; `npm 
 | `CLASS_FIRST` | No top-level functions, function-valued constants, or module-level `let`; `#private` over `private` |
 | `NO_IMPORT_TIME_WORK`, `ONE_START_STATEMENT` | Modules only declare; module constants hold plain data, with no calls; an entry file has one start statement. Static field initializers also run at import and are not checked: keep them to constants and schemas |
 | `class-methods-use-this` | A method that ignores its instance is `static`, unless its class implements an interface |
-| `strictTypeChecked`, `no-unsafe-type-assertion`, `strict-boolean-expressions` | No `any` flows, floating promises, unchecked casts, or truthiness checks on nullable strings and numbers |
+| `strictTypeChecked`, `no-unsafe-type-assertion`, `strict-boolean-expressions` | No `any` flows, floating promises, unchecked casts, or truthiness checks on anything but a boolean: write `count > 0`, `name !== undefined` |
 | `complexity`, `max-depth`, `max-params` | Small methods; an options object beyond 4 parameters |
 | Error handling | Causes preserved, only `Error` objects thrown, promises awaited inside `try`, no `process.exit` |
 | Output and environment | No `console`; `process.env` only in entry files; no shell strings |

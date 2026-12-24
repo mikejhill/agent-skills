@@ -28,7 +28,7 @@ Maintain TypeScript engineering guidance with semantic parity to `python-develop
 ## Requirements
 
 - "The skill should prescribe specific language toolset, including build tools, build patterns, dependency management, linters, linter rules, type-checking tools and rules, import rules and patterns, auto-formatters, task runners, standard test frameworks and coverage tools (including for unit, integration, e2e, performance, UX, and mutation tests, along with any others), verification patterns, and templates for files such as these, GitIgnore, and more."
-- Node Active LTS pinned in `.node-version`, pnpm, the newest TypeScript version typescript-eslint supports, ESLint flat config with typescript-eslint, Prettier, Vitest with v8 coverage, dependency-cruiser, and StrykerJS. Vite for browser builds.
+- Node Active LTS pinned in `.node-version`, pnpm, the newest TypeScript version typescript-eslint supports, ESLint flat config with typescript-eslint, eslint-plugin-jsdoc and @vitest/eslint-plugin, Prettier, Vitest with v8 coverage, dependency-cruiser, and StrykerJS. Vite for browser builds.
 - Existing repositories keep a working package manager, linter (including Biome), runner, and module format unless a migration is agreed.
 - "OOP and class-driven development should be strongly preferred. Top-level functions and other statements should be avoided."
 - "Strict linting should be strongly enforced in all locations, including types, error-handling, and other rules."
@@ -86,3 +86,4 @@ Consult current primary documentation linked in references before upgrading. Exa
 - 2026-12-24: [agent] Fastify, Zod, and pino are the service defaults; NestJS needs decorators, which Node type stripping cannot run. Existing repositories keep their structure, functions included, as the Python standard says.
 - 2026-12-24: Must comply with the user's skill-writing standards.
 - 2026-12-24: [agent] For that, project files moved from code blocks in references to `assets/` as whole projects (`common/` plus one target), so an agent copies them instead of reading and retyping them. Files whose real name starts with a dot are stored as `dot-<name>`: SkillSinc 0.15.0 does not deliver dotfiles. Generic test-design rules, the trade-offs list, and lists of rules the linter already enforces were cut.
+- 2026-12-24: [agent] tsx left the required toolset because Node now runs the source. `strict-boolean-expressions` rejects every non-boolean condition, so the explicit-comparison rule is enforced instead of written down.

@@ -42,7 +42,7 @@ Default to **FullProject** when ambiguous, and pick its target: library, CLI, se
 - `tsc` with every strict option in [tsconfig.json](assets/common/tsconfig.json) checks types and builds Node targets; Vite builds browser apps and single-file bundles. Node runs the source directly in development; no tsx or ts-node.
 - ESLint flat config with typescript-eslint `strictTypeChecked` and `stylisticTypeChecked`, plus the import-x, unicorn, jsdoc, eslint-comments, and vitest plugins. It covers source, tests, scripts, and configuration files with `--max-warnings 0`. Prettier owns formatting.
 - Vitest with v8 coverage, dependency-cruiser for architecture rules, knip for unused files, exports, and dependencies. Every other suite has a named tool in [testing.md](references/testing.md#suites).
-- package.json scripts are the task runner. `pnpm check` never writes and runs every gate: `prettier --check`, ESLint, `tsc`, `depcruise` with error-severity rules, `knip`, `vitest run --coverage` with `coverage.thresholds` of at least 90 for lines, branches, functions, and statements, and the build. `pnpm fix` applies lint fixes, then formatting. `pnpm verify` adds end-to-end and package checks.
+- package.json scripts are the task runner. `pnpm check` never changes source files and runs every gate: `prettier --check`, ESLint, `tsc`, `depcruise` with error-severity rules, `knip`, `vitest run --coverage` with `coverage.thresholds` of at least 90 for lines, branches, functions, and statements, and the build. `pnpm fix` applies lint fixes, then formatting. `pnpm verify` adds end-to-end and package checks.
 
 **Layout**
 

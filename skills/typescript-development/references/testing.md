@@ -30,7 +30,6 @@ Tests import source through relative `.ts` paths (`../../../src/stats/core/stats
 - Test helpers are classes too: fakes, builders, and a harness that builds the unit with its fakes (`new ApplicationHarness(...)`). ESLint rejects top-level functions in tests as well.
 - Assert each documented error by class: `await expect(promise).rejects.toThrow(InputError)`, `expect(() => CommandLine.parse(argv)).toThrow(UsageError)`.
 - `it.each([...])` with object rows and `$field` names when the same logic runs over 3+ inputs.
-- Compare objects with `toStrictEqual` (enforced).
 - Give `expect` a message naming what is checked: `expect(code, "exit code").toBe(ExitCode.usage)`.
 - Await every async assertion; a missing `await` passes silently (`vitest/valid-expect`).
 - Test through public APIs; never reach into `#private` members.
