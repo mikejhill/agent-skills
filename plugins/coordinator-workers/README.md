@@ -15,10 +15,11 @@ The panel opens by itself, without taking the keyboard, when the session coordin
 
 | Key | What it does |
 | --- | --- |
-| Ctrl+X Tab | Goes from the prompt to the panel. A click on the panel does too |
+| Ctrl+X Tab | Goes from the prompt to the panel. A click on the panel does too. For a shorter key, [set your own](#go-to-the-panel-with-one-key) |
 | Esc | Goes back to the prompt. The panel stays open |
 | `↑` `↓` | Moves the highlight between workers. Scrolls in the details |
 | Enter | Shows the worker's details, or presses the button |
+| `/` | Searches the workers |
 | `o` | Opens the worker's session in a new Windows Terminal tab (Windows only) |
 | `s` | Opens it in a split pane on the right (in Windows Terminal, see below) |
 | `c` | Copies the command that opens the session |
@@ -33,7 +34,23 @@ The panel opens by itself, without taking the keyboard, when the session coordin
 
 The keys act on the highlighted worker, in the list and in the details alike. While the highlight is on a button, the worker's name is bold. A dim key cannot do anything for that worker, and pressing it says why.
 
-The top of the panel shows the keys, which you can also click. If another mod has buttons above the prompt, the first Ctrl+X Tab goes to those and the next one to the panel. If you changed the Ctrl+X Tab shortcut, the panel still names the default.
+The top of the panel shows the keys, which you can also click. If another mod has buttons above the prompt, the first Ctrl+X Tab goes to those and the next one to the panel.
+
+### Go to the Panel with One Key
+
+Claude Code can use one key for both directions, also while the prompt has text. Run `/keybindings`, add this block to the `bindings` list, and save:
+
+```json
+{ "context": "Chat", "bindings": { "alt+w": "abovePrompt:focus" } }
+```
+
+Alt+W is free in Claude Code and in Windows Terminal unless you gave it a meaning yourself. The panel names your key from the next turn on. The mod cannot set it for you.
+
+### Search
+
+Press `/` and type. The list shows what fits, and the best match gets the highlight. Enter or `↓` goes to it, where the keys work as usual. Esc clears the search.
+
+A name fits when it has your letters in that order, so `lgfx` finds `login-fix`. Status, branch, pull request, role, and checkpoint have to contain the text as you type it. Several words must all fit. The search covers resolved workers only while they are shown.
 
 ### Resolve or Reopen a Worker
 
