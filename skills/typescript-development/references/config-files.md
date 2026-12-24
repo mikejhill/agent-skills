@@ -1,6 +1,6 @@
 # Configuration Files
 
-What each configuration file enforces, and what may change in it. The files themselves are in `assets/`; copy them as [project-setup.md](project-setup.md#bootstrap) describes, and keep every rule in them. In an existing repository, use them as the reference for a rule the project lacks.
+What each configuration file enforces, and what may change in it. The files themselves are in `assets/`; a new project gets them from [the script](project-setup.md#bootstrap) and needs this page only to change one. Keep every rule in them. In an existing repository, use them as the reference for a rule the project lacks.
 
 Versions in the `package.json` files were verified together on 2026-12-24; `npm view <package> version` shows the current one.
 
@@ -8,15 +8,7 @@ Versions in the `package.json` files were verified together on 2026-12-24; `npm 
 
 [CLI and library](../assets/cli/package.json), [service](../assets/service/package.json), [browser app](../assets/browser/package.json).
 
-- The CLI package is also a library. To keep only one:
-
-| Target | Remove from `package.json` | Remove elsewhere |
-| --- | --- | --- |
-| CLI alone | `exports`, `types`, the `attw` step of `package:check`, and `@arethetypeswrong/cli` | `src/index.ts`, also from `knip.json`; the type exports in `src/stats/index.ts` only it used |
-| Library alone | `bin`, `dev`, `test:e2e`, and the end-to-end step of `verify` | `src/main.ts`, `src/cli/`, `tests/cli/`, `tests/e2e/`, and `UsageError` in `src/shared/errors.ts` and `src/index.ts` |
-
 - `engines` is the real supported range; widen it only with tests on each promised major.
-- Add `license` after the user confirms which one.
 
 ## tsconfig.json
 

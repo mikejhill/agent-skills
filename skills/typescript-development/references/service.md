@@ -1,6 +1,6 @@
 # Services and Workers
 
-Long-running Node processes: HTTP services, queue consumers, and scheduled jobs. The complete project is `assets/common/` plus `assets/service/`; copy both as [project-setup.md](project-setup.md#bootstrap) describes.
+Long-running Node processes: HTTP services, queue consumers, and scheduled jobs. Create the project with the `service` target of [the script](project-setup.md#bootstrap).
 
 ## Toolset
 

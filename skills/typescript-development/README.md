@@ -14,6 +14,7 @@ In existing repositories the agent keeps the current package manager, linter, mo
 
 ## Requirements
 
+- Python 3.10 or later for the project script (Windows, macOS, or Linux). Without it, the agent writes the files itself.
 - Node.js (current LTS), pnpm, and access to the npm registry. Every other tool is a local devDependency.
 - Browser apps only: end-to-end tests need a Playwright browser, which the agent downloads to your user cache.
 
@@ -22,4 +23,4 @@ In existing repositories the agent keeps the current package manager, linter, mo
 - Behavior lives in classes. ESLint rejects top-level functions, module state, and work at import time.
 - New projects get `src/` and mirrored `tests/`, a lockfile, strict `tsconfig`, typed lint for source, tests, scripts, and configuration, architecture rules, unused-code checks, and a 90% coverage floor.
 - `pnpm check` runs every gate, and `pnpm verify` adds end-to-end and package tests. A tool is named for each further suite: integration, performance, UX, and mutation.
-- Complete CLI and library, service, and browser projects are in `assets/`; new projects start from a copy.
+- New projects start from a complete CLI, library, service, or browser project. The script never overwrites a file; it only adds missing entries to an existing `package.json`.

@@ -1,6 +1,6 @@
 # Browser Apps
 
-Single-page apps and browser widgets. The complete framework-free project is `assets/common/` plus `assets/browser/`; copy both as [project-setup.md](project-setup.md#bootstrap) describes, then make the [configuration changes](#configuration-changes).
+Single-page apps and browser widgets. Create the project, which uses no framework, with the `browser` target of [the script](project-setup.md#bootstrap).
 
 ## Toolset
 
@@ -38,11 +38,6 @@ React, Vue, and Svelte components follow the framework: React needs function com
 },
 ```
 
-## Configuration Changes
+## End-to-End Setup
 
-After copying the files, change the two shared ones:
-
-- `.dependency-cruiser.mjs`: `tsConfig: { fileName: "tsconfig.app.json" }`.
-- `eslint.config.mjs`: import `eslint-plugin-playwright` as `playwright`, and add `{ files: ["**/tests/e2e/**/*.spec.ts"], extends: [playwright.configs["flat/recommended"]] }`.
-
-Delete `tsconfig.build.json`: Vite builds the app. Run `pnpm exec playwright install chromium` once before `pnpm test:e2e`; it downloads a browser to the user's cache, outside the project. Add Firefox and WebKit projects to `playwright.config.ts` when the app supports them.
+Run `pnpm exec playwright install chromium` once before `pnpm test:e2e`; it downloads a browser to the user's cache, outside the project. Add Firefox and WebKit projects to `playwright.config.ts` when the app supports them.

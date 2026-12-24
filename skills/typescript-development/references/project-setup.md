@@ -6,20 +6,20 @@ How to create a FullProject. What each configuration file enforces is in [config
 
 ## Bootstrap
 
-The skill's `assets/` folder holds complete projects that pass `pnpm check`. Copy the files; do not retype them.
+1. Run `scripts/new_project.py` as `SKILL.md` shows. A worker or scheduled job uses the `service` target. The script copies a complete project that passes `pnpm check`, merges into an existing `package.json`, and prints what it wrote. Compare each file it lists under `kept` with the skill's version, and merge by hand.
+2. Write the current Node LTS version to `.node-version`, and run `git init` if there is no repository.
+3. Replace the sample feature (`stats/`, `notes/`, or `word-count/`) with the real one, tests included.
+4. Add `license` to `package.json` after the user confirms which one.
+5. Run `pnpm install`, then `pnpm fix` and `pnpm check`. Remove a tool knip reports as unused, such as fast-check before the first property test.
 
-| Target | Copy into the project root, in this order |
+**Without a shell or Python,** write the files yourself: everything in `assets/common/`, then the target's folder (`assets/cli/`, `assets/service/`, or `assets/browser/`). Name each `dot-<name>` file `.<name>`, and make the target's changes:
+
+| Target | Changes |
 | --- | --- |
-| CLI or library | `assets/common/`, then `assets/cli/` |
-| Service, worker, or scheduled job | `assets/common/`, then `assets/service/` |
-| Browser app | `assets/common/`, then `assets/browser/`, whose files replace the shared ones |
-
-1. Copy the folders' contents. In a folder that already has files, compare first and merge; never overwrite the user's.
-2. Rename every `dot-<name>` file to `.<name>`: `dot-gitignore` becomes `.gitignore`.
-3. Write the current Node LTS version to `.node-version`, and run `git init` if there is no repository.
-4. Rename the sample project and replace its sample feature (`stats/`, `notes/`, or `word-count/`) with the real one, tests included. To add configuration only, leave out `src/`, `scripts/`, `index.html`, and every test except `tests/setup.ts`, then remove what points at a missing file: `bin`, `exports`, and `types`, `knip.json` entries, and the `dev`, `start`, `test:e2e`, `test:performance`, and `test:load` scripts, `verify` steps included.
-5. Trim `package.json` to the target ([config-files.md](config-files.md#packagejson)). A browser app also needs [two edits](browser.md#configuration-changes).
-6. Run `pnpm install`, then `pnpm fix` and `pnpm check`. Remove a tool knip reports as unused, such as fast-check before the first property test.
+| CLI alone | No `src/index.ts`, also in `knip.json`. In `package.json`, no `exports`, `types`, `attw` step, or `@arethetypeswrong/cli` |
+| Library alone | No `src/main.ts`, `src/cli/`, `tests/cli/`, `tests/e2e/`, or `UsageError`. In `package.json`, no `bin`, `dev`, or `test:e2e` |
+| Browser app | No `tsconfig.build.json`. Point `.dependency-cruiser.mjs` at `tsconfig.app.json`, and add `playwright.configs["flat/recommended"]` for `**/tests/e2e/**/*.spec.ts` to `eslint.config.mjs` |
+| Configuration only | No `src/`, `scripts/`, `index.html`, or tests except `tests/setup.ts`, and no package script whose file is missing |
 
 **Versions.** The copied versions work together. Upgrade them with `pnpm update --latest '!typescript' '!@types/node'`, which leaves out two. TypeScript stays on the newest 6.0.x until typescript-eslint's peer range includes TypeScript 7 (`npm view typescript-eslint peerDependencies`); then upgrade both together. Do not run two compilers: they can disagree on types. `@types/node` matches the oldest Node major in `engines`, so newer APIs fail the type check. Record exact versions (`pnpm add -D -E <name>@<version>`): a major-only spec such as `@types/node@24` is saved as a range even with `-E`.
 
