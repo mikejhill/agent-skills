@@ -325,7 +325,8 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
               "baseline update", file=sys.stderr)
         exit_code = exit_code or 2
     baseline_path = EVALS / "baseline" / f"{hname}.json"
-    baseline = results.load_baseline(baseline_path)
+    effort = getattr(harness, "effort", None)
+    baseline = results.at_effort(results.load_baseline(baseline_path), effort)
     case_results = []
     for case in applicable:
         arms_runs = {a: per_case[case.id][a] for a in results.arms_for(case.kind, full)}
@@ -340,13 +341,15 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
         elif (cr["errors_with"] or cr["errors_without"]) and exit_code == 0:
             exit_code = 2
     entry = {"harness": hname, "model": model, "cli_version": version, "cases": case_results}
+    if effort:
+        entry["effort"] = effort
     if leak_checks:
         entry["leak_checks"] = leak_checks
     if problems:
         entry["isolation_problems"] = problems
     if args.update_baseline and not mixed and not problems:
         n = results.update_baseline(baseline_path, model, version, args.tier, case_results, full,
-                                   accept=args.accept)
+                                   accept=args.accept, effort=effort)
         print(f"baseline: wrote {n} case(s) to {baseline_path.relative_to(REPO)}")
     return entry, exit_code
 

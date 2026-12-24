@@ -1,8 +1,8 @@
 """Codex adapter: `codex exec --json` with a temp CODEX_HOME.
 
-Isolation: a fresh CODEX_HOME holds a copy of the user's auth.json, their model, reasoning
-effort, and [windows] settings (nothing else from config.toml), with an elevated Windows
-sandbox switched to unelevated (so no run asks for UAC), plus
+Isolation: a fresh CODEX_HOME holds a copy of the user's auth.json, their model and
+[windows] settings (nothing else from config.toml), and a pinned reasoning effort, with an elevated
+Windows sandbox switched to unelevated (so no run asks for UAC), plus
 `[[skills.config]] enabled = false` entries for every skill in the user's skill folders,
 so they do not load. The copied login would also bring in the user's ChatGPT account: its
 connected apps (Slack, Gmail, Drive, GitHub) as tools of a hosted MCP server, and its installed
@@ -75,7 +75,7 @@ def user_skill_files() -> list:
 
 
 def minimal_config(path: Path) -> str:
-    """Keep only the user's model, reasoning effort, and [windows] table.
+    """Keep only the user's model and [windows] table. The runner pins the reasoning effort itself.
 
     Everything else (MCP servers, plugins, hooks, notify, features) would change the agent
     under test or start side processes, so it is left out.
@@ -92,7 +92,7 @@ def minimal_config(path: Path) -> str:
             continue
         if not stripped or stripped.startswith("#"):
             continue
-        if section == "" and re.match(r"(model|model_reasoning_effort)\s*=", stripped):
+        if section == "" and re.match(r"model\s*=", stripped):
             keep.insert(0, stripped)
         elif section == "[windows]":
             keep.append(stripped)
@@ -135,16 +135,20 @@ def _toml_str(s: str) -> str:
 
 # Always the latest Sol (December 2026). Update when Codex ships a newer Sol; baselines are kept per model.
 DEFAULT_MODEL = "gpt-6.2-sol"
+# Always low, whatever the user's config says: the default effort of the current Sol. Baselines record
+# it, because results at different efforts are not comparable.
+REASONING_EFFORT = "low"
 
 
 class CodexHarness:
     name = NAME
+    effort = REASONING_EFFORT
 
     def __init__(self, model: str | None = None, judge_model: str | None = None, cli: str | None = None,
                  allow_unsandboxed: bool = False):
         self.cli = workspace.resolve_cli("codex", cli)
         # Codex does not report its model, so baselines need a pinned id to stay comparable.
-        self.model = model or os.environ.get("EVALS_CODEX_MODEL") or DEFAULT_MODEL
+        self.model = model or DEFAULT_MODEL
         self.judge_model = judge_model or self.model
         self.allow_unsandboxed = allow_unsandboxed
 
@@ -161,7 +165,8 @@ class CodexHarness:
             workspace.lend_credential(real / "auth.json", home / "auth.json")
         config = windows_sandbox_setup(minimal_config(real / "config.toml"))
         blocks = [f"\n[[skills.config]]\npath = {_toml_str(str(p))}\nenabled = false\n" for p in user_skill_files()]
-        (home / "config.toml").write_text(config + ACCOUNT_OFF + "".join(blocks), encoding="utf-8")
+        (home / "config.toml").write_text(
+            f'model_reasoning_effort = "{self.effort}"\n' + config + ACCOUNT_OFF + "".join(blocks), encoding="utf-8")
         return home
 
     def _cmd(self, model: str, sandbox: str, network: bool, extra: list) -> list:
