@@ -65,11 +65,15 @@ export async function openSession($: EngineInterface, session: Session, place: P
   // Without a folder it would hold on to the plugin's, which could then not be updated.
   const start = folder ?? ((await $.env.get('USERPROFILE')) || '')
   const argv = [await windowsTerminal($), '-w', '0', ...PLACES[place], '--reloadEnvironment', ...(start && !/[;"]/.test(start) ? ['-d', start] : []), ...command]
-  const reason = await $.process.run(argv, { cwd: $.plugin.root }).then(
-    ({ exitCode, stderr }) => (exitCode === 0 ? '' : `It ended with code ${exitCode}. ${stderr}`),
-    (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  )
-  if (reason) throw new Error(`${NO_TERMINAL} ${cut(oneLine(reason), 200)}`)
+  let reason: string
+  try {
+    const { exitCode, stderr } = await $.process.run(argv, { cwd: $.plugin.root })
+    if (exitCode === 0) return
+    reason = `It ended with code ${exitCode}. ${stderr}`
+  } catch (error) {
+    reason = error instanceof Error ? error.message : String(error)
+  }
+  throw new Error(`${NO_TERMINAL} ${cut(oneLine(reason), 200)}`.trim().replace(/[^.…]$/, '$&.'))
 }
 
 /**

@@ -290,12 +290,12 @@ async function openPull($: EngineInterface, url: string, surface: RenderSurface)
   } catch {
     // No opener here: the address is the next best thing.
   }
-  await copy($, surface, url, 'No browser could be opened. Copied the pull request address')
+  await copy($, surface, url, 'No browser could be opened.')
 }
 
-async function copy($: EngineInterface, surface: RenderSurface, text: string, done: string): Promise<void> {
-  const copied = await $.ui.copy({ text, surface })
-  await tell($, copied.isCopied ? `${done}: ${text}` : `Nothing was copied. Use this: ${text}`)
+async function copy($: EngineInterface, surface: RenderSurface, text: string, reason = ''): Promise<void> {
+  const { isCopied } = await $.ui.copy({ text, surface })
+  await tell($, `${reason} ${isCopied ? 'Copied' : 'Nothing was copied. Use this'}: ${text}`.trim())
 }
 
 /** Opens a worker's session in a tab or pane, or copies its command, by the board as it is now: a turn can have started since the last look. */
@@ -310,11 +310,11 @@ async function useSession($: EngineInterface, project: string, name: string, to:
     const session = sessionOf(worker)
     if (typeof session === 'string') return await tell($, `${name} cannot be opened. ${session}`)
     if (now.problem && worker.backend === 'managed') return await tell($, `${name} cannot be opened. ${oneLine(now.problem)}`)
-    if (to === 'clipboard') return await copy($, surface, session.argv.join(' '), 'Copied')
+    if (to === 'clipboard') return await copy($, surface, session.argv.join(' '))
     try {
       await openSession($, session, to)
     } catch (error) {
-      return await copy($, surface, session.argv.join(' '), `${error instanceof Error ? error.message : String(error)} Copied`)
+      return await copy($, surface, session.argv.join(' '), error instanceof Error ? error.message : String(error))
     }
     if (worker.backend === 'managed') await tell($, `Exit ${name} before the coordinator gives it more work.`, 8000)
   } finally {
