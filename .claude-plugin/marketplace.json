@@ -6,7 +6,7 @@
     {
       "name": "coordinator-workers",
       "source": "./plugins/coordinator-workers",
-      "description": "Shows a project-coordinator session's workers in the terminal: a summary above the prompt and a panel that stays open."
+      "description": "Shows a project-coordinator session's workers in the terminal and VS Code: a summary above the prompt and a panel that stays open."
     }
   ]
 }

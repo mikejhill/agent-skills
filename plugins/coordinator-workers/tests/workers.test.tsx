@@ -37,7 +37,7 @@ type World = {
   /** What the helper prints: a board answer, or a failure with this text on standard error. */
   answer: { board: Board | null; unreadable?: string[]; undecided?: boolean; other_projects?: string[] } | string
   session: string
-  surface: 'terminal' | 'desktop'
+  surface: 'terminal' | 'desktop' | 'vscode' | null
   platform: 'linux' | 'windows' | 'macos'
   files: string[]
   /** Session files by full path. */
@@ -90,7 +90,8 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   mock.env(on, state.env)
   on('session.id', () => ({ value: state.session }))
   on('session.surface', () => ({ value: state.surface }))
-  on('session.surfaces', () => ({ value: state.isRemoteAttached ? [state.surface, 'mobile'] : [state.surface] }))
+  on('session.attach', () => ({ clientId: 'one' }) as never)
+  on('session.surfaces', () => ({ value: [...(state.surface ? [state.surface] : []), ...(state.isRemoteAttached ? ['mobile' as const] : [])] }))
   on('session.info', () => ({ value: { transcriptPath: '', platform: state.platform } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   // Only the engine can answer with a session. The mod looks again whatever the answer.
@@ -211,7 +212,7 @@ function result(exitCode: number, stdout = '', stderr = '') {
 const helperRuns = (state: World) => state.runs.filter(argv => argv.includes('workers')).length
 
 async function start($: Engine, state: World) {
-  await $.session.start({ cwd: '/work', surface: state.surface, isInteractive: true })
+  await $.session.start({ cwd: '/work', surface: state.surface ?? 'terminal', isInteractive: true } as never)
   await state.clock.settle()
 }
 
@@ -959,6 +960,71 @@ test('the desktop app: no helper run and no drawing', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: 'desktop' })
   await start($, state)
   expect(helperRuns(state)).toBe(0)
+})
+
+/** The panel as the VS Code extension draws it: a button shows only its label there and has no key. */
+function editorPane($: Engine) {
+  return $.ui.mount({
+    plugin: 'coordinator-workers', surface: 'vscode', component: 'Pane', requestId: 'workers',
+    props: { title: 'Workers', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: SCROLL, view: {} },
+  })
+}
+const labels = async (ui: Buttons) => (await ui.findAll({ type: 'Button' })).map(button => button.props.label)
+
+test('VS Code: a click on a worker shows its details with the actions that it has', async ($, on) => {
+  const more = { pr: 'https://github.com/o/r/pull/7', address: ID }
+  const state = world(on, { board: board([worker('one', 'Review', more), worker('two', 'Reserved')], { resolved: 1 }) }, { ...terminals(), surface: 'vscode' })
+  await start($, state)
+  expect(state.opened).toHaveLength(1)
+  const ui = await editorPane($)
+  expect(await labels(ui)).toEqual(['Search', 'one · Review · 30m · #7', 'two · Reserved · 30m', 'Show Resolved: 1'])
+  expect(await words(ui)).not.toMatch(/Esc|Tab|click to enter/)
+  await ui.press({ key: 'worker:one' })
+  expect(await labels(ui)).toEqual(['Back', 'Open', 'Copy', 'PR', 'Ask', 'Resolve'])
+  await ui.press({ key: 'ask' })
+  expect(state.prompts[0]?.text).toContain('worker "one"')
+  await ui.press({ key: 'copy' })
+  expect(state.copied).toHaveLength(1)
+  await ui.press({ key: 'resolve' })
+  expect(await labels(ui)).toEqual(['Back', 'Yes', 'No'])
+  await ui.press({ key: 'cancel' })
+  await ui.press({ key: 'back' })
+  await ui.press({ key: 'worker:two' })
+  expect(await labels(ui)).toEqual(['Back', 'Ask', 'Resolve'])
+  await ui.unmount()
+})
+
+test('VS Code: a search has a button that clears it', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active'), worker('two', 'Active')]) }, { surface: 'vscode' })
+  await start($, state)
+  const ui = await editorPane($)
+  const type = async (text: string, kind: 'change' | 'submit') => ui.input({ key: (await ui.find({ type: 'Input' }))?.key ?? '', text, kind })
+  await ui.press({ key: 'find' })
+  await type('two', 'change')
+  expect(await labels(ui)).toEqual(['Clear Search', 'two · Active · 30m'])
+  await type('two', 'submit')
+  expect(await words(ui)).toContain('Found for: two')
+  expect(await labels(ui)).toEqual(['Search', 'Clear Search', 'two · Active · 30m'])
+  await ui.press({ key: 'clear' })
+  expect(await labels(ui)).toEqual(['Search', 'one · Active · 30m', 'two · Active · 30m'])
+  await ui.unmount()
+})
+
+test('VS Code that connects after the start of the session gets the panel', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: null })
+  await start($, state)
+  expect(state.opened).toEqual([])
+  state.surface = 'vscode'
+  await $.session.attach({ surface: 'vscode' } as never)
+  await state.clock.settle()
+  expect(state.opened).toHaveLength(1)
+})
+
+test('/workers says where it draws in an app that shows nothing', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: 'desktop' })
+  await start($, state)
+  expect((await typeWorkers($)).text).toContain('only in a terminal and in the VS Code extension')
+  expect(state.opened).toEqual([])
 })
 
 test('another surface on the same session draws nothing', async ($, on) => {

@@ -1,6 +1,6 @@
 # Coordinator Workers
 
-A Claude Code mod that shows the workers of a [`project-coordinator`](../../skills/project-coordinator/README.md) session while you view that session in the terminal. It draws nothing in other sessions, and nothing in Claude Desktop or other apps.
+A Claude Code mod that shows the workers of a [`project-coordinator`](../../skills/project-coordinator/README.md) session while you view that session in the terminal or in the VS Code extension. It draws nothing in other sessions, and nothing in Claude Desktop or other apps.
 
 - **Summary above the prompt**: how many workers wait on you or are in review, landing, working, or idle. It shows only while the panel is not on screen, and names the command that opens it.
 - **Workers panel**: every open worker with its status, time since the coordinator last recorded it, cost, and pull request. Blocked, Lost, and Review workers also show the first line of their checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are behind a button.
@@ -41,16 +41,20 @@ The top of the panel shows the keys, which you can also click. If another mod ha
 Claude Code can use one key for both directions, also while the prompt has text. Run `/keybindings`, add this block to the `bindings` list, and save:
 
 ```json
-{ "context": "Chat", "bindings": { "alt+s": "abovePrompt:focus" } }
+{ "context": "Chat", "bindings": { "ctrl+q": "abovePrompt:focus" } }
 ```
 
-Claude Code and Windows Terminal give Alt+S no meaning by default. Any other free key works too. The panel names your key from the next turn on. The mod cannot set it for you.
+Claude Code and Windows Terminal give Ctrl+Q no meaning by default. Editors do, so in the terminal of one, pick a key that it leaves free. A single letter or symbol works too, but then you cannot type it in the prompt. Do not use Tab, which completes commands and file names. The panel names your key from the next turn on. The mod cannot set it for you.
 
 ### Search
 
 Press `/` and type. The list shows what fits, and the best match gets the highlight. Enter or `↓` goes to it, where the keys work as usual. Esc clears the search.
 
 A name fits when it has your letters in that order, so `lgfx` finds `login-fix`. Status, branch, pull request, role, and checkpoint have to contain the text as you type it. Several words must all fit. The search covers resolved workers only while they are shown.
+
+### In the VS Code Extension
+
+The panel sits beside the conversation when the chat is at least 800 pixels wide, and above the prompt otherwise. The keys above do not exist there, because VS Code gives a mod's buttons none. Click a worker for its details and actions, and use **Clear Search** instead of Esc. A button that cannot do anything for the worker is left out. **Side** shows only when you set **Side Key** to Always. In the terminal inside VS Code, everything works as in any terminal.
 
 ### Resolve or Reopen a Worker
 

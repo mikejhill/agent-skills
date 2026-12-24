@@ -96,7 +96,7 @@ claude plugin install coordinator-workers@mikejhill
 
 | Plugin | What it does |
 | --- | --- |
-| [coordinator-workers](plugins/coordinator-workers/README.md) | Shows a `project-coordinator` session's workers in the terminal |
+| [coordinator-workers](plugins/coordinator-workers/README.md) | Shows a `project-coordinator` session's workers in the terminal and VS Code |
 
 ## Checks
 
