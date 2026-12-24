@@ -154,7 +154,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   on('ui.copy', (_, e) => {
     state.copied.push(e.text)
     state.copiedOn.push(e.surface)
-    return { value: { isCopied: !state.isCopyRefused } }
+    return { value: state.isCopyRefused ? { isCopied: false, reason: 'refused' } : { isCopied: true } }
   })
   on('ui.focus', { plugin: '*' }, (_, e) => {
     state.focused.push(e.element ?? '')
