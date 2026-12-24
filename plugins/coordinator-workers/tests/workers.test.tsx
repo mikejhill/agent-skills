@@ -65,7 +65,12 @@ type World = {
   toasts: string[]
   /** What happens while a toast goes out. */
   onToast?: () => Promise<void>
+  /** What happens while the mod asks for the session. */
+  onSession?: () => Promise<void>
   copied: string[]
+  copiedOn: (string | undefined)[]
+  /** Apps attached after the first. */
+  others: ('vscode' | 'mobile')[]
   prompts: { text: string; asUser?: boolean; consent?: string }[]
   isOpen: boolean
   /** What the highlight moved to. */
@@ -84,14 +89,17 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', texts: {}, reads: [], files: [`${HELPER}/__main__.py`], mark: 1,
     boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
-    mostLive: 0, delay: 0, toasts: [], copied: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0,
+    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
   mock.env(on, state.env)
-  on('session.id', () => ({ value: state.session }))
+  on('session.id', async () => {
+    await state.onSession?.()
+    return { value: state.session }
+  })
   on('session.surface', () => ({ value: state.surface }))
   on('session.attach', () => ({ clientId: 'one' }) as never)
-  on('session.surfaces', () => ({ value: [...(state.surface ? [state.surface] : []), ...(state.isRemoteAttached ? ['mobile' as const] : [])] }))
+  on('session.surfaces', () => ({ value: [...(state.surface ? [state.surface] : []), ...state.others, ...(state.isRemoteAttached ? ['mobile' as const] : [])] }))
   on('session.info', () => ({ value: { transcriptPath: '', platform: state.platform } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   // Only the engine can answer with a session. The mod looks again whatever the answer.
@@ -138,6 +146,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   })
   on('ui.copy', (_, e) => {
     state.copied.push(e.text)
+    state.copiedOn.push(e.surface)
     return { value: { isCopied: true } }
   })
   on('ui.focus', { plugin: '*' }, (_, e) => {
@@ -1020,6 +1029,46 @@ test('VS Code that connects after the start of the session gets the panel', asyn
   expect(state.opened).toHaveLength(1)
 })
 
+test('VS Code: a button that was drawn for another worker does nothing', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active'), worker('two', 'Active')]) }, { surface: 'vscode' })
+  await start($, state)
+  const ui = await editorPane($)
+  await ui.press({ key: 'worker:two' })
+  // The press is under way when another press moves on to the other worker.
+  state.onSession = async () => {
+    state.onSession = undefined
+    await ui.press({ key: 'back' })
+    await ui.press({ key: 'worker:one' })
+  }
+  await ui.press({ key: 'ask' })
+  expect(state.toasts).toEqual(['The panel has just changed. Press the button again.'])
+  expect(state.prompts).toEqual([])
+  await ui.unmount()
+})
+
+test('VS Code: Yes resolves the worker of the details', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active'), worker('two', 'Active')]) }, { surface: 'vscode' })
+  await start($, state)
+  const ui = await editorPane($)
+  await ui.press({ key: 'worker:two' })
+  await ui.press({ key: 'resolve' })
+  await ui.press({ key: 'confirm' })
+  expect(state.prompts[0]?.text).toContain('Resolve worker "two"')
+  await ui.unmount()
+})
+
+test('VS Code after another app: the panel opens, and a press is answered', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active', { address: ID })]) }, { surface: 'desktop', others: ['vscode'] })
+  await start($, state)
+  expect(state.opened).toHaveLength(1)
+  const ui = await editorPane($)
+  await ui.press({ key: 'worker:one' })
+  await ui.press({ key: 'copy' })
+  expect(state.copiedOn).toEqual(['vscode'])
+  expect(state.toasts[0]).toContain('Copied')
+  await ui.unmount()
+})
+
 test('/workers says where it draws in an app that shows nothing', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: 'desktop' })
   await start($, state)
@@ -1524,7 +1573,8 @@ test('actions open the pull request, copy the session command, and ask in a visi
   expect(state.copied.at(-1)).toBe(url)
   await ui.press({ key: 'copy' })
   await ui.press({ key: 'ask' })
-  expect(state.toasts).toHaveLength(2)
+  // Another app sees the answers too, which is better than none here.
+  expect(state.toasts).toHaveLength(5)
   await ui.unmount()
 })
 
