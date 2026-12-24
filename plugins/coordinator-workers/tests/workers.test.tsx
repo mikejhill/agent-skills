@@ -1005,52 +1005,38 @@ test('VS Code: a click on a worker shows its details with the actions that it ha
   await ui.unmount()
 })
 
-test('VS Code: a managed Claude worker opens in a tab of the extension, the others in a terminal', async ($, on) => {
-  const managed = { backend: 'managed', address: ID, workspace: TREE }
-  const workers = [worker('one', 'Idle', managed), worker('two', 'Idle', { ...managed, harness: 'codex' }), worker('three', 'Idle', { address: ID })]
-  const state = world(on, { board: board(workers) }, { ...terminals(), surface: 'vscode' })
-  await start($, state)
-  const ui = await editorPane($)
-  const open = async (name: string) => {
-    await ui.press({ key: `worker:${name}` })
-    await ui.press({ key: 'session' })
-    await ui.press({ key: 'back' })
-    return state.runs.at(-1)
-  }
-  expect(await open('one')).toEqual(['rundll32.exe', 'url.dll,FileProtocolHandler', `vscode://anthropic.claude-code/open?session=${ID}`])
-  expect(state.toasts.at(-1)).toContain('Close the tab of one')
-  expect((await open('two'))?.[0]).toBe('wt.exe')
-  expect((await open('three'))?.[0]).toBe('wt.exe')
-  state.openerExit = 1
-  await open('one')
-  expect(state.copied).toEqual([`claude --resume ${ID}`])
-  await ui.unmount()
-})
+/** How often /workers has asked for the keyboard. */
+const asked = (state: World) => state.opened.filter(pane => pane.focus).length
 
-test('VS Code on Linux has Open only for what the extension can open', async ($, on) => {
-  const workers = [worker('one', 'Idle', { backend: 'managed', address: ID, workspace: '/work' }), worker('two', 'Idle', { address: ID })]
-  const state = world(on, { board: board(workers) }, { surface: 'vscode' })
-  await start($, state)
-  const ui = await editorPane($)
-  await ui.press({ key: 'worker:one' })
-  expect(await labels(ui)).toContain('Open')
-  await ui.press({ key: 'back' })
-  await ui.press({ key: 'worker:two' })
-  expect(await labels(ui)).not.toContain('Open')
-  await ui.unmount()
-})
-
-test('VS Code: /workers asks for the keyboard again after the command, until the panel has it', async ($, on) => {
+test('VS Code: /workers asks for the keyboard again after the command, until the panel had it', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: 'vscode', isUnfocused: true })
   await start($, state)
-  const asked = () => state.opened.filter(pane => pane.focus).length
   await typeWorkers($)
-  expect(asked()).toBe(1)
+  expect(asked(state)).toBe(1)
   await state.clock.advance(300)
-  expect(asked()).toBe(2)
+  expect(asked(state)).toBe(2)
   state.isUnfocused = false
+  await state.clock.advance(300)
+  state.isUnfocused = true // Esc
   await state.clock.advance(5000)
-  expect(asked()).toBe(2)
+  expect(asked(state)).toBe(2)
+})
+
+test('VS Code: a refused keyboard is asked for only a few times, by the last command alone', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: 'vscode', isUnfocused: true })
+  await start($, state)
+  await typeWorkers($)
+  await typeWorkers($)
+  await state.clock.advance(5000)
+  expect(asked(state)).toBe(2 + 3)
+})
+
+test('/workers does not ask again while a terminal is attached', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { others: ['vscode'], isUnfocused: true })
+  await start($, state)
+  await typeWorkers($)
+  await state.clock.advance(5000)
+  expect(asked(state)).toBe(1)
 })
 
 test('VS Code: a search has a button that clears it', async ($, on) => {

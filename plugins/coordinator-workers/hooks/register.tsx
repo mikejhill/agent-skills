@@ -5,7 +5,7 @@ import type { EngineInterface, Register, RenderSurface, Timer } from 'claude-cod
 import type { Board, Group, Page, View, Worker } from '../types'
 import { costSource, readCosts } from './costs'
 import {
-  GROUP_LABELS, STATUS_COLORS, age, alert, approval, chatLink, clean, cut, findWorker, isResolved, isStale, needsUser, oneLine,
+  GROUP_LABELS, STATUS_COLORS, age, alert, approval, clean, cut, findWorker, isResolved, isStale, needsUser, oneLine,
   openWorkers, pullLabel, pullUrl, question, reopening, sessionOf,
 } from './format'
 import { ask } from './helper'
@@ -29,8 +29,9 @@ const STATUS_WIDTH = 8
 const AGE_WIDTH = 4
 /** Long enough for a drawing to reach the screen. */
 const SETTLE_MS = 50
-/** When to ask VS Code for the keyboard, which it refuses while a command runs. */
-const FOCUS_MS = [300, 1000]
+/** How long to wait before asking VS Code for the keyboard, which it refuses while a command runs, and for its answer. */
+const FOCUS_MS = 300
+const FOCUS_TRIES = 3
 /** Below this, a row drops its pull request, then its cost, and then its age before it cuts the name further. */
 const NAME_MINIMUM = 12
 const NO_BOARD = "This session is not a project's coordinator, so it has no workers to show. Start or resume a project with /project-coordinator."
@@ -70,6 +71,8 @@ let drawn = ''
 let changes = 0
 let unsettled: number | null = null
 let isOpening = false
+/** Counts the runs of /workers. Only the last one may still ask for the keyboard. */
+let asks = 0
 let isCounting = false
 
 /** Looks now, or once more after the look under way. Two never overlap. */
@@ -218,10 +221,16 @@ async function open($: EngineInterface, isAsked: boolean): Promise<void> {
   await matchBand($)
 }
 
-/** Asks for the keyboard again, unless the user has moved on. VS Code itself refuses while the prompt has text. */
-async function takeKeyboard($: EngineInterface, session: string): Promise<void> {
-  if ((await $.session.id()) !== session) return
-  if ((await $.ui.panes()).some(pane => pane.id === PANE && !pane.isFocused)) await open($, true)
+/**
+ * Asks VS Code for the keyboard until the panel had it once, so that a user who leaves the panel is not pulled back.
+ * VS Code refuses while the prompt has text. A terminal grants it at once, and must not lose its keyboard to this.
+ */
+async function takeKeyboard($: EngineInterface, session: string, ask: number, tries: number): Promise<void> {
+  const surfaces = await $.session.surfaces()
+  if (ask !== asks || !surfaces.includes('vscode') || surfaces.includes('terminal') || (await $.session.id()) !== session) return
+  if (tries === 0 || !(await $.ui.panes()).some(pane => pane.id === PANE && !pane.isFocused)) return
+  await open($, true)
+  $.clock.after(FOCUS_MS, () => void takeKeyboard($, session, ask, tries - 1).catch(() => undefined))
 }
 
 /** Answers a press with a toast, which goes to every attached app. */
@@ -271,21 +280,17 @@ async function lookAgain($: EngineInterface): Promise<void> {
 }
 
 async function openPull($: EngineInterface, url: string, surface: RenderSurface): Promise<void> {
-  if (!(await openLink($, url))) await copy($, surface, url, 'No browser could be opened. Copied the pull request address')
-}
-
-/** Hands a link to the program that the system has for it. */
-async function openLink($: EngineInterface, url: string): Promise<boolean> {
   const platform = (await $.session.info()).platform
   const opener = platform === 'windows' ? ['rundll32.exe', 'url.dll,FileProtocolHandler', url]
     : platform === 'macos' ? ['open', url]
       : [platform === 'wsl' ? 'wslview' : 'xdg-open', url]
   try {
     const ran = await $.process.run(opener, { cwd: $.plugin.root })
-    return ran.exitCode === 0
+    if (ran.exitCode === 0) return
   } catch {
-    return false // No opener here.
+    // No opener here: the address is the next best thing.
   }
+  await copy($, surface, url, 'No browser could be opened. Copied the pull request address')
 }
 
 async function copy($: EngineInterface, surface: RenderSurface, text: string, done: string): Promise<void> {
@@ -306,11 +311,6 @@ async function useSession($: EngineInterface, project: string, name: string, to:
     if (typeof session === 'string') return await tell($, `${name} cannot be opened. ${session}`)
     if (now.problem && worker.backend === 'managed') return await tell($, `${name} cannot be opened. ${oneLine(now.problem)}`)
     if (to === 'clipboard') return await copy($, surface, session.argv.join(' '), 'Copied')
-    const link = surface === 'vscode' && to === 'tab' ? chatLink(session) : null
-    if (link) {
-      if (!(await openLink($, link))) return await copy($, surface, session.argv.join(' '), 'VS Code could not be reached. Copied')
-      return await tell($, `Close the tab of ${name} before the coordinator gives it more work.`, 8000)
-    }
     try {
       await openSession($, session, to)
     } catch (error) {
@@ -580,7 +580,8 @@ export const register: Register = (on, options) => {
     }
     await update($, closedIn, sessions => sessions.filter(session => session !== now.session), { lasts: 'transcript' })
     await open($, true)
-    if ((await $.session.surfaces()).includes('vscode')) FOCUS_MS.forEach(wait => $.clock.after(wait, () => void takeKeyboard($, now.session).catch(() => undefined)))
+    const ask = ++asks
+    $.clock.after(FOCUS_MS, () => void takeKeyboard($, now.session, ask, FOCUS_TRIES).catch(() => undefined))
     return { text: `Showing the workers of ${oneLine(now.board.project)}.` }
   })
 
@@ -693,7 +694,7 @@ export const register: Register = (on, options) => {
         {target && isAsking && <Text color="warning">Resolve {oneLine(target.name)}?</Text>}
         {isAsking && key('confirm', 'Yes', () => run((worker, of) => resolve($, now.session, worker, of)))}
         {target && isAsking && key('cancel', 'No', () => keep($, target))}
-        {target && isActing && !isAsking && (isWindows || (isEditor && chatLink(sessionOf(target)) !== null)) && (
+        {target && isActing && !isAsking && isWindows && (
           key('session', 'Open', () => run((worker, of) => useSession($, of, worker.name, 'tab', e.surface)), canOpen)
         )}
         {target && isActing && !isAsking && isSideOffered && (
