@@ -33,13 +33,14 @@ export default defineConfig({
 - One root `pnpm-lock.yaml` and `pnpm-workspace.yaml` with `packages: ["packages/*"]`; local dependencies use `workspace:*`.
 - Each package owns its `src/`, `tests/`, exports, runtime dependencies, scripts, and `tsconfig.json`; consumers import the package's public API, never another package's `src/`.
 - A root `tsconfig.base.json` holds the strict compiler options; package configs extend it and set `rootDir`, `outDir`, `lib`, and `types`. Relative `include` paths resolve from the file that declares them.
-- Root scripts recurse: `"check": "pnpm -r run check"`, builds in topological order (`pnpm -r run build`). Use project references (`composite`, `tsc -b`) when build time warrants them; no Nx or Turborepo just because there are two packages. One root ESLint and Prettier configuration serves every package, with its `src/`, `tests/`, and `scripts/` patterns prefixed by `**/`; each package keeps its own dependency-cruiser and knip configuration, whose paths start at `src/`.
+- Root scripts recurse: `"check": "pnpm -r run check"`, builds in topological order (`pnpm -r run build`). Use project references (`composite`, `tsc -b`) when build time warrants them; no Nx or Turborepo just because there are two packages. The root ESLint and Prettier configuration serves every package unchanged; each package keeps its own dependency-cruiser and knip configuration, whose paths start at `src/`.
 - Typed ESLint's `projectService` needs every linted file in its nearest tsconfig; fix omissions rather than excluding files.
 
 ## CommonJS or Dual Packages
 
 - Keep an existing CommonJS package CommonJS unless a migration is agreed. Use `module: "NodeNext"` with `"type": "commonjs"` (or `.cts`), and set `verbatimModuleSyntax: false`: with it on, `tsc` rejects `import`/`export` in CommonJS files instead of rewriting them to `require`, and the `import x = require()` form it wants is not erasable syntax. Keep `consistent-type-imports` in ESLint so type imports stay explicit.
 - CommonJS output has no `import.meta` and no top-level `await`: end `src/main.ts` with `void Main.run(process.argv.slice(2));` and set `process.exitCode` inside `run`; resolve package files from `__dirname`, and keep scripts that need top-level `await` as `.mts` files.
+- Node cannot run CommonJS TypeScript that uses `import` directly. In development, run `tsc -p tsconfig.build.json --watch` beside `node --watch dist/main.js`, in place of the `dev` script.
 - Dual support needs separate ESM and CommonJS outputs, `exports` conditions (`import`, `require`, each with its own `types`), and tests of both `import` and `require` from a packed install. A single ESM build is not dual support.
 - Adding `exports` to an existing package, or removing a deep import path, is a breaking change.
 

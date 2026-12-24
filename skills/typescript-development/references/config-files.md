@@ -215,7 +215,7 @@ const ONE_START_STATEMENT = [
 ];
 
 export default defineConfig(
-  { ignores: ["dist/", "coverage/", "reports/", ".stryker-tmp/"] },
+  { ignores: ["**/dist/", "**/coverage/", "**/reports/", "**/.stryker-tmp/"] },
   {
     files: ["**/*.{ts,mts,cts,tsx,mjs}"],
     extends: [
@@ -387,7 +387,7 @@ export default defineConfig(
   },
   {
     // Entry files: one statement starts one class
-    files: ["src/main.ts", "scripts/**/*.{ts,mts}"],
+    files: ["**/src/main.ts", "**/scripts/**/*.{ts,mts}"],
     rules: {
       "no-restricted-syntax": ["error", ...CLASS_FIRST, ...ONE_START_STATEMENT],
       "no-restricted-properties": "off",
@@ -395,7 +395,7 @@ export default defineConfig(
   },
   {
     // Tools load these files through their default export
-    files: ["*.config.{ts,mjs}", ".dependency-cruiser.mjs"],
+    files: ["**/*.config.{ts,mjs}", "**/.dependency-cruiser.mjs"],
     rules: {
       "import-x/no-default-export": "off",
       "@typescript-eslint/naming-convention": "off",
@@ -403,11 +403,11 @@ export default defineConfig(
   },
   {
     // Suites register at the top level
-    files: ["tests/**/*.{ts,tsx}"],
+    files: ["**/tests/**/*.{ts,tsx}"],
     rules: { "no-restricted-syntax": ["error", ...CLASS_FIRST] },
   },
   {
-    files: ["tests/**/*.{test,bench}.{ts,tsx}"],
+    files: ["**/tests/**/*.{test,bench}.{ts,tsx}"],
     extends: [vitest.configs.recommended],
     rules: {
       "vitest/consistent-test-it": ["error", { fn: "it" }],
@@ -612,7 +612,7 @@ Reports unused files, exports, and dependencies. Entry points it can derive from
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "plugins": ["@stryker-mutator/vitest-runner"],
   "testRunner": "vitest",
-  "mutate": ["src/**/*.ts", "!src/main.ts", "!src/index.ts"],
+  "mutate": ["src/**/*.{ts,tsx}", "!src/main.ts", "!src/index.ts"],
   "reporters": ["clear-text", "html", "json"],
   "thresholds": {
     "high": 90,

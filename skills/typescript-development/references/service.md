@@ -547,6 +547,8 @@ import { z } from "zod";
 /** Starts and stops the built service on a free port. */
 export class BuiltService {
   static readonly #listening = z.object({ address: z.url() });
+  static readonly #startTimeoutMs = 10_000;
+  static readonly #stopTimeoutMs = 5000;
   #child: ChildProcess | undefined;
 
   /** Start the service and return its address from the startup log entry. */
@@ -556,7 +558,10 @@ export class BuiltService {
       stdio: ["ignore", "ignore", "pipe"],
     });
     this.#child = child;
-    const lines = createInterface({ input: child.stderr });
+    const lines = createInterface({
+      input: child.stderr,
+      signal: AbortSignal.timeout(BuiltService.#startTimeoutMs),
+    });
     for await (const line of lines) {
       const entry = BuiltService.#listening.safeParse(JSON.parse(line));
       if (entry.success) {
@@ -565,10 +570,10 @@ export class BuiltService {
         return entry.data.address;
       }
     }
-    throw new Error("Service exited before it was listening");
+    throw new Error("Service did not report a listening address");
   }
 
-  /** Request shutdown and return the exit code, or null when a signal ended it. */
+  /** Request shutdown, forcing it after a deadline; return the exit code, or null when a signal ended it. */
   async stop(): Promise<number | null> {
     const child = this.#child;
     if (child === undefined) {
@@ -577,7 +582,12 @@ export class BuiltService {
     if (child.exitCode === null && child.signalCode === null) {
       const exited = once(child, "exit");
       child.kill("SIGTERM");
+      const force = setTimeout(
+        () => child.kill("SIGKILL"),
+        BuiltService.#stopTimeoutMs,
+      );
       await exited;
+      clearTimeout(force);
     }
     return child.exitCode;
   }

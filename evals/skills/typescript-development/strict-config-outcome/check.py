@@ -33,7 +33,9 @@ def eslint_config():
 def class_rules_ok():
     """Lint rejects top-level function declarations."""
     text = eslint_config()
-    return "no-restricted-syntax" in text and "FunctionDeclaration" in text
+    selector = re.search(r"selector[\"']?\s*:\s*([\"'`])(?:(?!\1).)*\bFunctionDeclaration\b", text, flags=re.S)
+    short_form = re.search(r"[\"'`][^\"'`\n]*\bProgram\b[^\"'`\n]*\bFunctionDeclaration\b", text)
+    return "no-restricted-syntax" in text and (selector is not None or short_form is not None)
 
 
 def lint_ok():

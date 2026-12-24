@@ -60,7 +60,7 @@ React, Vue, and Svelte components follow the framework: React needs function com
 ```
 
 - `.dependency-cruiser.mjs`: `tsConfig: { fileName: "tsconfig.app.json" }`.
-- `eslint.config.mjs`: import `eslint-plugin-playwright` as `playwright`, and add `{ files: ["tests/e2e/**/*.spec.ts"], extends: [playwright.configs["flat/recommended"]] }`.
+- `eslint.config.mjs`: import `eslint-plugin-playwright` as `playwright`, and add `{ files: ["**/tests/e2e/**/*.spec.ts"], extends: [playwright.configs["flat/recommended"]] }`.
 - No `knip.json` and no `tsconfig.build.json`. `tsconfig.json` is replaced by the four files below, so browser code cannot use Node types and the reverse.
 
 ## tsconfig.json

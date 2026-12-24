@@ -13,6 +13,13 @@ SOURCES = {
     if not path.name.endswith(".d.ts")
 }
 TEXT = "\n".join(SOURCES.values())
+# The same without comments and string contents
+CODE = re.sub(
+    r"/\*.*?\*/|//[^\n]*|(\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)",
+    lambda match: '""' if match.group(1) else " ",
+    TEXT,
+    flags=re.S,
+)
 
 
 def classes_ok():
@@ -24,15 +31,42 @@ def classes_ok():
     return any(exported or name in listed for exported, name in declared)
 
 
+def initializer(start):
+    """Return the code after a declaration's `=`, skipping any type annotation (with its `=>`)."""
+    match = re.compile(r"(?:=>|[^=;])*=(?![=>])\s*").match(CODE, start)
+    return CODE[match.end() :] if match else ""
+
+
+def skip_group(text, opening, closing):
+    """Return text after its leading balanced group, or text itself when it has none."""
+    if not text.startswith(opening):
+        return text
+    depth = 0
+    for index, char in enumerate(text):
+        if char == opening:
+            depth += 1
+        elif char == closing and text[index - 1] != "=":
+            depth -= 1
+            if depth == 0:
+                return text[index + 1 :].lstrip()
+    return text
+
+
+def is_function(value):
+    """Tell whether an initializer is a function or arrow function, generic or typed ones included."""
+    value = re.sub(r"^async\b\s*", "", value)
+    if re.match(r"function\b|\w+\s*=>", value):
+        return True
+    value = skip_group(value, "<", ">")
+    return value.startswith("(") and re.match(r"(?::[^=;]*)?=>", skip_group(value, "(", ")")) is not None
+
+
 def functions_ok():
     """No file declares a function, or a constant holding one, at the top level (column 0)."""
-    declared = re.search(r"^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\b", TEXT, flags=re.M)
-    assigned = re.search(
-        r"^(?:export\s+)?(?:const|let|var)\s+\w+[^=\n]*=\s*(?:async\s*)?(?:function\b|\([^()]*\)[^=;{]*=>|\w+\s*=>)",
-        TEXT,
-        flags=re.M,
-    )
-    return declared is None and assigned is None
+    if re.search(r"^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\b", CODE, flags=re.M):
+        return False
+    declarations = re.finditer(r"^(?:export\s+)?(?:const|let|var)\s+\w+", CODE, flags=re.M)
+    return not any(is_function(initializer(match.end())) for match in declarations)
 
 
 def headers_ok():
@@ -51,8 +85,16 @@ def errors_ok():
 
 
 def output_ok():
-    """No console output, any, or non-erasable syntax."""
-    return re.search(r"\bconsole\.|:\s*any\b|\bas\s+any\b|^(?:export\s+)?(?:const\s+)?enum\b", TEXT, flags=re.M) is None
+    """No console output, any, or syntax that Node type stripping cannot run."""
+    forbidden = (
+        r"\bconsole\.",
+        r"\bany\b",
+        r"^(?:export\s+)?(?:declare\s+)?(?:const\s+)?enum\b",
+        r"^(?:export\s+)?(?:namespace|module)\s+\w",
+        r"^import\s+\w+\s*=",
+        r"\bconstructor\s*\([^)]*\b(?:public|private|protected|readonly)\s+\w",
+    )
+    return not any(re.search(pattern, CODE, flags=re.M) for pattern in forbidden)
 
 
 CHECKS = {
