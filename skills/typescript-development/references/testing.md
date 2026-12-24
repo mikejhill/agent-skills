@@ -1,6 +1,6 @@
 # Testing
 
-Vitest standards for FullProject. Test design (one behaviour per test, naming, boundaries, test data, anti-patterns) follows any standards the user has for designing tests; this file covers how to apply them in TypeScript. Where none exist, the rules below stand alone.
+Vitest standards for FullProject. Test design (one behaviour per test, naming, boundaries, test data, anti-patterns) follows any standards the user has for designing tests; this file covers only how to apply them in TypeScript.
 
 ## Layout
 
@@ -28,19 +28,15 @@ Tests import source through relative `.ts` paths (`../../../src/stats/core/stats
 
 - Test files `<module>.test.ts`; one top-level `describe` per unit, named after it (`"StatsService.measure"`), with `it` (enforced) stating the expected behaviour.
 - Test helpers are classes too: fakes, builders, and a harness that builds the unit with its fakes (`new ApplicationHarness(...)`). ESLint rejects top-level functions in tests as well.
-- Every public class and method has tests for:
-    1. the success path,
-    2. each documented error (`await expect(promise).rejects.toThrow(InputError)`, `expect(() => CommandLine.parse(argv)).toThrow(UsageError)`),
-    3. boundaries (empty input, zero, one, maximum, missing values).
+- Assert each documented error by class: `await expect(promise).rejects.toThrow(InputError)`, `expect(() => CommandLine.parse(argv)).toThrow(UsageError)`.
 - `it.each([...])` with object rows and `$field` names when the same logic runs over 3+ inputs.
-- Arrange / Act / Assert, separated by blank lines; no `if` in a test (enforced). Compare objects with `toStrictEqual` (enforced).
+- Compare objects with `toStrictEqual` (enforced).
 - Give `expect` a message naming what is checked: `expect(code, "exit code").toBe(ExitCode.usage)`.
 - Await every async assertion; a missing `await` passes silently (`vitest/valid-expect`).
 - Test through public APIs; never reach into `#private` members.
 - Fake ports with small in-memory classes implementing the port interface, injected through the constructor. Use `vi.fn()` or `vi.spyOn` only for process boundaries without a port; `restoreMocks`, `unstubEnvs`, and `unstubGlobals` reset them after each test, and `tests/setup.ts` restores real timers.
-- Deterministic: no real network, no sleeps, no wall-clock or order dependence. Inject a clock or use `vi.useFakeTimers()`; tests run shuffled.
+- Tests run shuffled. For time, inject a clock or use `vi.useFakeTimers()`; never sleep.
 - File-system tests use `mkdtemp(join(tmpdir(), ...))` and remove the directory in `afterEach`.
-- No `.only` or `.skip` in committed code (enforced).
 - Coverage ≥ 90% for lines, branches, functions, and statements (`pnpm test`); a drop below fails the run. `src/main.ts` is the only exclusion.
 
 ## Fakes and Builders
@@ -92,4 +88,4 @@ Pick suites by risk, following any standards the user has for designing tests. T
 - Performance budgets leave headroom for slower CI machines and run without coverage.
 - Mutation survivors become tests; reports land in `reports/mutation/`.
 
-Complete test files: [templates.md](templates.md), [service.md](service.md), and [browser.md](browser.md).
+Complete test files: [CLI and library](../assets/cli/tests/cli/application.test.ts), [service](../assets/service/tests/api/http-server.test.ts), [browser unit](../assets/browser/tests/ui/word-counter-view.test.ts), and [browser end to end](../assets/browser/tests/e2e/word-counter.spec.ts). Read the one for your target.

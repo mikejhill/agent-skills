@@ -1,31 +1,27 @@
 # Project Setup
 
-How to create a FullProject: bootstrap, runtime, pnpm, repository layout, package structure, build, and scripts. The configuration files themselves are in [config-files.md](config-files.md).
+How to create a FullProject. What each configuration file enforces is in [config-files.md](config-files.md).
+
+**Contents:** [Bootstrap](#bootstrap), [Runtime and pnpm](#runtime-and-pnpm), [Dependency Management](#dependency-management), [Repository Layout](#repository-layout), [Package Structure](#package-structure), [Build](#build), [Scripts](#scripts), [Verification](#verification)
 
 ## Bootstrap
 
-```bash
-mkdir <project-name> && cd <project-name>
-git init
-echo "<current Node LTS version, e.g. 26.15.1>" > .node-version
-pnpm init                              # Writes type, packageManager, and devEngines
-pnpm add -D -E typescript@6.0.3 @types/node@<exact version in the minimum Node major> \
-  eslint @eslint/js typescript-eslint eslint-plugin-import-x eslint-plugin-unicorn eslint-plugin-jsdoc \
-  @eslint-community/eslint-plugin-eslint-comments @vitest/eslint-plugin prettier \
-  vitest @vitest/coverage-v8 fast-check dependency-cruiser knip \
-  @stryker-mutator/core @stryker-mutator/vitest-runner
-pnpm add -D -E publint @arethetypeswrong/cli   # Libraries and CLIs
-pnpm add <runtime-dependency>                  # As needed
-```
+The skill's `assets/` folder holds complete projects that pass `pnpm check`. Copy the files; do not retype them.
 
-Then:
+| Target | Copy into the project root, in this order |
+| --- | --- |
+| CLI or library | `assets/common/`, then `assets/cli/` |
+| Service, worker, or scheduled job | `assets/common/`, then `assets/service/` |
+| Browser app | `assets/common/`, then `assets/browser/`, whose files replace the shared ones |
 
-1. Edit package.json to match [config-files.md](config-files.md#packagejson): drop the generated `main`, `keywords`, `author`, and `license` (confirm the license with the user rather than keeping the default), and add `engines`, the scripts, and the target's fields.
-2. Copy the other configuration files, then apply the target's changes ([service.md](service.md), [browser.md](browser.md)).
-3. Copy the target's source and test skeletons; create other directories only when they are needed.
-4. Run `pnpm install`, then `pnpm fix` and `pnpm check`. Remove a tool knip reports as unused, such as fast-check before the first property test.
+1. Copy the folders' contents. In a folder that already has files, compare first and merge; never overwrite the user's.
+2. Rename every `dot-<name>` file to `.<name>`: `dot-gitignore` becomes `.gitignore`.
+3. Write the current Node LTS version to `.node-version`, and run `git init` if there is no repository.
+4. Rename the sample project and replace its sample feature (`stats/`, `notes/`, or `word-count/`) with the real one, tests included. To add configuration only, leave out `src/`, `scripts/`, and every test except `tests/setup.ts`.
+5. Trim `package.json` to the target ([config-files.md](config-files.md#packagejson)). A browser app also needs [two edits](browser.md#configuration-changes).
+6. Run `pnpm install`, then `pnpm fix` and `pnpm check`. Remove a tool knip reports as unused, such as fast-check before the first property test.
 
-**Versions.** Let `pnpm add -D -E` record exact versions. TypeScript stays on the newest 6.0.x until typescript-eslint's peer range includes TypeScript 7 (`npm view typescript-eslint peerDependencies`); then upgrade both together. Do not run two compilers: they can disagree on types. `@types/node` matches the oldest Node major in `engines`, so newer APIs fail the type check; a major-only spec (`@types/node@24`) is saved as a range even with `-E`, so give the exact version (`npm view @types/node@24 version`).
+**Versions.** The copied versions work together. Upgrade them with `pnpm update --latest`, except two. TypeScript stays on the newest 6.0.x until typescript-eslint's peer range includes TypeScript 7 (`npm view typescript-eslint peerDependencies`); then upgrade both together. Do not run two compilers: they can disagree on types. `@types/node` matches the oldest Node major in `engines`, so newer APIs fail the type check. Record exact versions (`pnpm add -D -E <name>@<version>`): a major-only spec such as `@types/node@24` is saved as a range even with `-E`.
 
 ## Runtime and pnpm
 
@@ -103,7 +99,7 @@ Divide by feature, never by technical role at the top level; the stages and the 
 | --- | --- |
 | Flat (one feature, a few modules) | Files in `src/`, one per responsibility: `models.ts`, `errors.ts`, `stats-service.ts`, `file-text-source.ts`, `cli.ts`, `main.ts` |
 | Features (a second capability, or ~10 modules) | `src/<feature>/` per feature with an `index.ts` public surface, plus `src/cli/` (or `api/`, `worker/`, `ui/`) as the delivery shell, `src/shared/`, and `src/main.ts` |
-| Layers inside features (a feature with several adapters or ~10 modules) | That feature gets `core/` (domain values, use cases, ports) and `adapters/` subfolders, as in the [templates](templates.md) |
+| Layers inside features (a feature with several adapters or ~10 modules) | That feature gets `core/` (domain values, use cases, ports) and `adapters/` subfolders, as in [assets/cli/src/stats/](../assets/cli/src/stats/index.ts) |
 | Units | A feature becomes a pnpm workspace package when build time or reuse needs it ([profiles.md](profiles.md#workspaces)) |
 
 - Never add top-level `controllers/`, `services/`, `repositories/`, `models/`, or `types/` folders.
@@ -138,7 +134,7 @@ package.json scripts are the task runner; no Make, Gulp, or Nx.
 | `test:mutation` | Mutation score | On a schedule; never a merge gate |
 
 - Every repeatable command (codegen, data refresh, release steps) is a script, so humans, agents, and CI run the same thing.
-- `check` never writes files. Every step also runs on its own.
+- `check` never writes files.
 - Scripts are portable: Node built-ins instead of `rm`, `cp`, inline `VAR=value`, or arguments in single quotes.
 
 ## Verification

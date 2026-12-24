@@ -1,5 +1,7 @@
 # Examples
 
+**Contents:** [Decode External Data in an Adapter](#decode-external-data-in-an-adapter), [Outcomes the Caller Must Handle](#outcomes-the-caller-must-handle), [Procedural to Class-First Refactor](#procedural-to-class-first-refactor)
+
 ## Decode External Data in an Adapter
 
 `response.json() as User[]` compiles and proves nothing. The adapter owns the schema, so nothing past it sees unchecked data.
@@ -135,7 +137,7 @@ scan("/data/config");
 
 ### After
 
-`Logger` is the port from [service.md](service.md#srcsharedloggerts).
+`Logger` is the port in [assets/service/src/shared/logger.ts](../assets/service/src/shared/logger.ts).
 
 ```typescript
 /** @file Find JSON configuration files that are enabled. */

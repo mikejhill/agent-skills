@@ -39,7 +39,7 @@ Default to **FullProject** when ambiguous, and pick its target: library, CLI, se
 - Node.js: current Active LTS, exact version in `.node-version`; `engines` states the supported range.
 - pnpm with an exact `packageManager`, exact devDependency versions, a committed `pnpm-lock.yaml`, and `pnpm install --frozen-lockfile` in CI. No npm or Yarn lockfiles in a new project, and no global installs.
 - TypeScript on the newest version typescript-eslint supports (6.0.x until its peer range includes 7); upgrade both together.
-- `tsc` with the strict options in [config-files.md](references/config-files.md#tsconfigjson) checks types and builds Node targets; Vite builds browser apps and single-file bundles. Node runs the source directly in development; no tsx or ts-node.
+- `tsc` with every strict option in [tsconfig.json](assets/common/tsconfig.json) checks types and builds Node targets; Vite builds browser apps and single-file bundles. Node runs the source directly in development; no tsx or ts-node.
 - ESLint flat config with typescript-eslint `strictTypeChecked` and `stylisticTypeChecked`, plus the import-x, unicorn, jsdoc, eslint-comments, and vitest plugins. It covers source, tests, scripts, and configuration files with `--max-warnings 0`. Prettier owns formatting.
 - Vitest with v8 coverage, dependency-cruiser for architecture rules, knip for unused files, exports, and dependencies. Every other suite has a named tool in [testing.md](references/testing.md#suites).
 - package.json scripts are the task runner. `pnpm check` never writes and runs every gate: `prettier --check`, ESLint, `tsc`, `depcruise` with error-severity rules, `knip`, `vitest run --coverage` with `coverage.thresholds` of at least 90 for lines, branches, functions, and statements, and the build. `pnpm fix` applies lint fixes, then formatting. `pnpm verify` adds end-to-end and package checks.
@@ -71,9 +71,9 @@ Default to **FullProject** when ambiguous, and pick its target: library, CLI, se
 ## Procedure
 
 1. Pick the mode and target ([modes.md](references/modes.md)); for an existing repository, read its toolchain first.
-2. **FullProject:** scaffold with [project-setup.md](references/project-setup.md) and copy the configuration from [config-files.md](references/config-files.md), including the class-first ESLint rules.
+2. **FullProject:** copy the target's complete project, configuration included, from `assets/` as [project-setup.md](references/project-setup.md#bootstrap) describes. Do not write configuration from memory.
 3. **Script:** add `scripts/<name>.ts` and let the project's `check` cover it ([modes.md](references/modes.md#script)).
-4. Write code following [code-standards.md](references/code-standards.md), from the target's skeletons: [templates.md](references/templates.md), [service.md](references/service.md), or [browser.md](references/browser.md).
+4. Write code following [code-standards.md](references/code-standards.md), and the target's page: [cli.md](references/cli.md), [service.md](references/service.md), or [browser.md](references/browser.md).
 5. Write tests following [testing.md](references/testing.md).
 6. Verify: `pnpm fix`, then `pnpm check`, then `pnpm verify` before a release. In an existing repository, run its own checks. Fix every finding; never weaken a config to pass.
 
@@ -82,31 +82,18 @@ Default to **FullProject** when ambiguous, and pick its target: library, CLI, se
 | Read | When |
 | --- | --- |
 | [references/modes.md](references/modes.md) | Choosing a mode or target; writing a OneOff or Script |
-| [references/project-setup.md](references/project-setup.md) | Creating a project: bootstrap, runtime, pnpm, layout, package structure, build, scripts |
-| [references/config-files.md](references/config-files.md) | Writing or changing any tool configuration: package.json, tsconfig, ESLint, Vitest, dependency-cruiser, knip, Stryker, ignore files |
+| [references/project-setup.md](references/project-setup.md) | Creating a project, or changing its layout, dependencies, build, or scripts |
+| [references/config-files.md](references/config-files.md) | Changing or explaining a tool's configuration, or adding one tool to an existing project |
 | [references/code-standards.md](references/code-standards.md) | Writing or reviewing code: classes, typing, naming, imports, errors, logging, TSDoc |
 | [references/testing.md](references/testing.md) | Writing or reviewing tests; choosing the tool for integration, end-to-end, performance, UX, or mutation tests |
 | [references/cli.md](references/cli.md) | Building a command-line interface |
-| [references/templates.md](references/templates.md) | Copy-paste CLI and library source and tests |
 | [references/service.md](references/service.md) | Building an HTTP service, worker, or scheduled job |
 | [references/browser.md](references/browser.md) | Building a browser app, with or without a UI framework |
 | [references/profiles.md](references/profiles.md) | Workspaces, single-file bundles, CommonJS or dual packages, existing Biome setups, package verification |
-| [references/examples.md](references/examples.md) | Boundary decoding, outcome unions, and a procedural-to-class refactor |
+| [references/examples.md](references/examples.md) | Refactoring functions into classes, decoding external data, or modeling outcomes as a union |
 
 ## Scope
 
-**In scope:** TypeScript snippets, scripts, CLIs, libraries, services, browser apps, refactors, packaging, testing.
-
-**Owned elsewhere:** repository baseline (root files, `docs/` tree, CI, releases), quality-gate policy, language-agnostic architecture and package layout, documentation style, visual design, and test design and required test gates follow any standards the user has for those subjects. This skill supplies the TypeScript tools and mappings for them and stands alone when none exist.
+Repository baseline (root files, `docs/` tree, CI, releases), quality-gate policy, language-agnostic architecture and package layout, documentation style, visual design, and test design and required test gates follow any standards the user has for those subjects. This skill supplies the TypeScript tools and mappings for them and stands alone when none exist.
 
 User requirements override these defaults unless they break a core rule above; when they do, say so and ask.
-
-## Trade-offs
-
-When ambiguous, choose the left side:
-
-- Maintainability over brevity
-- Classes over procedural convenience
-- Explicit contracts over inference at module boundaries
-- Tooling-enforced rules over instruction-only rules
-- Failing loudly over guessing

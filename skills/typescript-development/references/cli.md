@@ -1,15 +1,15 @@
 # Command-Line Interfaces
 
-How to build CLI parsing and the entry point. Complete files are in [templates.md](templates.md).
+How to build CLI parsing and the entry point. The complete files and their tests are in `assets/cli/`.
 
 ## Structure
 
 | File | Responsibility |
 | --- | --- |
-| `src/cli/command-line.ts` | `CommandLine.parse(argv)`: returns a `Command` union; throws `UsageError` |
-| `src/cli/application.ts` | `Application` class: dispatches a `Command` to use cases, writes results, maps outcomes to exit codes |
-| `src/cli/package-metadata.ts` | `PackageMetadata.version(metadata)`: decodes the version from `package.json` |
-| `src/main.ts` | Composition root: `Main.run` constructs adapters, services, and `Application`; the last line sets `process.exitCode` from it |
+| [src/cli/command-line.ts](../assets/cli/src/cli/command-line.ts) | `CommandLine.parse(argv)`: returns a `Command` union; throws `UsageError` |
+| [src/cli/application.ts](../assets/cli/src/cli/application.ts) | `Application` class: dispatches a `Command` to use cases, writes results, maps outcomes to exit codes |
+| [src/cli/package-metadata.ts](../assets/cli/src/cli/package-metadata.ts) | `PackageMetadata.version(metadata)`: decodes the version from `package.json` |
+| [src/main.ts](../assets/cli/src/main.ts) | Composition root: `Main.run` constructs adapters, services, and `Application`; the last line sets `process.exitCode` from it |
 
 `package.json` `bin` points at `dist/main.js`; `src/main.ts` starts with `#!/usr/bin/env node`, which `tsc` keeps.
 
@@ -42,5 +42,5 @@ Preserve an existing tool's documented exit codes.
 
 - Parser: each valid form, defaults, every usage error, help and version alongside other arguments.
 - Application: stub services and captured writers; assert exit code, stdout, and stderr for success, usage error, `AppError`, and an unexpected error rejecting.
-- Built binary: after `pnpm build`, run `dist/main.js` through `execFile(process.execPath, [...])` (no shell) from another working directory, in `tests/e2e/` ([template](templates.md#testse2eclitestts)); check codes 0, 1, and 2 and that stdout stays clean.
+- Built binary: after `pnpm build`, run `dist/main.js` through `execFile(process.execPath, [...])` (no shell) from another working directory, in `tests/e2e/` ([example](../assets/cli/tests/e2e/cli.test.ts)); check codes 0, 1, and 2 and that stdout stays clean.
 - Installed binary: install the packed tarball in a temporary project and run its `bin` ([profiles.md](profiles.md#packaging-verification)). Nothing may rely on source paths or devDependencies.

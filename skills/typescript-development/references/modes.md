@@ -17,15 +17,15 @@ Promote a Script to a FullProject module once it needs a second file, tests, or 
 
 | Target | Entry | Build and run | Prove it works | Skeleton |
 | --- | --- | --- | --- | --- |
-| Library | `src/index.ts`, no `main.ts` | `tsc` with declarations; explicit `exports` | `pnpm package:check`, then a packed install | [templates.md](templates.md) |
-| CLI | `src/main.ts`, `src/cli/` | `tsc`; `bin` points at `dist/main.js` | End-to-end test of the built entry point | [templates.md](templates.md), [cli.md](cli.md) |
-| HTTP service | `src/main.ts`, `src/api/` | `tsc`; `node dist/main.js` | End-to-end start, request, and SIGTERM; load budget | [service.md](service.md) |
+| Library | `src/index.ts`, no `main.ts` | `tsc` with declarations; explicit `exports` | `pnpm package:check`, then a packed install | `assets/cli/` |
+| CLI | `src/main.ts`, `src/cli/` | `tsc`; `bin` points at `dist/main.js` | End-to-end test of the built entry point | `assets/cli/`, [cli.md](cli.md) |
+| HTTP service | `src/main.ts`, `src/api/` | `tsc`; `node dist/main.js` | End-to-end start, request, and SIGTERM; load budget | `assets/service/`, [service.md](service.md) |
 | Worker or scheduled job | `src/main.ts`, `src/worker/` | `tsc`; `node dist/main.js` | Integration test against a real broker or store | [service.md](service.md#structure) |
-| Browser app | `src/main.ts`, `src/ui/` | Vite | Playwright and axe against the built app | [browser.md](browser.md) |
+| Browser app | `src/main.ts`, `src/ui/` | Vite | Playwright and axe against the built app | `assets/browser/`, [browser.md](browser.md) |
 | Single-file bundle (CI action, serverless function, plugin) | What the host loads | Vite in SSR mode | Run the bundle from an empty folder | [profiles.md](profiles.md#single-file-bundles) |
 | Several packages | Each package's own | Each package's own | Each package's own | [profiles.md](profiles.md#workspaces) |
 
-A project can be several targets; the CLI template is also a library.
+A project can be several targets; the project in `assets/cli/` is also a library.
 
 ## OneOff
 
@@ -44,7 +44,7 @@ A single file in a project's `scripts/` folder, for tasks that do not ship in th
 - Parse arguments with `node:util` `parseArgs`, as in [cli.md](cli.md).
 - Expose a frequently used script as a package.json script: `"refresh-data": "node scripts/refresh-data.ts"`.
 
-**No project:** keep related scripts in one small project that has `scripts/` and no `src/` or `tests/`. Use the [configuration files](config-files.md) without the dependency-cruiser, build, Vitest, and Stryker ones or their dependencies (keep `vitest` and its ESLint plugin, which the ESLint configuration loads), point `knip.json` at `scripts/`, and check what applies:
+**No project:** keep related scripts in one small project that has `scripts/` and no `src/` or `tests/`. Use the files in `assets/common/` and `assets/cli/` without the dependency-cruiser, build, Vitest, and Stryker ones or their dependencies (keep `vitest` and its ESLint plugin, which the ESLint configuration loads), point `knip.json` at `scripts/`, and check what applies:
 
 ```json
 {

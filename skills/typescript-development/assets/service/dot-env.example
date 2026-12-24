@@ -1,0 +1,6 @@
+# Address to listen on
+HOST=127.0.0.1
+# Port to listen on; 0 picks a free one
+PORT=3000
+# debug, info, warn, or error
+LOG_LEVEL=info

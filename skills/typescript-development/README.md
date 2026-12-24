@@ -1,6 +1,6 @@
 # typescript-development
 
-TypeScript standards for snippets, scripts, libraries, CLIs, services, and browser apps. It matches `python-development` in depth and stance: class-first design, one fixed toolset, a `src/` layout divided by feature, strict lint and type rules enforced by configuration, and one reproducible check command.
+TypeScript standards for snippets, scripts, libraries, CLIs, services, and browser apps. It covers class-first design, one fixed toolset, a `src/` layout divided by feature, strict lint and type rules enforced by configuration, and one reproducible check command.
 
 ## Use
 
@@ -14,10 +14,11 @@ In existing repositories the agent keeps the current package manager, linter, mo
 
 ## Requirements
 
-- Node.js (current LTS) and pnpm. Every other tool is a local devDependency.
+- Node.js (current LTS), pnpm, and access to the npm registry. Every other tool is a local devDependency.
 
 ## Results
 
 - Behavior lives in classes. ESLint rejects top-level functions, module state, and work at import time.
 - New projects get `src/` and mirrored `tests/`, a lockfile, strict `tsconfig`, typed lint for source, tests, scripts, and configuration, architecture rules, unused-code checks, and a 90% coverage floor.
 - `pnpm check` runs every gate, and `pnpm verify` adds end-to-end and package tests. A tool is named for each further suite: integration, performance, UX, and mutation.
+- Complete CLI and library, service, and browser projects are in `assets/`; new projects start from a copy.

@@ -1,6 +1,8 @@
 # Code Standards
 
-Rules for writing and reviewing Script and FullProject code. Anything `tsc`, ESLint, or dependency-cruiser enforces is noted as such; the rest is instruction-only and must be checked by inspection.
+Rules for writing and reviewing Script and FullProject code, beyond the core rules in `SKILL.md`. A rule marked with its tool is enforced; check the rest by inspection.
+
+**Contents:** [File Header](#file-header), [Class-First Design](#class-first-design), [Imports](#imports), [Naming](#naming), [Typing](#typing), [Errors](#errors), [Logging and Output](#logging-and-output), [TSDoc and Comments](#tsdoc-and-comments), [General Practices](#general-practices)
 
 ## File Header
 
@@ -19,7 +21,7 @@ Prefer classes strongly. A module is a home for one or a few cohesive classes, n
 
 ### Rules
 
-- Put behavior in methods. ESLint rejects top-level functions, constants that hold a function, module-level `let`, and statements outside entry files. If you are about to write a function, find or create the class it belongs to.
+- About to write a function? Find or create the class it belongs to.
 - Accepted exceptions only:
   - callbacks passed inline (`map`, event handlers, `describe` and `it`),
   - components and hooks a UI framework requires ([browser.md](browser.md#framework-components)),
@@ -81,58 +83,43 @@ Order members: static fields, instance fields, constructor, static factories, pu
 
 ### Dependency direction
 
-- Code is divided by feature; a feature's internals are private to it, and other code imports only its `index.ts` (dependency-cruiser).
 - Domain values and use cases depend on ports they own, never on concrete HTTP, database, file-system, or CLI code. Adapters translate external data and errors. Only the composition root wires concrete classes (dependency-cruiser).
-- No circular imports (dependency-cruiser). A folder's `index.ts`, when it has one, is an intentional public surface, not a barrel that drags adapters into the core.
+- A feature's `index.ts` is an intentional public surface, not a barrel that drags adapters into the core.
 
 ## Imports
 
-- Order: Node built-ins, packages, then the project's own modules; a blank line between groups, alphabetical within one (ESLint `import-x/order` fixes it).
+ESLint enforces import order, `node:` prefixes, `import type`, and named exports, and `pnpm fix` corrects most of them. Beyond that:
+
 - Relative paths with the `.ts` extension. No `paths` aliases: they change type resolution only, not what runs.
-- Named exports only; default exports just where a tool loads the file (configuration) or a framework requires it.
-- `import type` for types. Import a symbol from the feature's `index.ts`, or from its defining module inside the same feature.
-- `node:` prefix for built-ins, and `import process from "node:process"` rather than the global.
+- Default exports only where a tool loads the file (configuration) or a framework requires it.
+- Import a symbol from the feature's `index.ts`, or from its defining module inside the same feature.
+- Import the process object (`import process from "node:process"`) rather than using the global.
 - `index.ts` files list names explicitly, never `export *`.
 - Dynamic `import()` only to defer something expensive or optional.
 
 ## Naming
 
-Enforced by ESLint `naming-convention` and `unicorn/filename-case`:
+ESLint `naming-convention` and `unicorn/filename-case` enforce casing: kebab-case files, PascalCase types without an `I` prefix, camelCase members. Choose the rest:
 
 | Element | Convention | Example |
 | --- | --- | --- |
-| Files, folders, package names | kebab-case; folders named for features, not roles | `stats-service.ts`, `stats/` |
-| Classes, interfaces, type aliases | PascalCase, no `I` prefix | `StatsService`, `TextSource` |
-| Methods, properties, variables | camelCase | `sendBatch`, `retryCount` |
 | Constants | `static readonly` camelCase on the owning class; UPPER_SNAKE_CASE at module level when several classes share one | `#maxLength`, `DEFAULT_TIMEOUT_MS` |
 | `as const` lookup objects | PascalCase, paired with a same-named type | `ExitCode` |
-| Private members | `#name` | `#source` |
-| Tests | `<module>.test.ts` in the mirrored `tests/` path | `tests/stats/core/stats-service.test.ts` |
+| Folders | Named for features, not roles | `stats/` |
 
 Names describe intent; booleans read as predicates (`isExpired`, `hasErrors`). Units go in the name when a type can't carry them (`timeoutMs`). Honor framework conventions where a framework requires them (PascalCase components, route file names, default exports in config files).
 
 ## Typing
 
-Strict `tsc` plus typed ESLint is the gate.
+Strict `tsc` and typed ESLint reject `any`, unchecked `as`, non-null `!`, enums, floating promises, non-exhaustive `switch`, missing return types, and truthiness checks on nullable values. Beyond the gate:
 
-**Required:**
-
-- Return types on every method and explicit types on exported signatures (ESLint). Infer locals, literals, and contextual callback parameters.
-- `readonly` on value properties and array parameters; accept `readonly T[]` / `ReadonlyMap`, return concrete types.
-- Discriminated unions for states and results, handled with an exhaustive `switch` (`switch-exhaustiveness-check`).
-- String unions or `as const` objects instead of enums (compiler-enforced by `erasableSyntaxOnly`).
-- `import type` / `export type` for types (`consistent-type-imports`, `verbatimModuleSyntax`).
+- `readonly` on value properties and array parameters; accept `readonly T[]` or `ReadonlyMap`, return concrete types.
+- Discriminated unions for states and results.
 - `satisfies` to check a literal against a type without widening it.
-- Generics only to relate input and output types, with constraints.
-- Parse, don't validate: receive JSON, environment variables, argv, storage, and untyped libraries as `unknown`, then decode once into domain types, checking shape and semantic bounds. One or two fields can be narrowed by hand; use Zod (or the schema library the project has) for anything nested, with the schema as a `static readonly #schema` on the decoding class ([example](examples.md#decode-external-data-in-an-adapter)).
-- Explicit comparisons for nullable or non-boolean conditions: `count > 0`, `name !== undefined` (`strict-boolean-expressions`).
-
-**Forbidden:**
-
-- `any`, explicit or leaking (`no-explicit-any`, `no-unsafe-*`), except inside a typed adapter around an untyped library, with a comment and tests.
-- Narrowing with `as T` (`no-unsafe-type-assertion`), non-null `!`, and double assertions (`as unknown as T`).
-- `@ts-ignore` and `@ts-nocheck`. `@ts-expect-error` only with a description, for a known diagnostic or a negative type test.
-- A generic `fetch<T>()` that returns unchecked data as `T`.
+- Generics only to relate input and output types, with constraints. Never a generic `fetch<T>()` that returns unchecked data as `T`.
+- Decode external data once, checking shape and semantic bounds. One or two fields can be narrowed by hand; use Zod (or the schema library the project has) for anything nested, with the schema as a `static readonly #schema` on the decoding class ([example](examples.md#decode-external-data-in-an-adapter)).
+- `any` only inside a typed adapter around an untyped library, with a described suppression and tests.
+- `@ts-expect-error` only with a description, for a known diagnostic or a negative type test.
 
 ## Errors
 
@@ -149,7 +136,7 @@ Strict `tsc` plus typed ESLint is the gate.
 ## Logging and Output
 
 - No `console` (ESLint `no-console`). Results go to stdout and diagnostics to stderr through injected writers (`{ write(text: string): unknown }`), so tests capture both.
-- Classes that log take the `Logger` port from [service.md](service.md#srcsharedloggerts). `src/main.ts` configures pino once, writing to stderr, and gives each part a child logger (`logger.child({ component: "http" })`). Libraries accept the port and never configure or depend on a logger.
+- Classes that log take the `Logger` port in [assets/service/src/shared/logger.ts](../assets/service/src/shared/logger.ts). `src/main.ts` configures pino once, writing to stderr, and gives each part a child logger (`logger.child({ component: "http" })`). Libraries accept the port and never configure or depend on a logger.
 - Structured first: `logger.info({ orderId, count }, "Order shipped")`. The message is a constant sentence; values go in the context object, never interpolated.
 - Levels: `debug` diagnostics, `info` milestones, `warn` recovered problems, `error` failures that need attention, with the error as `err` so pino records its stack.
 - Carry a request or job ID in the child logger's context.
