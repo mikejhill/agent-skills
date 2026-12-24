@@ -240,6 +240,8 @@ class CodexHarness:
         return workspace.judge_isolation(run_dir)
 
     def judge(self, prompt: str, run_dir: Path) -> str:
+        if self.judge_isolation(run_dir):
+            return ""  # an earlier judge call reached an app: the run is invalid, so don't risk another
         jdir = workspace.new_run_dir("codex-judge")
         try:
             home = self._home(jdir)

@@ -420,3 +420,6 @@ def test_judge_that_calls_an_app_gives_no_verdict(tmp_path, monkeypatch):
     assert leaky.judge("rubric", tmp_path) == ""
     assert leaky.judge_isolation(tmp_path) == (
         "isolation: your own connected apps or MCP servers were called (judge): codex_apps/slack_search")
+    # The run is already invalid, so later votes start no judge process.
+    monkeypatch.setattr("evalkit.workspace.run_process", lambda *_a, **_kw: 1 / 0)
+    assert leaky.judge("rubric", tmp_path) == ""

@@ -442,7 +442,7 @@ def test_own_skills_and_plugins_are_labelled_and_block_baseline(tmp_path, monkey
     assert {p["kind"] for p in problems} == {"account"}
 
 
-def test_isolation_errors_are_never_retried_as_login_failures(tmp_path, monkeypatch):
+def test_app_calls_are_never_retried_as_login_failures(tmp_path, monkeypatch):
     run = load_runner()
     calls = []
 
@@ -454,7 +454,11 @@ def test_isolation_errors_are_never_retried_as_login_failures(tmp_path, monkeypa
                                      "codex_apps/get_authentication_status")
             return r
 
-    assert run.auth_failed("api error: 401 Unauthorized") and not run.auth_failed(None)
+    denied = {"error": "api error: 401 Unauthorized"}
+    assert run.auth_failed(denied) and not run.auth_failed({"error": None})
+    # An app call followed by a failed login is not retried; missing isolation evidence is.
+    assert not run.auth_failed({**denied, "isolation": "isolation: your own connected apps or MCP servers were called: x"})
+    assert run.auth_failed({**denied, "isolation": "isolation: instruction check unverified: x"})
     monkeypatch.setattr(run, "make_harness", lambda name, args: Leaks())
     out = tmp_path / "out"
     assert run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
