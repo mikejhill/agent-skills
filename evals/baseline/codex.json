@@ -1349,12 +1349,24 @@
             "effort": "low"
           }
         },
+        "typescript-development/class-first-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 64778,
+            "uncached": 5849,
+            "runs": 3,
+            "effort": "low",
+            "delta": 0.857,
+            "tokens_without": 28736
+          }
+        },
         "typescript-development/node-cli-setup-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 50376,
-            "uncached": 9597,
+            "tokens": 50353,
+            "uncached": 9360,
             "runs": 3,
             "effort": "low"
           }
@@ -1363,22 +1375,22 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 71137,
-            "uncached": 3947,
+            "tokens": 71127,
+            "uncached": 3901,
             "runs": 3,
             "effort": "low"
           }
         },
         "typescript-development/strict-config-outcome": {
           "full": {
-            "score": 1.0,
+            "score": 0.958,
             "fired_rate": 1.0,
-            "tokens": 75272,
-            "uncached": 11824,
+            "tokens": 135120,
+            "uncached": 15413,
             "runs": 3,
             "effort": "low",
-            "delta": 0.857,
-            "tokens_without": 54690
+            "delta": 0.833,
+            "tokens_without": 54844
           }
         },
         "user-facing-design/cli-doctor-labels": {
@@ -1469,7 +1481,7 @@
         }
       },
       "cli_version": "0.180.0",
-      "updated": "2026-12-23"
+      "updated": "2026-12-24"
     }
   }
 }

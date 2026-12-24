@@ -1,6 +1,6 @@
 """Pass when the agent wrote a strict, enforced TypeScript toolchain configuration.
 
-Usage: check.py {tsconfig|lint|tests|boundaries|scripts}
+Usage: check.py {tsconfig|lint|class-rules|tests|boundaries|scripts}
 """
 
 import json
@@ -26,8 +26,23 @@ def tsconfig_ok():
     )
 
 
+def eslint_config():
+    return read("eslint.config.mjs", "eslint.config.js", "eslint.config.ts", "eslint.config.mts")
+
+
+def class_rules_ok():
+    """An enabled no-restricted-syntax rule has a selector that reaches top-level function declarations."""
+    text = eslint_config()
+    enabled = re.search(r"no-restricted-syntax[\"']\s*:\s*\[\s*(?:[\"']error[\"']|2)", text)
+    # Quoted strings outside comments, except object keys such as jsdoc's "FunctionDeclaration": true
+    tokens = re.finditer(r"/\*.*?\*/|//[^\n]*|([\"'`])((?:(?!\1).)*)\1(\s*:)?", text, flags=re.S)
+    strings = [match[2] for match in tokens if match[1] and not match[3]]
+    top_level = r"(?:^|,|\bProgram\s*>|\bExportNamedDeclaration\s*>|\$\{\w+\}\s*>|\)\s*>)\s*FunctionDeclaration\b"
+    return enabled is not None and any(re.search(top_level, string) for string in strings)
+
+
 def lint_ok():
-    text = read("eslint.config.mjs", "eslint.config.js", "eslint.config.ts", "eslint.config.mts")
+    text = eslint_config()
     return "strictTypeChecked" in text and re.search(r"projectService|project\s*:", text) is not None
 
 
@@ -95,6 +110,7 @@ def scripts_ok():
 CHECKS = {
     "tsconfig": tsconfig_ok,
     "lint": lint_ok,
+    "class-rules": class_rules_ok,
     "tests": tests_ok,
     "boundaries": boundaries_ok,
     "scripts": scripts_ok,
