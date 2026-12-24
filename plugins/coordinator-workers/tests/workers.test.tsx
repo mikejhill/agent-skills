@@ -1046,6 +1046,36 @@ test('VS Code: a button that was drawn for another worker does nothing', async (
   await ui.unmount()
 })
 
+test('a Resolve button does not reopen a worker that was resolved just before the press', async ($, on) => {
+  const one = worker('one', 'Active')
+  const state = world(on, { board: board([one], { resolved: 1, resolved_workers: [worker('two', 'Resolved')] }) }, { surface: 'vscode' })
+  await start($, state)
+  const ui = await editorPane($)
+  await ui.press({ key: 'resolved' })
+  await ui.press({ key: 'worker:one' })
+  state.onSession = async () => {
+    state.onSession = undefined
+    write(state, { board: board([], { resolved: 2, resolved_workers: [{ ...one, status: 'Resolved' }, worker('two', 'Resolved')] }) })
+    await turn($, state)
+  }
+  await ui.press({ key: 'resolve' })
+  expect(state.toasts.at(-1)).toBe('one has just been resolved.')
+  expect(state.prompts).toEqual([])
+  await ui.unmount()
+})
+
+test('nothing is read while only apps without the panel are attached', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: 'desktop', others: ['vscode'] })
+  await start($, state)
+  state.others = []
+  write(state, { board: board([worker('one', 'Idle')]) })
+  await state.clock.advance(15_000)
+  expect(helperRuns(state)).toBe(1)
+  state.others = ['vscode']
+  await state.clock.advance(5000)
+  expect(helperRuns(state)).toBe(2)
+})
+
 test('VS Code: Yes resolves the worker of the details', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active'), worker('two', 'Active')]) }, { surface: 'vscode' })
   await start($, state)

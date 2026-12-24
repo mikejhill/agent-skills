@@ -1,6 +1,6 @@
 # Coordinator Workers
 
-A Claude Code mod that shows the workers of a [`project-coordinator`](../../skills/project-coordinator/README.md) session while you view that session in the terminal or in the VS Code extension. It draws nothing in other sessions, and nothing in Claude Desktop or other apps.
+A Claude Code mod that shows the workers of a [`project-coordinator`](../../skills/project-coordinator/README.md) session while you view that session in the terminal or in the VS Code extension. It draws nothing in other sessions, and nothing in Claude Desktop or other apps. Only the short answer to a press shows in every app that is connected to the session.
 
 - **Summary above the prompt**: how many workers wait on you or are in review, landing, working, or idle. It shows only while the panel is not on screen, and names the command that opens it.
 - **Workers panel**: every open worker with its status, time since the coordinator last recorded it, cost, and pull request. Blocked, Lost, and Review workers also show the first line of their checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are behind a button.
@@ -96,7 +96,7 @@ Options in `/config`: **Side Key** sets when `s` is offered: Automatic, Always, 
 - The agents view (`←`, or `claude agents`) shows nothing of this mod. Claude Code runs no mods there.
 - A session shows a board when its session ID is the board's owner. The ID stays the same after a resume. `/clear` starts a new session, so the workers disappear until you resume the coordinator.
 - Moving a session to the background gives it a new ID. The moved session still shows the board, because the helper follows the move. If you resume the earlier session too, both show it. A fork never does. If following a move takes over 5 seconds, the mod says that it could not tell and tries again after the next turn.
-- The mod looks for a board when a session starts or changes and after each turn. With a board it checks the times of the board files every 5 seconds while the summary or the pane shows. It starts the helper only after one of them changed, when you run `/workers` or press Show Resolved, or after a turn or when VS Code connects if the last read failed.
+- The mod looks for a board when a session starts or changes and after each turn. With a board it checks the times of the board files every 5 seconds while the summary or the pane shows. It starts the helper only after one of them changed, when you run `/workers`, when you press Show Resolved, Open, Side, or Copy, or after a turn or when VS Code connects if the last read failed.
 - On Windows it starts the helper with `pythonw.exe`, which has no console window. It looks for one in `PATH` and in `%LOCALAPPDATA%\Programs\Python`, and never uses `python.exe`, `py`, or a Microsoft Store alias.
 - When a board cannot be read, the last data stays and is marked Not Updating.
 - It only reads. It never changes the board or messages, stops, resolves, or reopens a worker. It reads costs from the workers' session files in `~/.claude/projects` and `~/.codex/sessions`, only while the panel shows. It sends nothing over the network. Open starts the worker's own CLI. Ask, Resolve, and Reopen start an ordinary turn, which uses your account.

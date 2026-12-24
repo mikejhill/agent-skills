@@ -241,8 +241,8 @@ function schedule($: EngineInterface, current: View): void {
 }
 
 async function tick($: EngineInterface): Promise<void> {
+  if (polling || !(await isWatched($))) return
   await matchBand($)
-  if (polling) return
   const isPaneShown = await isPaneSeen($)
   if (isPaneShown || !isBandCollapsed) await refresh($, 'timer')
   if (isPaneShown) await countCosts($)
@@ -283,13 +283,13 @@ async function copy($: EngineInterface, surface: RenderSurface, text: string, do
 
 /** Opens a worker's session in a tab or pane, or copies its command, by the board as it is now: a turn can have started since the last look. */
 async function useSession($: EngineInterface, project: string, name: string, to: Place | 'clipboard', surface: RenderSurface): Promise<void> {
-  if (isOpening) return // A second press would open it twice.
+  if (isOpening) return await tell($, 'The last session is still opening.') // A second press would open it twice.
   isOpening = true
   try {
     await refresh($, 'user')
     const now = await read($, view)
     const worker = now?.board?.project === project ? findWorker(now.board, name) : undefined
-    if (!now || !worker) return
+    if (!now || !worker) return await tell($, `${name} is no longer listed.`)
     const session = sessionOf(worker)
     if (typeof session === 'string') return await tell($, `${name} cannot be opened. ${session}`)
     if (now.problem && worker.backend === 'managed') return await tell($, `${name} cannot be opened. ${oneLine(now.problem)}`)
@@ -328,8 +328,11 @@ async function askCoordinator(
   await $.prompt.submit({ text, asUser: true, consent: `Pressed ${button} for ${worker.name}` })
 }
 
-/** Reopens a resolved worker, or asks for a second press to resolve an open one. */
-async function offerResolve($: EngineInterface, session: string, worker: Worker, project: string): Promise<void> {
+/** Reopens a resolved worker, or asks for a second press to resolve an open one, whichever the button said. */
+async function offerResolve($: EngineInterface, session: string, worker: Worker, project: string, isReopening: boolean): Promise<void> {
+  if (isResolved(worker) !== isReopening) {
+    return await tell($, `${oneLine(worker.name)} has just been ${isReopening ? 'reopened' : 'resolved'}.`)
+  }
   if (isResolved(worker)) return await askCoordinator($, session, worker, reopening(worker, project), 'to reopen', 'Reopen')
   const text = approval(worker, project)
   if (!text) return await askCoordinator($, session, worker, text, 'to resolve', 'Resolve')
@@ -338,7 +341,7 @@ async function offerResolve($: EngineInterface, session: string, worker: Worker,
 }
 
 async function keep($: EngineInterface, worker: Worker): Promise<void> {
-  await update($, page, now => ({ ...now, resolving: null }))
+  await update($, page, now => (now.resolving?.worker === worker.name ? { ...now, resolving: null } : now))
   await focusSafely($, 'resolve', worker.name)
 }
 
@@ -405,8 +408,8 @@ async function act(
   action: (worker: Worker, project: string) => Promise<void>,
   drawnFor?: string,
 ): Promise<void> {
-  const board = (await read($, view))?.board
   if ((await $.session.id()) !== session) return
+  const board = (await read($, view))?.board
   if (unsettled !== null || board?.project !== project) {
     if (unsettled !== null) await rejoin($, unsettled)
     return await tell($, 'The list has just changed. Press the key again.')
@@ -686,7 +689,7 @@ export const register: Register = (on, options) => {
           key('ask', 'Ask', () => run((worker, of) => askCoordinator($, now.session, worker, question(worker, of), 'about', 'Ask')), question(target, board.project) !== null)
         )}
         {target && isActing && !isAsking && (
-          key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => run((worker, of) => offerResolve($, now.session, worker, of)), question(target, board.project) !== null)
+          key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => run((worker, of) => offerResolve($, now.session, worker, of, isResolved(target))), question(target, board.project) !== null)
         )}
         {name === null && !isAsking && key('find', isEditor ? 'Search' : '/ Search', () => startSearch($, board.project))}
         {name === null && isEditor && state.search && key('clear', 'Clear Search', () => clearSearch($))}
