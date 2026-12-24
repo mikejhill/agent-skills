@@ -34,17 +34,17 @@ The panel opens by itself, without taking the keyboard, when the session coordin
 
 The keys act on the highlighted worker, in the list and in the details alike. While the highlight is on a button, the worker's name is bold. A dim key cannot do anything for that worker, and pressing it says why.
 
-The top of the panel shows the keys, which you can also click. If another mod has buttons above the prompt, the first Ctrl+X Tab goes to those and the next one to the panel.
+The top of the panel shows the keys, which you can also click. If another mod has buttons above the prompt, the first press of that key goes to those and the next one to the panel.
 
 ### Go to the Panel with One Key
 
 Claude Code can use one key for both directions, also while the prompt has text. Run `/keybindings`, add this block to the `bindings` list, and save:
 
 ```json
-{ "context": "Chat", "bindings": { "alt+w": "abovePrompt:focus" } }
+{ "context": "Chat", "bindings": { "alt+s": "abovePrompt:focus" } }
 ```
 
-Alt+W is free in Claude Code and in Windows Terminal unless you gave it a meaning yourself. The panel names your key from the next turn on. The mod cannot set it for you.
+Claude Code and Windows Terminal give Alt+S no meaning by default. Any other free key works too. The panel names your key from the next turn on. The mod cannot set it for you.
 
 ### Search
 

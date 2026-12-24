@@ -42,7 +42,7 @@ const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as cons
 
 let settings: Options = { helper: '', python: '' }
 let side = 'Automatic'
-let enterKey = 'Ctrl+X Tab'
+let enterKey: string | null = null
 /** Counts the searches, for a field of its own each time: Claude Code keeps the text of one with a known key. */
 let searches = 0
 /** The most workers a list draws. A drawing of over 100,000 characters is refused whole. */
@@ -322,7 +322,7 @@ async function offerResolve($: EngineInterface, session: string, worker: Worker,
   if (isResolved(worker)) return await askCoordinator($, session, worker, reopening(worker, project), 'to reopen', 'Reopen')
   const text = approval(worker, project)
   if (!text) return await askCoordinator($, session, worker, text, 'to resolve', 'Resolve')
-  await update($, page, now => ({ ...now, resolving: { project, worker: worker.name, updated: worker.updated } }))
+  await update($, page, now => ({ ...within(now, project), resolving: { project, worker: worker.name, updated: worker.updated } }))
   await focusSafely($, 'cancel', worker.name)
 }
 
@@ -350,28 +350,40 @@ function isResolving({ resolving }: Page, worker: Worker, project: string): bool
 }
 
 async function show($: EngineInterface, project: string, name: string | null, focus: string): Promise<void> {
-  await update($, page, now => ({ ...now, project, worker: name, isTyping: false, resolving: null }))
+  await update($, page, now => ({ ...within(now, project), worker: name, isTyping: false, resolving: null }))
   await $.ui.focus({ requestId: PANE, key: focus }).catch(() => undefined)
 }
 
-/** The groups of the list with what the search finds, most urgent first. A very long list loses its idle and resolved workers. */
-function listGroups(board: Board, { isResolvedShown, search }: Page): (Group & { count: number })[] {
+/** What the page holds for this project. The highlight, details, and search of another one mean nothing here. */
+function within(state: Page, project: string): Page {
+  return state.project === project ? state : { ...LIST, project, isResolvedShown: state.isResolvedShown }
+}
+
+/** The groups with what the search finds, most urgent first. */
+function fitting(board: Board, { isResolvedShown, search }: Page): Group[] {
   const groups = [...board.groups, { key: 'resolved', workers: (isResolvedShown && board.resolved_workers) || [] }]
-  let room = LIST_LIMIT
-  return groups.map(({ key, workers: all }) => {
-    const workers = search ? all.filter(worker => fit(worker, search)) : all
-    const shown = workers.slice(0, room)
-    room -= shown.length
-    return { key, workers: shown, count: workers.length }
-  }).filter(group => group.workers.length)
+  return search ? groups.map(({ key, workers }) => ({ key, workers: workers.filter(worker => fit(worker, search)) })) : groups
+}
+
+/** The groups as listed. A very long list loses its idle and resolved workers, or in a search the ones that fit least. */
+function listGroups(board: Board, state: Page): (Group & { count: number })[] {
+  const groups = fitting(board, state)
+  const all = groups.flatMap(group => group.workers)
+  const kept = new Set((state.search ? byFit(all, state.search) : all).slice(0, LIST_LIMIT))
+  return groups.map(({ key, workers }) => ({ key, workers: workers.filter(worker => kept.has(worker)), count: workers.length }))
+    .filter(group => group.workers.length)
+}
+
+function byFit(workers: Worker[], search: string): Worker[] {
+  return workers.map(worker => ({ worker, score: fit(worker, search) })).sort((a, b) => b.score - a.score).map(({ worker }) => worker)
 }
 
 /** The worker that a key acts on: the one on the page, or the one last highlighted in the list. */
-function targetOf(board: Board, state: Page): Worker | undefined {
-  if (state.project === board.project && state.worker !== null) return findWorker(board, state.worker)
+function targetOf(board: Board, page: Page): Worker | undefined {
+  const state = within(page, board.project)
+  if (state.worker !== null) return findWorker(board, state.worker)
   const listed = listGroups(board, state).flatMap(group => group.workers)
-  const selected = state.project === board.project ? state.selected : null
-  return selected === null ? listed[0] : listed.find(worker => worker.name === selected)
+  return state.selected === null ? listed[0] : listed.find(worker => worker.name === state.selected)
 }
 
 /** Acts on the worker highlighted now: the highlight can have moved since the button was drawn. */
@@ -397,6 +409,7 @@ async function rejoin($: EngineInterface, change: number): Promise<void> {
   const board = (await read($, view))?.board
   const state = await read($, page)
   const target = board && targetOf(board, state)
+  if (board && within(state, board.project).isTyping) return // The highlight would take the keyboard from the field.
   if (target && (state.worker === null || state.project !== board.project)) {
     const moved = await $.ui.focus({ requestId: PANE, key: `worker:${target.name}` }).catch(() => ({ deny: 'failed' }))
     if (moved.deny) return
@@ -407,15 +420,17 @@ async function rejoin($: EngineInterface, change: number): Promise<void> {
 /** Moves the highlight to the next worker of the list. */
 async function step($: EngineInterface, board: Board, state: Page, by: 1 | -1): Promise<void> {
   const listed = listGroups(board, state).flatMap(group => group.workers)
-  const at = listed.findIndex(worker => worker.name === (targetOf(board, state)?.name ?? null))
+  const name = targetOf(board, state)?.name
+  const at = listed.findIndex(worker => worker.name === name)
   const next = listed[at < 0 ? 0 : at + by]
   if (next) await $.ui.focus({ requestId: PANE, key: `worker:${next.name}` })
 }
 
 /** Opens the search, empty. The keyboard goes to the field. */
-async function startSearch($: EngineInterface): Promise<void> {
+async function startSearch($: EngineInterface, project: string): Promise<void> {
   searches += 1
-  await update($, page, now => ({ ...now, worker: null, search: '', isTyping: true, resolving: null }))
+  unsettled = null
+  await update($, page, now => ({ ...within(now, project), worker: null, search: '', isTyping: true, resolving: null }))
   await $.ui.focus({ requestId: PANE, key: `search:${searches}` }).catch(() => undefined)
 }
 
@@ -423,18 +438,25 @@ async function startSearch($: EngineInterface): Promise<void> {
 async function search($: EngineInterface, project: string, text: string): Promise<void> {
   const board = (await read($, view))?.board
   await update($, page, now => {
-    if (!board || !now.isTyping) return now
-    const next = { ...now, project, search: text.trim() }
-    const [best] = listGroups(board, next).flatMap(group => group.workers)
-      .sort((a, b) => (next.search ? fit(b, next.search) - fit(a, next.search) : 0))
-    return { ...next, selected: best?.name ?? null }
+    if (board?.project !== project || now.project !== project || !now.isTyping) return now
+    const next = { ...now, search: text.trim() }
+    return { ...next, selected: bestOf(board, next)?.name ?? null }
   })
 }
 
 /** Goes from the field to the list, where letters are keys again. The list then takes the highlight, as after any change. */
 async function enterList($: EngineInterface): Promise<void> {
   const board = (await read($, view))?.board
-  await update($, page, now => (board && targetOf(board, now) ? { ...now, isTyping: false } : now)) // Nothing to go to.
+  await update($, page, now => {
+    // The best match can have left the list since it was typed.
+    const target = board && (targetOf(board, now) ?? bestOf(board, within(now, board.project)))
+    return target ? { ...now, selected: target.name, isTyping: false } : now
+  })
+}
+
+function bestOf(board: Board, state: Page): Worker | undefined {
+  const listed = listGroups(board, state).flatMap(group => group.workers)
+  return state.search ? byFit(listed, state.search)[0] : listed[0]
 }
 
 async function clearSearch($: EngineInterface): Promise<void> {
@@ -561,7 +583,7 @@ export const register: Register = (on, options) => {
     if (!moved.deny && project !== undefined && e.element?.startsWith('worker:')) {
       const selected = e.element.slice('worker:'.length)
       await update($, page, now => {
-        if (now.project !== project) return { ...now, project, worker: null, selected, isTyping: false, resolving: null }
+        if (now.project !== project) return { ...within(now, project), selected }
         return now.selected === selected && !now.isTyping ? now : { ...now, selected, isTyping: false, resolving: null }
       })
     }
@@ -572,8 +594,9 @@ export const register: Register = (on, options) => {
   on('ui.key', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (!['up', 'down', 'escape'].includes(e.key) || e.ctrl || e.shift || e.meta) return next(e)
     const board = (await read($, view))?.board
-    const state = await read($, page)
-    if (!board || (state.project === board.project && state.worker !== null)) return next(e)
+    if (!board) return next(e)
+    const state = within(await read($, page), board.project)
+    if (state.worker !== null) return next(e)
     if (e.key === 'escape') {
       if (!state.search && !state.isTyping) return next(e)
       await clearSearch($)
@@ -592,13 +615,11 @@ export const register: Register = (on, options) => {
     if (e.surface !== 'terminal') return next(e)
     const { Box, Button, Input, Link, Text } = $.ui.resolve(e)
     const now = await read($, view)
-    const state = await read($, page)
-    const { project, worker, isResolvedShown } = state
     const spent = await read($, costs)
     const board = now?.board
     if (!now || !board) return <Text dimColor>{now ? oneLine(now.problem ?? NO_BOARD) : 'Looking for workers'}</Text>
-    // Another project can have a worker of the same name.
-    const name = project === board.project ? worker : null
+    const state = within(await read($, page), board.project)
+    const { worker: name, isResolvedShown } = state
 
     const width = e.props.bodyColumns
     const target = targetOf(board, state)
@@ -638,12 +659,12 @@ export const register: Register = (on, options) => {
         {target && !isAsking && (
           key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => act($, now.session, board.project, (worker, of) => offerResolve($, now.session, worker, of)), question(target, board.project) !== null)
         )}
-        {name === null && !isAsking && key('find', '/ Search', () => startSearch($))}
+        {name === null && !isAsking && key('find', '/ Search', () => startSearch($, board.project))}
       </Box>
     )
     // The buttons stay without the keyboard too: entering the pane highlights by position, before it draws again.
     const legend = (...wordings: string[]) => {
-      const choices = e.props.isFocused ? wordings : [`${enterKey} or click to enter`, `${enterKey} to enter`]
+      const choices = e.props.isFocused ? wordings : enterKey ? [`${enterKey} or click to enter`, `${enterKey} to enter`] : ['Click to enter']
       return (
         <Box flexDirection="column">
           {keys}
@@ -731,7 +752,7 @@ export const register: Register = (on, options) => {
       )
     }
     // The helper sends only the newest resolved workers.
-    const found = groups.reduce((sum, group) => sum + group.count, 0)
+    const found = fitting(board, state).reduce((sum, group) => sum + group.workers.length, 0)
     const unsent = isResolvedShown && board.resolved_workers ? board.resolved - board.resolved_workers.length : 0
     const left = found - all.length + (state.search ? 0 : Math.max(0, unsent))
     const list = (

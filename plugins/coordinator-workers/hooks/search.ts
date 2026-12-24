@@ -23,7 +23,7 @@ function closeness(term: string, name: string): number {
  */
 export function fit(worker: Worker, search: string): number {
   const name = oneLine(worker.name).toLowerCase()
-  const texts = [worker.status, worker.branch, pullLabel(worker), worker.role, worker.checkpoint].map(text => clean(text).toLowerCase())
+  const texts = [worker.status, worker.branch, pullLabel(worker), worker.pr, worker.role, worker.checkpoint].map(text => clean(text).toLowerCase())
   let total = 1
   for (const term of search.toLowerCase().split(/\s+/).filter(Boolean)) {
     const found = closeness(term, name) || (texts.some(text => text.includes(term)) ? 1 : 0)
