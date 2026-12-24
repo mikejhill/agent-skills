@@ -154,6 +154,9 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
     ? { session, board: last?.board ?? null, projects: last?.projects ?? [], problem, readMinute: last?.readMinute ?? nowMinute, nowMinute }
     : { session, board: answer.board, projects, problem: null, readMinute: nowMinute, nowMinute }
   if (JSON.stringify(next) !== JSON.stringify(held)) await update($, view, () => next)
+  const shown = next.board?.project
+  // What was open in the last project must not come back with it.
+  if (shown !== undefined && (await read($, page)).project !== shown) await update($, page, now => within(now, shown))
   if (lastBoards?.session !== session) {
     lastBoards = { session, boards: new Map(last?.board ? [[last.board.project, last.board]] : []) }
   }
@@ -448,8 +451,10 @@ async function search($: EngineInterface, project: string, text: string): Promis
 async function enterList($: EngineInterface): Promise<void> {
   const board = (await read($, view))?.board
   await update($, page, now => {
-    // The best match can have left the list since it was typed.
-    const target = board && (targetOf(board, now) ?? bestOf(board, within(now, board.project)))
+    if (!board) return now
+    // The best match can have left the list, or come into it, since the search was typed.
+    const isMatched = !now.search || now.selected !== null
+    const target = (isMatched && targetOf(board, now)) || bestOf(board, within(now, board.project))
     return target ? { ...now, selected: target.name, isTyping: false } : now
   })
 }
