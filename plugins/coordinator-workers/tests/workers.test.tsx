@@ -73,6 +73,8 @@ type World = {
   others: ('vscode' | 'mobile')[]
   prompts: { text: string; asUser?: boolean; consent?: string }[]
   isOpen: boolean
+  /** Whether the panel is without the keyboard. */
+  isUnfocused?: boolean
   /** What the highlight moved to. */
   focused: string[]
   isFocusDenied?: boolean
@@ -164,7 +166,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     return { value: undefined }
   })
   on('ui.panes', () => ({
-    value: state.isOpen ? [{ id: 'workers', title: 'Workers', isShown: true, isFocused: true, isPlaced: state.isPlaced }] : [],
+    value: state.isOpen ? [{ id: 'workers', title: 'Workers', isShown: true, isFocused: !state.isUnfocused, isPlaced: state.isPlaced }] : [],
   }))
   on('prompt.submit', (_, e) => {
     state.prompts.push(e as World['prompts'][number])
@@ -1001,6 +1003,40 @@ test('VS Code: a click on a worker shows its details with the actions that it ha
   await ui.press({ key: 'worker:two' })
   expect(await labels(ui)).toEqual(['Back', 'Ask', 'Resolve'])
   await ui.unmount()
+})
+
+/** How often /workers has asked for the keyboard. */
+const asked = (state: World) => state.opened.filter(pane => pane.focus).length
+
+test('VS Code: /workers asks for the keyboard again after the command, until the panel had it', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: 'vscode', isUnfocused: true })
+  await start($, state)
+  await typeWorkers($)
+  expect(asked(state)).toBe(1)
+  await state.clock.advance(300)
+  expect(asked(state)).toBe(2)
+  state.isUnfocused = false
+  await state.clock.advance(300)
+  state.isUnfocused = true // Esc
+  await state.clock.advance(5000)
+  expect(asked(state)).toBe(2)
+})
+
+test('VS Code: a refused keyboard is asked for only a few times, by the last command alone', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: 'vscode', isUnfocused: true })
+  await start($, state)
+  await typeWorkers($)
+  await typeWorkers($)
+  await state.clock.advance(5000)
+  expect(asked(state)).toBe(2 + 3)
+})
+
+test('/workers does not ask again while a terminal is attached', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { others: ['vscode'], isUnfocused: true })
+  await start($, state)
+  await typeWorkers($)
+  await state.clock.advance(5000)
+  expect(asked(state)).toBe(1)
 })
 
 test('VS Code: a search has a button that clears it', async ($, on) => {

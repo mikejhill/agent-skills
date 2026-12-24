@@ -29,6 +29,9 @@ const STATUS_WIDTH = 8
 const AGE_WIDTH = 4
 /** Long enough for a drawing to reach the screen. */
 const SETTLE_MS = 50
+/** How long to wait before asking VS Code for the keyboard, which it refuses while a command runs, and for its answer. */
+const FOCUS_MS = 300
+const FOCUS_TRIES = 3
 /** Below this, a row drops its pull request, then its cost, and then its age before it cuts the name further. */
 const NAME_MINIMUM = 12
 const NO_BOARD = "This session is not a project's coordinator, so it has no workers to show. Start or resume a project with /project-coordinator."
@@ -68,6 +71,8 @@ let drawn = ''
 let changes = 0
 let unsettled: number | null = null
 let isOpening = false
+/** Counts the runs of /workers. Only the last one may still ask for the keyboard. */
+let asks = 0
 let isCounting = false
 
 /** Looks now, or once more after the look under way. Two never overlap. */
@@ -214,6 +219,18 @@ async function open($: EngineInterface, isAsked: boolean): Promise<void> {
     ...(isAsked ? { focus: true as const } : {}),
   })
   await matchBand($)
+}
+
+/**
+ * Asks VS Code for the keyboard until the panel had it once, so that a user who leaves the panel is not pulled back.
+ * VS Code refuses while the prompt has text. A terminal grants it at once, and must not lose its keyboard to this.
+ */
+async function takeKeyboard($: EngineInterface, session: string, ask: number, tries: number): Promise<void> {
+  const surfaces = await $.session.surfaces()
+  if (ask !== asks || !surfaces.includes('vscode') || surfaces.includes('terminal') || (await $.session.id()) !== session) return
+  if (tries === 0 || !(await $.ui.panes()).some(pane => pane.id === PANE && !pane.isFocused)) return
+  await open($, true)
+  $.clock.after(FOCUS_MS, () => void takeKeyboard($, session, ask, tries - 1).catch(() => undefined))
 }
 
 /** Answers a press with a toast, which goes to every attached app. */
@@ -563,6 +580,8 @@ export const register: Register = (on, options) => {
     }
     await update($, closedIn, sessions => sessions.filter(session => session !== now.session), { lasts: 'transcript' })
     await open($, true)
+    const ask = ++asks
+    $.clock.after(FOCUS_MS, () => void takeKeyboard($, now.session, ask, FOCUS_TRIES).catch(() => undefined))
     return { text: `Showing the workers of ${oneLine(now.board.project)}.` }
   })
 

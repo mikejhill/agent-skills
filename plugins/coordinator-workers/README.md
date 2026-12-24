@@ -54,7 +54,10 @@ A name fits when it has your letters in that order, so `lgfx` finds `login-fix`.
 
 ### In the VS Code Extension
 
-The panel sits beside the conversation when the chat is at least 800 pixels wide, and above the prompt otherwise. The keys above do not exist there, because VS Code gives a mod's buttons none. Click a worker for its details and actions, and use **Clear Search** instead of Esc. A button that cannot do anything for the worker is left out. **Side** shows only when you set **Side Key** to Always. In the terminal inside VS Code, everything works as in any terminal.
+The panel sits beside the conversation when the chat is at least 800 pixels wide, and above the prompt otherwise. The keys above do not exist there, because VS Code gives a mod's buttons none. Click a worker for its details and actions, or use Tab and Enter, and use **Clear Search** instead of Esc. A button that cannot do anything for the worker is left out. **Side** shows only when you set **Side Key** to Always. In the terminal inside VS Code, everything works as in any terminal.
+
+- **Keyboard**: VS Code has no shortcut that leads to a mod's panel. Type `/workers` and press Enter while Claude is idle: the panel takes the keyboard. Then Tab moves on, Enter presses, and Esc goes back.
+- **Open a session**: the extension cannot show a worker's session in a chat tab. It cannot attach to a background session, it hides the ones that managed workers use, and it knows no Codex or Copilot. To stay in VS Code, press **Copy** and paste the command in the terminal of VS Code. For a managed worker, go to its folder there first. On Windows, **Open** shows the session in Windows Terminal.
 
 ### Resolve or Reopen a Worker
 
