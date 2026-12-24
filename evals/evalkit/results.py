@@ -71,6 +71,19 @@ def load_baseline(path: Path) -> dict:
     return data
 
 
+def at_effort(baseline: dict, effort: str | None) -> dict:
+    """The baseline without entries recorded at another reasoning effort, or at an unrecorded one: like
+    another model's, they are not comparable. With no effort (a harness that has none), unchanged."""
+    if effort is None:
+        return baseline
+    models = {}
+    for model, slot in (baseline.get("models") or {}).items():
+        cases = {cid: {t: e for t, e in tiers.items() if e.get("effort") == effort}
+                 for cid, tiers in (slot.get("cases") or {}).items()}
+        models[model] = {**slot, "cases": cases}
+    return {**baseline, "models": models}
+
+
 def _entry(baseline: dict, model: str, case_id: str, tier: str):
     return (((baseline.get("models") or {}).get(model) or {}).get("cases") or {}).get(case_id, {}).get(tier)
 
@@ -139,17 +152,18 @@ def eligible(c: dict, two_arm: bool, prev: dict | None = None, accept: bool = Fa
 
 
 def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: list, two_arm: bool,
-                    accept: bool = False) -> int:
+                    accept: bool = False, effort: str | None = None) -> int:
     """Merge eligible case results into this model's baseline. Returns how many were written."""
     base = load_baseline(path)
-    todo = [c for c in cases if eligible(c, two_arm, _entry(base, model, c["id"], tier), accept)]
+    comparable = at_effort(base, effort)
+    todo = [c for c in cases if eligible(c, two_arm, _entry(comparable, model, c["id"], tier), accept)]
     if not todo:
         return 0
     slot = base["models"].setdefault(model, {"cases": {}})
     slot["cli_version"] = cli_version
     slot["updated"] = _dt.date.today().isoformat()
     for c in todo:
-        prev = _entry(base, model, c["id"], tier) or {}
+        prev = _entry(comparable, model, c["id"], tier) or {}
         entry = {
             "score": c["score_with"],
             "fired_rate": c["fired_rate"],
@@ -158,6 +172,8 @@ def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: 
             "uncached": c["uncached_with"] if c["uncached_with"] is not None else prev.get("uncached"),
             "runs": len(c["arms"].get("with") or []),
         }
+        if effort is not None:
+            entry["effort"] = effort
         if c.get("delta") is not None:
             entry["delta"] = c["delta"]
             entry["tokens_without"] = c["tokens_without"]
@@ -183,7 +199,8 @@ def _fmt(v, pct=False):
 def summary_markdown(report: dict) -> str:
     lines = []
     for h in report["harnesses"]:
-        lines.append(f"### {h['harness']} ({h['model']}, CLI {h['cli_version']}, tier {report['tier']})")
+        effort = f"{h['effort']} effort, " if h.get("effort") else ""
+        lines.append(f"### {h['harness']} ({h['model']}, {effort}CLI {h['cli_version']}, tier {report['tier']})")
         lines.append("")
         lines.append("| Case | Kind | With | W/out | Δ | Fired | Tokens with | Tokens w/out | Δ tokens | Result |")
         lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")

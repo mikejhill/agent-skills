@@ -29,6 +29,19 @@ def test_models_are_kept_apart(tmp_path):
     assert not results.compare(case(score=0.2), data, "m3", "full")
 
 
+def test_efforts_are_kept_apart(tmp_path):
+    p = tmp_path / "b.json"
+    results.update_baseline(p, "m", "1", "full", [case()], True)  # recorded before efforts were
+    assert results.compare(case(score=0.2), results.at_effort(results.load_baseline(p), None), "m", "full")
+    assert not results.compare(case(score=0.2), results.at_effort(results.load_baseline(p), "low"), "m", "full")
+    # A lower but passing score replaces an entry it cannot be compared with, and then holds.
+    assert results.update_baseline(p, "m", "1", "full", [case(score=0.9)], True, effort="low") == 1
+    assert results.update_baseline(p, "m", "1", "full", [case(score=0.85)], True, effort="low") == 0
+    data = results.load_baseline(p)
+    assert results.compare(case(score=0.2), results.at_effort(data, "low"), "m", "full")
+    assert not results.compare(case(score=0.2), results.at_effort(data, "high"), "m", "full")
+
+
 def test_failing_or_lower_scores_need_accept(tmp_path):
     p = tmp_path / "b.json"
     assert results.update_baseline(p, "m", "1", "full", [case(score=0.0)], True) == 0

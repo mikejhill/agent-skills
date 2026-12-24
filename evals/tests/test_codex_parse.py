@@ -43,7 +43,7 @@ def test_minimal_config(tmp_path):
                    '\n[mcp_servers.foo]\ncommand = "foo"\n')
     out = minimal_config(cfg)
     assert 'model = "gpt-x"' in out and 'sandbox = "unelevated"' in out and "[windows]" in out
-    assert "notify" not in out and "mcp_servers" not in out and "foo" not in out
+    assert "notify" not in out and "mcp_servers" not in out and "foo" not in out and "effort" not in out
 
 
 def test_user_skill_reads_are_not_fires(tmp_path):
@@ -324,11 +324,12 @@ def test_home_turns_off_account_apps_and_plugins(tmp_path, monkeypatch):
 
     real = tmp_path / "real"
     real.mkdir()
-    (real / "config.toml").write_text('model = "x"\n[features]\napps = true\nplugins = true\n[windows]\nsandbox = "elevated"\n')
+    (real / "config.toml").write_text('model = "x"\nmodel_reasoning_effort = "high"\n[features]\napps = true\nplugins = true\n[windows]\nsandbox = "elevated"\n')
     monkeypatch.setattr(harness_codex, "real_codex_home", lambda: real)
     monkeypatch.setattr(harness_codex, "user_skill_files", lambda: [tmp_path / "s" / "SKILL.md"])
     home = harness_codex.CodexHarness.__new__(harness_codex.CodexHarness)._home(tmp_path / "run")
     config = (home / "config.toml").read_text(encoding="utf-8")  # no tomllib: tests also run on Python 3.10
+    assert config.startswith('model_reasoning_effort = "low"\n') and config.count("effort") == 1
     assert config.split("[features]")[1].split("[[skills.config]]")[0].split() == [
         "apps", "=", "false", "plugins", "=", "false"]
     assert config.count("[features]") == 1 and "true" not in config
