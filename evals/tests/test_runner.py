@@ -442,6 +442,51 @@ def test_own_skills_and_plugins_are_labelled_and_block_baseline(tmp_path, monkey
     assert {p["kind"] for p in problems} == {"account"}
 
 
+def test_app_calls_are_never_retried_as_login_failures(tmp_path, monkeypatch):
+    run = load_runner()
+    calls = []
+
+    class Leaks(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            calls.append(case.id)
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.isolation = r.error = ("isolation: your own connected apps or MCP servers were called: "
+                                     "codex_apps/get_authentication_status")
+            return r
+
+    denied = {"error": "api error: 401 Unauthorized"}
+    assert run.auth_failed(denied) and not run.auth_failed({"error": None})
+    # An app call followed by a failed login is not retried; missing isolation evidence is.
+    assert not run.auth_failed({**denied, "isolation": "isolation: your own connected apps or MCP servers were called: x"})
+    assert run.auth_failed({**denied, "isolation": "isolation: instruction check unverified: x"})
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Leaks())
+    out = tmp_path / "out"
+    assert run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--runs", "1", "--out", str(out)]) == 2
+    assert len(calls) == 2  # the with-skill run and the leak check, once each
+    assert not list(out.rglob("*.attempt1.*"))
+
+
+def test_app_calls_are_labelled_and_block_baseline(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Leaks(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.isolation = r.error = "isolation: your own connected apps or MCP servers were called: codex_apps/x"
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Leaks())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--out", str(out)])
+    assert code == 2
+    summary = (out / "summary.md").read_text()
+    assert "your own connected apps" in summary and "codex_apps" not in summary
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert {p["kind"] for p in problems} == {"apps"}
+
+
 def test_judge_leak_blocks_baseline(tmp_path, monkeypatch):
     from evalkit import harness_claude
 

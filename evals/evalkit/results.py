@@ -211,6 +211,7 @@ def summary_markdown(report: dict) -> str:
                     "contaminated": "a run read your own skill folders",
                     "account": "a run loaded skills or plugins of your own (synced from claude.ai, or from the "
                                "environment the runner was started in)",
+                    "apps": "a run called your own connected apps or MCP servers (its trace may hold private content)",
                     "instructions": "a run loaded instruction files from outside its folder (your CLAUDE.md, "
                                     "AGENTS.md, or rules)"}.get(prob.get("kind"), "isolation not verified")
             lines.append("")

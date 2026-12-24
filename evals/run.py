@@ -113,10 +113,21 @@ def skills_fired(run: graders.Run) -> list:
     return out
 
 
+APP_CALLS = "connected apps or MCP servers were called"  # see outside_calls_isolation (Codex)
+
+
+def auth_failed(rec: dict) -> bool:
+    """Whether a run failed on its login and is worth one retry. A run that called the user's apps
+    never is, whatever its error: a retry could repeat the call. Other isolation problems can be
+    retried, because a run that never logged in also leaves its isolation unverified."""
+    error = rec.get("error") or ""
+    return APP_CALLS not in (rec.get("isolation") or "") and bool(AUTH_ERROR.search(error))
+
+
 def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path, keep: bool,
             grade: bool = True) -> dict:
     rec = execute_once(harness, case, arm, index, two_arm, use_judge, out_dir, keep, grade, attempt=1)
-    if rec.get("error") and AUTH_ERROR.search(rec["error"]):
+    if auth_failed(rec):
         # Another run may have rotated the shared login mid-run. Save any refresh a running copy
         # holds, then retry with a fresh copy. Each attempt keeps its own trace files.
         workspace.sync_credentials()
@@ -174,7 +185,7 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
                 record["score"] = None
         dest = out_dir / harness.name / case.skill / case.name
         dest.mkdir(parents=True, exist_ok=True, mode=0o700)
-        retrying = attempt == 1 and record.get("error") and AUTH_ERROR.search(record["error"])
+        retrying = attempt == 1 and auth_failed(record)
         stem = f"{arm}-{index}.attempt1" if retrying else f"{arm}-{index}"
         (dest / f"{stem}.jsonl").write_text("\n".join(run.trace) + "\n", encoding="utf-8")
         (dest / f"{stem}.final.md").write_text(run.final_message, encoding="utf-8")
@@ -284,6 +295,8 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
                     kind = "unverified"
                 elif "your own skills or plugins loaded" in rec["isolation"]:
                     kind = "account"  # synced from claude.ai, or passed on by the runner's environment
+                elif APP_CALLS in rec["isolation"]:
+                    kind = "apps"  # reached the user's accounts through the copied login
                 else:
                     kind = "contaminated" if "own skill folders" in rec["isolation"] or arm == "with" else "leak"
                 problems.append({"case": cid, "kind": kind, "arm": arm, "error": rec["isolation"]})
