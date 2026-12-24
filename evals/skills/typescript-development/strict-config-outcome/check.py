@@ -1,6 +1,6 @@
 """Pass when the agent wrote a strict, enforced TypeScript toolchain configuration.
 
-Usage: check.py {tsconfig|lint|tests|boundaries|scripts}
+Usage: check.py {tsconfig|lint|class-rules|tests|boundaries|scripts}
 """
 
 import json
@@ -26,8 +26,18 @@ def tsconfig_ok():
     )
 
 
+def eslint_config():
+    return read("eslint.config.mjs", "eslint.config.js", "eslint.config.ts", "eslint.config.mts")
+
+
+def class_rules_ok():
+    """Lint rejects top-level function declarations."""
+    text = eslint_config()
+    return "no-restricted-syntax" in text and "FunctionDeclaration" in text
+
+
 def lint_ok():
-    text = read("eslint.config.mjs", "eslint.config.js", "eslint.config.ts", "eslint.config.mts")
+    text = eslint_config()
     return "strictTypeChecked" in text and re.search(r"projectService|project\s*:", text) is not None
 
 
@@ -95,6 +105,7 @@ def scripts_ok():
 CHECKS = {
     "tsconfig": tsconfig_ok,
     "lint": lint_ok,
+    "class-rules": class_rules_ok,
     "tests": tests_ok,
     "boundaries": boundaries_ok,
     "scripts": scripts_ok,

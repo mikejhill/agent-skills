@@ -7,7 +7,7 @@ Use these rules when the user does not choose a mode:
 | Signal in the request | Mode |
 | --- | --- |
 | "snippet", "one-liner", type question, inline answer | OneOff |
-| "script", single file, automation task inside an existing project | Script |
+| "script", single file, automation or maintenance task | Script |
 | "package", "library", "CLI", "service", "app", multi-file, tests, or anything long-lived | FullProject |
 | Ambiguous | FullProject |
 
@@ -15,39 +15,49 @@ Promote a Script to a FullProject module once it needs a second file, tests, or 
 
 ## Targets
 
-| Target | Build | Notes |
-| --- | --- | --- |
-| Library | `tsc` with declarations, explicit `exports` | Public API only through `src/index.ts` |
-| CLI | `tsc`, `bin` pointing at `dist/main.js` | [cli.md](cli.md) |
-| Service | `tsc`, run `node dist/main.js` | Injected structured logger, graceful shutdown |
-| Browser | Vite (or the framework's build), `tsc` for type checks only | [profiles.md](profiles.md#browser-and-vite) |
+| Target | Entry | Build and run | Prove it works | Skeleton |
+| --- | --- | --- | --- | --- |
+| Library | `src/index.ts`, no `main.ts` | `tsc` with declarations; explicit `exports` | `pnpm package:check`, then a packed install | [templates.md](templates.md) |
+| CLI | `src/main.ts`, `src/cli/` | `tsc`; `bin` points at `dist/main.js` | End-to-end test of the built entry point | [templates.md](templates.md), [cli.md](cli.md) |
+| HTTP service | `src/main.ts`, `src/api/` | `tsc`; `node dist/main.js` | End-to-end start, request, and SIGTERM; load budget | [service.md](service.md) |
+| Worker or scheduled job | `src/main.ts`, `src/worker/` | `tsc`; `node dist/main.js` | Integration test against a real broker or store | [service.md](service.md#structure) |
+| Browser app | `src/main.ts`, `src/ui/` | Vite | Playwright and axe against the built app | [browser.md](browser.md) |
+| Single-file bundle (CI action, serverless function, plugin) | What the host loads | Vite in SSR mode | Run the bundle from an empty folder | [profiles.md](profiles.md#single-file-bundles) |
+| Several packages | Each package's own | Each package's own | Each package's own | [profiles.md](profiles.md#workspaces) |
 
-A project can be several targets (a library with a CLI); the template in [templates.md](templates.md) is both.
+A project can be several targets; the CLI template is also a library.
 
 ## OneOff
 
-- A few lines; no classes, file comments, or scaffolding.
-- Typed: annotate function parameters and returns; no `any` or unchecked casts.
+- A few lines; no classes, file comments, or scaffolding. A small function is fine here.
+- Annotate function parameters and returns; no `any` or unchecked casts.
 - Prefer built-ins (`node:fs/promises`, `node:path`, `Array` methods, `structuredClone`).
 - `console.log` is fine here.
 
 ## Script
 
-A single file inside a project's `scripts/` folder, for development or maintenance tasks that do not ship in the package.
+A single file in a project's `scripts/` folder, for tasks that do not ship in the package.
 
-- Run with `node scripts/<name>.ts`: current Node LTS strips types natively. Native stripping does not type-check, read `tsconfig.json`, or rewrite import paths, so keep to erasable syntax (`erasableSyntaxOnly` enforces it) and import only packages and `node:` built-ins, never relative `.ts` files. Use `pnpm exec tsx scripts/<name>.ts` only when the script needs something stripping cannot run.
-- Add `scripts` to the root `tsconfig.json` `include`, so `pnpm check` type-checks and lints the script with everything else.
-- Dependencies are the project's own devDependencies; no inline installs.
-- All core rules apply: file comment, classes for stateful work, TSDoc, strict typing, stdout for data and stderr for diagnostics. Top-level `await` is allowed in a script's entry.
+- Run with `node scripts/<name>.ts`. Node strips the types without checking them, so `pnpm check` is what type-checks and lints the script.
+- It may import the project's source by its `.ts` path (`../src/stats/index.ts`) and any devDependency. No inline installs.
+- All core rules apply. The behavior is in a class, and the last line starts it: `process.exitCode = await new LoadTest(budget).run();`.
+- Parse arguments with `node:util` `parseArgs`, as in [cli.md](cli.md).
 - Expose a frequently used script as a package.json script: `"refresh-data": "node scripts/refresh-data.ts"`.
-- No project yet? Create a minimal FullProject rather than an unchecked loose file: a script outside any config gets no type checking.
+
+**No project:** keep related scripts in one small FullProject that has `scripts/` and no `src/`. For a single throwaway-sized file that must stand alone, name it `<name>.mts`, use only `node:` built-ins, and type-check it from a temporary install:
+
+```bash
+npm install --prefix <temp-dir> typescript@6.0.3 @types/node@24
+<temp-dir>/node_modules/.bin/tsc --noEmit --strict --noUncheckedIndexedAccess --erasableSyntaxOnly \
+  --target es2024 --module nodenext --types node --typeRoots <temp-dir>/node_modules/@types <name>.mts
+node <name>.mts
+```
 
 ## FullProject
 
-- `src/` and `tests/` layout, `package.json` with `packageManager`, `.node-version`, and `pnpm-lock.yaml` committed.
-- Dev tools as exact-pinned devDependencies; runtime dependencies in `dependencies`.
-- Scripts `check` and `fix` exist; `pnpm check` passes clean.
-- Business logic in classes inside feature folders (`src/<feature>/`); `src/main.ts` wires the application.
-- Vitest tests in `tests/` with the coverage floor enforced.
+- `src/` and `tests/` layout, with `package.json`, `.node-version`, and `pnpm-lock.yaml` committed.
+- Development tools as exact-pinned devDependencies; runtime dependencies in `dependencies`.
+- `pnpm check` passes clean, with the coverage floor enforced.
+- Business logic in classes inside feature folders; `src/main.ts` wires the application.
 
-Setup and configuration: [project-setup.md](project-setup.md). File skeletons: [templates.md](templates.md).
+Setup: [project-setup.md](project-setup.md). Configuration: [config-files.md](config-files.md).
