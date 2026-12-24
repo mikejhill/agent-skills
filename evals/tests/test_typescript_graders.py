@@ -51,13 +51,27 @@ def test_class_first_source_passes(check: str, tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("check", "extra"),
     [
+        ("output", "class A { constructor(rows: readonly string[]) {} }"),
+        ("output", "class A { constructor(options: { readonly delimiter: string }) {} }"),
+        ("functions", "export const LIMITS = { rows: (1 + 2) * 3 } as const;"),
+    ],
+)
+def test_allowed_source_passes(check: str, extra: str, tmp_path: Path) -> None:
+    assert grade("class-first-outcome", check, write_source(tmp_path, GOOD + extra + "\n"))
+
+
+@pytest.mark.parametrize(
+    ("check", "extra"),
+    [
         ("functions", "export function parse(): number { return 1; }"),
         ("functions", "export const parse = (row: string): number => Number(row);"),
         ("functions", "export const parse: (row: string) => number = (row) => Number(row);"),
         ("functions", "export const parse = <T>(row: T): T => row;"),
         ("functions", "const parse = async (row: { a: string }): Promise<void> => {};"),
         ("functions", "const parse = function () {};"),
+        ("functions", "export const f = (r: string): { v: number; id: string } => ({ v: 0, id: r });"),
         ("output", "class A { constructor(readonly csv: string) {} }"),
+        ("output", "class A { constructor(a: string, private readonly b: { c: string }) {} }"),
         ("output", "const seen = new Map<string, any>();"),
         ("output", "export enum Status { Open }"),
         ("output", "console.log(1);"),
@@ -86,6 +100,9 @@ def test_missing_quality_fails(check: str, old: str, new: str, tmp_path: Path) -
         ('"no-restricted-syntax": ["error", { selector: "Program > FunctionDeclaration" }]', True),
         ('"no-restricted-syntax": ["error", "Program > FunctionDeclaration"]', True),
         ('"no-restricted-syntax": ["error", { selector: `${EXPORT} > FunctionDeclaration` }]', True),
+        ('"no-restricted-syntax": ["error", "FunctionDeclaration"]', True),
+        ('"no-restricted-syntax": ["off", "Program > FunctionDeclaration"]', False),
+        ('"no-restricted-syntax": ["error", "BlockStatement > FunctionDeclaration"]', False),
         ('"no-restricted-syntax": ["error", { selector: "Program > IfStatement", message: "No" }], '
          '"jsdoc/require-jsdoc": ["error", { require: { FunctionDeclaration: true } }]', False),
     ],

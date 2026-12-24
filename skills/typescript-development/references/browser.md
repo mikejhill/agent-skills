@@ -120,11 +120,10 @@ React, Vue, and Svelte components follow the framework: React needs function com
     "types": ["vite/client"],
     "tsBuildInfoFile": "node_modules/.cache/tsconfig.app.tsbuildinfo"
   },
-  "include": ["src", "tests/ui", "tests/word-count", "tests/setup.ts"]
+  "include": ["src", "tests"],
+  "exclude": ["tests/e2e"]
 }
 ```
-
-List each feature's test folder in `include`.
 
 ## tsconfig.node.json
 
@@ -184,14 +183,14 @@ export default defineConfig({
         test: {
           name: "unit",
           include: ["tests/**/*.test.{ts,tsx}"],
-          exclude: ["tests/ui/**"],
+          exclude: ["tests/{ui,*/ui}/**"],
         },
       },
       {
         extends: true,
         test: {
           name: "ui",
-          include: ["tests/ui/**/*.test.{ts,tsx}"],
+          include: ["tests/{ui,*/ui}/**/*.test.{ts,tsx}"],
           environment: "jsdom",
         },
       },

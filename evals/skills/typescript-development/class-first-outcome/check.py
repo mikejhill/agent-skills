@@ -58,7 +58,13 @@ def is_function(value):
     if re.match(r"function\b|\w+\s*=>", value):
         return True
     value = skip_group(value, "<", ">")
-    return value.startswith("(") and re.match(r"(?::[^=;]*)?=>", skip_group(value, "(", ")")) is not None
+    if not value.startswith("("):
+        return False
+    rest = skip_group(value, "(", ")")
+    # Collapse object types and bodies, so a return type reads as one word
+    while (collapsed := re.sub(r"\{[^{}]*\}", "T", rest)) != rest:
+        rest = collapsed
+    return re.match(r"(?::[^=;]*)?=>", rest) is not None
 
 
 def functions_ok():
@@ -84,6 +90,23 @@ def errors_ok():
     return direct is not None or bool(built)
 
 
+def has_parameter_property():
+    """Tell whether a constructor parameter itself has a modifier; readonly inside its type is fine."""
+    for match in re.finditer(r"\bconstructor\s*\(", CODE):
+        depth, parameter = 0, ""
+        for char in CODE[match.end() :]:
+            if char in ",)" and depth == 0:
+                if re.match(r"\s*(?:public|private|protected|readonly|override)\s+[\w{]", parameter):
+                    return True
+                if char == ")":
+                    break
+                parameter = ""
+                continue
+            depth += (char in "([{") - (char in ")]}")
+            parameter += char
+    return False
+
+
 def output_ok():
     """No console output, any, or syntax that Node type stripping cannot run."""
     forbidden = (
@@ -92,9 +115,8 @@ def output_ok():
         r"^(?:export\s+)?(?:declare\s+)?(?:const\s+)?enum\b",
         r"^(?:export\s+)?(?:namespace|module)\s+\w",
         r"^import\s+\w+\s*=",
-        r"\bconstructor\s*\([^)]*\b(?:public|private|protected|readonly)\s+\w",
     )
-    return not any(re.search(pattern, CODE, flags=re.M) for pattern in forbidden)
+    return not has_parameter_property() and not any(re.search(pattern, CODE, flags=re.M) for pattern in forbidden)
 
 
 CHECKS = {

@@ -192,7 +192,7 @@ const CONTROL_FLOW =
   "Program > :matches(IfStatement, ForStatement, ForOfStatement, ForInStatement, WhileStatement, DoWhileStatement, SwitchStatement, TryStatement, BlockStatement)";
 
 const IMPORT_TIME_CALL = {
-  selector: `${EXPORT} > VariableDeclaration :matches(AwaitExpression, CallExpression[callee.object.name!="Object"], NewExpression[callee.name!=/^(Map|Set)$/])`,
+  selector: `${EXPORT} > VariableDeclaration :matches(AwaitExpression, ImportExpression, CallExpression[callee.object.name!="Object"], NewExpression[callee.name!=/^(Map|Set)$/])`,
   message:
     "Module constants hold plain data; compute values in a class, started from the entry file.",
 };
@@ -483,7 +483,21 @@ export default defineConfig({
 });
 ```
 
-`tests/setup.ts` restores real timers, which no Vitest option does. `src/main.ts` is the only coverage exclusion: it only wires objects, and the end-to-end suite runs it. Add an `integration` project, like `e2e`, when tests need containers.
+`src/main.ts` is the only coverage exclusion: it only wires objects, and the end-to-end suite runs it. Add an `integration` project, like `e2e`, when tests need containers.
+
+## tests/setup.ts
+
+Every target needs it: `vitest.config.ts` loads it to restore real timers, which no Vitest option does.
+
+```typescript
+/** @file Per-test cleanup that Vitest options do not cover. */
+
+import { afterEach, vi } from "vitest";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+```
 
 ## .dependency-cruiser.mjs
 

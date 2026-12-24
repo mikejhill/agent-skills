@@ -353,18 +353,6 @@ export class Application {
 }
 ```
 
-## tests/setup.ts
-
-```typescript
-/** @file Per-test cleanup that Vitest options do not cover. */
-
-import { afterEach, vi } from "vitest";
-
-afterEach(() => {
-  vi.useRealTimers();
-});
-```
-
 ## tests/stats/core/stats-service.test.ts
 
 Use cases are tested with in-memory fakes of their ports.

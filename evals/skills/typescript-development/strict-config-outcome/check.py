@@ -31,11 +31,14 @@ def eslint_config():
 
 
 def class_rules_ok():
-    """Lint rejects top-level function declarations."""
+    """An enabled no-restricted-syntax rule has a selector that reaches top-level function declarations."""
     text = eslint_config()
-    selector = re.search(r"selector[\"']?\s*:\s*([\"'`])(?:(?!\1).)*\bFunctionDeclaration\b", text, flags=re.S)
-    short_form = re.search(r"[\"'`][^\"'`\n]*\bProgram\b[^\"'`\n]*\bFunctionDeclaration\b", text)
-    return "no-restricted-syntax" in text and (selector is not None or short_form is not None)
+    enabled = re.search(r"no-restricted-syntax[\"']\s*:\s*\[\s*(?:[\"']error[\"']|2)", text)
+    # Quoted strings outside comments, except object keys such as jsdoc's "FunctionDeclaration": true
+    tokens = re.finditer(r"/\*.*?\*/|//[^\n]*|([\"'`])((?:(?!\1).)*)\1(\s*:)?", text, flags=re.S)
+    strings = [match[2] for match in tokens if match[1] and not match[3]]
+    top_level = r"(?:^|,|\bProgram\s*>|\bExportNamedDeclaration\s*>|\$\{\w+\}\s*>|\)\s*>)\s*FunctionDeclaration\b"
+    return enabled is not None and any(re.search(top_level, string) for string in strings)
 
 
 def lint_ok():
