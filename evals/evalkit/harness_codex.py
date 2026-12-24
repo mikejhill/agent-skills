@@ -148,7 +148,7 @@ class CodexHarness:
                  allow_unsandboxed: bool = False):
         self.cli = workspace.resolve_cli("codex", cli)
         # Codex does not report its model, so baselines need a pinned id to stay comparable.
-        self.model = model or os.environ.get("EVALS_CODEX_MODEL") or DEFAULT_MODEL
+        self.model = model or DEFAULT_MODEL
         self.judge_model = judge_model or self.model
         self.allow_unsandboxed = allow_unsandboxed
 
