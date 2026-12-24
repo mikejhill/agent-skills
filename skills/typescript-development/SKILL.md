@@ -71,13 +71,13 @@ Default to **FullProject** when ambiguous, and pick its target: library, CLI, se
 ## Procedure
 
 1. Pick the mode and target ([modes.md](references/modes.md)); for an existing repository, read its toolchain first.
-2. **FullProject:** create it with the bundled script, then follow [project-setup.md](references/project-setup.md#bootstrap). `<skill-dir>` is the folder that holds this file.
+2. **New FullProject:** create it with the bundled script, then follow [project-setup.md](references/project-setup.md#bootstrap). `<skill-dir>` is the folder that holds this file.
 
    ```bash
-   python3 "<skill-dir>/scripts/new_project.py" <cli|library|cli-library|service|browser> <folder> --name <package>   # Windows: py -3
+   python3 "<skill-dir>/scripts/new_project.py" <cli|library|cli-library|service|browser|scripts> <folder> --name <package>   # Windows: py -3
    ```
 
-   Add `--config-only` when the source already exists. The script writes every configuration file, trimmed to the target, and never overwrites one, so do not read or retype the files it copies.
+   Add `--config-only` when the source exists but has no toolchain yet. In a project with a working toolchain, run it only if the user asked to replace that. The script writes every configuration file, trimmed to the target, and never changes an existing one, so do not read or retype the files it copies.
 3. **Script:** add `scripts/<name>.ts` and let the project's `check` cover it ([modes.md](references/modes.md#script)).
 4. Write code following [code-standards.md](references/code-standards.md), and the target's page: [cli.md](references/cli.md), [service.md](references/service.md), or [browser.md](references/browser.md).
 5. Write tests following [testing.md](references/testing.md).

@@ -6,20 +6,21 @@ How to create a FullProject. What each configuration file enforces is in [config
 
 ## Bootstrap
 
-1. Run `scripts/new_project.py` as `SKILL.md` shows. A worker or scheduled job uses the `service` target. The script copies a complete project that passes `pnpm check`, merges into an existing `package.json`, and prints what it wrote. Compare each file it lists under `kept` with the skill's version, and merge by hand.
-2. Write the current Node LTS version to `.node-version`, and run `git init` if there is no repository.
-3. Replace the sample feature (`stats/`, `notes/`, or `word-count/`) with the real one, tests included.
-4. Add `license` to `package.json` after the user confirms which one.
-5. Run `pnpm install`, then `pnpm fix` and `pnpm check`. Remove a tool knip reports as unused, such as fast-check before the first property test.
+1. Run `scripts/new_project.py` as `SKILL.md` shows. A worker or scheduled job uses the `service` target. The script prints the files it wrote, and under `kept` those that already existed and were left alone.
+2. Merge each kept file by hand. For `package.json`, use the values printed under `package_json`: add the scripts and tools, and ask before changing `type`, `exports`, `files`, or an existing script or version in a package that has users.
+3. Write the current Node LTS version to `.node-version`, and run `git init` if there is no repository.
+4. Replace the sample feature (`stats/`, `notes/`, or `word-count/`) with the real one, tests included. With `--config-only` there is no sample; the checks pass once the source has its entry file and tests.
+5. Add `license` to `package.json` after the user confirms which one.
+6. Run `pnpm install`, then `pnpm fix` and `pnpm check`. Remove a tool knip reports as unused, such as fast-check before the first property test.
 
-**Without a shell or Python,** write the files yourself: everything in `assets/common/`, then the target's folder (`assets/cli/`, `assets/service/`, or `assets/browser/`). Name each `dot-<name>` file `.<name>`, and make the target's changes:
+**Without a shell or Python,** write the files yourself, with the same care for existing ones: everything in `assets/common/`, then the target's folder (`assets/cli/`, `assets/service/`, or `assets/browser/`). Name each `dot-<name>` file `.<name>`, and make the target's changes. When a script goes, its step in `check` or `verify` goes too.
 
 | Target | Changes |
 | --- | --- |
-| CLI alone | No `src/index.ts`, also in `knip.json`. In `package.json`, no `exports`, `types`, `attw` step, or `@arethetypeswrong/cli` |
+| CLI alone | No `src/index.ts`, also in `knip.json`, and no `TextStats` export in `src/stats/index.ts`. In `package.json`, no `exports`, `types`, `attw` step, or `@arethetypeswrong/cli` |
 | Library alone | No `src/main.ts`, `src/cli/`, `tests/cli/`, `tests/e2e/`, or `UsageError`. In `package.json`, no `bin`, `dev`, or `test:e2e` |
-| Browser app | No `tsconfig.build.json`. Point `.dependency-cruiser.mjs` at `tsconfig.app.json`, and add `playwright.configs["flat/recommended"]` for `**/tests/e2e/**/*.spec.ts` to `eslint.config.mjs` |
-| Configuration only | No `src/`, `scripts/`, `index.html`, or tests except `tests/setup.ts`, and no package script whose file is missing |
+| Browser app | No `tsconfig.build.json`. Point `.dependency-cruiser.mjs` at `tsconfig.app.json`. In `eslint.config.mjs`, import `eslint-plugin-playwright` as `playwright` and add its `flat/recommended` config for `**/tests/e2e/**/*.spec.ts` |
+| Configuration only | No `src/`, `scripts/`, `index.html`, or tests except `tests/setup.ts`. In `package.json`, no `test:e2e`, `test:performance`, `test:load`, or the tools only they use |
 
 **Versions.** The copied versions work together. Upgrade them with `pnpm update --latest '!typescript' '!@types/node'`, which leaves out two. TypeScript stays on the newest 6.0.x until typescript-eslint's peer range includes TypeScript 7 (`npm view typescript-eslint peerDependencies`); then upgrade both together. Do not run two compilers: they can disagree on types. `@types/node` matches the oldest Node major in `engines`, so newer APIs fail the type check. Record exact versions (`pnpm add -D -E <name>@<version>`): a major-only spec such as `@types/node@24` is saved as a range even with `-E`.
 

@@ -44,16 +44,7 @@ A single file in a project's `scripts/` folder, for tasks that do not ship in th
 - Parse arguments with `node:util` `parseArgs`, as in [cli.md](cli.md).
 - Expose a frequently used script as a package.json script: `"refresh-data": "node scripts/refresh-data.ts"`.
 
-**No project:** keep related scripts in one small project that has `scripts/` and no `src/` or `tests/`. Create it with `new_project.py cli <folder> --config-only`, then remove `tests/` and the dependency-cruiser, build, Vitest, and Stryker files with their dependencies (keep `vitest` and its ESLint plugin, which the ESLint configuration loads), point `knip.json` at `scripts/`, and check what applies:
-
-```json
-{
-  "private": true,
-  "scripts": {
-    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run unused"
-  }
-}
-```
+**No project:** keep related scripts in one small project that has `scripts/` and no `src/` or `tests/`. Create it with the `scripts` target of [the script](project-setup.md#bootstrap); its `check` covers format, lint, types, and unused code.
 
 A script that needs tests has outgrown this: move its logic into a FullProject's `src/`.
 

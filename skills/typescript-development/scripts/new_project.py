@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Copy the skill's project files for one target into a folder, trimmed to that target.
 
-Never overwrites: a file that already exists with other content is left alone and
-listed under "kept", and package.json is merged with existing values winning.
-Prints JSON: {"written": [...], "kept": [...], "package_json": {...}}.
+Only creates files. One that already exists with other content, or that a link
+would place outside the folder, is left alone and listed under "kept". When that
+includes package.json, "package_json" holds the generated one to merge by hand.
+Prints JSON: {"written": [...], "kept": [...], "package_json": {...} | null}.
 Works on Windows, macOS, and Linux. Stdlib only, Python 3.10+.
 """
 
@@ -11,15 +12,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
-FOLDERS = {"cli": "cli", "library": "cli", "cli-library": "cli", "service": "service", "browser": "browser"}
+FOLDERS = {
+    "cli": "cli", "library": "cli", "cli-library": "cli", "scripts": "cli", "service": "service", "browser": "browser",
+}
 # Paths (files or folders) a target does not need
 OMIT = {
     "cli": ("src/index.ts",),
     "library": ("src/main.ts", "src/cli", "tests/cli", "tests/e2e"),
+    "scripts": (
+        "src", "tests", "scripts", ".dependency-cruiser.mjs", "stryker.config.json", "tsconfig.build.json", "vitest.config.ts",
+    ),
     "browser": ("tsconfig.build.json",),
 }
 SAMPLES = ("src", "scripts", "tests", "index.html")
@@ -27,6 +34,7 @@ SETUP = "tests/setup.ts"  # vitest.config.ts loads it, so every project keeps it
 # Exact replacements in copied files; a missing match is an error, so an edited asset cannot break one silently
 EDITS = {
     "cli": {
+        "knip.json": [('"src/index.ts", ', "")],
         "src/stats/index.ts": [('export type { TextStats } from "./core/models.ts";\n', "")],
     },
     "library": {
@@ -34,6 +42,9 @@ EDITS = {
         "src/shared/errors.ts": [
             ("\n/** Command-line arguments are missing or invalid. */\nexport class UsageError extends AppError {}\n", ""),
         ],
+    },
+    "scripts": {
+        "knip.json": [('"src/index.ts", ', ""), ('["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts"]', '["scripts/**/*.ts"]')],
     },
     "browser": {
         ".dependency-cruiser.mjs": [('fileName: "tsconfig.json"', 'fileName: "tsconfig.app.json"')],
@@ -48,15 +59,25 @@ EDITS = {
         ],
     },
 }
-# What each script or manifest field needs to exist
-SCRIPT_NEEDS = {
-    "start": "src/main.ts",
-    "test:e2e": "tests/e2e",
-    "test:performance": "tests/performance",
-    "test:load": "scripts/load-test.ts",
+# package.json fields, scripts, and devDependencies a target does not need
+LIBRARY_FIELDS = ("types", "exports")
+DROP = {
+    "cli": (*LIBRARY_FIELDS, "@arethetypeswrong/cli"),
+    "library": ("bin", "dev", "test:e2e"),
+    "scripts": (
+        *LIBRARY_FIELDS, "bin", "files",
+        "dev", "clean", "build", "verify", "boundaries", "test", "test:e2e", "test:performance", "test:mutation", "package:check",
+        "@arethetypeswrong/cli", "@stryker-mutator/core", "@stryker-mutator/vitest-runner", "@vitest/coverage-v8",
+        "dependency-cruiser", "fast-check", "publint",
+    ),
 }
-FIELD_NEEDS = {"bin": "src/main.ts", "types": "src/index.ts", "exports": "src/index.ts"}
-IDENTITY = ("name", "version", "description", "bin")  # sample values an existing package never takes
+# With --config-only: scripts whose files are not copied, and tools only those files use
+DROP_WITH_SAMPLES = (
+    "test:e2e", "test:performance", "test:load", "fast-check", "autocannon", "@types/autocannon", "@axe-core/playwright",
+)
+REQUIRED = ("package.json", "tsconfig.json", "eslint.config.mjs", ".gitignore")
+SAMPLE_COMMAND = "word-stats"  # the CLI sample's name, also in its usage text and tests
+NAME = re.compile(r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*")
 
 
 def within(path: str, roots: tuple[str, ...]) -> bool:
@@ -76,111 +97,88 @@ def collect(target: str, config_only: bool) -> dict[str, str]:
     if config_only:
         files = {path: text for path, text in files.items() if path == SETUP or not within(path, SAMPLES)}
     for path, edits in EDITS.get(target, {}).items():
-        for old, new in edits if path in files else ():
-            if files[path].count(old) != 1:
-                raise SystemExit(f"error: {path} no longer contains {old!r} exactly once; update EDITS")
+        if config_only and within(path, SAMPLES):
+            continue
+        for old, new in edits:
+            if files.get(path, "").count(old) != 1:
+                raise ValueError(f"skill asset {path} does not contain {old!r} exactly once; update EDITS")
             files[path] = files[path].replace(old, new)
     return files
 
 
-def trim_package(package: dict, exists) -> dict:
-    """Drop scripts, fields, and tools whose files are not in the project."""
-    scripts = package["scripts"]
-    missing = [name for name, need in SCRIPT_NEEDS.items() if name in scripts and not exists(need)]
-    entry = "index.html" if "vite" in scripts.get("dev", "") else "src/main.ts"
-    if "dev" in scripts and not exists(entry):
-        missing.append("dev")
-    for name in missing:
-        del scripts[name]
-    scripts["verify"] = " && ".join(
-        step for step in scripts["verify"].split(" && ") if step.removeprefix("pnpm run ") not in missing
-    )
-    for field, need in FIELD_NEEDS.items():
-        if not exists(need):
-            package.pop(field, None)
-    if "exports" not in package and "package:check" in scripts:
-        scripts["package:check"] = scripts["package:check"].split(" && attw")[0]
-        package["devDependencies"].pop("@arethetypeswrong/cli", None)
+def trim_package(package: dict, target: str, config_only: bool) -> dict:
+    """Drop what the target does not need, and every step that runs a dropped script."""
+    drop = {*DROP.get(target, ()), *(DROP_WITH_SAMPLES if config_only else ())}
+    package = {key: value for key, value in package.items() if key not in drop}
+    package["devDependencies"] = {key: value for key, value in package["devDependencies"].items() if key not in drop}
+    dropped_steps = {f"pnpm run {name}" for name in drop}
+    if "exports" in drop:
+        dropped_steps.add("attw reports/package.tgz --profile esm-only")
+    package["scripts"] = {
+        name: " && ".join(step for step in command.split(" && ") if step not in dropped_steps)
+        for name, command in package["scripts"].items()
+        if name not in drop
+    }
+    if target == "scripts":
+        package["private"] = True
     return package
 
 
-def merge_package(current: dict, new: dict) -> tuple[dict, list[str]]:
-    """Add what is missing from current; return the result and the differing keys it kept."""
-    merged, kept = dict(current), []
-    for key, value in new.items():
-        if key in IDENTITY or (key == "devEngines" and "packageManager" in current):
-            continue  # devEngines repeats the pnpm version, which must match packageManager
-        if isinstance(value, dict) and isinstance(merged.get(key), dict) and key in ("scripts", "dependencies", "devDependencies"):
-            kept += [f"{key}.{name}" for name in value if name in merged[key] and merged[key][name] != value[name]]
-            merged[key] = {**value, **merged[key]}
-        elif key not in merged:
-            merged[key] = value
-        elif merged[key] != value:
-            kept.append(key)
-    return merged, kept
-
-
-def dump(value: dict) -> str:
-    return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
+def blocked(folder: Path, destination: Path) -> bool:
+    """Whether something other than a plain new file is at destination, or a link leads it out of folder."""
+    return destination.is_symlink() or destination.exists() or not destination.resolve().is_relative_to(folder.resolve())
 
 
 def create(target: str, folder: Path, name: str | None, config_only: bool) -> dict:
+    """Write the target's files that do not exist yet and report the rest."""
+    if name and not NAME.fullmatch(name):
+        raise ValueError(f"invalid package name {name!r}; use lowercase letters, digits, and hyphens, such as csv-to-json")
     files = collect(target, config_only)
-
-    def exists(path: str) -> bool:
-        return (folder / path).exists() or any(within(file, (path,)) for file in files)
-
-    package = trim_package(json.loads(files.pop("package.json")), exists)
-    if config_only:
-        package["devDependencies"].pop("fast-check", None)  # knip rejects it until a property test exists
-    manifest = folder / "package.json"
-    current: dict | None = None
-    if manifest.exists():
-        current = json.loads(manifest.read_text(encoding="utf-8-sig"))
-        if not isinstance(current, dict):
-            raise ValueError("package.json is not a JSON object")
-    kept_keys: list[str] = []
-    if current is None:
-        if name and "bin" in package:
-            package["bin"] = {name.split("/")[-1]: next(iter(package["bin"].values()))}
-        package["name"] = name or package["name"]
-    else:
-        package, kept_keys = merge_package(current, package)
-    if not exists("src/index.ts") and "knip.json" in files:
-        files["knip.json"] = files["knip.json"].replace('"src/index.ts", ', "")
+    for path in REQUIRED:
+        if path not in files:
+            raise ValueError(f"skill asset {path} is missing; reinstall the skill")
+    package = trim_package(json.loads(files["package.json"]), target, config_only)
+    if name:
+        package["name"] = name
+    files["package.json"] = json.dumps(package, indent=2, ensure_ascii=False) + "\n"
+    if name and FOLDERS[target] == "cli":
+        command = name.split("/")[-1]
+        files = {
+            path: text if path == "package.json" else text.replace(SAMPLE_COMMAND, command) for path, text in files.items()
+        }
+        if "bin" in package:
+            package["bin"] = {command: package["bin"][SAMPLE_COMMAND]}
+            files["package.json"] = json.dumps(package, indent=2, ensure_ascii=False) + "\n"
 
     written, kept = [], []
     for path, text in files.items():
         destination = folder / path
-        if destination.exists():
-            if not destination.is_file() or destination.read_bytes().replace(b"\r\n", b"\n") != text.encode():
+        if blocked(folder, destination):
+            same = destination.is_file() and destination.read_bytes().replace(b"\r\n", b"\n") == text.encode()
+            if not same:
                 kept.append(path)
             continue
         destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open("x", encoding="utf-8", newline="\n") as stream:
             stream.write(text)
         written.append(path)
-    if package != current:
-        manifest.parent.mkdir(parents=True, exist_ok=True)
-        manifest.write_text(dump(package), encoding="utf-8", newline="\n")
-    state = "created" if current is None else "unchanged" if package == current else "merged"
-    return {"written": written, "kept": kept, "package_json": {"state": state, "kept_values": kept_keys}}
+    return {"written": written, "kept": kept, "package_json": package if "package.json" in kept else None}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Copy the TypeScript project files for one target, trimmed to it. Never overwrites a file.",
+        description="Copy the TypeScript project files for one target, trimmed to it. Only creates files.",
         epilog="example: python3 new_project.py cli ./csv-to-json --name csv-to-json",
     )
     parser.add_argument("target", choices=sorted(FOLDERS))
     parser.add_argument("folder", type=Path, help="project root; created if missing")
-    parser.add_argument("--name", help="package name for a new package.json")
+    parser.add_argument("--name", help="package name, and the command name of a CLI")
     parser.add_argument("--config-only", action="store_true", help="configuration and scripts, without the sample code")
     args = parser.parse_args(argv)
     try:
         print(json.dumps(create(args.target, args.folder, args.name, args.config_only), indent=1))
     except (OSError, ValueError) as error:
-        print(f"error: {args.folder}: {error}", file=sys.stderr)
+        print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
 
