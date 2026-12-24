@@ -1259,11 +1259,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 105733,
-            "uncached": 35998,
+            "tokens": 143236,
+            "uncached": 41418,
             "runs": 3,
-            "delta": 0.571,
-            "tokens_without": 51034
+            "delta": 0.625,
+            "tokens_without": 51466
           }
         },
         "user-facing-design/cli-doctor-labels": {
@@ -1346,7 +1346,7 @@
         }
       },
       "cli_version": "2.1.357",
-      "updated": "2026-12-23"
+      "updated": "2026-12-24"
     }
   }
 }
