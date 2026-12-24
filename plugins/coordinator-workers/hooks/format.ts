@@ -120,6 +120,16 @@ export function sessionOf(worker: Worker): Session | string {
   return isPlain ? { argv: [...resume, id], folder } : 'Its folder has a path that cannot be used here.'
 }
 
+/**
+ * The link that opens a session in a tab of the VS Code extension, or null. A background session stays with the process
+ * that runs it, so the extension could only start a second one, and other CLIs it does not know.
+ */
+export function chatLink(session: Session | string): string | null {
+  if (typeof session === 'string') return null
+  const [cli, option, id] = session.argv
+  return cli === 'claude' && option === '--resume' ? `vscode://anthropic.claude-code/open?session=${id}` : null
+}
+
 /** The worker as the coordinator knows it, or null for a name the board would never have accepted. */
 function mention(worker: Worker, project: string): string | null {
   return /^[a-z][a-z0-9-]{0,47}$/.test(worker.name) && /^[a-z0-9][a-z0-9-]*$/.test(project)

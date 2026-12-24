@@ -54,7 +54,11 @@ A name fits when it has your letters in that order, so `lgfx` finds `login-fix`.
 
 ### In the VS Code Extension
 
-The panel sits beside the conversation when the chat is at least 800 pixels wide, and above the prompt otherwise. The keys above do not exist there, because VS Code gives a mod's buttons none. Click a worker for its details and actions, and use **Clear Search** instead of Esc. A button that cannot do anything for the worker is left out. **Side** shows only when you set **Side Key** to Always. In the terminal inside VS Code, everything works as in any terminal.
+The panel sits beside the conversation when the chat is at least 800 pixels wide, and above the prompt otherwise. The keys above do not exist there, because VS Code gives a mod's buttons none. Click a worker for its details and actions, or use Tab and Enter, and use **Clear Search** instead of Esc. A button that cannot do anything for the worker is left out. **Side** shows only when you set **Side Key** to Always. In the terminal inside VS Code, everything works as in any terminal.
+
+- **Keyboard**: VS Code has no shortcut that leads to a mod's panel. Type `/workers` and press Enter while Claude is idle: the panel takes the keyboard. Then Tab moves on, Enter presses, and Esc goes back.
+- **Open**: a managed Claude Code worker opens in a Claude tab of the same VS Code window. VS Code can ask once whether the extension may open the link. The worker's folder has to belong to the repository that is open, worktrees included. Otherwise you get a new, empty chat that says so. Close the tab before the coordinator gives the worker more work.
+- **Other workers**: a background worker is held by the process that runs it, and the extension cannot attach to one. **Open** shows it in a Windows Terminal tab. In the terminal inside VS Code, run the command from **Copy**. Codex and Copilot workers open the same way.
 
 ### Resolve or Reopen a Worker
 
