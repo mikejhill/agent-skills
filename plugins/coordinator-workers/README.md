@@ -75,7 +75,7 @@ A split pane takes half the width. If fewer than 110 columns are left for the co
 
 The CLI can ask something first: Claude Code whether to trust a folder that is new to it, and Codex whether to update, with Update Now already selected. A tab that closes at once had an error. Copy the command and run it in an open terminal to read it.
 
-The CLI can be a program or a script, such as the `claude.cmd` that npm installs. If the tab cannot be opened, the command is copied instead. The tab gets your normal Windows environment, not that of the coordinator's terminal, so a `CLAUDE_CONFIG_DIR` that is set only there does not reach it. On macOS and Linux, copy the command and run it in another terminal. A managed worker's command has to run in the worker's folder.
+The CLI can be a program or a script, such as the `claude.cmd` that npm installs. If the tab cannot be opened, the command is copied instead, and the message gives the reason. Opening needs Windows Terminal 1.18 or later, with its `wt.exe` alias on (Windows Settings, App execution aliases). The tab gets your normal Windows environment, not that of the coordinator's terminal, so a `CLAUDE_CONFIG_DIR` that is set only there does not reach it. On macOS and Linux, copy the command and run it in another terminal. A managed worker's command has to run in the worker's folder.
 
 You can talk to a worker directly. It reports to the coordinator when you change its task. Do not use `/clear` in a worker: that starts a new session, which the board does not know.
 

@@ -83,6 +83,10 @@ type World = {
   /** Whether the terminal is wide enough for a pane nobody asked for. */
   isPlaced: boolean
   openerExit: number
+  openerError: string
+  /** Why no program but the helper can start. */
+  openerDenied: string
+  isCopyRefused: boolean
   clock: MockClock
 }
 
@@ -91,7 +95,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', texts: {}, reads: [], files: [`${HELPER}/__main__.py`], mark: 1,
     boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
-    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0,
+    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, openerError: '', openerDenied: '', isCopyRefused: false,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
   mock.env(on, state.env)
@@ -129,7 +133,8 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     const argv = [...e.argv]
     state.runs.push(argv)
     state.folders.push(e.init?.cwd ?? '')
-    if (!argv.includes('workers')) return { value: result(state.openerExit) }
+    if (!argv.includes('workers') && state.openerDenied) return { deny: state.openerDenied }
+    if (!argv.includes('workers')) return { value: result(state.openerExit, '', state.openerError) }
     if (state.isHung) {
       await state.clock.sleep(15_000)
       return { deny: 'stopped' }
@@ -149,7 +154,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   on('ui.copy', (_, e) => {
     state.copied.push(e.text)
     state.copiedOn.push(e.surface)
-    return { value: { isCopied: true } }
+    return { value: state.isCopyRefused ? { isCopied: false, reason: 'refused' } : { isCopied: true } }
   })
   on('ui.focus', { plugin: '*' }, (_, e) => {
     state.focused.push(e.element ?? '')
@@ -1656,7 +1661,7 @@ function terminals(): Partial<World> {
     env: { ...base.env, WT_SESSION: 'a', PATH: `tools;${NPM};C:\\Program Files\\Claude\\;${base.env?.PATH}` },
     files: [
       ...(base.files ?? []), 'tools/claude.exe', 'C:/Program Files/Claude/claude.exe', 'C:/Program Files/Claude/codex.exe', `${NPM}/copilot.cmd`,
-      slashes(TREE),
+      slashes(TREE), 'C:/Users/me/AppData/Local/Microsoft/WindowsApps/wt.exe',
     ],
   }
 }
@@ -1803,6 +1808,19 @@ test('a managed session stays closed while the board cannot be read, a native on
   }
 })
 
+test('Windows Terminal is found without its folder in PATH', async ($, on) => {
+  const base = terminals()
+  const env = { ...base.env, PATH: 'tools;C:\\Program Files\\Claude' }
+  const state = world(on, { board: board([worker('one', 'Idle', { address: ID, backend: 'managed', workspace: TREE })]) }, { ...base, env })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  await ui.press({ key: 'session' })
+  expect(state.runs.at(-1)?.slice(0, 4)).toEqual(['C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe', '-w', '0', 'new-tab'])
+  expect(state.copied).toEqual([])
+  await ui.unmount()
+})
+
 test('a session that cannot be opened has its command copied, with the reason', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Idle', { address: ID, backend: 'managed', workspace: TREE })]) }, terminals())
   await start($, state)
@@ -1810,15 +1828,24 @@ test('a session that cannot be opened has its command copied, with the reason', 
   await ui.press({ key: 'worker:one' })
   state.openerExit = 1
   await ui.press({ key: 'session' })
-  expect(state.toasts.at(-1)).toContain('Windows Terminal could not be started')
+  expect(state.toasts.at(-1)).toContain('Windows Terminal could not be started. It ended with code 1.')
+  state.openerError = `Bad\r\n  option ${'x'.repeat(300)}`
+  await ui.press({ key: 'session' })
+  expect(state.toasts.at(-1)).toMatch(/It ended with code 1\. Bad option x{100,200}… Copied: claude/)
+  state.openerDenied = 'ENOENT: wt.exe'
+  await ui.press({ key: 'session' })
+  expect(state.toasts.at(-1)).toMatch(/Windows Terminal could not be started\. .*ENOENT: wt\.exe\. Copied: claude/)
+  state.isCopyRefused = true
+  await ui.press({ key: 'session' })
+  expect(state.toasts.at(-1)).toMatch(/Windows Terminal could not be started\. .*ENOENT: wt\.exe\. Nothing was copied\. Use this: claude/)
   state.files = state.files.filter(file => !file.endsWith('claude.exe'))
   await ui.press({ key: 'session' })
   expect(state.toasts.at(-1)).toContain('claude was not found in PATH')
   state.files = state.files.filter(file => file !== slashes(TREE))
   await ui.press({ key: 'session' })
   expect(state.toasts.at(-1)).toContain('folder is gone')
-  expect(state.copied).toEqual(Array(3).fill(`claude --resume ${ID}`))
-  expect(tabs(state)).toHaveLength(1)
+  expect(state.copied).toEqual(Array(6).fill(`claude --resume ${ID}`))
+  expect(tabs(state)).toHaveLength(4)
   await ui.unmount()
 })
 

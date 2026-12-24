@@ -1,8 +1,9 @@
 /** Opens a worker's session in a new Windows Terminal tab. */
 import type { EngineInterface } from 'claude-code'
 
+import { cut, oneLine } from './format'
 import type { Session } from './format'
-import { isThere, searchPath } from './helper'
+import { isThere, names, searchPath } from './helper'
 
 const NO_TERMINAL = 'Windows Terminal could not be started.'
 
@@ -63,7 +64,26 @@ export async function openSession($: EngineInterface, session: Session, place: P
   // keeps this session's own variables, among them credentials of a background session, out of the worker's.
   // Without a folder it would hold on to the plugin's, which could then not be updated.
   const start = folder ?? ((await $.env.get('USERPROFILE')) || '')
-  const argv = ['wt.exe', '-w', '0', ...PLACES[place], '--reloadEnvironment', ...(start && !/[;"]/.test(start) ? ['-d', start] : []), ...command]
-  const ran = await $.process.run(argv, { cwd: $.plugin.root }).catch(() => null)
-  if (ran?.exitCode !== 0) throw new Error(NO_TERMINAL)
+  const argv = [await windowsTerminal($), '-w', '0', ...PLACES[place], '--reloadEnvironment', ...(start && !/[;"]/.test(start) ? ['-d', start] : []), ...command]
+  let reason: string
+  try {
+    const { exitCode, stderr } = await $.process.run(argv, { cwd: $.plugin.root })
+    if (exitCode === 0) return
+    reason = `It ended with code ${exitCode}. ${stderr}`
+  } catch (error) {
+    reason = error instanceof Error ? error.message : String(error)
+  }
+  throw new Error(`${NO_TERMINAL} ${cut(oneLine(reason), 200)}`.trim().replace(/[^.…]$/, '$&.'))
+}
+
+/**
+ * Its name if a folder of PATH has it, else the alias that Windows keeps for it: an editor can run without that folder
+ * in its PATH. Looked up in listings, since an alias is a link that a check for a file can miss. Never tried one after
+ * the other: a start that only took too long would then open a second tab.
+ */
+async function windowsTerminal($: EngineInterface): Promise<string> {
+  const local = ((await $.env.get('LOCALAPPDATA')) || '').replace(/\//g, '\\').replace(/\\$/, '')
+  if (!/^[a-z]:\\/i.test(local)) return 'wt.exe'
+  const listings = await Promise.all((await searchPath($)).map(folder => names($, folder)))
+  return listings.flat().some(name => name.toLowerCase() === 'wt.exe') ? 'wt.exe' : `${local}\\Microsoft\\WindowsApps\\wt.exe`
 }
