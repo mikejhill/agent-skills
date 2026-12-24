@@ -32,6 +32,7 @@ Default to **FullProject** when ambiguous, and pick its target: library, CLI, se
 - No top-level functions, function-valued constants, or module-level `let` (enforced). The only exceptions are callbacks passed inline, components and hooks a UI framework requires, and exports a third-party API requires as functions.
 - Modules only declare: imports, plain-data constants, types, and classes. The entry file (`src/main.ts` or a script) ends with one statement that starts its class, such as `process.exitCode = await Main.run(process.argv.slice(2));` (enforced).
 - Inject collaborators through the constructor; keep internals in `#private` members. Plain records are readonly interfaces; a value with rules is a class with a private constructor and a static factory that validates.
+- No constructor parameter properties (`constructor(readonly line: number)`) or decorators: Node cannot run them. Declare the field and assign it.
 - Guard clauses first; at most 3 levels of nesting, complexity 10, and 4 parameters (enforced).
 
 **Toolchain**
@@ -71,13 +72,16 @@ Default to **FullProject** when ambiguous, and pick its target: library, CLI, se
 ## Procedure
 
 1. Pick the mode and target ([modes.md](references/modes.md)); for an existing repository, read its toolchain first.
-2. **New FullProject:** create it with the bundled script, then follow [project-setup.md](references/project-setup.md#bootstrap). `<skill-dir>` is the folder that holds this file.
+2. **New FullProject:** run the bundled script; there is no need to read it or the files it copies. `<skill-dir>` is the folder that holds this file.
 
    ```bash
    python3 "<skill-dir>/scripts/new_project.py" <cli|library|cli-library|service|browser|scripts> <folder> --name <package>   # Windows: py -3
    ```
 
-   Add `--config-only` when the source exists but has no toolchain yet. In a project with a working toolchain, run it only if the user asked to replace that. The script writes every configuration file, trimmed to the target, and never changes an existing one, so do not read or retype the files it copies.
+   - It writes every configuration file and a sample feature, trimmed to the target, and never changes an existing file. `--config-only` leaves out the sample, for source that has no toolchain yet. In a project with a working toolchain, run it only if the user asked to replace that.
+   - It prints JSON: `written`, `kept` (existing files it left alone), and, when `package.json` was kept, `package_json` with the values to merge into it. Ask before changing `type`, `exports`, `files`, or an existing script or version in a package that has users.
+   - Then write the current Node LTS version to `.node-version`, replace the sample feature, and run `pnpm install`.
+   - Without a shell or Python, write the files from `assets/` as [project-setup.md](references/project-setup.md#without-the-script) lists.
 3. **Script:** add `scripts/<name>.ts` and let the project's `check` cover it ([modes.md](references/modes.md#script)).
 4. Write code following [code-standards.md](references/code-standards.md), and the target's page: [cli.md](references/cli.md), [service.md](references/service.md), or [browser.md](references/browser.md).
 5. Write tests following [testing.md](references/testing.md).
@@ -88,7 +92,7 @@ Default to **FullProject** when ambiguous, and pick its target: library, CLI, se
 | Read | When |
 | --- | --- |
 | [references/modes.md](references/modes.md) | Choosing a mode or target; writing a OneOff or Script |
-| [references/project-setup.md](references/project-setup.md) | Creating a project, or changing its layout, dependencies, build, or scripts |
+| [references/project-setup.md](references/project-setup.md) | Choosing a layout or package structure, writing a project without the script, or changing dependencies, build, or scripts |
 | [references/config-files.md](references/config-files.md) | Changing or explaining a tool's configuration, or adding one tool to an existing project |
 | [references/code-standards.md](references/code-standards.md) | Writing or reviewing code: classes, typing, naming, imports, errors, logging, TSDoc |
 | [references/testing.md](references/testing.md) | Writing or reviewing tests; choosing the tool for integration, end-to-end, performance, UX, or mutation tests |
