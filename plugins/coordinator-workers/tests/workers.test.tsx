@@ -3,7 +3,9 @@ import type { Engine, MockClock } from 'claude-code/testing'
 import type { CommandRunInput, On, PaneOpenArgs } from 'claude-code'
 
 import { amount, dollars, price } from '../hooks/costs'
+import { keyIn } from '../hooks/keys'
 import { register } from '../hooks/register'
+import { fit } from '../hooks/search'
 import type { Board, Worker } from '../types'
 
 const SESSION = '5e551011-aaaa-4bbb-8ccc-000000000001'
@@ -106,8 +108,9 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     return { value: { kind: 'file', size: 4096, mtimeMs: state.mark, isLink: false } }
   })
   on('fs.read', (_, e) => {
-    const { offset = 0, length = 0 } = e
     const path = slashes(e.path)
+    if (path.endsWith('/keybindings.json')) return path in state.texts ? { value: state.texts[path] ?? '' } : { deny: `${e.path} failed: ENOENT` }
+    const { offset = 0, length = 0 } = e
     state.reads.push({ path, offset, length })
     return { value: new TextDecoder().decode(new TextEncoder().encode(state.texts[path] ?? '').slice(offset, offset + length)) }
   })
@@ -616,7 +619,7 @@ test('the highlight stays with its worker when the list changes, and never passe
 })
 
 /** What a key does in the pane: the worker it highlights, or that it keeps its own meaning. A test cannot press keys. */
-async function strike(key: string, selected: string | null, more: { worker?: string; shift?: true } = {}): Promise<string> {
+async function strike(key: string, selected: string | null, more: { worker?: string; shift?: true; search?: string; isTyping?: true } = {}): Promise<string> {
   type Press = ($: unknown, e: unknown, next: () => Promise<unknown>) => Promise<unknown>
   const hooks: Press[] = []
   register(((name: string, ...rest: unknown[]) => {
@@ -624,7 +627,7 @@ async function strike(key: string, selected: string | null, more: { worker?: str
   }) as never, {} as never)
   const held: Record<string, unknown> = {
     view: { shape: 'view-1', value: { board: board([worker('one', 'Review'), worker('two', 'Active'), worker('three', 'Idle')]) } },
-    page: { shape: 'page-4', value: { project: 'demo', worker: more.worker ?? null, selected, isResolvedShown: false, resolving: null } },
+    page: { shape: 'page-5', value: { project: 'demo', worker: more.worker ?? null, selected, isResolvedShown: false, search: more.search ?? '', isTyping: more.isTyping ?? false, resolving: null } },
   }
   let done = 'nothing'
   const engine = {
@@ -720,6 +723,189 @@ test('the arrows move the highlight in the list, and keep their own meaning else
   expect(await strike('down', 'one', { worker: 'one' })).toBe('passed on')
 })
 
+/** Opens the search. */
+async function search($: Engine) {
+  const ui = await pane($, 54)
+  await ui.press({ key: 'find' })
+  expect(await words(ui)).toContain('Enter to the list · Esc clears')
+  const type = async (text: string, kind: 'change' | 'submit' = 'change') => {
+    const field = await ui.find({ type: 'Input' })
+    await ui.input({ key: field?.key ?? '', text, kind })
+  }
+  return { ui, type }
+}
+
+test('the arrows move through what was found, and typing and the details keep their keys', async () => {
+  const typing = { search: 'o', isTyping: true } as const
+  expect(await strike('up', 'one', typing)).toBe('passed on')
+  expect(await strike('escape', 'one', { worker: 'one', search: 'o' })).toBe('passed on')
+  expect(await strike('escape', 'one')).toBe('passed on')
+  expect(await strike('down', 'one', { search: 't' })).toBe('worker:two')
+  expect(await strike('down', 'two', { search: 't' })).toBe('worker:three')
+  expect(await strike('down', 'two', { search: 'tw' })).toBe('nothing')
+})
+
+test('a search shows what fits, and the keys then act on the best one', async ($, on) => {
+  const workers = [worker('api-docs', 'Review', { pr: 'https://github.com/o/r/pull/7' }), worker('login-fix', 'Active'), worker('fix', 'Active')]
+  const state = world(on, { board: board(workers) })
+  await start($, state)
+  const { ui, type } = await search($)
+  const names = async () => (await rowsOf(ui)).map(row => row.key?.replace('worker:', ''))
+  expect(await names()).toEqual(['api-docs', 'login-fix', 'fix'])
+  expect(await keysOf(ui)).toEqual([])
+  await type('fix')
+  expect(await names()).toEqual(['login-fix', 'fix'])
+  state.focused = []
+  await type('fix', 'submit')
+  expect(await ui.find({ type: 'Input' })).toBeUndefined()
+  expect(await words(ui)).toContain('/fix · Esc clears')
+  await state.clock.advance(100)
+  await state.clock.settle()
+  expect(state.focused).toEqual(['worker:fix'])
+  await ui.press({ key: 'ask' })
+  expect(state.prompts[0]?.text).toContain('worker "fix"')
+  await ui.unmount()
+})
+
+test('a search without a result says so and keeps the field on Enter', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  const { ui, type } = await search($)
+  await type('zzz')
+  await type('zzz', 'submit')
+  expect(await words(ui)).toContain('No open worker fits.')
+  expect(await ui.find({ type: 'Input' })).toBeDefined()
+  await type('')
+  expect(await rowsOf(ui)).toHaveLength(1)
+  await ui.unmount()
+})
+
+test('a search counts only what it found beyond the end of the list', async ($, on) => {
+  const many = Array.from({ length: 80 }, (_, index) => worker(`idle-${index}`, 'Idle'))
+  const state = world(on, { board: board([...many, worker('stuck', 'Blocked')]) })
+  await start($, state)
+  const { ui, type } = await search($)
+  await type('idle-')
+  expect(await rowsOf(ui)).toHaveLength(75)
+  expect(await words(ui)).toContain('5 more not shown')
+  await type('idle-79')
+  expect((await rowsOf(ui)).map(row => row.key)).toEqual(['worker:idle-79'])
+  expect(await words(ui)).not.toContain('not shown')
+  await ui.unmount()
+})
+
+test('a search in a long list keeps the best match, whatever its group', async ($, on) => {
+  const many = Array.from({ length: 80 }, (_, index) => worker(`prefix-${index}`, 'Active'))
+  const state = world(on, { board: board([...many, worker('fix', 'Idle')]) })
+  await start($, state)
+  const { ui, type } = await search($)
+  expect(await words(ui)).toContain('6 more not shown')
+  await type('fix')
+  expect(await ui.find({ key: 'worker:fix' })).toBeDefined()
+  expect(await words(ui)).toContain('6 more not shown')
+  await type('fix', 'submit')
+  await ui.press({ key: 'ask' })
+  await state.clock.advance(100)
+  await state.clock.settle()
+  expect(state.focused.at(-1)).toBe('worker:fix')
+  await ui.unmount()
+})
+
+test('Enter goes to the next best match when the best one left the list', async ($, on) => {
+  const state = world(on, { board: board([worker('fix', 'Active'), worker('login-fix', 'Active')]) })
+  await start($, state)
+  const { ui, type } = await search($)
+  await type('fix')
+  write(state, { board: board([worker('login-fix', 'Active')]) })
+  await turn($, state)
+  await type('fix', 'submit')
+  await words(ui)
+  await state.clock.advance(100)
+  await state.clock.settle()
+  expect(state.focused.at(-1)).toBe('worker:login-fix')
+  await ui.unmount()
+})
+
+test('a search ends with its project', async ($, on) => {
+  const state = world(on, { board: board([worker('fix', 'Active')]), other_projects: ['second'] })
+  await start($, state)
+  const { ui, type } = await search($)
+  await type('fix')
+  write(state, { board: { ...board([worker('deploy', 'Active')]), project: 'second' }, other_projects: ['demo'] })
+  await turn($, state)
+  expect(await ui.find({ type: 'Input' })).toBeUndefined()
+  expect((await rowsOf(ui)).map(row => row.key)).toEqual(['worker:deploy'])
+  write(state, { board: board([worker('one', 'Active')]), other_projects: ['second'] })
+  await turn($, state)
+  expect(await ui.find({ type: 'Input' })).toBeUndefined()
+  expect((await rowsOf(ui)).map(row => row.key)).toEqual(['worker:one'])
+  await ui.unmount()
+})
+
+test('Enter goes to the best match also when it came after the typing', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) })
+  await start($, state)
+  const { ui, type } = await search($)
+  await type('fixed')
+  write(state, { board: board([worker('prefixed', 'Active'), worker('fixed', 'Idle')]) })
+  await turn($, state)
+  await type('fixed', 'submit')
+  await words(ui)
+  await state.clock.advance(100)
+  await state.clock.settle()
+  expect(state.focused.at(-1)).toBe('worker:fixed')
+  await ui.unmount()
+})
+
+test('a search that starts right after the list changed keeps the keyboard', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active'), worker('two', 'Active')]) })
+  await start($, state)
+  const ui = await pane($)
+  await highlight($, 'two')
+  write(state, { board: board([worker('one', 'Active'), worker('two', 'Blocked')]) })
+  await turn($, state)
+  await words(ui)
+  state.focused = []
+  await ui.press({ key: 'find' })
+  await state.clock.advance(100)
+  await state.clock.settle()
+  expect(state.focused).toHaveLength(1)
+  expect(state.focused[0]).toContain('search:')
+  expect(await ui.find({ type: 'Input' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a name fits with letters left out, other texts only as they are', () => {
+  const one = worker('login-fix', 'Active', { role: 'Repair the sign-in page', branch: 'feature/auth', pr: 'https://github.com/o/r/pull/12' })
+  for (const search of ['login', 'lgfx', 'LOGIN', 'fix login', 'active', 'sign-in', 'auth', '#12', 'o/r', 'fix #12', '']) expect(fit(one, search)).toBeGreaterThan(0)
+  for (const search of ['xfl', 'rpr', 'login zzz']) expect(fit(one, search)).toBe(0)
+  const best = (search: string, names: string[]) => names.map(name => worker(name, 'Active')).sort((a, b) => fit(b, search) - fit(a, search))[0]?.name
+  expect(best('fix', ['prefix', 'f-i-x', 'login-fix', 'fix-login'])).toBe('fix-login')
+  expect(best('fix', ['prefix', 'f-i-x', 'login-fix'])).toBe('login-fix')
+  expect(best('ab', ['a-long-b', 'a-b'])).toBe('a-b')
+})
+
+test('the hint names the key that the user bound', async ($, on) => {
+  const bindings = [{ context: 'Chat', bindings: { 'alt+w': 'abovePrompt:focus' } }]
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { texts: { '/home/me/.claude/keybindings.json': JSON.stringify({ bindings }) } })
+  await start($, state)
+  const ui = await pane($, 54, false)
+  expect(await words(ui)).toContain('Alt+W or click to enter')
+  await ui.unmount()
+})
+
+test('only a key for the way to the panel is named, and Claude Code\'s own without one', () => {
+  const named = (...bindings: object[]) => keyIn(JSON.stringify({ bindings }))
+  expect(named({ context: 'Chat', bindings: { 'ctrl+x w': 'abovePrompt:focus', 'alt+q': 'chat:submit' } })).toBe('Ctrl+X W')
+  expect(named({ context: 'Chat', bindings: { 'ctrl+x w': 'abovePrompt:focus', 'alt+w': 'abovePrompt:focus' } })).toBe('Alt+W')
+  expect(named({ context: 'Chat', bindings: { 'alt+w': null } }, { context: 'Global' })).toBe('Ctrl+X Tab')
+  expect(named({ context: 'Chat', bindings: { 'Ctrl+X Tab': null } })).toBeNull()
+  expect(named({ context: 'Chat', bindings: { 'control+x tab': null } })).toBeNull()
+  expect(named({ context: 'Chat', bindings: { 'ctrl+shift+f2': 'abovePrompt:focus' } })).toBe('Ctrl+Shift+F2')
+  expect(named({ context: 'Chat', bindings: { '\u001b[31m': 'abovePrompt:focus' } })).toBe('Ctrl+X Tab')
+  expect(keyIn('{}')).toBe('Ctrl+X Tab')
+})
+
 test('the hint follows the focus, the page, and the width', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')], { resolved: 2 }) })
   await start($, state)
@@ -750,7 +936,7 @@ test('each action has a key of its own, the same in the list and the details, on
     return buttons.map(button => button.text)
   }
   const actions = ['[O]pen', '[S]ide', '[C]opy', '[P]R', '[A]sk', '[R]esolve']
-  expect((await legend()).sort()).toEqual([...actions, 'S[h]ow Resolved: 1'].sort())
+  expect((await legend()).sort()).toEqual([...actions, '[/] Search', 'S[h]ow Resolved: 1'].sort())
   expect(await isDim(ui, '[O]pen')).toBe(false)
   await ui.press({ key: 'worker:one' })
   expect(await legend()).toEqual(['[B]ack', ...actions])

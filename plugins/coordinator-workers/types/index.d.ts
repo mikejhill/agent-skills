@@ -44,6 +44,10 @@ export type Page = {
   project: string | null
   worker: string | null
   isResolvedShown: boolean
+  /** What the list is searched for, or nothing. */
+  search: string
+  /** Whether the user is typing the search, so that letters are not keys. */
+  isTyping: boolean
   /** The worker last highlighted in the list, which the keys act on, or null before there was one. */
   selected: string | null
   /** The worker for which the user pressed Resolve once, and when it was last updated then. */
