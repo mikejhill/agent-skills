@@ -1349,12 +1349,24 @@
             "effort": "low"
           }
         },
+        "typescript-development/class-first-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 64778,
+            "uncached": 5849,
+            "runs": 3,
+            "effort": "low",
+            "delta": 0.857,
+            "tokens_without": 28736
+          }
+        },
         "typescript-development/node-cli-setup-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 50376,
-            "uncached": 9597,
+            "tokens": 50353,
+            "uncached": 9360,
             "runs": 3,
             "effort": "low"
           }
@@ -1363,8 +1375,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 71137,
-            "uncached": 3947,
+            "tokens": 71127,
+            "uncached": 3901,
             "runs": 3,
             "effort": "low"
           }
