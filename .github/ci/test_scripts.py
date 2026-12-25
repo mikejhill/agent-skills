@@ -153,12 +153,18 @@ def test_html_report_build_leaves_content_alone(tmp_path: Path) -> None:
     assert "base styles or helpers not inlined" not in report
 
 
-@pytest.mark.parametrize("edit", [
-    lambda t: t.replace(BASE_JS, USE_R),
-    lambda t: t.replace(BASE_JS, USE_R + BASE_JS),
-], ids=["missing", "late"])
-def test_html_report_check_flags_helpers_used_too_early(tmp_path: Path, edit) -> None:
-    assert "uses R before" in built_report(tmp_path, edit)[1]
+def test_html_report_check_flags_missing_helpers(tmp_path: Path) -> None:
+    for code in (USE_R, ""):
+        assert "helpers (window.R) are missing" in built_report(tmp_path, lambda t, c=code: t.replace(BASE_JS, c))[1]
+
+
+def test_html_report_check_warns_about_late_helpers(tmp_path: Path) -> None:
+    assert "warn  a script uses R before" in built_report(tmp_path, lambda t: t.replace(BASE_JS, USE_R + BASE_JS))[1]
+
+
+def test_html_report_build_inlines_the_base_once(tmp_path: Path) -> None:
+    page, _ = built_report(tmp_path, lambda t: t.replace(BASE_JS, BASE_JS * 2))
+    assert page.count("window.R={") == 1
 
 
 def test_html_report_build_matches_exact_attributes(tmp_path: Path) -> None:
@@ -170,7 +176,7 @@ def test_html_report_build_matches_exact_attributes(tmp_path: Path) -> None:
 
 
 def test_html_report_check_ignores_text_about_the_helpers(tmp_path: Path) -> None:
-    label = '<script>/* window.R = {} */ const label = "R.css";</script>'
+    label = '<script>/* window.R = {} */ const label = "R.css", t = `R.css(x)`;</script>'
     assert "uses R before" not in built_report(tmp_path, lambda t: t.replace(BASE_JS, label + BASE_JS))[1]
 
 

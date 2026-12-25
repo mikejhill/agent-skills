@@ -17,7 +17,7 @@
   Interactive: .stage[.tall] (chart or 3D area; .overlay .hint inside) .panel .control (label, output, range) .btn[.primary] .icon-btn; .axis for d3 axes
   Runtime (window.R): R.css('--c1') current token · R.onTheme(fn) redraw on theme change · R.tip.show(evt, html) / R.tip.hide() · R.webgl() · R.reduced
     · R.visible(el, fn(bool)) · R.theme.isDark() · R.esc(str)
-  Spacing: blocks inside a section, .card, .panel, or .tab-panel, and whatever follows them, get a gap on their own; .stack and the grids space their children. A flex or grid of your own needs gap.
+  Spacing: blocks inside a section, .card, .panel, or .tab-panel, and whatever follows them, get a gap on their own; .stack and the grids space their children. A flex or grid of your own needs gap; if it is itself one of those blocks (a .card with display:grid), also add the class own-gap.
   Phones (390px): put every table in .table-wrap, which scrolls sideways, and put the columns a reader needs (status, owner, date) first, or show the rows as .card items.
   Your own CSS goes in the second <style>. Replace every {{PLACEHOLDER}}; delete unused sections. Markup for each part: references/components.md.
 -->

@@ -44,6 +44,7 @@ html{scroll-behavior:smooth;scroll-padding-top:64px}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 var(--font);-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
 /* Zero specificity, so the block gaps under Layout can add space above headings and text. */
 :where(h1,h2,h3,h4,p){margin:0 0 var(--s3)}
+:where(pre,.timeline){margin:0}
 h1,h2,h3,h4{line-height:1.2;font-weight:650}
 h1{font-size:clamp(1.7rem,4vw,2.3rem);letter-spacing:-.02em}
 h2{font-size:1.5rem;letter-spacing:-.01em}
@@ -52,7 +53,7 @@ p{max-width:75ch}
 a{color:var(--accent);text-underline-offset:2px}
 code,pre,kbd{font-family:var(--mono);font-size:.88em}
 code{background:var(--surface-2);padding:.1em .35em;border-radius:4px}
-pre{background:var(--surface-2);padding:var(--s4);border-radius:8px;overflow:auto;line-height:1.45;margin:0}
+pre{background:var(--surface-2);padding:var(--s4);border-radius:8px;overflow:auto;line-height:1.45}
 pre code{background:none;padding:0}
 small,.muted{color:var(--muted)}
 .meta{font-size:.82rem;color:var(--muted)}
@@ -85,10 +86,10 @@ section{margin:0 0 var(--s7)}
 .card.tight{padding:var(--s4)}
 .card h3{margin-bottom:var(--s2)}
 .stack>*+*{margin-top:var(--s3)}
-/* A gap above every block that follows something, and above anything that follows a block. Zero specificity, so any margin of your own wins; grids use their own gap. */
-:where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack))>*+:where(.card,.callout,.panel,.stage,.table-wrap,.grid,.grid-2,.viz-grid,.kpis,.legend,.diagram){margin-top:var(--s4)}
-:where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack))>:where(.card,.callout,.panel,.stage,.table-wrap,.grid,.grid-2,.viz-grid,.kpis,.legend,.diagram,.timeline,pre)+*{margin-top:var(--s4)}
-:where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack))>:where(.bar,.seg,.chips)+*{margin-top:var(--s3)}
+/* A gap above every block that follows something, and above anything that follows a block. Zero specificity, so any margin of your own wins; grids use their own gap. A flex or grid row of the page's own opts out with .own-gap or an inline display. */
+:where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack,.own-gap,[style*="display:grid"],[style*="display: grid"],[style*="display:flex"],[style*="display: flex"]))>*+:where(.card,.callout,.panel,.stage,.table-wrap,.grid,.grid-2,.viz-grid,.kpis,.legend,.diagram,.timeline,pre){margin-top:var(--s4)}
+:where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack,.own-gap,[style*="display:grid"],[style*="display: grid"],[style*="display:flex"],[style*="display: flex"]))>:where(.card,.callout,.panel,.stage,.table-wrap,.grid,.grid-2,.viz-grid,.kpis,.legend,.diagram,.timeline,pre)+*{margin-top:var(--s4)}
+:where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack,.own-gap,[style*="display:grid"],[style*="display: grid"],[style*="display:flex"],[style*="display: flex"]))>:where(.bar,.seg,.chips)+*{margin-top:var(--s3)}
 
 /* ───────────── Hero ───────────── */
 .hero{padding-bottom:var(--s5)}
@@ -162,7 +163,7 @@ details>.body{padding:0 var(--s4) var(--s4) calc(var(--s4) + 20px)}
 .callout strong:first-child{display:block;margin-bottom:2px}
 
 /* ───────────── Timeline ───────────── */
-.timeline{list-style:none;margin:0;padding:0;position:relative}
+.timeline{list-style:none;padding:0;position:relative}
 .timeline::before{content:"";position:absolute;left:9px;top:6px;bottom:6px;width:2px;background:var(--border)}
 .timeline li{position:relative;padding:0 0 var(--s5) 36px}
 .timeline li::before{content:"";position:absolute;left:3px;top:5px;width:14px;height:14px;border-radius:50%;background:var(--surface);border:3px solid var(--muted)}

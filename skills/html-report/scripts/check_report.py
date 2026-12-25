@@ -12,7 +12,7 @@ from pathlib import Path
 
 EXTERNAL = re.compile(r"^\s*(https?:)?//", re.I)
 # Comments and strings are dropped first, so that text about R is not taken for code.
-JS_TEXT = re.compile(r"/\*.*?\*/|(?<![:\\])//[^\n]*|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"", re.S)
+JS_TEXT = re.compile(r"/\*.*?\*/|`(?:\\.|[^`\\])*`|(?<![:\\])//[^\n]*|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"", re.S)
 DEFINES_R = re.compile(r"\bwindow\.R\s*=(?!=)|\b(?:var|let|const)\s+R\s*=(?!=)")
 USES_R = re.compile(r"(?<![\w$.])(?:window\.)?R\.(?:css|onTheme|tip|webgl|reduced|visible|theme|esc)\b")
 
@@ -129,14 +129,19 @@ def main():
     for name in s.vendors:
         fails.append(f"vendor placeholder not inlined: {name} (run scripts/build_report.py)")
     if s.unbuilt:
-        fails.append("base styles or helpers not inlined (run scripts/build_report.py)")
-    defined = False
-    for code in (JS_TEXT.sub('""', c) for c in s.scripts):
-        if not defined and not DEFINES_R.search(code) and USES_R.search(code):
-            fails.append("a script uses R before the report helpers define it: keep <script data-base></script> "
-                         "before the page scripts, and rebuild")
-            break
-        defined = defined or bool(DEFINES_R.search(code))
+        fails.append("base styles or helpers not inlined (leave the data-base tags empty and run scripts/build_report.py)")
+    codes = [JS_TEXT.sub('""', c) for c in s.scripts]
+    first_def = next((i for i, c in enumerate(s.scripts) if DEFINES_R.search(c)), None)
+    first_use = next((i for i, c in enumerate(codes) if USES_R.search(c)), None)
+    if first_def is None:
+        # A page may bring its own theme switch code instead of the helpers.
+        if not s.unbuilt and (first_use is not None or not any("theme-switch" in c for c in s.scripts)):
+            fails.append("the report helpers (window.R) are missing, so the theme switch and other controls do nothing: "
+                         "put <script data-base></script> before the page scripts, and rebuild")
+    elif first_use is not None and first_use < first_def:
+        # Fine inside a callback that runs later, so this is only a warning.
+        warns.append("a script uses R before the report helpers define it: keep <script data-base></script> "
+                     "before the page scripts, unless that code runs only after the page loads")
     for pat, label in (
         (r"\bfetch\s*\(", "fetch()"),
         (r"XMLHttpRequest", "XMLHttpRequest"),

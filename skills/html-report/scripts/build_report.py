@@ -15,7 +15,7 @@ The template's shared styles and helpers are inlined the same way:
 and the template's own note (a comment that starts with "<!-- html-report template note:") is removed.
 
 Any other name resolves to assets/vendor/<name>.min.js or assets/vendor/<name>.js.
-Each library is inlined once even if referenced twice. Stdlib only.
+Each library, style, and helper file is inlined once even if referenced twice. Stdlib only.
 """
 import re
 import sys
@@ -72,6 +72,9 @@ def main() -> None:
             return m.group(0)
         found = StartTag(f"<{tag}{attrs}>").attrs
         if "data-base" in found:
+            if BASE[tag] in seen:
+                return f"<!-- {BASE[tag]} already inlined -->"
+            seen.add(BASE[tag])
             return f"<{tag}>\n{asset(BASE[tag])}</{tag}>"
         name = found.get("data-vendor")
         if tag != "script" or not name:
