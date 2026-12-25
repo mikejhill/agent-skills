@@ -11,7 +11,9 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 EXTERNAL = re.compile(r"^\s*(https?:)?//", re.I)
-DEFINES_R = re.compile(r"\bwindow\.R\s*=|\b(?:var|let|const)\s+R\s*=")
+# Comments and strings are dropped first, so that text about R is not taken for code.
+JS_TEXT = re.compile(r"/\*.*?\*/|(?<![:\\])//[^\n]*|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"", re.S)
+DEFINES_R = re.compile(r"\bwindow\.R\s*=(?!=)|\b(?:var|let|const)\s+R\s*=(?!=)")
 USES_R = re.compile(r"(?<![\w$.])(?:window\.)?R\.(?:css|onTheme|tip|webgl|reduced|visible|theme|esc)\b")
 
 
@@ -25,6 +27,7 @@ class Scan(HTMLParser):
         self.unbuilt = False  # a data-base tag that build_report.py has not replaced
         self.scripts = []  # own scripts in page order, without inlined libraries and data blocks
         self._in_script = False
+        self.vendors = []  # library placeholders that build_report.py has not replaced
 
     def handle_decl(self, decl):
         if decl.lower().startswith("doctype html"):
@@ -35,8 +38,10 @@ class Scan(HTMLParser):
         self.tags.append(tag)
         if tag in ("style", "script") and "data-base" in a:
             self.unbuilt = True
+        if tag == "script" and a.get("data-vendor"):
+            self.vendors.append(a["data-vendor"])
         if tag == "script":
-            self._in_script = "data-inlined" not in a and "json" not in (a.get("type") or "")
+            self._in_script = "data-inlined" not in a and (a.get("type") or "") in ("", "text/javascript")
             if self._in_script:
                 self.scripts.append("")
         if tag == "html" and a.get("lang"):
@@ -121,12 +126,12 @@ def main():
         fails.append(f"external CSS: {m.group(0)[:80]}")
     # Vendored libraries (inlined by build_report.py) legitimately contain fetch/XHR code paths; only scan our own scripts.
     scripts = " ".join(re.findall(r"<script(?![^>]*(?:application/json|data-inlined))[^>]*>(.*?)</script>", html, re.S | re.I))
-    for name in re.findall(r'<script\b[^>]*\bdata-vendor="([\w.-]+)"', html, re.I):
+    for name in s.vendors:
         fails.append(f"vendor placeholder not inlined: {name} (run scripts/build_report.py)")
     if s.unbuilt:
         fails.append("base styles or helpers not inlined (run scripts/build_report.py)")
     defined = False
-    for code in s.scripts:
+    for code in (JS_TEXT.sub('""', c) for c in s.scripts):
         if not defined and not DEFINES_R.search(code) and USES_R.search(code):
             fails.append("a script uses R before the report helpers define it: keep <script data-base></script> "
                          "before the page scripts, and rebuild")

@@ -39,6 +39,6 @@ Measure two things separately: whether the skill loads on the right requests, an
 | Varies between runs | An instruction is ambiguous. Tighten it or add an example |
 | Better, but costs far more tokens | Read the transcript for files that were loaded and not used, and for extra turns ([skills.md](skills.md#token-cost)) |
 
-Tokens vary more than scores, because a run that takes one more step resends everything. Before you call a change in cost real, compare at least four runs of the old and the new version, run at the same time with the same model and harness version. Keep a cheaper version only if its scores hold.
+Tokens vary more than scores, because one more step usually sends the whole context again. Before you call a change in cost real, compare at least four runs of the old and the new version, run at the same time with the same model and harness version. Compare total input, cached input, and turns, not only the total. Keep a cheaper version only if its scores hold.
 
 Fix the general cause. Do not copy words from a failing prompt into the description, and do not weaken a case until it passes.

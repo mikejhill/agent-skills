@@ -19,14 +19,13 @@ Each library is inlined once even if referenced twice. Stdlib only.
 """
 import re
 import sys
+from html.parser import HTMLParser
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 VENDOR = ASSETS / "vendor"
 # Whole comments, scripts, and styles, so that text inside them (a string, JSON, an example) is never replaced.
 ELEMENT = re.compile(r"<!--.*?-->\n?|<(script|style)\b([^>]*)>(.*?)</\1\s*>", re.S | re.I)
-VENDOR_ATTR = re.compile(r'\bdata-vendor="([\w.-]+)"', re.I)
-BASE_ATTR = re.compile(r"\bdata-base\b", re.I)
 NOTE = "<!-- html-report template note:"
 BASE = {"style": "base.css", "script": "runtime.js"}
 
@@ -39,10 +38,22 @@ def resolve(name: str) -> Path:
     sys.exit(f"build_report: unknown vendor '{name}'. Available: {avail}")
 
 
+class StartTag(HTMLParser):
+    """The attributes of one start tag, by exact name."""
+
+    def __init__(self, tag: str):
+        super().__init__()
+        self.attrs: dict = {}
+        self.feed(tag)
+
+    def handle_starttag(self, tag, attrs):
+        self.attrs = dict(attrs)
+
+
 def asset(name: str) -> str:
     try:
         return (ASSETS / name).read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         sys.exit(f"build_report: cannot read assets/{name}: {exc}")
 
 
@@ -59,12 +70,12 @@ def main() -> None:
         tag, attrs, body = m.group(1).lower(), m.group(2), m.group(3)
         if body.strip():
             return m.group(0)
-        if BASE_ATTR.search(attrs):
+        found = StartTag(f"<{tag}{attrs}>").attrs
+        if "data-base" in found:
             return f"<{tag}>\n{asset(BASE[tag])}</{tag}>"
-        vendor = VENDOR_ATTR.search(attrs)
-        if tag != "script" or not vendor:
+        name = found.get("data-vendor")
+        if tag != "script" or not name:
             return m.group(0)
-        name = vendor.group(1)
         if name in seen:
             return f"<!-- vendor {name} already inlined -->"
         seen.add(name)

@@ -5,7 +5,7 @@ How release and bot workflows on GitHub open pull requests, which credential the
 1. [Repository setting](#1-repository-setting) and [job permissions](#2-job-permissions), plus the [organization policy](#3-organization-policy) that can block them.
 2. [Release identity](#4-release-identity-chosen-by-owner): the user's App, a fine-grained PAT, or the `GITHUB_TOKEN` fallback.
 3. [Environments](#5-the-main-environment): `main` for the credential, and `tag:v*` for registries.
-4. [Release and publishing jobs](#6-release-and-publishing-jobs): artifacts, registry trust, and permissions.
+4. [Release, publishing, and other sensitive jobs](#6-release-publishing-and-other-sensitive-jobs): artifacts, registry trust, and permissions.
 5. [Verify](#7-verify).
 
 Release Please, dependency bumpers, and similar bots open PRs from Actions. GitHub blocks this by default, so a new repository fails with `GitHub Actions is not permitted to create or approve pull requests`. Configure it during setup instead of opening those PRs by hand.
@@ -213,7 +213,7 @@ Registry environments (`pypi`, `crates-io`) serve only release tag runs, so each
 - When reporting the tag policy, say that it is safe only because of that tag protection (creation limited to the release identity, existing `v*` tags immutable); never present `tag:v*` as safe on its own.
 - The creation rule's bypass must be exactly the release identity: the App, or for a PAT a role or team that only the PAT's account holds; a `github-token` repository cannot meet this. When any of that is missing, set up or report the rulesets first: without them any writer could publish a commit by tagging it, and a required reviewer does not change that. Until then the repository cannot publish.
 
-## 6. Release and publishing jobs
+## 6. Release, publishing, and other sensitive jobs
 
 - Choose a reproducible automatic release trigger for verified source, such as the project's version/tag policy. A dispatch button is not the default approval gate. Do not add required environment reviewers unless an explicit project requirement calls for them; preserve already-required approvals until authorized to change them.
 - Publish the tested artifacts associated with the verified source revision. Check artifact hashes and provenance against the expected repository, workflow identity, revision, and artifact; provenance does not replace functional/package tests.

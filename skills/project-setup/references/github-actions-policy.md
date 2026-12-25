@@ -1,6 +1,6 @@
 # GitHub Actions policy
 
-These are target settings, not permission to change them. First resolve the repository, the organization rules that apply to it, what its plan supports, and what the user authorized. Check GitHub's current documentation before changing a control, and never weaken an existing control to make a workflow pass.
+The target settings, not permission to change them: apply a change only within the user's authorization.
 
 Allow all actions and require every action to be pinned to a full-length commit SHA (*Settings → Actions → General → Actions permissions*). Workflows pin every action literally (`owner/action@<40-hex SHA> # vX.Y.Z`); the setting makes GitHub reject a tag or branch ref, including inside composite actions and called reusable workflows. It does not check local `./` actions, `docker://` images, or the reusable workflow reference itself, and a workflow lockfile also satisfies it. Do not use an allowlist of actions: pinning covers moved or hijacked tags, and an allowlist makes every new action a settings change in each repository.
 

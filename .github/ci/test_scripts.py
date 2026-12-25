@@ -161,6 +161,19 @@ def test_html_report_check_flags_helpers_used_too_early(tmp_path: Path, edit) ->
     assert "uses R before" in built_report(tmp_path, edit)[1]
 
 
+def test_html_report_build_matches_exact_attributes(tmp_path: Path) -> None:
+    keep = '<script id="data-base"></script><style data-base-color="blue"></style>'
+    page, report = built_report(
+        tmp_path, lambda t: t.replace("</main>", keep + "</main>").replace('data-vendor="d3"', "data-vendor = 'd3'"))
+    assert keep in page
+    assert 'data-inlined="d3"' in page and "placeholder not inlined" not in report
+
+
+def test_html_report_check_ignores_text_about_the_helpers(tmp_path: Path) -> None:
+    label = '<script>/* window.R = {} */ const label = "R.css";</script>'
+    assert "uses R before" not in built_report(tmp_path, lambda t: t.replace(BASE_JS, label + BASE_JS))[1]
+
+
 def test_html_report_build_accepts_an_empty_attribute_value(tmp_path: Path) -> None:
     page, _ = built_report(tmp_path, lambda t: t.replace(BASE_JS, '<script data-base=""></script>'))
     assert "window.R={" in page

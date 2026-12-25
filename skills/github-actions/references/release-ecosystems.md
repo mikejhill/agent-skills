@@ -1,6 +1,6 @@
 # Ecosystem Build and Publish Steps
 
-Contents: Python, Node.js, Gradle, Go, Rust, .NET, Registries That Package From Source, Docker. Read only the ecosystem you need.
+Contents: Python, Node.js, Gradle, Go, Rust, .NET, Registries That Package From Source, Docker. Read only the ecosystem you need; for Gradle and Rust, also read [Registries That Package From Source](#registries-that-package-from-source).
 
 These replace the `INSERT` placeholders in the release workflow (release-automation.md). Each build stages only the release deliverables in `release-files/`. Release Please already bumps the version file for its release types, so these steps check the version rather than set it.
 

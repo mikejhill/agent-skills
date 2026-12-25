@@ -53,7 +53,7 @@ Skip rows that do not apply, and say which were skipped and why.
 - Integrate changes through reviewable proposals, including changes by the owner. Protect shared history and resolve review discussions before integration; profiles define host controls and approval requirements.
 - Require reproducible quality and security evidence for the revision being integrated. Verify check identities and reporting tools before making them required. Keep any authorized quality exception narrow and auditable; it must not weaken an independent security gate.
 - A proposed policy is not authority to change repository security settings, permissions, or publishing controls. Apply such changes only within the user's explicit authorization; otherwise deliver the concrete proposal and readiness gaps.
-- For GitHub-hosted projects, read only the GitHub reference for the setting at hand ([References](#references)). Other hosts use equivalent capabilities through their own profiles; do not import GitHub settings into them.
+- For GitHub-hosted projects, read only the GitHub reference for the setting at hand ([References](#references)). Before changing any setting, resolve the repository, its default branch, the organization rules that apply, what its plan supports, and what the user authorized, and check GitHub's current documentation. Never weaken an existing control to make a workflow pass, and record the choices made in the project's own guidance. Other hosts use equivalent capabilities through their own profiles; do not import GitHub settings into them.
 
 ## Tests and releases
 
@@ -76,5 +76,5 @@ Use principles → conventions → profiles. This skill supplies principles; pro
 - [quality-gates.md](references/quality-gates.md): read when choosing or configuring a project's formatter, linter, type checker, boundary check, or `check` and `fix` commands, in any language.
 - [github.md](references/github.md): read when designing or applying GitHub rulesets, required checks, merge settings, or CodeQL gates.
 - [github-actions-policy.md](references/github-actions-policy.md): read when changing a repository's Actions settings: which actions may run, SHA pinning, or who may start workflows.
-- [github-bot-activity.md](references/github-bot-activity.md): read when adding, reviewing, or removing a `CODEOWNERS` file, when Dependabot PRs should merge on their own, or when bots or workflow issues email the user.
-- [github-release-identity.md](references/github-release-identity.md): read when release or bot workflows must open PRs that get checks, or when choosing, creating, storing, or moving a release App key or token, or setting up the `main` or a registry (`pypi`) environment, or setting up a job that releases or publishes.
+- [github-bot-activity.md](references/github-bot-activity.md): read when adding, changing, reviewing, or removing `CODEOWNERS` entries, when Dependabot PRs should merge on their own, or when bots or workflow issues email the user.
+- [github-release-identity.md](references/github-release-identity.md): read when release or bot workflows must open PRs that get checks, or when choosing, creating, storing, or moving a release App key or token, or setting up the `main` or a registry (`pypi`) environment, or setting up a job that releases, publishes, attests, uploads security results, or holds write permissions.

@@ -58,7 +58,7 @@ Keep in `SKILL.md` only what every run needs, and aim for 200 lines or fewer (th
 What an agent loads usually stays in its context, and is sent again on every later turn until the harness compacts it. Text therefore costs its length times the turns that follow, although cached input is cheaper. Quality comes first: never cut a rule that changes the result to save tokens. Cut what the run loads and does not use, largest saving first:
 
 1. **Do not make the agent read what it only copies.** Put files that go in unchanged (configuration, base styles, helper code) in `assets/`, and let a script copy or inline them. List what they provide in a few lines, and say that there is no need to read them.
-2. **Split references by task, not by subject.** Agents often read a whole file. If a common request needs less than half of a file, move the other part to its own file. Keep parts together when the same request needs both: a second file read later costs a whole extra turn. Measure a split before you keep it.
+2. **Split references by task, not by subject.** Agents often read a whole file. If a common request needs less than half of a file, move the other part to its own file. Keep parts together when the same request needs both: a file that the agent opens only after the first can add a whole turn. Measure a split before you keep it.
 3. **Point precisely.** "For releases, read A and B" loads both for every release question. Say which case needs which file. A link inside a rule also gets followed, so say when it is not needed.
 4. **Save turns.** Name the files that a task needs in one place, so the agent can read them together. Prefer one command that runs every check to several.
 
