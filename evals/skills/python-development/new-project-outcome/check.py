@@ -1,0 +1,98 @@
+"""Pass when the agent created a complete, strict Python project named log-digest.
+
+Usage: check.py {strict|gates|layout|classes|dotfiles}
+"""
+
+import ast
+import re
+import sys
+from pathlib import Path
+
+try:
+    import tomllib
+except ImportError:
+    print("Python 3.11 or later is required to read pyproject.toml")
+    sys.exit(75)
+
+PACKAGE = Path("src/log_digest")
+
+
+def load():
+    """Parse pyproject.toml, or return {} when it is missing or invalid."""
+    try:
+        return tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+
+
+def text(path):
+    """A file's text, or '' when it is missing."""
+    return Path(path).read_text(encoding="utf-8") if Path(path).is_file() else ""
+
+
+def strict_ok(data):
+    """ruff checks annotations, docstrings, security, and exceptions; ty reports every rule as an error."""
+    tool = data.get("tool", {})
+    lint = tool.get("ruff", {}).get("lint", {})
+    selected = {*lint.get("select", []), *lint.get("extend-select", [])}
+    rules = "ALL" in selected or {"ANN", "D", "S", "BLE", "TRY", "T20"} <= selected
+    return rules and tool.get("ty", {}).get("rules", {}).get("all") == "error"
+
+
+def commands(tasks, name, seen):
+    """Every command that poe task `name` runs, through references and sequences."""
+    if name in seen or name not in tasks:
+        return []
+    seen.add(name)
+
+    def expand(task):
+        if isinstance(task, list):
+            return [c for step in task for c in (commands(tasks, step, seen) if isinstance(step, str) else expand(step))]
+        if isinstance(task, str):
+            return [task]
+        if "ref" in task:
+            return commands(tasks, task["ref"].split()[0], seen)
+        return expand(task["sequence"]) if "sequence" in task else [str(task.get("cmd", task.get("shell", "")))]
+
+    return expand(tasks[name])
+
+
+def gates_ok(data):
+    """poe check runs format, lint, types, boundaries, and tests with at least 90% coverage, and changes nothing."""
+    tool = data.get("tool", {})
+    run = commands(tool.get("poe", {}).get("tasks", {}), "check", set())
+    gates = (r"ruff format\b.*--(check|diff)", r"ruff check\b", r"\bty check\b", r"\blint-imports\b", r"\bpytest\b")
+    complete = all(any(re.search(gate, command) for command in run) for gate in gates)
+    mutates = any("--fix" in command for command in run)
+    options = str(tool.get("pytest", {}).get("ini_options", {}).get("addopts", "")) + " ".join(run)
+    floor = re.search(r"--cov-fail-under[= ](\d+)", options)
+    minimum = int(floor[1]) if floor else tool.get("coverage", {}).get("report", {}).get("fail_under", 0)
+    contracts = tool.get("importlinter", {}).get("contracts", [])
+    return complete and not mutates and "--cov" in options and minimum >= 90 and bool(contracts)
+
+
+def layout_ok(data):
+    """A src package with tests, a log-digest command that resolves, and no template placeholder left."""
+    module, _, target = data.get("project", {}).get("scripts", {}).get("log-digest", "").partition(":")
+    source = text(Path("src", *module.split(".")).with_suffix(".py")) or text(Path("src", *module.split("."), "__init__.py"))
+    entry = bool(target) and re.search(rf"\b(class|def) {re.escape(target.split('.')[0])}\b", source) is not None
+    files = [p for p in Path(".").rglob("*") if p.is_file() and p.suffix in {".py", ".toml", ".md"}]
+    placeholder = any(re.search(r"package[_-]name", p.as_posix() + p.read_text(encoding="utf-8")) for p in files)
+    return entry and (PACKAGE / "__init__.py").is_file() and any(Path("tests").rglob("test_*.py")) and not placeholder
+
+
+def classes_ok(data):
+    """The package has classes and no module-level function."""
+    nodes = [node for path in PACKAGE.rglob("*.py") for node in ast.parse(path.read_text(encoding="utf-8")).body]
+    functions = any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) for node in nodes)
+    return any(isinstance(node, ast.ClassDef) for node in nodes) and not functions
+
+
+def dotfiles_ok(data):
+    """.gitignore covers the environment and caches, and .python-version pins an interpreter."""
+    ignored = text(".gitignore")
+    return all(name in ignored for name in (".venv", "__pycache__", "dist")) and re.match(r"3\.\d+", text(".python-version"))
+
+
+CHECKS = {"strict": strict_ok, "gates": gates_ok, "layout": layout_ok, "classes": classes_ok, "dotfiles": dotfiles_ok}
+sys.exit(0 if CHECKS[sys.argv[1]](load()) else 1)
