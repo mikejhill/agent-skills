@@ -52,6 +52,7 @@ def test_empty_folder_fails(grader: str, tmp_path: Path) -> None:
         ("sample", "build.gradle.kts", "useJUnitPlatform()", ""),
         ("sample", f"{MAIN}/Main.java", "package com.acme.logdigest;", "package com.acme.other;"),
         ("sample", f"{MAIN}/Main.java", "void main(", "void start("),
+        ("sample", f"{MAIN}/Main.java", "public static void main(", "private static void main("),
         ("packages", f"{MAIN}/stats/package-info.java", "@NullMarked", ""),
         ("architecture", "src/test/java/com/acme/logdigest/ArchitectureTest.java", "@ArchTest", "// removed"),
         ("architecture", "src/test/java/com/acme/logdigest/ArchitectureTest.java", '"com.acme.logdigest"', '"com.acme.other"'),
@@ -88,11 +89,51 @@ import org.junit.jupiter.api.Test;
 class ArchitectureTest {
   @Test
   void layers() {
-    var classes = new ClassFileImporter().importPackages("com.acme.logdigest");
+    slices().matching("com.acme.logdigest.(*)..").should().beFreeOfCycles()
+        .check(new ClassFileImporter().importPackages("com.acme.logdigest"));
   }
 }
 """,
         encoding="utf-8",
     )
     assert grade("packages", project)
+    assert grade("architecture", project)
+
+
+def test_a_scan_that_checks_nothing_fails(project: Path) -> None:
+    test = project / "src/test/java/com/acme/logdigest/ArchitectureTest.java"
+    test.write_text(
+        "package com.acme.logdigest;\nimport com.tngtech.archunit.core.importer.ClassFileImporter;\n"
+        'class ArchitectureTest { @Test void scan() { new ClassFileImporter().importPackages("com.acme.logdigest"); } }\n',
+        encoding="utf-8",
+    )
+    assert not grade("architecture", project)
+
+
+def test_globs_in_strings_are_not_comments(project: Path) -> None:
+    build = project / "build.gradle.kts"
+    text = build.read_text(encoding="utf-8")
+    build.write_text(text.replace("\ngroup =", '\ntasks.jar { exclude("internal/**") }\ngroup =', 1), encoding="utf-8")
+    assert "internal/**" in build.read_text(encoding="utf-8")
+    assert all(grade(grader, project) for grader in GRADERS)
+
+
+@pytest.mark.parametrize(
+    ("packages", "passes"), [("org.other,com.acme.logdigest", True), ("com.acme.other", False), ("com.acme.logdigest2", False)]
+)
+def test_annotated_packages_must_cover_the_application(packages: str, passes: bool, project: Path) -> None:
+    build = project / "build.gradle.kts"
+    old = '"NullAway:OnlyNullMarked", "true"'
+    text = build.read_text(encoding="utf-8")
+    assert old in text
+    build.write_text(text.replace(old, f'"NullAway:AnnotatedPackages", "{packages}"'), encoding="utf-8")
+    assert grade("compiler", project) is passes
+
+
+@pytest.mark.parametrize("scan", ["packagesOf = Main.class,", ""])
+def test_default_and_class_based_scans_pass(scan: str, project: Path) -> None:
+    test = project / "src/test/java/com/acme/logdigest/ArchitectureTest.java"
+    text = test.read_text(encoding="utf-8")
+    assert "packages = ArchitectureTest.ROOT," in text
+    test.write_text(text.replace("packages = ArchitectureTest.ROOT,", scan), encoding="utf-8")
     assert grade("architecture", project)

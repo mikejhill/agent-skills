@@ -116,6 +116,27 @@ def test_conflicts_write_nothing(path: str, message: str, tmp_path: Path) -> Non
     assert [entry.name for entry in tmp_path.iterdir()] == [path]
 
 
+def test_a_folder_in_place_of_a_file_writes_nothing(tmp_path: Path) -> None:
+    (tmp_path / "settings.gradle.kts").mkdir()
+    with pytest.raises(ValueError, match="is a folder"):
+        create("cli", tmp_path)
+    assert len(list(tmp_path.iterdir())) == 1
+
+
+def test_a_linked_folder_with_other_content_is_kept(tmp_path: Path) -> None:
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "elsewhere" / "test").write_text("a file", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    try:
+        (project / "src").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    except OSError:
+        pytest.skip("links need extra rights on this system")
+    report = create("cli", project)
+    assert report["kept"] and all(path.startswith("src/") for path in report["kept"])
+    assert [entry.name for entry in (tmp_path / "elsewhere").iterdir()] == ["test"]
+
+
 def test_install_without_dotfiles_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assets = tmp_path / "assets"
     shutil.copytree(new_project.ASSETS, assets, ignore=shutil.ignore_patterns(".*"))
@@ -173,6 +194,7 @@ def test_tool_output_is_not_copied(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         ("com1", PACKAGE),
         ("log-digest", "javax.crypto"),
         ("log-digest", "org.w3c.dom"),
+        ("log-digest", "netscape.javascript"),
         ("log-digest", "java.logdigest"),
         ("log-digest", "org..logdigest"),
     ],

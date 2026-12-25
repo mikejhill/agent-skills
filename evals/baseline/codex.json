@@ -671,30 +671,36 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 50350,
-            "uncached": 9840,
+            "tokens": 52397,
+            "uncached": 10418,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "java-development/gradle-cli-setup-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 52263,
-            "uncached": 7052,
+            "tokens": 51969,
+            "uncached": 10151,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "java-development/python-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 40108,
-            "uncached": 2083,
+            "tokens": 41511,
+            "uncached": 2342,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "java-development/sha-pinned-gradle-ci": {

@@ -8,7 +8,7 @@ How to create and configure a FullProject. The files are a working Gradle projec
 
 Run the script as `SKILL.md` shows. A service uses the `cli` target. Then:
 
-1. Merge each file listed under `kept` by hand. Leave one alone that a link places outside the project.
+1. Merge each file listed under `kept` by hand. If a link places one outside the project, stop and ask the user: the next steps would write through that link.
 2. Install the current JDK LTS (or let the toolchain resolver download it) and Gradle 9.1 or later, the first to run on JDK 25, to write the wrapper once: `gradle wrapper --gradle-version <latest> --distribution-type bin`. From then on use only `./gradlew`.
 3. Record the resolved versions: `./gradlew dependencies --write-locks`, and commit `gradle.lockfile` and `settings-gradle.lockfile`.
 4. Run `./gradlew fix`, which also repairs import order and line breaks that the new package changed, then `./gradlew check`.
@@ -18,7 +18,7 @@ With `--config-only`, `ArchitectureTest` expects at least three classes; lower `
 
 ### Without the Script
 
-Write the files from `assets/project/` yourself, and never overwrite an existing one. Include the dotfiles, which file searches often hide: `.gitignore`, `.gitattributes`, and `.editorconfig`. Replace `com.example.wordstats` (also as a path in folders and in `build.gradle.kts`), the group `com.example`, and `word-stats`. Then make the target's changes:
+Write the files from `assets/project/` yourself, and never overwrite an existing one. List the folder once, then read every file the target needs in one batch of parallel reads instead of one at a time. Include the dotfiles, which file searches often hide: `.gitignore`, `.gitattributes`, and `.editorconfig`. Replace `com.example.wordstats` (also as a path in folders and in `build.gradle.kts`), the group `com.example`, and `word-stats`. Then make the target's changes:
 
 | Target | Changes |
 | --- | --- |

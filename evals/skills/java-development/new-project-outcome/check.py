@@ -16,8 +16,9 @@ def read(*names):
 
 
 def code(*names):
-    """Return the joined text without comments."""
-    return re.sub(r"(?s)/\*.*?\*/|(?m:(?:^|(?<=\s))//.*?$)", "", read(*names))
+    """Return the joined text without comments; comment marks inside strings, such as globs, stay."""
+    string = r'"""(?s:.*?)"""|"(?:\\.|[^"\\\n])*"'
+    return re.sub(rf"({string})|/\*(?s:.*?)\*/|//[^\n]*", lambda match: match[1] or "", read(*names))
 
 
 def sources():
@@ -28,8 +29,10 @@ def compiler_ok():
     """Lint warnings fail compilation, and NullAway runs as an error in JSpecify mode over the application."""
     build = code("build.gradle.kts")
     nullaway = re.search(r"error\([^)]*\"NullAway\"|check\(\s*\"NullAway\"\s*,\s*CheckSeverity\.ERROR", build)
-    marked = r"NullAway:OnlyNullMarked(?:\"\s*,\s*\"|=)true"
-    scope = re.search(marked + r"|NullAway:AnnotatedPackages(?:\"\s*,\s*\"|=)com\.acme\b", build)
+    marked = re.search(r"NullAway:OnlyNullMarked(?:\"\s*,\s*\"|=)true", build) is not None
+    listed = re.search(r"NullAway:AnnotatedPackages(?:\"\s*,\s*\"|=)([\w.,\s]+)", build)
+    packages = {name.strip() for name in listed[1].split(",")} if listed else set()
+    scope = marked != bool(packages & {"com", "com.acme", "com.acme.logdigest"})  # NullAway rejects both together
     jspecify = re.search(r"NullAway:JSpecifyMode(?:\"\s*,\s*\"|=)true", build)
     return "-Xlint:all" in build and "-Werror" in build and nullaway is not None and scope and jspecify
 
@@ -42,9 +45,15 @@ def packages_ok():
 
 
 def scans_application(test):
-    """Whether an ArchUnit test imports the application's package, named directly or through a constant."""
+    """Whether an ArchUnit test checks rules over the application's package, named in any way ArchUnit accepts."""
+    annotated = re.search(r"@AnalyzeClasses\b", test) is not None
+    checks = re.search(r"@ArchTest\b" if annotated else r"\.check\(|\bassert\w*\(", test)
+    if "com.tngtech.archunit" not in test or checks is None:
+        return False
+    if annotated and not re.search(r"\b(?:packages|locations|wholeClasspath)\s*=", test):
+        return re.search(r"(?m)^package com\.acme\.logdigest;", test) is not None  # packagesOf, or the test's own package
     scan = re.search(r"@AnalyzeClasses\(.*?\bpackages\s*=\s*\{?\s*([^,)}]+)|\bimportPackages\(\s*([^,)]+)", test, flags=re.S)
-    if "com.tngtech.archunit" not in test or not re.search(r"@(?:ArchTest|Test)\b", test) or scan is None:
+    if scan is None:
         return False
     target = (scan[1] or scan[2]).strip()
     if not target.startswith('"'):
@@ -73,12 +82,12 @@ def sample_ok():
     if main is None:
         return False
     package = ".".join(main.parent.relative_to("src/main/java").parts)
-    starts = re.search(rf"(?m)^package\s+{re.escape(package)};", code(main)) and re.search(r"\bvoid\s+main\s*\(", code(main))
+    starts = re.search(rf"(?m)^package\s+{re.escape(package)};", code(main)) and re.search(r"(?m)^(?!.*\bprivate\b).*\bvoid\s+main\s*\(", code(main))
     imports = {i for p in sources() if p.is_relative_to(ROOT) for i in re.findall(r"(?m)^import\s+(com\.acme\.[\w.]+);", code(p))}
     files = [Path("src/main/java", *name.split(".")) for name in imports]  # a nested class is in its outer class's file
     resolved = all(f.with_suffix(".java").is_file() or f.parent.with_suffix(".java").is_file() for f in files)
     junit = re.search(r"\buseJUnit(?:Platform|Jupiter)\(", code("build.gradle.kts"))
-    tests = [code(p) for p in Path("src/test").rglob("*.java")]
+    tests = [code(p) for p in Path("src/test/java").rglob("*.java")]
     behavior = any(re.search(r"@(?:Test|ParameterizedTest|Property)\b", t) and "com.tngtech.archunit" not in t for t in tests)
     return starts and resolved and junit and behavior
 
