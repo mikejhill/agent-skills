@@ -71,9 +71,18 @@ Default to **FullProject** when ambiguous. Details and guardrails: [references/m
 ## Procedure
 
 1. Pick the mode ([modes.md](references/modes.md)); for an existing repository, read its toolchain first.
-2. **FullProject:** scaffold with `uv init --package --build-backend uv <name>`, add dev tools with `uv add --dev ruff ty pytest pytest-cov pytest-randomly poethepoet import-linter`, then apply the `pyproject.toml` settings from [project-setup.md](references/project-setup.md).
+2. **New FullProject:** run the bundled script; there is no need to read it or the files it copies. `<skill-dir>` is the folder that holds this file.
+
+   ```bash
+   python3 "<skill-dir>/scripts/new_project.py" <folder> --name <project-name>   # Windows: py -3
+   ```
+
+   - It writes `pyproject.toml` with every tool configured, `.gitignore`, `.python-version`, `README.md`, and a sample CLI with tests, and never changes an existing file. The package is the name with underscores.
+   - It prints JSON: `written`, and `kept` for existing files it left alone.
+   - Then replace the sample and run `uv sync`, as [project-setup.md](references/project-setup.md#bootstrap) lists; it also covers libraries and writing the files without a shell or Python.
+   - In a project with a working toolchain, run it only if the user asked to replace that.
 3. **Script:** create the file with `uv init --script <file>.py` and add dependencies with `uv add --script <file>.py <dep>`.
-4. Write code following [code-standards.md](references/code-standards.md); copy file skeletons from [templates.md](references/templates.md).
+4. Write code following [code-standards.md](references/code-standards.md).
 5. Write tests following [testing.md](references/testing.md).
 6. Verify: `uv run poe fix` then `uv run poe check` (FullProject), the script commands in [modes.md](references/modes.md), or an existing repository's own checks. Fix every finding before delivering; never weaken tool config to make it pass.
 
@@ -82,11 +91,10 @@ Default to **FullProject** when ambiguous. Details and guardrails: [references/m
 | Read | When |
 | --- | --- |
 | [references/modes.md](references/modes.md) | Choosing a mode; writing a OneOff or a PEP 723 script |
-| [references/project-setup.md](references/project-setup.md) | Creating or reconfiguring a project: uv, layout, package structure, `pyproject.toml`, ruff, strict ty, import-linter, poe tasks, tools by suite, verification |
+| [references/project-setup.md](references/project-setup.md) | Choosing a layout or package structure, building a library, writing a project without the script, or changing the build, dependencies, or a tool's configuration |
 | [references/code-standards.md](references/code-standards.md) | Writing or reviewing code: OOP rules, docstrings, comments, typing, errors, logging, naming |
 | [references/cli.md](references/cli.md) | Building a command-line interface or entry point |
 | [references/testing.md](references/testing.md) | Writing or reviewing tests, fixtures, coverage, suites beyond unit tests |
-| [references/templates.md](references/templates.md) | Copy-paste skeletons for every FullProject file |
 | [references/examples.md](references/examples.md) | Worked OneOff, Script, and procedural-to-OOP refactor examples |
 
 ## Scope
