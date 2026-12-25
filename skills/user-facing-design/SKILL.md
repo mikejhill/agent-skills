@@ -95,4 +95,4 @@ Decide by asking whether the text names something or tells the user something. A
 | `Running 5 Steps · Expect 2 Restarts` (progress heading) | `Running 5 steps · Expect 2 restarts` |
 | `All 5 Steps Succeeded` (result) | `All 5 steps succeeded` |
 
-Review rendered output, not only source: run the command or open each screen, check every label and status word by word against the casing table, fix each mismatch, and look again before you finish. Text snapshot tests make each wording change visible in review; no casing script replaces reading it.
+Review rendered output, not only source: run the command or open each screen, and check every label and status word by word against the casing table. When making the change, fix each mismatch and look again before you finish; when asked only to review, report each one. Text snapshot tests make each wording change visible in review; no casing script replaces reading it.
