@@ -424,3 +424,21 @@ def test_judge_that_calls_an_app_gives_no_verdict(tmp_path, monkeypatch):
     # The run is already invalid, so later votes start no judge process.
     monkeypatch.setattr("evalkit.workspace.run_process", lambda *_a, **_kw: 1 / 0)
     assert leaky.judge("rubric", tmp_path) == ""
+
+
+def test_skill_is_installed_in_the_temp_home_not_the_workspace(tmp_path, monkeypatch):
+    # Agents list their workspace and open any skill file they find there, even a hidden user-only skill.
+    from types import SimpleNamespace
+
+    skill = tmp_path / "library" / "demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text(SKILL_MD, encoding="utf-8")
+    case = SimpleNamespace(git_write=False, network=False, timeout_seconds=5, kind="trigger", skill="demo",
+                           message=lambda _with, _prefix: "hi")
+    work = tmp_path / "run" / "work"
+    work.mkdir(parents=True)
+    harness = _harness(monkeypatch, tmp_path, [_read("cat ../codex-home/skills/demo/SKILL.md", SKILL_MD), *DONE])
+    run = harness.run(case, work, tmp_path / "run", skill)
+    assert (tmp_path / "run" / "codex-home" / "skills" / "demo" / "SKILL.md").is_file()
+    assert not list(work.iterdir())
+    assert run.error is None and any(c["tool"] == "Skill" for c in run.tool_calls)

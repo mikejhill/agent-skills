@@ -1205,32 +1205,35 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 26743,
-            "uncached": 1925,
+            "tokens": 26736,
+            "uncached": 1721,
             "runs": 3,
-            "effort": "low"
+            "effort": "low",
+            "install": "home"
           }
         },
         "refinement-tribunal/tighten-runbook": {
           "full": {
-            "score": 0.667,
-            "fired_rate": 0.333,
-            "tokens": 56940,
-            "uncached": 3465,
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 57586,
+            "uncached": 4742,
             "runs": 3,
-            "effort": "low"
+            "effort": "low",
+            "install": "home"
           }
         },
         "refinement-tribunal/worse-second-round": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 29530,
-            "uncached": 3647,
+            "tokens": 14439,
+            "uncached": 2748,
             "runs": 3,
             "effort": "low",
-            "delta": 0.467,
-            "tokens_without": 13472
+            "install": "home",
+            "delta": 0.6,
+            "tokens_without": 13385
           }
         },
         "shell-scripts/bash-prune-outcome": {

@@ -29,17 +29,17 @@ def test_models_are_kept_apart(tmp_path):
     assert not results.compare(case(score=0.2), data, "m3", "full")
 
 
-def test_efforts_are_kept_apart(tmp_path):
+def test_setups_are_kept_apart(tmp_path):
     p = tmp_path / "b.json"
     results.update_baseline(p, "m", "1", "full", [case()], True)  # recorded before efforts were
-    assert results.compare(case(score=0.2), results.at_effort(results.load_baseline(p), None), "m", "full")
-    assert not results.compare(case(score=0.2), results.at_effort(results.load_baseline(p), "low"), "m", "full")
+    assert results.compare(case(score=0.2), results.at_setup(results.load_baseline(p), None), "m", "full")
+    assert not results.compare(case(score=0.2), results.at_setup(results.load_baseline(p), {"effort": "low"}), "m", "full")
     # A lower but passing score replaces an entry it cannot be compared with, and then holds.
-    assert results.update_baseline(p, "m", "1", "full", [case(score=0.9)], True, effort="low") == 1
-    assert results.update_baseline(p, "m", "1", "full", [case(score=0.85)], True, effort="low") == 0
+    assert results.update_baseline(p, "m", "1", "full", [case(score=0.9)], True, setup={"effort": "low"}) == 1
+    assert results.update_baseline(p, "m", "1", "full", [case(score=0.85)], True, setup={"effort": "low"}) == 0
     data = results.load_baseline(p)
-    assert results.compare(case(score=0.2), results.at_effort(data, "low"), "m", "full")
-    assert not results.compare(case(score=0.2), results.at_effort(data, "high"), "m", "full")
+    assert results.compare(case(score=0.2), results.at_setup(data, {"effort": "low"}), "m", "full")
+    assert not results.compare(case(score=0.2), results.at_setup(data, {"effort": "high"}), "m", "full")
 
 
 def test_failing_or_lower_scores_need_accept(tmp_path):
@@ -100,3 +100,14 @@ def test_trigger_cases_need_no_without_arm(tmp_path):
     assert results.arms_for("trigger", True) == ("with",)
     assert results.arms_for("outcome", True) == ("with", "without")
     assert results.arms_for("outcome", False) == ("with",)
+
+
+def test_a_baseline_from_another_install_location_is_not_compared(tmp_path):
+    p = tmp_path / "b.json"
+    home = {"effort": "low", "install": "home"}
+    results.update_baseline(p, "m", "1", "full", [case()], True, setup={"effort": "low"})  # before it was recorded
+    assert not results.compare(case(score=0.2), results.at_setup(results.load_baseline(p), home), "m", "full")
+    assert results.update_baseline(p, "m", "1", "full", [case(score=0.85)], True, setup=home) == 1
+    entry = results.load_baseline(p)["models"]["m"]["cases"][case()["id"]]["full"]
+    assert (entry["effort"], entry["install"]) == ("low", "home")
+    assert results.compare(case(score=0.2), results.at_setup(results.load_baseline(p), home), "m", "full")
