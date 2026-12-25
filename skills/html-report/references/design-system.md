@@ -1,6 +1,6 @@
 # Design System
 
-All tokens live on `:root` in `assets/template.html`. Components only reference tokens — never hard-code colors.
+All tokens live on `:root` in `assets/base.css`, which the build inlines. Components only reference tokens — never hard-code colors.
 
 ## Tokens
 
@@ -27,7 +27,7 @@ Status colors each have a `-soft` variant (`--ok-soft`, …) for pill/row backgr
 
 Every report ships the same three-way switch. **Auto is the default** and follows the OS (`prefers-color-scheme`) live, including when the OS flips at sunset. Light and Dark override the OS and are remembered.
 
-| Piece | Where (in `assets/template.html`) | What it does |
+| Piece | Where (`assets/template.html`; tokens in `base.css`, logic in `runtime.js`) | What it does |
 |---|---|---|
 | Tokens | `:root` (light), `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {…} }`, `:root[data-theme="dark"] {…}` | No attribute means the OS decides. `data-theme="light"` or `"dark"` forces a theme. Dark tokens appear twice on purpose. |
 | `<meta name="color-scheme" content="light dark">` | `<head>` | Native form controls and scrollbars match |
@@ -61,7 +61,7 @@ Read tokens at draw time: `R.css('--c1')` in d3, `new THREE.Color(R.css('--c1'))
 - Radius `--r 10px` cards, `6px` controls, `999px` pills.
 - Shadow: one level only (`--shadow`) for cards; dark theme uses border instead.
 - Container: `max-width: 1180px`, gutter `16px` mobile / `24px` desktop.
-- Grid: `repeat(auto-fit, minmax(220px, 1fr))` for tiles/cards — collapses naturally on phones.
+- Grid: `repeat(auto-fit, minmax(min(220px, 100%), 1fr))` for tiles/cards — collapses naturally on phones.
 
 ## Iconography
 
