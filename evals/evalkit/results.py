@@ -71,14 +71,15 @@ def load_baseline(path: Path) -> dict:
     return data
 
 
-def at_effort(baseline: dict, effort: str | None) -> dict:
-    """The baseline without entries recorded at another reasoning effort, or at an unrecorded one: like
-    another model's, they are not comparable. With no effort (a harness that has none), unchanged."""
-    if effort is None:
+def at_setup(baseline: dict, setup: dict | None) -> dict:
+    """The baseline without entries recorded under another setup (the harness's reasoning effort, where the
+    skill is installed), or under an unrecorded one: like another model's, they are not comparable. With no
+    setup (a harness that records none), unchanged."""
+    if not setup:
         return baseline
     models = {}
     for model, slot in (baseline.get("models") or {}).items():
-        cases = {cid: {t: e for t, e in tiers.items() if e.get("effort") == effort}
+        cases = {cid: {t: e for t, e in tiers.items() if all(e.get(k) == v for k, v in setup.items())}
                  for cid, tiers in (slot.get("cases") or {}).items()}
         models[model] = {**slot, "cases": cases}
     return {**baseline, "models": models}
@@ -152,10 +153,10 @@ def eligible(c: dict, two_arm: bool, prev: dict | None = None, accept: bool = Fa
 
 
 def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: list, two_arm: bool,
-                    accept: bool = False, effort: str | None = None) -> int:
+                    accept: bool = False, setup: dict | None = None) -> int:
     """Merge eligible case results into this model's baseline. Returns how many were written."""
     base = load_baseline(path)
-    comparable = at_effort(base, effort)
+    comparable = at_setup(base, setup)
     todo = [c for c in cases if eligible(c, two_arm, _entry(comparable, model, c["id"], tier), accept)]
     if not todo:
         return 0
@@ -172,8 +173,7 @@ def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: 
             "uncached": c["uncached_with"] if c["uncached_with"] is not None else prev.get("uncached"),
             "runs": len(c["arms"].get("with") or []),
         }
-        if effort is not None:
-            entry["effort"] = effort
+        entry.update(setup or {})
         if c.get("delta") is not None:
             entry["delta"] = c["delta"]
             entry["tokens_without"] = c["tokens_without"]
