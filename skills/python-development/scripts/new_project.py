@@ -29,6 +29,18 @@ STANDARD_MODULES = sys.stdlib_module_names | frozenset(
     "aifc audioop cgi cgitb chunk crypt imghdr lib2to3 mailcap msilib nis nntplib ossaudiodev pipes sndhdr spwd sunau "
     "telnetlib tomllib uu xdrlib".split()
 )
+# Names that break the created project
+RESERVED = frozenset(
+    # Packages, modules, and commands that the development tools install
+    "click coverage coverage3 grimp import-linter importlinter iniconfig lint-imports markdown-it markdown-it-py mdurl "
+    "packaging pluggy poe poethepoet py pygmentize pygments pytest pytest-cov pytest-randomly pyyaml rich ruff ty yaml "
+    # Commands of the virtual environment
+    "activate deactivate pip python python3 "
+    # Folders that ruff skips wherever they are, and the test package
+    "buck-out dist node-modules site-packages tests venv "
+    # Windows devices
+    "aux con nul prn com1 com2 com3 com4 com5 com6 com7 com8 com9 lpt1 lpt2 lpt3 lpt4 lpt5 lpt6 lpt7 lpt8 lpt9".split()
+)
 NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 
 
@@ -39,12 +51,12 @@ def collect(name: str) -> dict[str, str]:
         raise ValueError(f"invalid project name {name!r}; use lowercase words joined by hyphens, such as log-digest")
     if package in STANDARD_MODULES:
         raise ValueError(f"project name {name!r} would hide Python's own {package!r} module; choose another name")
+    if name in RESERVED:
+        raise ValueError(f"project name {name!r} collides with a tool, a skipped folder, or a device; choose another name")
     for path in FILES:
         if not (ASSETS / path).is_file():
             raise ValueError(f"skill asset {path} is missing; reinstall the skill with its dotfiles")
     texts = {path: (ASSETS / path).read_text(encoding="utf-8") for path in FILES}
-    if name in re.findall(r'^    "([a-z-]+)>=', texts["pyproject.toml"], re.MULTILINE):
-        raise ValueError(f"project name {name!r} is one of the project's own development tools; choose another name")
     return {
         path.replace(PACKAGE, package): text.replace(PACKAGE, package).replace(PROJECT, name) for path, text in texts.items()
     }

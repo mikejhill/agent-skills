@@ -69,11 +69,11 @@ def gates_ok(data):
     mutates = any(
         "--fix" in command or (re.search(r"ruff format\b", command) and not re.search(r"--(check|diff)\b", command))
         for command in run
-    )
+    ) or any(tool.get("ruff", {}).get(setting) for setting in ("fix", "fix-only"))
     addopts = tool.get("pytest", {}).get("ini_options", {}).get("addopts", "")
     tests = [command for command in run if re.search(r"\bpytest\b", command)]
     options = " ".join([addopts if isinstance(addopts, str) else " ".join(addopts), *tests])
-    measured = re.search(r"(^|\s)--cov(=\S*)?(\s|$)", options) is not None
+    measured = re.search(r"(^|\s)--cov(=\S*)?(\s|$)", options) is not None and "--no-cov" not in options.split()
     dev = [re.match(r"[\w.-]+", entry)[0].lower() for entry in data.get("dependency-groups", {}).get("dev", []) if isinstance(entry, str)]
     declared = {"ruff", "ty", "import-linter", "pytest", "pytest-cov", "poethepoet"} <= set(dev)
     floor = re.search(r"--cov-fail-under[= ](\d+)", options)
@@ -97,13 +97,13 @@ def callable_entry(body, names, owner=None):
 
 
 def layout_ok(data):
-    """A src package with tests, a log-digest command that resolves, and no template placeholder left."""
+    """A src package with tests, an installable log-digest command that resolves, and no template placeholder left."""
     module, _, target = data.get("project", {}).get("scripts", {}).get("log-digest", "").partition(":")
     source = text(Path("src", *module.split(".")).with_suffix(".py")) or text(Path("src", *module.split("."), "__init__.py"))
     entry = bool(target) and callable_entry(ast.parse(source).body, target.split("."))
     files = [p for p in Path(".").rglob("*") if p.is_file() and p.suffix in {".py", ".toml", ".md"}]
     placeholder = any(re.search(r"package[_-]name", p.as_posix() + p.read_text(encoding="utf-8")) for p in files)
-    return entry and (PACKAGE / "__init__.py").is_file() and any(Path("tests").rglob("test_*.py")) and not placeholder
+    return entry and "build-system" in data and (PACKAGE / "__init__.py").is_file() and any(Path("tests").rglob("test_*.py")) and not placeholder
 
 
 def classes_ok(data):

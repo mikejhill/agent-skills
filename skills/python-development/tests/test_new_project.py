@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -88,13 +89,20 @@ def test_every_template_source_is_listed() -> None:
     assert sources <= set(new_project.FILES)
 
 
-@pytest.mark.parametrize("name", ["build", "dist", "htmlcov", "mutants"])
+@pytest.mark.parametrize("name", ["build", "htmlcov", "mutants"])
 def test_git_tracks_a_package_named_like_build_output(name: str, tmp_path: Path) -> None:
     new_project.create(tmp_path, name)
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     command = ["git", "-C", str(tmp_path), "check-ignore", f"src/{name}/core.py", f"{name}/output"]
     result = subprocess.run(command, capture_output=True, text=True)
     assert result.stdout.split() == [f"{name}/output"]
+
+
+def test_every_development_tool_is_reserved() -> None:
+    project = (new_project.ASSETS / "pyproject.toml").read_text(encoding="utf-8")
+    tools = set(re.findall(r'^    "([a-z-]+)>=', project, re.MULTILINE))
+    assert "pytest" in tools
+    assert tools <= new_project.RESERVED
 
 
 def test_tool_output_is_not_copied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -115,7 +123,7 @@ def test_invalid_names_write_nothing(name: str, tmp_path: Path, capsys: pytest.C
     assert not folder.exists()
 
 
-@pytest.mark.parametrize("name", ["time", "sys", "logging", "cgi", "tomllib", "pytest", "ruff", "ty", "import-linter"])
+@pytest.mark.parametrize("name", ["time", "logging", "cgi", "tomllib", "poe", "lint-imports", "dist", "nul"])
 def test_names_in_use_write_nothing(name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     folder = tmp_path / "project"
     assert new_project.main([str(folder), "--name", name]) == 1
