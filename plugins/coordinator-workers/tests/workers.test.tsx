@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
 import type { CommandRunInput, On, PaneOpenArgs } from 'claude-code'
 
+import { leadMs } from '../hooks/compact'
 import { amount, dollars, price } from '../hooks/costs'
 import { keyIn } from '../hooks/keys'
 import { register } from '../hooks/register'
@@ -2102,4 +2103,100 @@ test('the workers come before the lines of other mods, whose order stays', async
   } as never)
   expect(drawn).toEqual(['coordinator-workers', 'usage-status', 'other'])
   await ui.unmount()
+})
+
+const MINUTE = 60_000
+
+/** A session whose main conversation has this many tokens, and what was asked of its compaction. */
+function measured(on: On, tokens: number, ttl: '5m' | '1h' = '1h') {
+  const state = { tokens, ttl, expiresAt: 0, compactions: [] as string[] }
+  const figures = () => ({
+    context: { tokens: state.tokens, window: 1_000_000 }, rateLimits: [],
+    promptCache: { isWarm: true, ttl: state.ttl, expiresAt: state.expiresAt },
+  })
+  on('session.usage', () => ({ value: { startedAt: NOW, ...figures() } }) as never)
+  on('session.measure', (_, e) => ({ changed: e.changed }))
+  on('session.compact', (_, e) => {
+    state.compactions.push(e.instructions ?? '')
+    return { skip: 'stand-in' }
+  })
+  /** A request to the model, which renews the cache. */
+  const request = async ($: Engine, clock: MockClock) => {
+    state.expiresAt = clock.now() + (state.ttl === '1h' ? 60 : 5) * MINUTE
+    await $.session.measure({ ...figures(), changed: ['promptCache'] } as never)
+  }
+  return { state, request }
+}
+
+test('an idle coordinator is compacted shortly before its cache expires, also when no app shows it', async ($, on) => {
+  const state = world(on, { board: board([]) }, { surface: null })
+  const { state: session, request } = measured(on, 100_000)
+  await start($, state)
+  await request($, state.clock)
+  await state.clock.advance(30 * MINUTE)
+  await request($, state.clock)
+  await state.clock.advance(49 * MINUTE)
+  expect(session.compactions).toEqual([])
+  expect(helperRuns(state)).toBe(0)
+  await state.clock.advance(2 * MINUTE)
+  expect(session.compactions.length).toBe(1)
+  expect(session.compactions[0]).toContain('"demo"')
+  await state.clock.advance(120 * MINUTE)
+  expect(session.compactions.length).toBe(1)
+})
+
+test('the expiry that Claude Code reports decides, so a short cache is compacted sooner', async ($, on) => {
+  const state = world(on, { board: board([]) })
+  const { state: session, request } = measured(on, 150_000, '5m')
+  await start($, state)
+  await request($, state.clock)
+  await state.clock.advance(4 * MINUTE)
+  expect(session.compactions).toEqual([])
+  await state.clock.advance(15_000)
+  expect(session.compactions.length).toBe(1)
+  expect(['1h', '15m', '5m', '2m', 'new'].map(ttl => leadMs(ttl) / 1000)).toEqual([600, 150, 50, 45, 45])
+})
+
+test('a small conversation and other sessions are left alone', async ($, on) => {
+  const state = world(on, { board: board([]) }, { surface: null })
+  const { state: session, request } = measured(on, 99_999)
+  await start($, state)
+  await request($, state.clock)
+  await state.clock.advance(61 * MINUTE)
+  expect(helperRuns(state)).toBe(0)
+  session.tokens = 300_000
+  write(state, { board: null })
+  await request($, state.clock)
+  await state.clock.advance(61 * MINUTE)
+  expect(helperRuns(state)).toBe(1)
+  state.boards = []
+  await request($, state.clock)
+  await state.clock.advance(61 * MINUTE)
+  expect(helperRuns(state)).toBe(1)
+  expect(session.compactions).toEqual([])
+})
+
+test('nothing is compacted once the cache is gone, or after a message that came while the helper ran', async ($, on) => {
+  const state = world(on, { board: board([]) }, { surface: null })
+  const { state: session, request } = measured(on, 200_000)
+  await start($, state)
+  await request($, state.clock)
+  session.expiresAt = 0 // The computer slept past the expiry before the timer ran.
+  await state.clock.advance(51 * MINUTE)
+  expect(session.compactions).toEqual([])
+  state.delay = 5000
+  await request($, state.clock)
+  await state.clock.advance(50 * MINUTE + 1000)
+  await request($, state.clock)
+  await state.clock.advance(10_000)
+  expect(session.compactions).toEqual([])
+})
+
+test('0 turns the compaction off', { options: { compactFrom: 0 } }, async ($, on) => {
+  const state = world(on, { board: board([]) }, { surface: null })
+  const { state: session, request } = measured(on, 300_000)
+  await start($, state)
+  await request($, state.clock)
+  await state.clock.advance(61 * MINUTE)
+  expect(session.compactions).toEqual([])
 })

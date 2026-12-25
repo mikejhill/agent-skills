@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let the user see a coordinator's workers at a glance, without asking the coordinator and spending a turn on it.
+Let the user see a coordinator's workers at a glance, without asking the coordinator and spending a turn on it. Keep a coordinator that runs for days cheap to talk to.
 
 ## Targets
 
@@ -10,7 +10,7 @@ Claude Code only, in the terminal and the VS Code extension. It is a mod (a hook
 
 ## Decisions
 
-- **Read only.** The coordinator is the only writer of its board. The only actions that reach it are prompts the user can see. Resolving is one too: the skill's own steps stop the worker, save what is left, and remove the worktree, which a write to the board would skip. A second press confirms it, with the keyboard on the button that changes nothing.
+- **Reads the board only.** The coordinator is its only writer. The only actions that reach it are prompts the user can see. Resolving is one too: the skill's own steps stop the worker, save what is left, and remove the worktree, which a write to the board would skip. A second press confirms it, with the keyboard on the button that changes nothing.
 - **Polls `workers`, not `status`.** `status` upgrades the board's schema when it connects. A display must not change a board that an older helper still uses.
 - **No process on a timer.** Every start of a console program can open a window or take the focus on Windows. The timer compares file times, including the `-wal` file, and a changed board starts one helper.
 - **Only `pythonw.exe` on Windows.** Claude Code does not document whether `$.process.run` hides windows. Windows gives a GUI program no console whatever the caller asks for, so the mod does not depend on it. `pyw` is out because it reports problems in a message box.
@@ -32,6 +32,10 @@ Claude Code only, in the terminal and the VS Code extension. It is a mod (a hook
 - **Board text is untrusted.** Workers write it. Escape sequences and hidden characters are removed, commands run from argument lists, and an action appears only when its worker name, address, or URL has the expected form.
 - **A session opens in a new tab, or in a split pane.** A mod cannot put another session in the terminal that it runs in on Windows. The board is read again right before, because a managed worker's turn can have started since the last look. The CLI is started by its full path: by name, Windows would look in the worker's folder first, where a repository can hold a program of that name. A `.cmd` or `.bat` file starts others by name, so it runs with `NoDefaultCurrentDirectoryInExePath`, which Claude Code also sets for itself. The tab gets a fresh environment, because a background session's own holds credentials and settings that belong to it. Claude Code lets two processes write to one conversation, which splits it, so the helper refuses a managed turn while Claude Code lists the session as running. Two starts within the same second can still meet, and a failed check does not hold up the work. Codex cannot be asked, but it refuses the second writer itself.
 - **Costs are priced in the mod.** Claude Code writes its own total to the transcript only when a session exits, and workers run for days. The mod takes that total and adds the responses after it at list price, from a table with its source and date. It reads only the new part of each file, so it needs no process and follows a worker during its turn.
+- **Compacts an idle coordinator, and only that.** Its owner writes rarely, so most messages would find the prompt cache expired and pay for the whole history. Claude Projects avoids this by replacing its coordinator session. A mod can start a fresh session only in a terminal, and that would lose what is not saved, so this one compacts. It does so while the cache is warm, because the summary request reads the whole conversation too.
+- **The expiry comes from Claude Code.** `promptCache.expiresAt` knows the lifetime in use and every request that renews it. The lead is a part of the lifetime, so a lifetime that Claude Code adds later needs no change. The timer looks again when it fires, because it can fire late.
+- **One size decides, for short caches too.** After a compaction the conversation is far below it, so pauses do not compact again and again. Claude Code's own idle compaction starts at 200,000 tokens, needs a one-hour cache, and its lower limit would apply to every session.
+- **It works without a screen.** Coordinators often run in the background, where the mod has not read the board. It asks the helper once then, only for a large session and only if the machine has any board.
 - **A plugin at the root of the library**, because the repository is also a Claude Code marketplace, which lists its plugins by folder. `harnesses/` holds single items for one harness, and a plugin is a package of its own.
 
 ## Out of Scope

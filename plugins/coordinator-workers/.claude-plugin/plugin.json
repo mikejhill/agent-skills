@@ -1,8 +1,8 @@
 {
   "name": "coordinator-workers",
   "displayName": "Coordinator Workers",
-  "version": "0.8.1",
-  "description": "Shows a project-coordinator session's workers in the terminal and VS Code: a summary above the prompt and a panel that stays open.",
+  "version": "0.10.0",
+  "description": "Shows a project-coordinator session's workers in the terminal and VS Code: a summary above the prompt and a panel that stays open. Compacts an idle coordinator before its prompt cache expires.",
   "author": { "name": "mikejhill", "url": "https://github.com/mikejhill" },
   "repository": "https://github.com/mikejhill/agent-skills",
   "license": "MIT",
@@ -28,6 +28,13 @@
       "description": "Offer to open a worker's session in a split pane of Windows Terminal. Automatic offers it in Windows Terminal and in background sessions.",
       "options": ["Automatic", "Always", "Never"],
       "default": "Automatic"
+    },
+    "compactFrom": {
+      "type": "number",
+      "title": "Compact Idle Coordinator From",
+      "description": "Context size in tokens from which an idle coordinator is compacted shortly before its prompt cache expires. 0 turns this off.",
+      "default": 100000,
+      "min": 0
     }
   }
 }
