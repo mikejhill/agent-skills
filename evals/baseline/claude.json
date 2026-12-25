@@ -683,8 +683,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 45168,
-            "uncached": 15823,
+            "tokens": 45950,
+            "uncached": 16062,
             "runs": 3,
             "effort": "medium"
           }
@@ -693,18 +693,30 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 47768,
-            "uncached": 18875,
+            "tokens": 24925,
+            "uncached": 9574,
             "runs": 3,
             "effort": "medium"
+          }
+        },
+        "java-development/new-project-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 160847,
+            "uncached": 28246,
+            "runs": 3,
+            "effort": "medium",
+            "delta": 0.533,
+            "tokens_without": 129944
           }
         },
         "java-development/python-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 21963,
-            "uncached": 6743,
+            "tokens": 21864,
+            "uncached": 6747,
             "runs": 3,
             "effort": "medium"
           }
@@ -737,8 +749,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 11290,
-            "uncached": 6222,
+            "tokens": 11269,
+            "uncached": 6225,
             "runs": 3,
             "effort": "medium"
           }
