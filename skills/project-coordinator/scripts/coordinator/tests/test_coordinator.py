@@ -1,6 +1,7 @@
 """Exercise coordinator ownership, recovery, and targeted local session controls."""
 import io
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -417,7 +418,7 @@ def test_no_turn_while_the_user_has_the_worker_open(call, monkeypatch):
     running = [{"id": None, "name": "x"}, {"id": address, "name": "fix"}]
     monkeypatch.setattr(server.sessions, "running", lambda: running)
     call("send", "fix", "Also docs")
-    with pytest.raises(ValueError, match="open in a terminal"):
+    with pytest.raises(ValueError, match="open, and a turn now"):
         call("deliver", "fix")
     w = call("status", "fix")["workers"][0]
     assert w["status"] == "Idle" and not w["run"] and len(seen) == 1
@@ -825,6 +826,38 @@ def test_report_cannot_replace_owned_pr(call, monkeypatch):
     second = call("run", "fix", "Again")
     assert second["pr"] == "https://github.com/o/r/pull/1" and second["status"] == "Idle"
     assert "ownership stays" in second["checkpoint"]
+
+
+def test_turns_are_marked_for_vscode_only_when_asked(call, monkeypatch):
+    monkeypatch.setattr(server, "binary", lambda name: name)
+    monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+    clients = []
+
+    def launch(argv, env=None, **kw):
+        clients.append((env or os.environ)["CLAUDE_CODE_ENTRYPOINT"])
+        assert env is None or env.keys() >= os.environ.keys()
+        return Headless(argv, "DONE" if argv[0] == "copilot" else json.dumps({"result": "DONE"}), **kw)
+
+    monkeypatch.setattr(server.subprocess, "Popen", launch)
+
+    def turns(name, harness="claude"):
+        clients.clear()
+        call("reserve", name, "managed", "Fix", "n", "--harness", harness)
+        call("run", name, "Brief")
+        call("run", name, "Again")
+        return clients
+
+    assert turns("hidden") == ["cli", "cli"]
+    with pytest.raises(ValueError, match="Invalid"):
+        call("config", "--show-in-vscode", "yes")
+    call("config", "--user", "--show-in-vscode", "on")
+    assert turns("shown") == ["project-coordinator"] * 2
+    assert turns("other", "copilot") == ["cli", "cli"]
+    call("config", "--show-in-vscode", "off")
+    clients.clear()
+    call("run", "shown", "Once more")
+    assert clients == ["cli"]
+    assert turns("off") == ["cli", "cli"]
 
 
 def test_routed_changes_wait_for_rereview(monkeypatch):

@@ -34,7 +34,7 @@ def run(db, w, prompt, access, seconds, roots=(), brief=None):
     if w["status"] != "Reserved" and not w["address"]:
         raise ValueError("Verify the original thread before retrying.")
     if opened(w):
-        raise ValueError(f"The user has {w['name']} open in a terminal, and a turn now would split its conversation. "
+        raise ValueError(f"The user has {w['name']} open, and a turn now would split its conversation. "
                          "Nothing was sent. Ask them to exit it, then run this again.")
     token, reports = uuid.uuid4().hex, []
     with db:
@@ -215,6 +215,18 @@ def command(w, prompt, access, session, roots=()):
     return argv, prompt
 
 
+def environment(db, w):
+    """The environment of a turn, or None for this process's own.
+
+    The VS Code extension hides a session by the client that its file names near the start, or near the end when the
+    brief is long, so each turn has to name another one than claude -p. Claude Code keeps the name that is set here. That
+    is undocumented, and Anthropic gets the name too, so the user has to turn it on.
+    """
+    if w["harness"] != "claude" or board.settings(db).get("show_in_vscode") != "on":
+        return None
+    return {**os.environ, "CLAUDE_CODE_ENTRYPOINT": "project-coordinator"}
+
+
 def delivered(db, token):
     """Confirm the messages that opened this turn's prompt."""
     with db:
@@ -224,6 +236,7 @@ def delivered(db, token):
 def headless(db, token, w, prompt, access, seconds, roots):
     session = w["address"] or str(uuid.uuid4())
     argv, stdin = command(w, prompt, access, session, roots)
+    env = environment(db, w)
     with db:
         board.update(db, board.worker(db, w["name"]), "Active", w["checkpoint"], address=session, run=token)
     deadline = time.monotonic() + seconds
@@ -231,7 +244,7 @@ def headless(db, token, w, prompt, access, seconds, roots):
     with tempfile.TemporaryFile() as feed, tempfile.TemporaryFile() as sink, tempfile.TemporaryFile() as errors:
         feed.write(stdin.encode("utf-8"))
         feed.seek(0)
-        proc = subprocess.Popen(argv, cwd=w["workspace"], stdin=feed,
+        proc = subprocess.Popen(argv, cwd=w["workspace"], env=env, stdin=feed,
                                 stdout=sink, stderr=errors, **isolated())
         contain(proc)
         try:
