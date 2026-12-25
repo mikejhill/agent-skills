@@ -35,7 +35,7 @@ def fired(run_record: dict, skill: str) -> bool:
     return skill in run_record.get("skills_fired", [])
 
 
-def aggregate_case(case, runs: dict, threshold: float, harness: str | None = None) -> dict:
+def aggregate_case(case, runs: dict, threshold: float, harness: str) -> dict:
     """runs = {"with": [record...], "without": [record...]}; a record has score (or None), usage, error."""
     out = {"id": case.id, "skill": case.skill, "case": case.name, "kind": case.kind, "arms": runs}
     for arm in ("with", "without"):

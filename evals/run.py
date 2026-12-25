@@ -331,7 +331,7 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
     case_results = []
     for case in applicable:
         arms_runs = {a: per_case[case.id][a] for a in results.arms_for(case.kind, full)}
-        cr = results.aggregate_case(case, arms_runs, args.threshold)
+        cr = results.aggregate_case(case, arms_runs, args.threshold, hname)
         cr["regressions"] = [] if mixed else results.compare(cr, baseline, model, args.tier)
         case_results.append(cr)
         # A case below threshold blocks only when it is new or worse than its baseline;

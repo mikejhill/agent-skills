@@ -246,9 +246,8 @@ def grade(case: Case, run: Run, arm: str, two_arm: bool, judge, use_judge: bool,
     """Return (score, grader results). Unscored or skipped graders do not affect the score, and a
     run with nothing left to score (all graders need the judge, which is off) has no score. A grader
     for another harness does not run, except a skill check, which is reported unscored."""
-    all_excluded = all(g.arm == "with-only" or g.is_skill_check for g in case.graders) and not any(
-        g.arm == "both" for g in case.graders
-    )
+    mine = [g for g in case.graders if g.scored_for(harness)]
+    all_excluded = all(g.arm == "with-only" or g.is_skill_check for g in mine) and not any(g.arm == "both" for g in mine)
     results = []
     for g in case.graders:
         scored = scored_in(g, arm, two_arm, all_excluded) and g.scored_for(harness)
