@@ -44,6 +44,9 @@ NAME = "claude"
 # `sonnet` alias, because what the alias means depends on the installed CLI version.
 DEFAULT_MODEL = "claude-sonnet-5-6"
 DEFAULT_JUDGE_MODEL = DEFAULT_MODEL
+# Pinned, so a new CLI default cannot shift results. Baselines record it, because results at different
+# efforts are not comparable.
+REASONING_EFFORT = "medium"
 NETWORK_TOOLS = ("WebFetch", "WebSearch")
 HOOK_SCRIPT = Path(__file__).with_name("instructions_hook.py")
 INSTRUCTIONS_LOG = "instructions"  # folder: one file per hook event
@@ -185,6 +188,8 @@ def account_isolation(items: list, who: str = "") -> str | None:
 
 class ClaudeHarness:
     name = NAME
+    effort = REASONING_EFFORT
+    setup = {"effort": REASONING_EFFORT}  # kept with each baseline entry
 
     def __init__(self, model: str | None = None, judge_model: str | None = None, cli: str | None = None):
         self.cli = workspace.resolve_cli("claude", cli)
@@ -229,7 +234,7 @@ class ClaudeHarness:
             tools += [t for t in NETWORK_TOOLS if t not in tools]
         cmd = [
             self.cli, "-p", "--output-format", "stream-json", "--verbose",
-            "--model", self.model, "--max-turns", str(case.max_turns),
+            "--model", self.model, "--effort", self.effort, "--max-turns", str(case.max_turns),
             "--strict-mcp-config", "--no-session-persistence",
         ]
         # --tools sets what exists; --allowedTools pre-approves it. Skill is always available so the
@@ -287,6 +292,7 @@ class ClaudeHarness:
             cfg = self._config_dir(jdir, None, jdir)
             cmd = [
                 self.cli, "-p", "--output-format", "stream-json", "--verbose", "--model", self.judge_model,
+                "--effort", self.effort,
                 "--max-turns", "1", "--tools", "", "--disable-slash-commands",
                 "--strict-mcp-config", "--no-session-persistence",
             ]
