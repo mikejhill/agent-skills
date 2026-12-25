@@ -7,7 +7,7 @@ The configuration below is a working Gradle project: it was built with `./gradle
 1. Write `settings.gradle.kts` from this page and an empty `build.gradle.kts`: Gradle refuses to run any task, `wrapper` included, in a directory with no build.
 2. Install the current JDK LTS (or let the toolchain resolver download it) and any Gradle 9 to bootstrap the wrapper once: `gradle wrapper --gradle-version <latest> --distribution-type bin`. From then on use only `./gradlew`.
 3. Write `gradle/libs.versions.toml`, `gradle.properties`, `build.gradle.kts`, `config/checkstyle/checkstyle.xml`, `.editorconfig`, `.gitattributes`, and `.gitignore` from this page.
-4. Add sources and tests from [templates.md](templates.md).
+4. Add the architecture test ([architecture-test.md](architecture-test.md)). For a new project, add sources and tests from [templates.md](templates.md) too; an existing project keeps its own.
 5. Record the resolved versions: `./gradlew dependencies --write-locks`, and commit `gradle.lockfile` and `settings-gradle.lockfile`.
 6. `./gradlew fix`, then `./gradlew check`.
 
@@ -82,7 +82,7 @@ Divide by feature, never by technical role at the top level; the stages and the 
 - Other features, the delivery shell, and `Main` use a feature only through its root package. `shared` uses no feature. Nothing depends on `Main`. Features never form a cycle.
 - Class names are nouns naming one responsibility (`FileTextSource`, `SummarizeText`); no `Utils`, `Helper`, or `Manager` classes.
 
-`ArchitectureTest` checks these rules on every `./gradlew check`. Its rules match any feature package by pattern and allow packages that do not exist yet, so a flat project passes and adding a feature needs no rule change ([templates.md](templates.md#architecturetestjava)).
+`ArchitectureTest` checks these rules on every `./gradlew check`. Its rules match any feature package by pattern and allow packages that do not exist yet, so a flat project passes and adding a feature needs no rule change ([architecture-test.md](architecture-test.md)).
 
 ## settings.gradle.kts
 

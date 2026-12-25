@@ -37,6 +37,8 @@ Measure two things separately: whether the skill loads on the right requests, an
 | Loads, but the result is wrong | The instructions are unclear, buried, or missing. Read the transcript for the first wrong turn |
 | Does not load | Fix the name first, then the description. Check whether another skill took the request |
 | Varies between runs | An instruction is ambiguous. Tighten it or add an example |
-| Better, but costs far more tokens | Move or cut the text that run did not need |
+| Better, but costs far more tokens | Read the transcript for files that were loaded and not used, and for extra turns ([skills.md](skills.md#token-cost)) |
+
+Tokens vary more than scores, because a run that takes one more step resends everything. Before you call a change in cost real, compare at least four runs of the old and the new version, run at the same time with the same model and harness version. Keep a cheaper version only if its scores hold.
 
 Fix the general cause. Do not copy words from a failing prompt into the description, and do not weaken a case until it passes.
