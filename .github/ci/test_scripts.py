@@ -121,62 +121,6 @@ def test_html_report_check_flags_unbuilt_template() -> None:
     proc = run(PY, skill / "scripts" / "check_report.py", skill / "assets" / "template.html")
     assert proc.returncode == 1
     assert "vendor placeholder not inlined" in proc.stdout
-    assert "base styles or helpers not inlined" in proc.stdout
-
-
-def built_report(tmp_path: Path, edit) -> tuple[str, str]:
-    """Build the template after edit(source). Returns the built page and the checker's output."""
-    skill = SKILLS / "html-report"
-    src, out = tmp_path / "r.src.html", tmp_path / "r.html"
-    src.write_text(edit((skill / "assets" / "template.html").read_text(encoding="utf-8")), encoding="utf-8")
-    assert_ok(run(PY, skill / "scripts" / "build_report.py", src, out))
-    return out.read_text(encoding="utf-8"), run(PY, skill / "scripts" / "check_report.py", out).stdout
-
-
-BASE_JS = "<script data-base></script>"
-USE_R = "<script>\nR.onTheme(function () {});\n</script>"
-
-
-def test_html_report_build_inlines_the_base(tmp_path: Path) -> None:
-    page, report = built_report(tmp_path, lambda t: t.replace("</body>", USE_R + "</body>"))
-    assert "--accent:" in page and "window.R={" in page
-    assert "template note" not in page and "data-base" not in page
-    assert "not inlined" not in report and "uses R before" not in report
-
-
-def test_html_report_build_leaves_content_alone(tmp_path: Path) -> None:
-    data = ('<script>const a = "<!-- html-report template note: x -->", b = "<style data-base></style>";</script>'
-            '<script type="application/json">{"k": "<style data-base></style>"}</script>'
-            "<!-- example: <style data-base></style> -->")
-    page, report = built_report(tmp_path, lambda t: t.replace("</main>", data + "</main>"))
-    assert data in page
-    assert "base styles or helpers not inlined" not in report
-
-
-@pytest.mark.parametrize("edit", [
-    lambda t: t.replace(BASE_JS, USE_R),
-    lambda t: t.replace(BASE_JS, USE_R + BASE_JS),
-], ids=["missing", "late"])
-def test_html_report_check_flags_helpers_used_too_early(tmp_path: Path, edit) -> None:
-    assert "uses R before" in built_report(tmp_path, edit)[1]
-
-
-def test_html_report_build_matches_exact_attributes(tmp_path: Path) -> None:
-    keep = '<script id="data-base"></script><style data-base-color="blue"></style>'
-    page, report = built_report(
-        tmp_path, lambda t: t.replace("</main>", keep + "</main>").replace('data-vendor="d3"', "data-vendor = 'd3'"))
-    assert keep in page
-    assert 'data-inlined="d3"' in page and "placeholder not inlined" not in report
-
-
-def test_html_report_check_ignores_text_about_the_helpers(tmp_path: Path) -> None:
-    label = '<script>/* window.R = {} */ const label = "R.css";</script>'
-    assert "uses R before" not in built_report(tmp_path, lambda t: t.replace(BASE_JS, label + BASE_JS))[1]
-
-
-def test_html_report_build_accepts_an_empty_attribute_value(tmp_path: Path) -> None:
-    page, _ = built_report(tmp_path, lambda t: t.replace(BASE_JS, '<script data-base=""></script>'))
-    assert "window.R={" in page
 
 
 def test_new_handoff_reserves_private_file(tmp_path: Path) -> None:
