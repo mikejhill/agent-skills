@@ -72,7 +72,7 @@ Default to **FullProject** when ambiguous. Pick the target too: Library, CLI, Se
 1. Pick the mode and target ([modes.md](references/modes.md)); for an existing repository, read its build first.
 2. **FullProject:** scaffold with the files in [project-setup.md](references/project-setup.md), then `./gradlew dependencies --write-locks`.
 3. **Script:** write `Name.java` and run `java Name.java` ([modes.md](references/modes.md#script)).
-4. Write code following [code-standards.md](references/code-standards.md); for new files, copy skeletons from [templates.md](references/templates.md).
+4. Write code following [code-standards.md](references/code-standards.md); copy file skeletons from [templates.md](references/templates.md).
 5. Write tests following [testing.md](references/testing.md).
 6. Verify: `./gradlew fix`, then `./gradlew check`. Fix every finding; never weaken a config to pass. For applications, also run the installed distribution ([cli.md](references/cli.md#verification)).
 
@@ -85,8 +85,7 @@ Default to **FullProject** when ambiguous. Pick the target too: Library, CLI, Se
 | [references/code-standards.md](references/code-standards.md) | Writing or reviewing code: design, nulls, naming, errors, logging, Javadoc, side effects |
 | [references/cli.md](references/cli.md) | Building a command-line interface or entry point |
 | [references/testing.md](references/testing.md) | Writing or reviewing tests, fakes, suites beyond unit tests, coverage, mutation |
-| [references/templates.md](references/templates.md) | Writing the first source and test files of a new project: copy-paste skeletons |
-| [references/architecture-test.md](references/architecture-test.md) | Adding the ArchUnit test, in a new project or with new gates in an existing one |
+| [references/templates.md](references/templates.md) | Copy-paste skeletons for every FullProject file |
 | [references/profiles.md](references/profiles.md) | Kotlin, multi-module builds with convention plugins, existing Maven builds |
 | [references/android.md](references/android.md) | Android apps: modules, Lint, Compose, Robolectric, device tests, releases, installers |
 | [references/ci.md](references/ci.md) | GitHub Actions for Gradle and Android: jobs, caching, Build Scans, reports, installer tests |

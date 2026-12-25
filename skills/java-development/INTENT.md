@@ -43,4 +43,3 @@ Hold Java and JVM projects to the same standard as the Python and TypeScript ski
 - 2026-11-10: Imported into the SkillSinc library layout from a production Android app's conventions.
 - 2026-11-22: [agent] Migrated to the skill-development standard; detail moved to references.
 - 2026-12-18: [agent] Rebuilt to Python and TypeScript parity: modes, predefined and verified toolset, feature-first package structure (replacing layer-first `-core-*`/`-data-*`/`-feature-*` modules), shared gate policy deferred to central standards, mutation made advisory, Android and Kotlin moved to profiles.
-- 2026-12-25: [operator] Cut token waste; quality stays more important than cost. [agent] Setting up gates in an existing project loaded 28 KB of source skeletons to reach the architecture test. The test is now `references/architecture-test.md`, and `templates.md` is for new projects.
