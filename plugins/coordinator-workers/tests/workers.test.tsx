@@ -42,6 +42,7 @@ type World = {
   files: string[]
   /** Session files by full path. */
   texts: Record<string, string>
+  onRead?: (path: string) => void
   /** The folder of the coordinator's session. */
   cwd: string
   /** What was read of them. */
@@ -131,6 +132,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     if (path.endsWith('/keybindings.json')) return path in state.texts ? { value: state.texts[path] ?? '' } : { deny: `${e.path} failed: ENOENT` }
     const { offset = 0, length = 0 } = e
     state.reads.push({ path, offset, length })
+    state.onRead?.(path)
     return { value: new TextDecoder().decode(new TextEncoder().encode(state.texts[path] ?? '').slice(offset, offset + length)) }
   })
   on('process.run', async (_, e) => {
@@ -1086,8 +1088,57 @@ test('VS Code: only a managed Claude worker that the extension lists opens in a 
   expect(state.toasts.at(-1)).toBe(`VS Code could not be reached. Copied: claude --resume ${ids[0]}`)
   state.texts[`${folder}/${ids[4]}.jsonl`] = `${brief}\n`
   expect((await open('late'))?.[0]).toBe('rundll32.exe')
+  // The extension also lists a session that names no client, and allows a space before the name.
+  state.texts[`${folder}/${ids[3]}.jsonl`] = '{}\n'
+  expect((await open('unknown'))?.[0]).toBe('rundll32.exe')
+  state.texts[`${folder}/${ids[3]}.jsonl`] = '{"entrypoint": "sdk-ts"}\n'
+  expect((await open('unknown'))?.[0]).toBe('wt.exe')
   state.cwd = 'C:/Users/me/other'
   expect((await open('shown'))?.[0]).toBe('wt.exe')
+  await ui.unmount()
+})
+
+test('VS Code: a session is looked for in the folder of the window and at the top of its worktrees only', async ($, on) => {
+  const folders = {
+    '/home/me/repo': true, '/home/me/repo/src': true, '/home/me/repo/packages/api': false, '/home/me/near': true, '/home/me/near/api': false,
+    '/work/repo': false, '/work/near': false, '/home/me/module': false,
+  }
+  const entries = Object.entries(folders).map(([folder, isFound], index) => ({ folder, isFound, name: `w${index}`, address: ID.replace(/.$/, String(index)).replace('1111', '2222') }))
+  const texts = {
+    '/home/me/repo/.git/HEAD': '', '/home/me/near/.git': 'gitdir: ../repo/.git/worktrees/near\n',
+    '/work/repo/.git/HEAD': '', '/work/near/.git': 'gitdir: ../repo/.git/worktrees/near\n',
+    '/home/me/module/.git': 'gitdir: ../repo/.git/modules/module\n',
+    ...Object.fromEntries(entries.map(({ folder, address }) => [`/home/me/.claude/projects/${folder.replace(/\W/g, '-')}/${address}.jsonl`, startedBy('claude-vscode')])),
+  }
+  const workers = entries.map(({ name, address, folder }) => worker(name, 'Idle', { backend: 'managed', address, workspace: folder }))
+  const state = world(on, { board: board(workers) }, { surface: 'vscode', texts, cwd: '/home/me/repo/src' })
+  await start($, state)
+  const ui = await editorPane($)
+  for (const { name, folder, isFound } of entries) {
+    await ui.press({ key: `worker:${name}` })
+    expect([folder, (await labels(ui)).includes('Open')]).toEqual([folder, isFound])
+    await ui.press({ key: 'back' })
+  }
+  // A deleted session is not there any more, also when it was found before.
+  delete state.texts[`/home/me/.claude/projects/-home-me-repo/${entries[0]?.address}.jsonl`]
+  await ui.press({ key: 'worker:w0' })
+  expect(await labels(ui)).not.toContain('Open')
+  await ui.unmount()
+})
+
+test('VS Code: a turn that starts during the search for the session keeps it closed', async ($, on) => {
+  const more = { backend: 'managed', address: ID.replace('1111', '3333'), workspace: TREE }
+  const log = `C:/Users/me/.claude/projects/${TREE.replace(/[^A-Za-z0-9]/g, '-')}/${more.address}.jsonl`
+  const state = world(on, { board: board([worker('one', 'Idle', more)]) }, { ...terminals(), surface: 'vscode', texts: { [log]: startedBy('sdk-cli') } })
+  await start($, state)
+  const ui = await editorPane($)
+  await ui.press({ key: 'worker:one' })
+  state.onRead = path => {
+    if (path === log) state.answer = { board: board([worker('one', 'Active', more)]) }
+  }
+  await ui.press({ key: 'session' })
+  expect(tabs(state)).toEqual([])
+  expect(state.toasts.at(-1)).toContain('turn is still running')
   await ui.unmount()
 })
 

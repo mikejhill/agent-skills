@@ -854,6 +854,9 @@ def test_turns_are_marked_for_vscode_only_when_asked(call, monkeypatch):
     assert turns("shown") == ["project-coordinator"] * 2
     assert turns("other", "copilot") == ["cli", "cli"]
     call("config", "--show-in-vscode", "off")
+    clients.clear()
+    call("run", "shown", "Once more")
+    assert clients == ["cli"]
     assert turns("off") == ["cli", "cli"]
 
 

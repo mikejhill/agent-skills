@@ -308,16 +308,19 @@ async function useSession($: EngineInterface, project: string, name: string, to:
   if (isOpening) return await tell($, 'The last session is still opening.') // A second press would open it twice.
   isOpening = true
   try {
+    const find = (from: View | null) => (from?.board?.project === project ? findWorker(from.board, name) : undefined)
+    // Before the look at the board, since a turn could start while this searches.
+    const drawn = surface === 'vscode' && to === 'tab' ? find(await read($, view)) : undefined
+    const link = drawn ? await chatLink($, drawn) : null
     await refresh($, 'user')
     const now = await read($, view)
-    const worker = now?.board?.project === project ? findWorker(now.board, name) : undefined
+    const worker = find(now)
     if (!now || !worker) return await tell($, `${name} is no longer listed.`)
     const session = sessionOf(worker)
     if (typeof session === 'string') return await tell($, `${name} cannot be opened. ${session}`)
     if (now.problem && worker.backend === 'managed') return await tell($, `${name} cannot be opened. ${oneLine(now.problem)}`)
     if (to === 'clipboard') return await copy($, surface, session.argv.join(' '))
-    const link = surface === 'vscode' && to === 'tab' ? await chatLink($, worker) : null
-    if (link) {
+    if (link && drawn?.address === worker.address && drawn?.workspace === worker.workspace) {
       if (!(await openLink($, link))) return await copy($, surface, session.argv.join(' '), 'VS Code could not be reached.')
       return await tell($, `Close the tab of ${name} before the coordinator gives it more work.`, 8000)
     }
