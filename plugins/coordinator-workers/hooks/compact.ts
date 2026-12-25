@@ -20,11 +20,11 @@ export function leadMs(ttl: string): number {
 
 export function instructions(projects: string[]): string {
   return `This session coordinates ${projects.map(project => `"${project}"`).join(' and ')} with the project-coordinator \
-skill. For each project, keep the slug, the owner session ID, the exact helper command with its options, and native or managed mode. Keep each open worker with what \
-it is doing or waiting for, commands that still run, questions that wait for the user, and anything the user said that is \
-not saved in the project's files yet. Leave out worker reports and command output that the board already holds. Say that \
-the skill's recovery steps come before any new work. If the user has ended the coordination, say only that, and summarize \
-the rest as in any other conversation.`
+skill. For each project, and any other one that it coordinates, keep the slug, the owner session ID, the exact helper \
+command with its options, and native or managed mode. Keep each open worker with what it is doing or waiting for, \
+commands that still run, questions that wait for the user, and anything the user said that is not saved in the project's \
+files yet. Leave out worker reports and command output that the board already holds. Say that the skill's recovery steps \
+come before any new work. If the user has ended the coordination, say only that, and summarize the rest as in any other conversation.`
 }
 
 /** How long to wait before compacting a conversation of at least `from` tokens, or null when there is nothing to gain. */

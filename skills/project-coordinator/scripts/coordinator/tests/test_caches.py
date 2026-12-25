@@ -75,6 +75,10 @@ def test_a_write_of_unknown_lifetime_counts_as_the_shorter(homes):
 def test_a_request_without_a_cache_is_cold(homes):
     transcript(homes, request(50, hour=900), request(20, read=0))
     assert cache() == {"state": "cold", "context_tokens": 100}
+    mostly = request(20, read=4000)
+    mostly["message"]["usage"]["input_tokens"] = 120_000
+    transcript(homes, request(50, hour=900), mostly)
+    assert cache()["state"] == "cold"
 
 
 def test_subagents_and_made_up_responses_do_not_count(homes):
@@ -123,6 +127,9 @@ def test_codex(homes):
     expected = {"state": "warm", "minutes_left": 20, "context_tokens": 70_000}
     assert cache(backend="codex", harness="codex", address=CODEX) == expected
     assert cache(backend="managed", harness=None, address=CODEX) == expected
+    with log.open("a", encoding="utf-8") as file:
+        file.write(json.dumps({"timestamp": at(1), "type": "compacted", "payload": {"message": ""}}) + "\n")
+    assert cache(backend="codex", harness="codex", address=CODEX) is None
 
 
 @pytest.mark.parametrize("row", [

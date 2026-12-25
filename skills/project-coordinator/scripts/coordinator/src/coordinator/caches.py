@@ -78,8 +78,9 @@ def claude(path):
         if not last:
             tokens, last = sum(usage.get(f"{kind}_tokens") or 0 for kind in (
                 "input", "cache_read_input", "cache_creation_input", "output")), moment(record)
-            if not usage.get("cache_read_input_tokens") and not usage.get("cache_creation_input_tokens"):
-                return tokens, last, timedelta(0)  # It used no cache, so an earlier one tells nothing.
+            cached = (usage.get("cache_read_input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0)
+            if cached <= (usage.get("input_tokens") or 0):
+                return tokens, last, timedelta(0)  # Most of it is in no cache, whatever earlier requests did.
         written = usage.get("cache_creation") or {}
         if written.get("ephemeral_1h_input_tokens") and not written.get("ephemeral_5m_input_tokens"):
             return tokens, last, timedelta(hours=1)
@@ -90,7 +91,9 @@ def claude(path):
 
 def codex(path):
     found = None
-    for record in latest(path, b'"token_count"'):
+    for record in latest(path, b'"token_count"', b'"compacted"'):
+        if record.get("type") == "compacted":
+            break  # What came before was longer, and nothing tells the new size until the next request.
         payload = record.get("payload") or {}
         info = payload.get("info")
         if payload.get("type") != "token_count" or not info:
