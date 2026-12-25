@@ -1221,14 +1221,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 79999,
-            "uncached": 15929,
-            "runs": 3,
+            "tokens": 89982,
+            "uncached": 13755,
+            "runs": 6,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.0,
-            "tokens_without": 112862
+            "delta": 0.333,
+            "tokens_without": 13625
           }
         },
         "project-setup/release-actor-policy": {
@@ -1249,9 +1249,9 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 85409,
-            "uncached": 18935,
-            "runs": 3,
+            "tokens": 86003,
+            "uncached": 19228,
+            "runs": 6,
             "effort": "medium",
             "install": "home",
             "descriptions": true
