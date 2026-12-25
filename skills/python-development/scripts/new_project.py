@@ -19,7 +19,8 @@ from pathlib import Path
 ASSETS = Path(__file__).resolve().parent.parent / "assets" / "project"
 PROJECT = "package-name"  # placeholders in the assets, also in file paths
 PACKAGE = "package_name"
-REQUIRED = ("pyproject.toml", ".gitignore", ".python-version")
+FILES = ("pyproject.toml", ".gitignore", ".python-version", "README.md")
+FOLDERS = ("src", "tests")
 NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 
 
@@ -28,16 +29,18 @@ def collect(name: str) -> dict[str, str]:
     package = name.replace("-", "_")
     if not NAME.fullmatch(name) or keyword.iskeyword(package):
         raise ValueError(f"invalid project name {name!r}; use lowercase words joined by hyphens, such as log-digest")
-    files = {}
-    for source in sorted(ASSETS.rglob("*")):
-        relative = source.relative_to(ASSETS)
-        # Tools run on the skill leave cache folders, such as .ruff_cache, among the assets
-        if source.is_file() and not any(part.startswith((".", "__")) for part in relative.parts[:-1]):
-            path = relative.as_posix().replace(PACKAGE, package)
-            files[path] = source.read_text(encoding="utf-8").replace(PACKAGE, package).replace(PROJECT, name)
-    for path in REQUIRED:
-        if path not in files:
+    if package in sys.stdlib_module_names:
+        raise ValueError(f"project name {name!r} would hide Python's own {package!r} module; choose another name")
+    for path in FILES:
+        if not (ASSETS / path).is_file():
             raise ValueError(f"skill asset {path} is missing; reinstall the skill with its dotfiles")
+    # Named files and .py sources only: tools run on the skill leave caches, locks, and coverage data behind
+    sources = [ASSETS / path for path in FILES]
+    sources += [source for folder in FOLDERS for source in sorted((ASSETS / folder).rglob("*.py"))]
+    files = {}
+    for source in sources:
+        path = source.relative_to(ASSETS).as_posix().replace(PACKAGE, package)
+        files[path] = source.read_text(encoding="utf-8").replace(PACKAGE, package).replace(PROJECT, name)
     return files
 
 

@@ -34,8 +34,10 @@ def strict_ok(data):
     """ruff checks annotations, docstrings, security, and exceptions; ty reports every rule as an error."""
     tool = data.get("tool", {})
     lint = tool.get("ruff", {}).get("lint", {})
+    families = {"ANN", "D", "S", "BLE", "TRY", "T20"}
     selected = {*lint.get("select", []), *lint.get("extend-select", [])}
-    rules = "ALL" in selected or {"ANN", "D", "S", "BLE", "TRY", "T20"} <= selected
+    ignored = {*lint.get("ignore", []), *lint.get("extend-ignore", [])}
+    rules = ("ALL" in selected or families <= selected) and not ignored & {*families, "ALL"}
     return rules and tool.get("ty", {}).get("rules", {}).get("all") == "error"
 
 
@@ -58,24 +60,39 @@ def commands(tasks, name, seen):
 
 
 def gates_ok(data):
-    """poe check runs format, lint, types, boundaries, and tests with at least 90% coverage, and changes nothing."""
+    """poe check runs every gate with declared tools and at least 90% coverage, and changes nothing."""
     tool = data.get("tool", {})
     run = commands(tool.get("poe", {}).get("tasks", {}), "check", set())
     gates = (r"ruff format\b.*--(check|diff)", r"ruff check\b", r"\bty check\b", r"\blint-imports\b", r"\bpytest\b")
     complete = all(any(re.search(gate, command) for command in run) for gate in gates)
-    mutates = any("--fix" in command for command in run)
-    options = str(tool.get("pytest", {}).get("ini_options", {}).get("addopts", "")) + " ".join(run)
+    mutates = any(
+        "--fix" in command or (re.search(r"ruff format\b", command) and not re.search(r"--(check|diff)\b", command))
+        for command in run
+    )
+    addopts = tool.get("pytest", {}).get("ini_options", {}).get("addopts", "")
+    tests = [command for command in run if re.search(r"\bpytest\b", command)]
+    options = " ".join([addopts if isinstance(addopts, str) else " ".join(addopts), *tests])
+    measured = re.search(r"(^|\s)--cov(=\S*)?(\s|$)", options) is not None
+    dev = [re.match(r"[\w.-]+", entry)[0].lower() for entry in data.get("dependency-groups", {}).get("dev", []) if isinstance(entry, str)]
+    declared = {"ruff", "ty", "import-linter", "pytest", "pytest-cov", "poethepoet"} <= set(dev)
     floor = re.search(r"--cov-fail-under[= ](\d+)", options)
     minimum = int(floor[1]) if floor else tool.get("coverage", {}).get("report", {}).get("fail_under", 0)
     contracts = tool.get("importlinter", {}).get("contracts", [])
-    return complete and not mutates and "--cov" in options and minimum >= 90 and bool(contracts)
+    return complete and not mutates and measured and declared and minimum >= 90 and bool(contracts)
+
+
+def defines(body, names):
+    """Whether nested definitions named `names` exist, such as the class Application with a method main."""
+    kinds = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+    found = next((node for node in body if isinstance(node, kinds) and node.name == names[0]), None)
+    return found is not None and (len(names) == 1 or defines(found.body, names[1:]))
 
 
 def layout_ok(data):
     """A src package with tests, a log-digest command that resolves, and no template placeholder left."""
     module, _, target = data.get("project", {}).get("scripts", {}).get("log-digest", "").partition(":")
     source = text(Path("src", *module.split(".")).with_suffix(".py")) or text(Path("src", *module.split("."), "__init__.py"))
-    entry = bool(target) and re.search(rf"\b(class|def) {re.escape(target.split('.')[0])}\b", source) is not None
+    entry = bool(target) and defines(ast.parse(source).body, target.split("."))
     files = [p for p in Path(".").rglob("*") if p.is_file() and p.suffix in {".py", ".toml", ".md"}]
     placeholder = any(re.search(r"package[_-]name", p.as_posix() + p.read_text(encoding="utf-8")) for p in files)
     return entry and (PACKAGE / "__init__.py").is_file() and any(Path("tests").rglob("test_*.py")) and not placeholder

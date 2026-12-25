@@ -72,12 +72,12 @@ def test_install_without_dotfiles_fails(tmp_path: Path, monkeypatch: pytest.Monk
     assert not (tmp_path / "project").exists()
 
 
-def test_tool_caches_are_not_copied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tool_output_is_not_copied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assets = tmp_path / "assets"
     shutil.copytree(new_project.ASSETS, assets)
-    for cache in (".ruff_cache", "src/package_name/__pycache__"):
-        (assets / cache).mkdir(exist_ok=True)
-        (assets / cache / "data").write_bytes(b"\x8c")
+    for output in (".coverage", "uv.lock", ".ruff_cache/data", "src/package_name/__pycache__/core.pyc"):
+        (assets / output).parent.mkdir(exist_ok=True)
+        (assets / output).write_bytes(b"\x8c")
     monkeypatch.setattr(new_project, "ASSETS", assets)
     assert set(new_project.create(tmp_path / "project", "log-digest")["written"]) == EXPECTED
 
@@ -87,6 +87,14 @@ def test_invalid_names_write_nothing(name: str, tmp_path: Path, capsys: pytest.C
     folder = tmp_path / "project"
     assert new_project.main([str(folder), "--name", name]) == 1
     assert "invalid project name" in capsys.readouterr().err
+    assert not folder.exists()
+
+
+@pytest.mark.parametrize("name", ["time", "sys", "logging"])
+def test_names_of_standard_modules_write_nothing(name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    folder = tmp_path / "project"
+    assert new_project.main([str(folder), "--name", name]) == 1
+    assert "choose another name" in capsys.readouterr().err
     assert not folder.exists()
 
 
