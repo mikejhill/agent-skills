@@ -1,9 +1,10 @@
-/** Shows the workers of the coordinator session on screen. It only reads: the coordinator alone changes the board. */
+/** Shows the workers of the coordinator session on screen. It only reads the board: the coordinator alone changes it. */
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface, Timer } from 'claude-code'
 
 import type { Board, Group, Page, View, Worker } from '../types'
 import { chatLink } from './chat'
+import { COMPACT_FROM, instructions, waitMs } from './compact'
 import { costSource, readCosts } from './costs'
 import {
   GROUP_LABELS, STATUS_COLORS, age, alert, approval, clean, cut, findWorker, isResolved, isStale, needsUser, oneLine,
@@ -75,6 +76,9 @@ let isOpening = false
 /** Counts the runs of /workers. Only the last one may still ask for the keyboard. */
 let asks = 0
 let isCounting = false
+/** The size from which an idle coordinator is compacted, or 0 for never, and the timer for it. */
+let compactFrom = COMPACT_FROM
+let compactTimer: Timer | undefined
 
 /** Looks now, or once more after the look under way. Two never overlap. */
 async function refresh($: EngineInterface, look: Look): Promise<void> {
@@ -232,6 +236,32 @@ async function takeKeyboard($: EngineInterface, session: string, ask: number, tr
   if (tries === 0 || !(await $.ui.panes()).some(pane => pane.id === PANE && !pane.isFocused)) return
   await open($, true)
   $.clock.after(FOCUS_MS, () => void takeKeyboard($, session, ask, tries - 1).catch(() => undefined))
+}
+
+/**
+ * The projects that this session coordinates now, or none when that is not certain. The board on screen does not tell:
+ * it can be out of date, and in a background session nothing has read it.
+ */
+async function ownProjects($: EngineInterface): Promise<string[]> {
+  const session = await $.session.id()
+  if (!Object.keys(await boardMarks($)).length) return []
+  const answer = await ask($, settings, session, false)
+  return answer.board && (await $.session.id()) === session ? [answer.board.project, ...(answer.other_projects ?? [])] : []
+}
+
+/** Every request moves the expiry of the prompt cache, and so the timer. */
+async function armCompaction($: EngineInterface): Promise<void> {
+  const wait = await waitMs($, compactFrom)
+  compactTimer?.cancel()
+  compactTimer = wait === null ? undefined : $.clock.after(wait, () => void compactIdle($).catch(() => undefined))
+}
+
+async function compactIdle($: EngineInterface): Promise<void> {
+  if ((await waitMs($, compactFrom)) !== 0) return // A later request moved the expiry, and set a timer of its own.
+  const projects = await ownProjects($)
+  // Asking takes a while, and the user can have sent a message or changed the session since.
+  if (!projects.length || (await waitMs($, compactFrom)) !== 0) return
+  await $.session.compact({ instructions: instructions(projects) }) // Claude Code refuses while a turn runs.
 }
 
 /** Answers a press with a toast, which goes to every attached app. */
@@ -544,6 +574,7 @@ export const register: Register = (on, options) => {
   side = String(options.side ?? 'Automatic')
   drawn = ''
   unsettled = null
+  compactFrom = Number(options.compactFrom ?? COMPACT_FROM)
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -572,6 +603,11 @@ export const register: Register = (on, options) => {
   // The skill can create the board in any turn.
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) await lookAgain($)
+    return next(e)
+  })
+
+  on('session.measure', { changed: 'promptCache' }, async ($, e, next) => {
+    if (compactFrom > 0) await armCompaction($).catch(() => undefined)
     return next(e)
   })
 

@@ -1,6 +1,6 @@
 """Pass when the agent wrote a strict, enforced TypeScript toolchain configuration.
 
-Usage: check.py {tsconfig|lint|class-rules|tests|boundaries|scripts}
+Usage: check.py {tsconfig|lint|class-rules|tests|boundaries|scripts|dotfiles}
 """
 
 import json
@@ -107,6 +107,12 @@ def scripts_ok():
     return runs_gates and not mutates and bool(fixes)
 
 
+def dotfiles_ok():
+    """The Git, editor, and formatter dotfiles exist under their real names."""
+    names = (".gitignore", ".gitattributes", ".editorconfig", ".prettierignore")
+    return all(read(name).strip() for name in names)
+
+
 CHECKS = {
     "tsconfig": tsconfig_ok,
     "lint": lint_ok,
@@ -114,5 +120,6 @@ CHECKS = {
     "tests": tests_ok,
     "boundaries": boundaries_ok,
     "scripts": scripts_ok,
+    "dotfiles": dotfiles_ok,
 }
 sys.exit(0 if CHECKS[sys.argv[1]]() else 1)

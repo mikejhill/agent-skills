@@ -103,5 +103,3 @@ class TestProcessor:
 | Mutation | mutmut on a schedule and as an advisory PR diff run, never in `poe check` ([project-setup.md](project-setup.md#tools-by-suite)) |
 
 Keep slower suites runnable on their own, by directory and marker.
-
-Complete test files: [templates.md](templates.md).

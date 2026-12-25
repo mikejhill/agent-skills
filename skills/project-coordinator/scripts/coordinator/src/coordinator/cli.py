@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import adapters, board, briefs, pulls, server, sessions, skill, view, worktrees
+from . import adapters, board, briefs, caches, pulls, server, sessions, skill, view, worktrees
 
 
 class Parser(argparse.ArgumentParser):
@@ -160,8 +160,10 @@ def execute(a):
         # A legacy board is only reconciled here, and init records the skill once it is adopted.
         check = mine and not a.legacy_board
         if a.action == "status":
-            return {**(skill.notice(db) if check else {}),
-                    **board.snapshot(db, directory, a.worker, a.digest, a.resolved)}
+            found = board.snapshot(db, directory, a.worker, a.digest, a.resolved)
+            if a.resolved is None and "workers" in found:
+                caches.annotate(found["workers"])
+            return {**(skill.notice(db) if check else {}), **found}
         if not mine:
             board.displaced(directory, a.owner)
             if owner and sessions.moved(owner["session"], a.owner):

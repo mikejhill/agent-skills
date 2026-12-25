@@ -241,7 +241,7 @@ class ConfigScanner:
         return ScanResult(path=path, data=data)
 ```
 
-The remaining files follow [templates.md](templates.md) directly: `exceptions.py` defines `AppError` and `ConfigurationError`; `cli.py` defines a `CommandLine` class returning `ScannerConfig`; `__main__.py` defines `Application.main`, which writes `result.path.name` lines to stdout.
+The remaining files keep the shape a new project starts with: `exceptions.py` defines `AppError` and `ConfigurationError`; `cli.py` defines a `CommandLine` class returning `ScannerConfig`; `__main__.py` defines `Application.main`, which writes `result.path.name` lines to stdout.
 
 ### After: tests/test_core.py
 
