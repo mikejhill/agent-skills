@@ -1241,19 +1241,19 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 75639,
-            "uncached": 20178,
+            "tokens": 75868,
+            "uncached": 20385,
             "runs": 3,
             "delta": 0.714,
-            "tokens_without": 49482
+            "tokens_without": 40800
           }
         },
         "typescript-development/node-cli-setup-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 45596,
-            "uncached": 16370,
+            "tokens": 45771,
+            "uncached": 16465,
             "runs": 3
           }
         },
@@ -1261,8 +1261,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 33922,
-            "uncached": 6972,
+            "tokens": 23076,
+            "uncached": 6807,
             "runs": 3
           }
         },
@@ -1270,11 +1270,11 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 143236,
-            "uncached": 41418,
+            "tokens": 147610,
+            "uncached": 43405,
             "runs": 3,
-            "delta": 0.625,
-            "tokens_without": 51466
+            "delta": 0.741,
+            "tokens_without": 50854
           }
         },
         "user-facing-design/cli-doctor-labels": {
