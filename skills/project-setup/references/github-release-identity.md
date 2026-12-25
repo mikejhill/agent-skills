@@ -5,7 +5,8 @@ How release and bot workflows on GitHub open pull requests, which credential the
 1. [Repository setting](#1-repository-setting) and [job permissions](#2-job-permissions), plus the [organization policy](#3-organization-policy) that can block them.
 2. [Release identity](#4-release-identity-chosen-by-owner): the user's App, a fine-grained PAT, or the `GITHUB_TOKEN` fallback.
 3. [Environments](#5-the-main-environment): `main` for the credential, and `tag:v*` for registries.
-4. [Verify](#6-verify).
+4. [Release, publishing, and other sensitive jobs](#6-release-publishing-and-other-sensitive-jobs): artifacts, registry trust, and permissions.
+5. [Verify](#7-verify).
 
 Release Please, dependency bumpers, and similar bots open PRs from Actions. GitHub blocks this by default, so a new repository fails with `GitHub Actions is not permitted to create or approve pull requests`. Configure it during setup instead of opening those PRs by hand.
 
@@ -131,7 +132,7 @@ App rules:
 - Each run mints a token for the current repository only (`create-github-app-token`'s default). Never pass broader `owner` or `repositories` inputs, and request only the permissions the step needs (`permission-*` inputs).
 - The `.pem` never enters a repository or an agent's working folder, and never appears in a command line. The user keeps the master copy in their password manager and passes the file to `gh` by redirect (step 3); a copy exported only for that step is deleted afterwards.
 - Give the App no ruleset bypass unless a specific rule requires it, and then only for that rule, such as a tag creation rule that only the release identity may pass.
-- Pin every action to a full commit SHA (`uses: owner/action@<40-hex SHA> # vX.Y.Z`), resolving each tag shown in these examples to its commit ([Actions policy](github.md#actions-policy)); keep the job minimal, and keep the workflow clean under a workflow linter such as zizmor.
+- Pin every action to a full commit SHA (`uses: owner/action@<40-hex SHA> # vX.Y.Z`), resolving each tag shown in these examples to its commit ([Actions policy](github-actions-policy.md)); keep the job minimal, and keep the workflow clean under a workflow linter such as zizmor.
 - The key does not expire, and there is no scheduled rotation. If a key is exposed: revoke it in the App settings, generate a new one, and store it again in every repository's `main` environment.
 
 **Fine-grained PAT for other owners.** Creating one is a browser step for the user; no API exists. Ask them to:
@@ -181,7 +182,7 @@ gh api "repos/$OWNER/$REPO/environments/main/deployment-branch-policies" \
 - Moving an existing credential: after the environment copy works, have the user delete the repository-level secret (`gh secret delete RELEASE_APP_PRIVATE_KEY -R "$OWNER/$REPO"`, or `RELEASE_PLEASE_TOKEN`) and confirm `gh secret list -R "$OWNER/$REPO"` no longer shows it. Until then the credential is not restricted.
 - Add no required reviewers or wait timer: the environment scopes secrets, it is not an approval gate.
 - Every job that mints the App token or reads the PAT declares `environment: main`. A job has one environment, so registry publish jobs keep their own (`pypi`, `crates-io`).
-- Add no Actions policy (*Settings → Actions → Policies*) that limits who may start `release.yml`; remove one that exists (see [Actions policy](github.md#actions-policy)). The App starts the run its merge triggers and the tag run its tag triggers, and GitHub refuses those runs at startup ("Actor is not allowed to trigger Actions workflows") when a policy does not match them.
+- Add no Actions policy (*Settings → Actions → Policies*) that limits who may start `release.yml`; remove one that exists (see [Actions policy](github-actions-policy.md)). The App starts the run its merge triggers and the tag run its tag triggers, and GitHub refuses those runs at startup ("Actor is not allowed to trigger Actions workflows") when a policy does not match them.
 - Keep `RELEASE_APP_CLIENT_ID` a repository variable. A job that forgets the environment then fails at the token step, and the identity check fails a run where the variable is missing.
 - Each run of such a job records a deployment to `main`; that is expected.
 - Private repositories may need a paid plan for environment secrets. If the environment is unavailable, offer an upgrade or the `GITHUB_TOKEN` fallback. Never store a shared App key as a repository secret: workflows on any branch could read it, and it mints tokens for every repository in the installation. A repository secret is acceptable only for a credential that cannot act outside this repository, such as a repository-scoped PAT, and only if the user accepts it explicitly.
@@ -212,6 +213,14 @@ Registry environments (`pypi`, `crates-io`) serve only release tag runs, so each
 - When reporting the tag policy, say that it is safe only because of that tag protection (creation limited to the release identity, existing `v*` tags immutable); never present `tag:v*` as safe on its own.
 - The creation rule's bypass must be exactly the release identity: the App, or for a PAT a role or team that only the PAT's account holds; a `github-token` repository cannot meet this. When any of that is missing, set up or report the rulesets first: without them any writer could publish a commit by tagging it, and a required reviewer does not change that. Until then the repository cannot publish.
 
-## 6. Verify
+## 6. Release, publishing, and other sensitive jobs
+
+- Choose a reproducible automatic release trigger for verified source, such as the project's version/tag policy. A dispatch button is not the default approval gate. Do not add required environment reviewers unless an explicit project requirement calls for them; preserve already-required approvals until authorized to change them.
+- Publish the tested artifacts associated with the verified source revision. Check artifact hashes and provenance against the expected repository, workflow identity, revision, and artifact; provenance does not replace functional/package tests.
+- Prefer registry-supported OIDC trusted publishing over long-lived upload secrets. Bind trust narrowly to the approved repository, workflow, and registry project, plus environment/ref constraints where supported. Confirm actual registry trust before publishing.
+- Grant `id-token: write` only to the publishing/attestation job that needs it. Give release, attestation, security-upload, and repository writes only their required scopes. Keep ordinary checks read-only; do not grant broad permissions globally.
+- Use reviewed, pinned actions and supported publisher versions. Keep privileged jobs isolated from untrusted PR code, artifacts, and inputs; never run untrusted checkout code with sensitive tokens merely to obtain a check result.
+
+## 7. Verify
 
 Use a qualifying push to the default branch (Release Please runs only there, so a manual dispatch proves nothing). Confirm the token step succeeded, and that the release PR's newest head revision was pushed by the chosen identity (the App's `<app-slug>[bot]` account, or the PAT's user) and its required checks report without approval or dispatch. PR authorship proves the identity only when this run created the PR; updating an existing PR keeps its original author. A saved setting is not proof.

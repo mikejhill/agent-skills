@@ -22,6 +22,7 @@ Judge a feature by what an agent does with it, not by how it reads.
 | Padding | Generic advice, restated tool behavior, or a rule nobody would break |
 | Hidden detail | A rule every run needs sits in a reference, or a reference has no "read when" condition |
 | Overload | The main file carries modes and edge cases most runs never reach |
+| Token waste | A realistic run loads a file and uses little of it, or reads a file that it only copies ([skills.md](skills.md#token-cost)) |
 | Coupling | It needs another feature, or sets rules for another subject |
 | Unsafe side effect | It writes, sends, deletes, or spends without saying so or asking |
 
