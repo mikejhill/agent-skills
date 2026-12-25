@@ -7,8 +7,8 @@ Windows sandbox switched to unelevated (so no run asks for UAC), plus
 so they do not load. The copied login would also bring in the user's ChatGPT account: its
 connected apps (Slack, Gmail, Drive, GitHub) as tools of a hosted MCP server, and its installed
 plugins, which Codex downloads. ACCOUNT_OFF turns both features off, and a call to any MCP server,
-in a run or a judge call, is an isolation error. The with-arm places the skill under test in the run's repository at
-.agents/skills/<name>/, which Codex discovers as a repo-scoped skill. Codex 0.176+
+in a run or a judge call, is an isolation error. The with-arm places the skill under test in the temp
+home at skills/<name>/, where Codex finds it as a user's own skill. Codex 0.176+
 preloads only names and paths by default, and the evals keep that default, so a trigger case
 tests the skill's name. A skill counts as used when the agent's reads of its SKILL.md show
 at least a quarter of its sections. Codex often reads only the first lines
@@ -138,11 +138,15 @@ DEFAULT_MODEL = "gpt-6.2-sol"
 # Always low, whatever the user's config says: the default effort of the current Sol. Baselines record
 # it, because results at different efforts are not comparable.
 REASONING_EFFORT = "low"
+# Where the skill under test is installed. Codex opens a skill in the workspace more often than one in its
+# home, so baselines record this too. Change the value whenever the install location changes.
+SKILL_INSTALL = "home"
 
 
 class CodexHarness:
     name = NAME
     effort = REASONING_EFFORT
+    setup = {"effort": REASONING_EFFORT, "install": SKILL_INSTALL}  # kept with each baseline entry
 
     def __init__(self, model: str | None = None, judge_model: str | None = None, cli: str | None = None,
                  allow_unsandboxed: bool = False):
@@ -191,15 +195,12 @@ class CodexHarness:
         self._home(run_dir)
         body = None
         if skill_dir is not None:
-            installed = workdir / ".agents" / "skills" / skill_dir.name
+            # In the temp home, as a user's own skill, never in the workspace: an agent that lists its
+            # files there opens any skill it finds, even one Codex hides from the model.
+            installed = home / "skills" / skill_dir.name
             shutil.copytree(skill_dir, installed)
             # Grade reads against the copy the agent sees, captured before it can change.
             body = body_lines(installed / "SKILL.md")
-            # Keep the skill copy out of the case's git history and status.
-            exclude = workdir / ".git" / "info" / "exclude"
-            exclude.parent.mkdir(parents=True, exist_ok=True)
-            with open(exclude, "a", encoding="utf-8") as fh:
-                fh.write("\n/.agents/\n")
         # The run folder is disposable, so the agent may always write there. Codex keeps .git
         # read-only under workspace-write; cases that commit or rewrite history need full access,
         # which the operator grants with --allow-unsandboxed.

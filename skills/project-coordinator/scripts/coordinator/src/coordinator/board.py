@@ -19,7 +19,7 @@ STATUSES = ("Active", "Blocked", "Review", "Landing", "Idle", "Stopped", "Lost")
 RUNNING = ("Reserved", "Active")
 MODEL = r"[\w.:/\[\]-]{1,80}"
 SETTINGS = {"max_workers": r"[1-9][0-9]?", **{f"worker_model_{name}": MODEL for name in HARNESSES},
-            **{f"worker_effort_{name}": r"[a-z]{1,12}" for name in HARNESSES}, "worktree_root": r".{1,400}"}
+            **{f"worker_effort_{name}": r"[a-z]{1,12}" for name in HARNESSES}, "worktree_root": r".{1,400}", "show_in_vscode": "on|off"}
 # Used when neither the project nor the user chose. The alias follows new Opus releases as the CLI updates.
 BUILTIN = {"worker_model_claude": "opus"}
 GROUPS = (("waiting_on_you", ("Blocked", "Lost")), ("ready_for_review", ("Review",)),
