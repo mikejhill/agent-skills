@@ -1221,14 +1221,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 118270,
-            "uncached": 10753,
-            "runs": 3,
+            "tokens": 155140,
+            "uncached": 14935,
+            "runs": 9,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13525
+            "tokens_without": 13483
           }
         },
         "project-setup/regex-no-trigger": {

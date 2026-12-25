@@ -1099,8 +1099,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 39421,
-            "uncached": 10580,
+            "tokens": 59316,
+            "uncached": 13079,
             "runs": 3,
             "effort": "medium"
           }
