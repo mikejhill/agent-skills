@@ -23,7 +23,10 @@ EXPECTED = {
     "service": (["src/main.ts", ".env.example"], ["src/index.ts"], ["check", "test:e2e"], ["dependencies"], ["bin", "exports"]),
     "browser": (["src/main.ts", "index.html", "tsconfig.app.json"], ["tsconfig.build.json"], ["check", "test:e2e"], [], ["bin", "exports"]),
 }
-CONFIG = [".gitignore", ".dependency-cruiser.mjs", ".editorconfig", "eslint.config.mjs", "tsconfig.json", "vitest.config.ts", "tests/setup.ts"]
+CONFIG = [
+    ".gitignore", ".gitattributes", ".editorconfig", ".prettierignore", ".dependency-cruiser.mjs",
+    "eslint.config.mjs", "tsconfig.json", "vitest.config.ts", "tests/setup.ts",
+]
 
 
 def package(folder: Path) -> dict:

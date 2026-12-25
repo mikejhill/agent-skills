@@ -16,7 +16,7 @@ Run the script as `SKILL.md` shows. A worker or scheduled job uses the `service`
 
 ### Without the Script
 
-Write the files yourself, and never overwrite an existing one: everything in `assets/common/`, then the target's folder (`assets/cli/`, `assets/service/`, or `assets/browser/`). There is no need to read the script. Include the dotfiles, and make the target's changes. When a script goes, its step in `check` or `verify` goes too.
+Write the files yourself, and never overwrite an existing one: everything in `assets/common/`, then the target's folder (`assets/cli/`, `assets/service/`, or `assets/browser/`). There is no need to read the script. Include the dotfiles, which file searches often hide: `.gitignore`, `.gitattributes`, `.editorconfig`, `.prettierignore`, and `.dependency-cruiser.mjs`, plus `.env.example` for a service. Then make the target's changes. When a script goes, its step in `check` or `verify` goes too.
 
 | Target | Changes |
 | --- | --- |
