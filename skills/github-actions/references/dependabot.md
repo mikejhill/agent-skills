@@ -29,7 +29,8 @@ Install this as its own workflow file, exactly as shown. It arms auto-merge as s
 
 - The repository must allow auto-merge, and the default branch must require the aggregate CI check: auto-merge waits only for required checks, so without one it merges at once.
 - Keep the 7-day `cooldown` on every Dependabot entry.
-- When majors are wanted, set `DEPENDABOT_MERGE_MAJORS` to `true`, and warn that actions used only by release or deploy jobs are not exercised by PR CI, so a breaking major of one shows only on the next release (unless the PR runs a release dry run).
+- When majors are wanted: set the repository variable `DEPENDABOT_MERGE_MAJORS` to `true`.
+- When majors are wanted, also state this risk, not only the advice that follows from it: PR CI does not run actions used only by release or deploy jobs, so a breaking major of one shows only when the next release fails. A release dry run on PRs closes the gap.
 
 ```yaml
 # .github/workflows/dependabot-auto-merge.yml
