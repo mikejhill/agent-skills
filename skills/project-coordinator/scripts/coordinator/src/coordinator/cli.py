@@ -51,8 +51,8 @@ def parser():
                      help="Default effort, scoped and repeated like --worker-model")
     cmd.add_argument("--worktree-root")
     cmd.add_argument("--show-in-vscode", metavar="on|off",
-                     help="Let the VS Code extension open managed Claude Code workers that start from now on. Their "
-                          "first turn then names another client to Anthropic; the effect on plan usage is unknown")
+                     help="Let the VS Code extension open managed Claude Code workers that start from now on. While "
+                          "it is on, their turns name another client to Anthropic; the effect on plan usage is unknown")
     cmd = sub.add_parser("reserve")
     cmd.add_argument("worker")
     cmd.add_argument("backend", choices=[*board.HARNESSES, "managed"])

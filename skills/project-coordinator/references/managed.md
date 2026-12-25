@@ -21,7 +21,7 @@ Use the same slug and owner on every command. Reserve the worker with backend `m
 
 Workers get project context inline in the brief. Write turns can also write the project's `files/` directory for deliverables, never the board, instructions, or memory. Model and effort come from `reserve`, then the project's `config`, then `config --user`, and apply to every turn. Each CLI has its own defaults.
 
-The VS Code extension hides managed Claude Code workers. If the user asks to see them there, run `config --show-in-vscode on`, for this project unless they name all projects, and tell them two things: it applies only to workers that start afterwards, and the first turn of each names another client to Anthropic, with an unknown effect on plan usage. Never turn it on unasked.
+The VS Code extension hides managed Claude Code workers, except those that a coordinator in the extension itself started. If the user asks to see them there, run `config --show-in-vscode on`, for this project unless they name all projects, and tell them two things: workers that already started stay hidden, and while it is on, every turn of a managed Claude Code worker names another client to Anthropic, with an unknown effect on plan usage. Never turn it on unasked.
 
 `--full-access` turns the sandbox off for one turn (Codex full access, Claude bypass mode, Copilot all paths). Use it only when the user approves it for that worker, for example when a sandbox still blocks a commit or push. Otherwise route delivery to a worker whose CLI can complete it.
 

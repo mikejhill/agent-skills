@@ -51,7 +51,7 @@ Update the skill at any time, even while coordinators are running. Each one noti
 - Claude Code native workers need background sessions in a trusted directory and local cross-session messaging. Keep all sessions on the same side of the Windows and WSL boundary.
 - Codex native workers need its multi-agent tools: launch `codex --enable multi_agent_v2` if needed. Codex managed workers need local App Server support and concurrent shell commands.
 - Copilot uses managed workers: one headless turn per step, resumed by session ID. Its session management tools work as native workers only when enabled in its settings and verified.
-- The VS Code extension hides managed Claude Code workers. To see new ones there, ask the coordinator to show workers in VS Code (`config --show-in-vscode on`). It is off by default: it sets a variable that Claude Code does not document, so an update can break it, and the first turn of each worker names `project-coordinator` as its client to Anthropic. Whether that changes how plan usage counts is unknown. Workers that already started stay hidden.
+- The VS Code extension hides managed Claude Code workers, except those that a coordinator in the extension itself started. To see new ones there, ask the coordinator to show workers in VS Code (`config --show-in-vscode on`). It is off by default: it sets a variable that Claude Code does not document, so an update can break it, and while it is on, these workers name `project-coordinator` as their client to Anthropic. Whether that changes how plan usage counts is unknown. Workers that already started stay hidden.
 - Managed workers can use any installed CLI, so a coordinator on one harness can run workers on another.
 
 ## Results and Side Effects

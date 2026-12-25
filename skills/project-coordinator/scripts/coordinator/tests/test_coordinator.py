@@ -828,7 +828,7 @@ def test_report_cannot_replace_owned_pr(call, monkeypatch):
     assert "ownership stays" in second["checkpoint"]
 
 
-def test_only_the_first_turn_marks_a_session_for_vscode(call, monkeypatch):
+def test_turns_are_marked_for_vscode_only_when_asked(call, monkeypatch):
     monkeypatch.setattr(server, "binary", lambda name: name)
     monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
     clients = []
@@ -851,7 +851,7 @@ def test_only_the_first_turn_marks_a_session_for_vscode(call, monkeypatch):
     with pytest.raises(ValueError, match="Invalid"):
         call("config", "--show-in-vscode", "yes")
     call("config", "--user", "--show-in-vscode", "on")
-    assert turns("shown") == ["project-coordinator", "cli"]
+    assert turns("shown") == ["project-coordinator"] * 2
     assert turns("other", "copilot") == ["cli", "cli"]
     call("config", "--show-in-vscode", "off")
     assert turns("off") == ["cli", "cli"]

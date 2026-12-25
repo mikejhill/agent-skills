@@ -42,6 +42,8 @@ type World = {
   files: string[]
   /** Session files by full path. */
   texts: Record<string, string>
+  /** The folder of the coordinator's session. */
+  cwd: string
   /** What was read of them. */
   reads: { path: string; offset: number; length: number }[]
   /** Changes whenever a board is written. */
@@ -93,7 +95,7 @@ type World = {
 /** Stands for the engine and the helper beneath the mod. */
 function world(on: On, answer: World['answer'], more: Partial<World> = {}): World {
   const state: World = {
-    answer, session: SESSION, surface: 'terminal', platform: 'linux', texts: {}, reads: [], files: [`${HELPER}/__main__.py`], mark: 1,
+    answer, session: SESSION, surface: 'terminal', platform: 'linux', texts: {}, cwd: '/home/me/repo', reads: [], files: [`${HELPER}/__main__.py`], mark: 1,
     boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
     mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, openerError: '', openerDenied: '', isCopyRefused: false,
     clock: mock.clock(on, { now: NOW }), ...more,
@@ -106,6 +108,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   on('session.surface', () => ({ value: state.surface }))
   on('session.attach', () => ({ clientId: 'one' }) as never)
   on('session.surfaces', () => ({ value: [...(state.surface ? [state.surface] : []), ...state.others, ...(state.isRemoteAttached ? ['mobile' as const] : [])] }))
+  on('session.cwd', () => ({ value: state.cwd }))
   on('session.info', () => ({ value: { transcriptPath: '', platform: state.platform } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   // Only the engine can answer with a session. The mod looks again whatever the answer.
@@ -119,6 +122,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     const text = state.texts[path]
     if (text !== undefined) return { value: { kind: 'file', size: new TextEncoder().encode(text).length, mtimeMs: 0, isLink: false } }
     if (state.denied && path.includes(`/${state.denied}/`)) return { deny: `${e.path} failed: EPERM` }
+    if (Object.keys(state.texts).some(file => file.startsWith(`${path}/`))) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } }
     if (!state.boards.some(file => path.endsWith(`agent-skills/project-coordinator/${file}`))) return { deny: `${e.path} failed: ENOENT` }
     return { value: { kind: 'file', size: 4096, mtimeMs: state.mark, isLink: false } }
   })
@@ -1044,20 +1048,28 @@ test('/workers does not ask again while a terminal is attached', async ($, on) =
   expect(asked(state)).toBe(1)
 })
 
+/** A repository with a worktree, by their folders. */
+const repository = (main: string, tree: string) => ({ [`${main}/.git/HEAD`]: '', [`${slashes(tree)}/.git`]: `gitdir: ${main.replace('C:', 'c:')}/.git/worktrees/one\n` })
+
 /** The start of a session file that names this client, after a line that names none. */
 const startedBy = (client: string) => `{"type":"mode"}\n${JSON.stringify({ type: 'user', message: { content: '"entrypoint":"cli"' }, entrypoint: client })}\n{"entrypoint":"cli"}\n`
 
 test('VS Code: only a managed Claude worker that the extension lists opens in a tab of it', async ($, on) => {
-  const ids = ['1', '2', '3', '4'].map(digit => ID.replace(/.$/, digit)) as [string, string, string, string]
+  const ids = ['1', '2', '3', '4', '6'].map(digit => ID.replace(/.$/, digit)) as [string, string, string, string, string]
   const managed = { backend: 'managed', workspace: TREE }
   const workers = [
     worker('shown', 'Idle', { ...managed, address: ids[0] }), worker('hidden', 'Idle', { ...managed, address: ids[1] }),
     worker('codex', 'Idle', { ...managed, address: ids[2], harness: 'codex' }), worker('native', 'Idle', { address: ids[0] }),
-    worker('unknown', 'Idle', { ...managed, address: ids[3] }),
+    worker('unknown', 'Idle', { ...managed, address: ids[3] }), worker('late', 'Idle', { ...managed, address: ids[4] }),
   ]
   const folder = `C:/Users/me/.claude/projects/${TREE.replace(/[^A-Za-z0-9]/g, '-')}`
-  const texts = { [`${folder}/${ids[0]}.jsonl`]: startedBy('project-coordinator'), [`${folder}/${ids[1]}.jsonl`]: startedBy('sdk-cli') }
-  const state = world(on, { board: board(workers) }, { ...terminals(), surface: 'vscode', texts })
+  const brief = JSON.stringify({ type: 'user', message: 'x'.repeat(70_000), entrypoint: 'project-coordinator' })
+  const texts = {
+    ...repository('C:/Users/me/repo', TREE),
+    [`${folder}/${ids[0]}.jsonl`]: startedBy('project-coordinator'), [`${folder}/${ids[1]}.jsonl`]: startedBy('sdk-cli'),
+    [`${folder}/${ids[4]}.jsonl`]: `${brief}\n${'{}\n'.repeat(30_000)}{"entrypoint":"sdk-cli"}\n`,
+  }
+  const state = world(on, { board: board(workers) }, { ...terminals(), surface: 'vscode', texts, cwd: 'C:\\Users\\me\\repo\\src' })
   await start($, state)
   const ui = await editorPane($)
   const open = async (name: string) => {
@@ -1068,10 +1080,14 @@ test('VS Code: only a managed Claude worker that the extension lists opens in a 
   }
   expect(await open('shown')).toEqual(['rundll32.exe', 'url.dll,FileProtocolHandler', `vscode://anthropic.claude-code/open?session=${ids[0]}`])
   expect(state.toasts.at(-1)).toContain('Close the tab of shown')
-  for (const name of ['hidden', 'codex', 'native', 'unknown']) expect((await open(name))?.[0]).toBe('wt.exe')
+  for (const name of ['hidden', 'codex', 'native', 'unknown', 'late']) expect((await open(name))?.[0]).toBe('wt.exe')
   state.openerExit = 1
   await open('shown')
   expect(state.toasts.at(-1)).toBe(`VS Code could not be reached. Copied: claude --resume ${ids[0]}`)
+  state.texts[`${folder}/${ids[4]}.jsonl`] = `${brief}\n`
+  expect((await open('late'))?.[0]).toBe('rundll32.exe')
+  state.cwd = 'C:/Users/me/other'
+  expect((await open('shown'))?.[0]).toBe('wt.exe')
   await ui.unmount()
 })
 
@@ -1080,7 +1096,7 @@ test('VS Code on Linux has Open only for what the extension can open', async ($,
   const managed = { backend: 'managed', workspace: '/home/me/tree' }
   const workers = [worker('shown', 'Idle', { ...managed, address: ID }), worker('hidden', 'Idle', { ...managed, address: other })]
   const folder = '/home/me/.claude/projects/-home-me-tree'
-  const texts = { [`${folder}/${ID}.jsonl`]: startedBy('project-coordinator'), [`${folder}/${other}.jsonl`]: startedBy('sdk-cli') }
+  const texts = { ...repository('/home/me/repo', '/home/me/tree'), [`${folder}/${ID}.jsonl`]: startedBy('project-coordinator'), [`${folder}/${other}.jsonl`]: startedBy('sdk-cli') }
   const state = world(on, { board: board(workers) }, { surface: 'vscode', texts })
   await start($, state)
   const ui = await editorPane($)

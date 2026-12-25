@@ -218,11 +218,11 @@ def command(w, prompt, access, session, roots=()):
 def environment(db, w):
     """The environment of a turn, or None for this process's own.
 
-    The VS Code extension hides a session for good when the first client named in it is claude -p. Claude Code keeps
-    another name that is set here. That is undocumented, and Anthropic gets the name too, so only the turn that starts
-    the session has it, and only when the user turned it on.
+    The VS Code extension hides a session by the client that its file names near the start, or near the end when the
+    brief is long, so each turn has to name another one than claude -p. Claude Code keeps the name that is set here. That
+    is undocumented, and Anthropic gets the name too, so the user has to turn it on.
     """
-    if w["harness"] != "claude" or w["address"] or board.settings(db).get("show_in_vscode") != "on":
+    if w["harness"] != "claude" or board.settings(db).get("show_in_vscode") != "on":
         return None
     return {**os.environ, "CLAUDE_CODE_ENTRYPOINT": "project-coordinator"}
 
