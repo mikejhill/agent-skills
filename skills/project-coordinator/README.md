@@ -33,6 +33,19 @@ You can talk to a worker directly: open it with the command the probe lists unde
 
 In a Claude Code terminal, the [coordinator-workers](https://github.com/mikejhill/agent-skills/tree/main/plugins/coordinator-workers) plugin shows the workers above the prompt and in a panel that stays open. It reads the board through the helper's `workers <session-id>` command, which never changes it.
 
+### Reused or New Worker
+
+A model provider keeps a session's history in a prompt cache for a while after each turn. Reusing a worker within that time costs little, and later its whole history is paid for again. The coordinator reads from each worker's session files how large the context is and whether the cache is still warm, and shows it as `cache` in `status`:
+
+- Related work goes to a worker that is warm, or whose context is under 50,000 tokens. Otherwise a new worker starts from the project memory and the last report.
+- Unrelated work always gets a new worker, and a pull request stays with the worker that owns it.
+
+| Worker CLI | How the lifetime is known |
+| --- | --- |
+| Claude Code | From the session's own requests: one hour or five minutes |
+| Codex | Assumed to be 30 minutes, the [least that OpenAI's API promises](https://developers.openai.com/api/docs/guides/prompt-caching) for GPT-5.6 and later. A worker shown as cold can still be warm |
+| Copilot | Unknown. The coordinator takes a worker as cold after an hour |
+
 ### Worker Model and Approvals
 
 - Claude Code workers run on the `opus` alias, which is the latest Opus your installed Claude Code knows. Keep the CLI updated, since an old version resolves the alias to an older model. Codex and Copilot workers use their own CLI's default.

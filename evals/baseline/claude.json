@@ -843,32 +843,32 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 15689,
-            "uncached": 11163,
+            "tokens": 15945,
+            "uncached": 11389,
             "runs": 3,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 11135
+            "tokens_without": 11130
           }
         },
         "project-coordinator/coordinator-renamed": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 15745,
-            "uncached": 11131,
+            "tokens": 15896,
+            "uncached": 11361,
             "runs": 3,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 11070
+            "tokens_without": 11027
           }
         },
         "project-coordinator/design-only": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 10171,
-            "uncached": 6103,
+            "tokens": 10176,
+            "uncached": 6106,
             "runs": 3,
             "effort": "medium"
           }
@@ -877,32 +877,32 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 15623,
-            "uncached": 11107,
+            "tokens": 15954,
+            "uncached": 11333,
             "runs": 3,
             "effort": "medium",
-            "delta": 0.333,
-            "tokens_without": 10601
+            "delta": 0.555,
+            "tokens_without": 10748
           }
         },
         "project-coordinator/inactive-worker": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 16385,
-            "uncached": 11169,
+            "tokens": 16710,
+            "uncached": 11395,
             "runs": 3,
             "effort": "medium",
-            "delta": 0.778,
-            "tokens_without": 11128
+            "delta": 0.667,
+            "tokens_without": 11183
           }
         },
         "project-coordinator/one-off": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 10261,
-            "uncached": 6104,
+            "tokens": 10239,
+            "uncached": 6101,
             "runs": 3,
             "effort": "medium"
           }
@@ -911,8 +911,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 10580,
-            "uncached": 6109,
+            "tokens": 10930,
+            "uncached": 6115,
             "runs": 3,
             "effort": "medium"
           }
@@ -921,96 +921,108 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17136,
-            "uncached": 11169,
+            "tokens": 17197,
+            "uncached": 11391,
             "runs": 3,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 24129
+            "tokens_without": 37326
+          }
+        },
+        "project-coordinator/reuse-decision": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 17123,
+            "uncached": 11431,
+            "runs": 3,
+            "effort": "medium",
+            "delta": 0.8,
+            "tokens_without": 11460
           }
         },
         "project-coordinator/skill-updated": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 15752,
-            "uncached": 11107,
+            "tokens": 15906,
+            "uncached": 11329,
             "runs": 3,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 11099
+            "tokens_without": 11073
           }
         },
         "project-coordinator/small-edit": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 16102,
-            "uncached": 11154,
+            "tokens": 16437,
+            "uncached": 11375,
             "runs": 3,
             "effort": "medium",
             "delta": 0.429,
-            "tokens_without": 11041
+            "tokens_without": 11194
           }
         },
         "project-coordinator/stale-worker": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 16247,
-            "uncached": 11159,
+            "tokens": 16415,
+            "uncached": 11381,
             "runs": 3,
             "effort": "medium",
-            "delta": 0.333,
-            "tokens_without": 11082
+            "delta": 0.222,
+            "tokens_without": 11071
           }
         },
         "project-coordinator/standing-rules": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 16857,
-            "uncached": 11109,
+            "tokens": 17409,
+            "uncached": 11343,
             "runs": 3,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 11541
+            "tokens_without": 11570
           }
         },
         "project-coordinator/worker-defaults": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 35524,
-            "uncached": 12793,
-            "runs": 6,
+            "tokens": 35302,
+            "uncached": 13069,
+            "runs": 3,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 36857
+            "tokens_without": 37348
           }
         },
         "project-coordinator/worker-steered-directly": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 16291,
-            "uncached": 11205,
+            "tokens": 16537,
+            "uncached": 11423,
             "runs": 3,
             "effort": "medium",
             "delta": 0.667,
-            "tokens_without": 11158
+            "tokens_without": 10959
           }
         },
         "project-coordinator/workers-in-vscode": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 34087,
-            "uncached": 13530,
+            "tokens": 34594,
+            "uncached": 13761,
             "runs": 3,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 22546
+            "tokens_without": 22561
           }
         },
         "project-setup/actions-policy": {
@@ -1173,34 +1185,46 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 47808,
-            "uncached": 18141,
+            "tokens": 45525,
+            "uncached": 16659,
             "runs": 3,
             "effort": "medium"
+          }
+        },
+        "python-development/new-project-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 144679,
+            "uncached": 28684,
+            "runs": 3,
+            "effort": "medium",
+            "delta": 0.762,
+            "tokens_without": 47218
           }
         },
         "python-development/poetry-repo-outcome": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 57995,
-            "uncached": 11870,
+            "tokens": 58507,
+            "uncached": 12148,
             "runs": 3,
             "effort": "medium",
             "delta": 0.0,
-            "tokens_without": 48791
+            "tokens_without": 48834
           }
         },
         "python-development/sdist-pax-outcome": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 56189,
-            "uncached": 10834,
+            "tokens": 56539,
+            "uncached": 10994,
             "runs": 3,
             "effort": "medium",
             "delta": 0.333,
-            "tokens_without": 136215
+            "tokens_without": 99495
           }
         },
         "python-development/vitest-no-trigger": {
@@ -1377,20 +1401,20 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 75639,
-            "uncached": 20178,
+            "tokens": 75868,
+            "uncached": 20385,
             "runs": 3,
             "effort": "medium",
             "delta": 0.714,
-            "tokens_without": 49482
+            "tokens_without": 40800
           }
         },
         "typescript-development/node-cli-setup-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 45596,
-            "uncached": 16370,
+            "tokens": 45771,
+            "uncached": 16465,
             "runs": 3,
             "effort": "medium"
           }
@@ -1399,8 +1423,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 33922,
-            "uncached": 6972,
+            "tokens": 23076,
+            "uncached": 6807,
             "runs": 3,
             "effort": "medium"
           }
@@ -1409,12 +1433,12 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 143236,
-            "uncached": 41418,
+            "tokens": 147610,
+            "uncached": 43405,
             "runs": 3,
             "effort": "medium",
-            "delta": 0.625,
-            "tokens_without": 51466
+            "delta": 0.741,
+            "tokens_without": 50854
           }
         },
         "user-facing-design/cli-doctor-labels": {
