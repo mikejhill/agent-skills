@@ -1368,44 +1368,52 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 64778,
-            "uncached": 5849,
+            "tokens": 120082,
+            "uncached": 11743,
             "runs": 3,
-            "effort": "low",
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
             "delta": 0.857,
-            "tokens_without": 28736
+            "tokens_without": 29510
           }
         },
         "typescript-development/node-cli-setup-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 50353,
-            "uncached": 9360,
+            "tokens": 53054,
+            "uncached": 11064,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "typescript-development/python-script-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 71127,
-            "uncached": 3901,
+            "tokens": 13629,
+            "uncached": 1968,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "typescript-development/strict-config-outcome": {
           "full": {
-            "score": 0.958,
+            "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 135120,
-            "uncached": 15413,
+            "tokens": 110377,
+            "uncached": 15926,
             "runs": 3,
-            "effort": "low",
-            "delta": 0.833,
-            "tokens_without": 54844
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.889,
+            "tokens_without": 57450
           }
         },
         "user-facing-design/cli-doctor-labels": {

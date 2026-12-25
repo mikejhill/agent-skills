@@ -46,7 +46,7 @@ Do not add ignores for hand-written code. Turn off a rule that genuinely does no
 
 ## .dependency-cruiser.mjs
 
-[The rules](../assets/common/dot-dependency-cruiser.mjs) match any number of features, so a new feature folder needs no change. `cli/`, `api/`, `worker/`, and `ui/` are the delivery shells; add yours to both patterns if it has another name. For the flat stage, replace the feature rules with one that keeps the domain files from importing the adapter and shell files.
+[The rules](../assets/common/.dependency-cruiser.mjs) match any number of features, so a new feature folder needs no change. `cli/`, `api/`, `worker/`, and `ui/` are the delivery shells; add yours to both patterns if it has another name. For the flat stage, replace the feature rules with one that keeps the domain files from importing the adapter and shell files.
 
 ## knip.json
 
@@ -58,10 +58,10 @@ Do not add ignores for hand-written code. Turn off a rule that genuinely does no
 
 ## Ignore and Editor Files
 
-- [.gitignore](../assets/common/dot-gitignore): only the patterns these tools need. Follow any standards the user has for the structure of `.gitignore` files, and merge into an existing one.
-- [.prettierignore](../assets/common/dot-prettierignore): Prettier also skips everything in `.gitignore`. Use its defaults, and add no `.prettierrc`.
-- [.gitattributes](../assets/common/dot-gitattributes): keeps LF endings on Windows, where `prettier --check` otherwise fails on a CRLF checkout.
-- [.editorconfig](../assets/common/dot-editorconfig): the same endings and indentation in editors.
+- [.gitignore](../assets/common/.gitignore): only the patterns these tools need. Follow any standards the user has for the structure of `.gitignore` files, and merge into an existing one.
+- [.prettierignore](../assets/common/.prettierignore): Prettier also skips everything in `.gitignore`. Use its defaults, and add no `.prettierrc`.
+- [.gitattributes](../assets/common/.gitattributes): keeps LF endings on Windows, where `prettier --check` otherwise fails on a CRLF checkout.
+- [.editorconfig](../assets/common/.editorconfig): the same endings and indentation in editors.
 
 ## pnpm-workspace.yaml
 

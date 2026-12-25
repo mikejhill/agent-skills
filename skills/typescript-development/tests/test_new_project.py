@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import shutil
 import os
 from pathlib import Path
 
@@ -22,7 +23,10 @@ EXPECTED = {
     "service": (["src/main.ts", ".env.example"], ["src/index.ts"], ["check", "test:e2e"], ["dependencies"], ["bin", "exports"]),
     "browser": (["src/main.ts", "index.html", "tsconfig.app.json"], ["tsconfig.build.json"], ["check", "test:e2e"], [], ["bin", "exports"]),
 }
-CONFIG = [".gitignore", ".dependency-cruiser.mjs", ".editorconfig", "eslint.config.mjs", "tsconfig.json", "vitest.config.ts", "tests/setup.ts"]
+CONFIG = [
+    ".gitignore", ".gitattributes", ".editorconfig", ".prettierignore", ".dependency-cruiser.mjs",
+    "eslint.config.mjs", "tsconfig.json", "vitest.config.ts", "tests/setup.ts",
+]
 
 
 def package(folder: Path) -> dict:
@@ -42,13 +46,22 @@ def test_full_project(target: str, tmp_path: Path) -> None:
     present, absent, verify, fields, no_fields = EXPECTED[target]
     report = new_project.create(target, tmp_path, "demo", False)
     assert report["kept"] == [] and report["package_json"] is None
-    assert not list(tmp_path.rglob("dot-*"))
     assert [path for path in CONFIG + present if not (tmp_path / path).is_file()] == []
     assert [path for path in absent if (tmp_path / path).exists()] == []
     manifest = package(tmp_path)
     assert manifest["name"] == "demo"
     assert steps(manifest, "check") == GATES and steps(manifest, "verify") == verify
     assert set(fields) <= set(manifest) and not set(no_fields) & set(manifest)
+
+
+@pytest.mark.parametrize("target", new_project.FOLDERS)
+def test_install_without_dotfiles_fails(target: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assets = tmp_path / "assets"
+    shutil.copytree(new_project.ASSETS, assets, ignore=shutil.ignore_patterns(".*"))
+    monkeypatch.setattr(new_project, "ASSETS", assets)
+    with pytest.raises(ValueError, match="with its dotfiles"):
+        new_project.create(target, tmp_path / "project", None, False)
+    assert not (tmp_path / "project").exists()
 
 
 @pytest.mark.parametrize("target", EXPECTED)

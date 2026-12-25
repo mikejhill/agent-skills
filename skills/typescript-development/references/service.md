@@ -35,4 +35,4 @@ Long-running Node processes: HTTP services, queue consumers, and scheduled jobs.
 - Give every outgoing call a timeout (`AbortSignal.timeout`), and set body-size and request-time limits on the server.
 - Handle SIGTERM and SIGINT: stop accepting work, finish what is in flight, close connections, exit 0.
 - Bind to `127.0.0.1` by default. Listening on all interfaces is a setting.
-- Document each variable in [.env.example](../assets/service/dot-env.example), and load a local `.env` with `node --env-file-if-exists=.env src/main.ts`; no dotenv package.
+- Document each variable in [.env.example](../assets/service/.env.example), and load a local `.env` with `node --env-file-if-exists=.env src/main.ts`; no dotenv package.
