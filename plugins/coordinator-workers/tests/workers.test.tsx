@@ -2154,6 +2154,13 @@ test('the expiry that Claude Code reports decides, so a short cache is compacted
   expect(session.compactions).toEqual([])
   await state.clock.advance(15_000)
   expect(session.compactions.length).toBe(1)
+  // Another session takes the board over, or it cannot be read, while the panel still shows it.
+  for (const answer of [{ board: null }, { board: null, unreadable: ['demo'] }, 'Coordinator error: locked']) {
+    await request($, state.clock)
+    state.answer = answer
+    await state.clock.advance(5 * MINUTE)
+    expect(session.compactions.length).toBe(1)
+  }
   expect(['1h', '15m', '5m', '2m', 'new'].map(ttl => leadMs(ttl) / 1000)).toEqual([600, 150, 50, 45, 45])
 })
 

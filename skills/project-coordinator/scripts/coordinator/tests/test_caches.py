@@ -60,6 +60,16 @@ def test_a_request_that_wrote_nothing_keeps_the_lifetime_of_the_one_before(homes
     assert cache()["minutes_left"] == 50
 
 
+def test_the_shorter_of_two_lifetimes_counts(homes):
+    transcript(homes, request(20, hour=10_000, five=190_000))
+    assert cache()["state"] == "cold"
+
+
+def test_a_request_without_a_cache_is_cold(homes):
+    transcript(homes, request(50, hour=900), request(20, read=0))
+    assert cache() == {"state": "cold", "context_tokens": 100}
+
+
 def test_subagents_and_made_up_responses_do_not_count(homes):
     made_up = request(1, five=1)
     made_up["message"]["model"] = "<synthetic>"

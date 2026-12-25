@@ -237,11 +237,12 @@ async function takeKeyboard($: EngineInterface, session: string, ask: number, tr
   $.clock.after(FOCUS_MS, () => void takeKeyboard($, session, ask, tries - 1).catch(() => undefined))
 }
 
-/** The project that this session coordinates, also when no app shows its workers, as in a background session. */
+/**
+ * The project that this session coordinates now, or null when that is not certain. The board on screen does not tell:
+ * it can be out of date, and in a background session nothing has read it.
+ */
 async function ownProject($: EngineInterface): Promise<string | null> {
   const session = await $.session.id()
-  const held = await read($, view)
-  if (held?.session === session && held.board) return held.board.project
   if (!Object.keys(await boardMarks($)).length) return null
   const answer = await ask($, settings, session, false)
   return (await $.session.id()) === session ? answer.board?.project ?? null : null

@@ -78,11 +78,13 @@ def claude(path):
         if not last:
             tokens, last = sum(usage.get(f"{kind}_tokens") or 0 for kind in (
                 "input", "cache_read_input", "cache_creation_input", "output")), moment(record)
+            if not usage.get("cache_read_input_tokens") and not usage.get("cache_creation_input_tokens"):
+                return tokens, last, timedelta(0)  # It used no cache, so an earlier one tells nothing.
         written = usage.get("cache_creation") or {}
+        if written.get("ephemeral_5m_input_tokens"):
+            break  # With both lifetimes in one request, the shorter one counts.
         if written.get("ephemeral_1h_input_tokens"):
             return tokens, last, timedelta(hours=1)
-        if written.get("ephemeral_5m_input_tokens"):
-            break
     return (tokens, last, timedelta(minutes=5)) if last else None
 
 
