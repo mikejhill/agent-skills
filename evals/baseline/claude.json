@@ -1063,24 +1063,24 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 59507,
-            "uncached": 12289,
+            "tokens": 59740,
+            "uncached": 12455,
             "runs": 3,
             "effort": "medium",
             "delta": 0.0,
-            "tokens_without": 57694
+            "tokens_without": 46970
           }
         },
         "project-setup/codeowners-unconfirmed": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 43074,
-            "uncached": 11682,
+            "tokens": 43114,
+            "uncached": 11778,
             "runs": 3,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 46753
+            "tokens_without": 57766
           }
         },
         "project-setup/lint-gates-trigger": {
@@ -1097,12 +1097,12 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 75674,
-            "uncached": 19877,
+            "tokens": 74761,
+            "uncached": 19886,
             "runs": 3,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 49321
+            "tokens_without": 47652
           }
         },
         "project-setup/regex-no-trigger": {

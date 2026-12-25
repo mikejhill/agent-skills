@@ -1115,36 +1115,36 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 65693,
-            "uncached": 6286,
+            "tokens": 48768,
+            "uncached": 6064,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 57935
+            "tokens_without": 58713
           }
         },
         "project-setup/app-key-pem-file": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 50388,
-            "uncached": 9249,
+            "tokens": 50326,
+            "uncached": 9231,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.833,
-            "tokens_without": 13488
+            "delta": 0.167,
+            "tokens_without": 13480
           }
         },
         "project-setup/code-change-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 70972,
-            "uncached": 3171,
+            "tokens": 71428,
+            "uncached": 3322,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1153,38 +1153,42 @@
         },
         "project-setup/codeowners-review-noise": {
           "full": {
-            "score": 0.889,
+            "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 82523,
-            "uncached": 6116,
-            "runs": 3,
+            "tokens": 82789,
+            "uncached": 6177,
+            "runs": 9,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.111,
-            "tokens_without": 69811
+            "delta": 0.222,
+            "tokens_without": 55471
           }
         },
         "project-setup/codeowners-unconfirmed": {
           "full": {
-            "score": 0.667,
-            "fired_rate": 0.667,
-            "tokens": 48164,
-            "uncached": 7813,
-            "runs": 3,
-            "effort": "low",
-            "delta": 0.667,
-            "tokens_without": 67648
+            "score": 0.889,
+            "fired_rate": 1.0,
+            "tokens": 64197,
+            "uncached": 5849,
+            "runs": 9,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.889,
+            "tokens_without": 69425
           }
         },
         "project-setup/lint-gates-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 45118,
-            "uncached": 4614,
-            "runs": 3,
-            "effort": "low"
+            "tokens": 85821,
+            "uncached": 8181,
+            "runs": 9,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "project-setup/org-repo-identity": {
@@ -1205,8 +1209,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 13702,
-            "uncached": 1981,
+            "tokens": 13691,
+            "uncached": 1970,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1229,16 +1233,16 @@
         },
         "project-setup/release-actor-policy": {
           "full": {
-            "score": 0.917,
+            "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 52132,
-            "uncached": 10485,
-            "runs": 3,
+            "tokens": 52242,
+            "uncached": 10661,
+            "runs": 9,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.667,
-            "tokens_without": 104113
+            "delta": 0.778,
+            "tokens_without": 84861
           }
         },
         "project-setup/release-checks-trigger": {
