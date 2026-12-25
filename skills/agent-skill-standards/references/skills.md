@@ -53,6 +53,17 @@ Keep in `SKILL.md` only what every run needs, and aim for 200 lines or fewer (th
 - Start a reference over about 100 lines with a short contents list. Agents often read only the first part of a long file.
 - Give multi-step work a way to check itself: do the step, run the check, fix, and repeat until it passes.
 
+## Token cost
+
+What an agent loads usually stays in its context, and is sent again on every later turn until the harness compacts it. Text therefore costs its length times the turns that follow, although cached input is cheaper. Quality comes first: never cut a rule that changes the result to save tokens. Cut what the run loads and does not use, largest saving first:
+
+1. **Do not make the agent read what it only copies.** Put files that go in unchanged (configuration, base styles, helper code) in `assets/`, and let a script copy or inline them. List what they provide in a few lines, and say that there is no need to read them.
+2. **Split references by task, not by subject.** Agents often read a whole file. If a common request needs less than half of a file, move the other part to its own file. Keep parts together when the same request needs both: a file that the agent opens only after the first can add a whole turn. Measure a split before you keep it.
+3. **Point precisely.** "For releases, read A and B" loads both for every release question. Say which case needs which file. A link inside a rule also gets followed, so say when it is not needed.
+4. **Save turns.** Name the files that a task needs in one place, so the agent can read them together. Prefer one command that runs every check to several.
+
+Shortening sentences saves the least and risks the most. To find the waste, read the transcript of a real run: what each step loaded, and how much of it shows up in the result.
+
 ## Paths and temp files
 
 | Purpose | Location |
@@ -77,5 +88,5 @@ Read [scripts.md](scripts.md) before writing or changing a script, and [cli.md](
 
 - [ ] `python3 "<skill-dir>/scripts/check_skill.py" <target-skill-folder>` passes with no errors. It checks the name, frontmatter, sizes, required files, links, unlinked references, gerunds, and references to sibling skills. `<skill-dir>` here is this standard's own folder.
 - [ ] The skill loads on a realistic request, stays out of a near miss, and improves the result over a run without it. Say so if you could not test this.
-- [ ] A realistic run did not load references it did not need.
+- [ ] A realistic run did not load references it did not need, or read files that it only copied ([Token cost](#token-cost)).
 - [ ] `README.md` states requirements, harness limits, side effects, and security notes, if any.
