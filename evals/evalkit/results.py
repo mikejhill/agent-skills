@@ -35,7 +35,7 @@ def fired(run_record: dict, skill: str) -> bool:
     return skill in run_record.get("skills_fired", [])
 
 
-def aggregate_case(case, runs: dict, threshold: float) -> dict:
+def aggregate_case(case, runs: dict, threshold: float, harness: str | None = None) -> dict:
     """runs = {"with": [record...], "without": [record...]}; a record has score (or None), usage, error."""
     out = {"id": case.id, "skill": case.skill, "case": case.name, "kind": case.kind, "arms": runs}
     for arm in ("with", "without"):
@@ -50,6 +50,10 @@ def aggregate_case(case, runs: dict, threshold: float) -> dict:
             called = getattr(case, "invoke", False)
             out["fired_rate"] = (
                 round(sum(fired(r, case.skill) for r in ok) / len(ok), 3) if ok and not called else None)
+    # A no-trigger case can leave loads unscored under one harness; then they are no regression either.
+    checks = [g for g in getattr(case, "graders", []) if g.is_skill_check]
+    out["fired_counts"] = (case.kind != "no-trigger" or not checks
+                           or any(g.scored_for(harness) for g in checks))
     sw, so = out["score_with"], out["score_without"]
     out["delta"] = round(sw - so, 3) if sw is not None and so is not None else None
     tw, to = out["tokens_with"], out["tokens_without"]
@@ -112,7 +116,7 @@ def compare(case_result: dict, baseline: dict, model: str, tier: str) -> list:
     if sw is not None and ps is not None and ps - sw > SCORE_DROP:
         msgs.append(f"score {ps:.2f} -> {sw:.2f}")
     fr, pf = case_result.get("fired_rate"), prev.get("fired_rate")
-    if fr is not None and pf is not None:
+    if fr is not None and pf is not None and case_result.get("fired_counts", True):
         if case_result["kind"] == "no-trigger" and fr - pf > FIRED_DROP:
             msgs.append(f"fired on no-trigger case {pf:.2f} -> {fr:.2f}")
         elif case_result["kind"] != "no-trigger" and pf - fr > FIRED_DROP:
@@ -145,7 +149,8 @@ def eligible(c: dict, two_arm: bool, prev: dict | None = None, accept: bool = Fa
     if prev.get("score") is not None and c["score_with"] < prev["score"]:
         return False
     fr, pf = c.get("fired_rate"), prev.get("fired_rate")
-    if fr is not None and pf is not None and (fr > pf if c.get("kind") == "no-trigger" else fr < pf):
+    counts = c.get("fired_counts", True)
+    if counts and fr is not None and pf is not None and (fr > pf if c.get("kind") == "no-trigger" else fr < pf):
         return False
     tw, pt = c.get("tokens_with"), prev.get("tokens")
     return not (tw and pt and tw > pt * (1 + TOKEN_SLACK))

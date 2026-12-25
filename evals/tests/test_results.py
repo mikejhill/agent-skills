@@ -100,3 +100,16 @@ def test_trigger_cases_need_no_without_arm(tmp_path):
     assert results.arms_for("trigger", True) == ("with",)
     assert results.arms_for("outcome", True) == ("with", "without")
     assert results.arms_for("outcome", False) == ("with",)
+
+
+def test_unscored_loads_are_no_regression(tmp_path):
+    p = tmp_path / "b.json"
+    quiet = dict(case(kind="no-trigger", wo=None), fired_rate=0.0)
+    assert results.update_baseline(p, "m", "1", "full", [quiet], True) == 1
+    data = results.load_baseline(p)
+    loud = dict(quiet, fired_rate=1.0)
+    assert results.compare(loud, data, "m", "full")
+    assert not results.eligible(loud, True, {"score": 1.0, "fired_rate": 0.0})
+    unscored = dict(loud, fired_counts=False)
+    assert not results.compare(unscored, data, "m", "full")
+    assert results.eligible(unscored, True, {"score": 1.0, "fired_rate": 0.0})

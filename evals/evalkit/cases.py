@@ -4,13 +4,13 @@ A case directory holds:
 
 - prompt.md: frontmatter (kind, runs, max_turns, timeout_seconds, allowed_tools, tags,
   network, scaffold_script, invoke) and a body that is the user's message;
-- graders/<name>.md: frontmatter (type, weight, arm, plus type options) and, for `llm`
+- graders/<name>.md: frontmatter (type, weight, arm, harness, plus type options) and, for `llm`
   graders, a body that is the rubric;
 - workspace/ (optional): files copied into the run's working directory.
 
 The layout and grader names follow Claude Code's `claude plugin eval` case format so the
 same cases can run there too; `kind`, `network`, `git_write`, `invoke`, `scaffold_script`, `workspace/`,
-and the `command` grader are this repository's additions.
+the grader key `harness`, and the `command` grader are this repository's additions.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from . import frontmatter
 KINDS = ("trigger", "no-trigger", "outcome")
 GRADER_TYPES = ("tool_used", "regex", "file_exists", "llm", "command")
 ARMS = ("default", "both", "with-only")
+HARNESSES = ("claude", "codex")
 PROMPT_KEYS = {
     "kind", "runs", "max_turns", "timeout_seconds", "allowed_tools", "tags", "network",
     "scaffold_script", "description", "git_write", "invoke",
@@ -35,7 +36,7 @@ GRADER_KEYS = {
     "llm": {"focus", "criteria"},
     "command": {"run", "timeout_seconds"},
 }
-COMMON_GRADER_KEYS = {"type", "weight", "arm", "description"}
+COMMON_GRADER_KEYS = {"type", "weight", "arm", "harness", "description"}
 DEFAULTS = {"runs": 3, "max_turns": 10, "timeout_seconds": 300}
 
 
@@ -51,6 +52,10 @@ class Grader:
     arm: str
     options: dict
     body: str
+    harness: str | None = None  # scored only under this harness; None = under every one
+
+    def scored_for(self, harness: str | None) -> bool:
+        return self.harness is None or harness is None or self.harness == harness
 
     @property
     def is_skill_check(self) -> bool:
@@ -109,6 +114,9 @@ def load_grader(path: Path) -> Grader:
     arm = meta.get("arm", "default")
     if arm not in ARMS:
         raise CaseError(f"{path}: arm must be one of {', '.join(ARMS)}")
+    harness = meta.get("harness")
+    if harness is not None and harness not in HARNESSES:
+        raise CaseError(f"{path}: harness must be one of {', '.join(HARNESSES)}")
     weight = meta.get("weight", 1)
     if not isinstance(weight, (int, float)) or weight <= 0:
         raise CaseError(f"{path}: weight must be a positive number")
@@ -147,7 +155,7 @@ def load_grader(path: Path) -> Grader:
         raise CaseError(f"{path}: command needs run")
     if gtype == "llm" and not (body or opts.get("criteria")):
         raise CaseError(f"{path}: llm needs a rubric (file body or criteria)")
-    return Grader(path.stem, gtype, float(weight), arm, opts, body)
+    return Grader(path.stem, gtype, float(weight), arm, opts, body, harness)
 
 
 def load_case(path: Path, skill: str) -> Case:
@@ -183,6 +191,9 @@ def load_case(path: Path, skill: str) -> Case:
     graders = [load_grader(p) for p in sorted(graders_dir.glob("*.md"))] if graders_dir.is_dir() else []
     if not graders:
         raise CaseError(f"{path}: no graders/*.md")
+    for harness in HARNESSES:
+        if not any(g.scored_for(harness) for g in graders):
+            raise CaseError(f"{path}: no grader is scored under {harness}")
     if meta.get("invoke") and any(g.is_skill_check for g in graders):
         raise CaseError(f"{path}: drop the tool_used: Skill grader; an explicit call loads the skill without a tool call")
     return Case(

@@ -166,7 +166,8 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
             record["score"] = None
             record["graders"] = []
         else:
-            score, gres = graders.grade(case, run, arm, two_arm, lambda p: harness.judge(p, run_dir), use_judge)
+            score, gres = graders.grade(case, run, arm, two_arm, lambda p: harness.judge(p, run_dir), use_judge,
+                                         harness.name)
             record["graders"] = [g.to_json() for g in gres]
             unjudged = [g.name for g in gres if g.type == "llm" and g.passed is None and use_judge]
             broken = [g.name for g in gres if g.detail.startswith("grader error:")]
