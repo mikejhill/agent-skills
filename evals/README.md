@@ -96,6 +96,8 @@ Rules the CI checks enforce:
 - Trigger cases carry a `tool_used: Skill` grader for their skill; no-trigger cases use `min: 0`, `max: 0`, `arm: both`.
 - Frontmatter uses the YAML subset the runner parses (single-quote regexes).
 
+An agent often answers a chat question from general knowledge without opening any skill. Ask a trigger or outcome case for something that needs the skill, preferably a written file (a plan with the exact commands, a policy, a config). Don't tell the agent to open nothing: it may apply that to the skill file too.
+
 Prefer deterministic graders. Add an `llm` grader only for quality that code cannot check.
 
 ## Scores, tokens, and baselines

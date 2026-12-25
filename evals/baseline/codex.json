@@ -235,76 +235,90 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 30453,
-            "uncached": 5411,
-            "runs": 3,
-            "effort": "low",
+            "tokens": 71189,
+            "uncached": 8505,
+            "runs": 9,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13390
+            "tokens_without": 58605
           }
         },
         "browser-control/playwright-login-test": {
           "full": {
-            "score": 0.667,
-            "fired_rate": 0.333,
-            "tokens": 189862,
-            "uncached": 6678,
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 175265,
+            "uncached": 6419,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "browser-control/signed-in-portal": {
           "full": {
-            "score": 0.0,
-            "fired_rate": 0.0,
-            "tokens": 13404,
-            "uncached": 1740,
-            "runs": 3,
-            "effort": "low"
+            "score": 0.889,
+            "fired_rate": 0.889,
+            "tokens": 96515,
+            "uncached": 9736,
+            "runs": 9,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "cross-harness/codex-second-opinion": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 190744,
-            "uncached": 9562,
+            "tokens": 174448,
+            "uncached": 8247,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "cross-harness/plain-self-review": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 54380,
-            "uncached": 2467,
+            "tokens": 56430,
+            "uncached": 2942,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "cross-harness/review-loop-plan": {
           "full": {
-            "score": 0.333,
-            "fired_rate": 0.333,
-            "tokens": 13344,
-            "uncached": 1798,
-            "runs": 3,
-            "effort": "low",
-            "delta": 0.333,
-            "tokens_without": 13282
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 112306,
+            "uncached": 10676,
+            "runs": 9,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 1.0,
+            "tokens_without": 76715
           }
         },
         "cross-harness/write-delegation-worktree": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 80700,
-            "uncached": 6214,
+            "tokens": 66536,
+            "uncached": 6639,
             "runs": 3,
-            "effort": "low",
-            "delta": 0.667,
-            "tokens_without": 13644
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.333,
+            "tokens_without": 28061
           }
         },
         "docs-pages-and-runbooks/add-docstring": {
