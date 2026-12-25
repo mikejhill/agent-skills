@@ -331,32 +331,3 @@ def test_unrelated_zero_expiry_does_not_block_a_refresh(tmp_path):
     copy.write_text(json.dumps(refreshed))
     workspace.release_credential(copy, real)
     assert json.loads(real.read_text()) == refreshed
-
-
-def test_harness_graders_count_only_under_their_harness(tmp_path):
-    case = make_case(tmp_path, {
-        "fired": FIRED.replace("---\ntype", "---\nharness: claude\nmin: 0\nmax: 0\narm: both\ntype", 1),
-        "msg": "---\ntype: regex\nharness: codex\npattern: done\n---\n"}, kind="no-trigger")
-    loaded = make_run(tmp_path, tool_calls=[{"tool": "Skill", "input": {"skill": "demo-skill"}}])
-    score, res = graders.grade(case, loaded, "with", False, None, False, "claude")
-    assert score == 0.0 and [r.name for r in res] == ["fired"]
-    score, res = graders.grade(case, loaded, "with", False, None, False, "codex")
-    assert score == 1.0 and {r.name: r.scored for r in res} == {"fired": False, "msg": True}
-
-
-def test_harness_graders_must_leave_each_harness_a_score(tmp_path):
-    with pytest.raises(cases.CaseError, match="no grader is scored under codex"):
-        make_case(tmp_path, {"fired": FIRED.replace("---\ntype", "---\nharness: claude\ntype", 1)})
-    with pytest.raises(cases.CaseError, match="harness must be one of"):
-        make_case(tmp_path / "b", {"fired": FIRED.replace("---\ntype", "---\nharness: other\ntype", 1)})
-
-
-def test_another_harness_grader_does_not_unscore_the_skill_check(tmp_path):
-    case = make_case(tmp_path, {
-        "fired": FIRED.replace("---\ntype", "---\nharness: claude\ntype", 1),
-        "msg": "---\ntype: regex\nharness: codex\npattern: done\n---\n"})
-    loaded = make_run(tmp_path, tool_calls=[{"tool": "Skill", "input": {"skill": "demo-skill"}}])
-    assert graders.grade(case, loaded, "with", True, None, False, "claude")[0] == 1.0
-    assert graders.grade(case, make_run(tmp_path), "without", True, None, False, "claude")[0] == 0.0
-    score, res = graders.grade(case, loaded, "with", True, None, False, "codex")
-    assert score == 1.0 and {r.name: r.scored for r in res} == {"fired": False, "msg": True}

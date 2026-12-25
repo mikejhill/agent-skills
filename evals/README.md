@@ -61,7 +61,7 @@ evals/skills/<skill>/<case>/
   scaffold.py          optional setup script (named by scaffold_script)
 ```
 
-The layout and grader types follow Claude Code's `claude plugin eval` format. This repository adds `kind`, `network`, `git_write`, `invoke`, `scaffold_script`, `workspace/`, the grader key `harness`, and the `command` grader.
+The layout and grader types follow Claude Code's `claude plugin eval` format. This repository adds `kind`, `network`, `git_write`, `invoke`, `scaffold_script`, `workspace/`, and the `command` grader.
 
 `prompt.md` frontmatter:
 
@@ -78,7 +78,7 @@ The layout and grader types follow Claude Code's `claude plugin eval` format. Th
 | `scaffold_script` | none | A `.py` in the case folder, run in the workdir before the agent |
 | `tags` | `[]` | Selection tags; `slow` is skipped by default |
 
-Grader types (frontmatter `type`; optional `weight`, and `arm: both` or `with-only`, and `harness: claude` or `codex` to use a grader under one harness only):
+Grader types (frontmatter `type`; optional `weight`, and `arm: both` or `with-only`):
 
 | Type | Options | Passes when |
 | --- | --- | --- |
@@ -94,12 +94,9 @@ Rules the CI checks enforce:
 - Regexes (`pattern`, `input_match`) must compile; a bad one fails case loading, before any model call.
 - Prompts never contain the skill's name; write them the way a user would ask.
 - Trigger cases carry a `tool_used: Skill` grader for their skill; no-trigger cases use `min: 0`, `max: 0`, `arm: both`.
-- Every case has a grader that is scored under each harness.
 - Frontmatter uses the YAML subset the runner parses (single-quote regexes).
 
-A no-trigger case can fail on Codex because the skill's name alone looks relevant. Codex shows no descriptions, so reading `SKILL.md` is how it finds out that the skill does not apply. When traces show that it reads the skill, sets it aside, and does the task normally, add `harness: claude` to the load check and grade the result under Codex with `harness: codex` graders (did it write a handoff file, or use the skill's layout?). The Fired column still shows the loads. If Codex follows the skill, or loads it for unrelated requests, fix the skill or its name instead.
-
-Codex at low effort often answers a question from its general knowledge without opening any file. A trigger or outcome case should ask for something that needs the skill, such as exact commands or a written file. Don't tell the agent to open nothing: it may apply that to the skill file too.
+An agent at low effort often answers a chat question from general knowledge without opening any skill. Ask a trigger or outcome case for something that needs the skill, preferably a written file (a plan with the exact commands, a policy, a config). Don't tell the agent to open nothing: it may apply that to the skill file too.
 
 Prefer deterministic graders. Add an `llm` grader only for quality that code cannot check.
 

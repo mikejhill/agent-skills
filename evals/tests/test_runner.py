@@ -589,7 +589,7 @@ def test_judge_only_case_is_not_graded_without_the_judge(tmp_path):
     run = Run(final_message="Done", trace=[], tool_calls=[], created_files=[], workdir=tmp_path, usage={})
     score, _ = graders.grade(case, run, "with", False, None, use_judge=False)
     assert score is None
-    result = results.aggregate_case(case, {"with": [{"score": score, "usage": {}, "skills_fired": []}]}, 0.8, "claude")
+    result = results.aggregate_case(case, {"with": [{"score": score, "usage": {}, "skills_fired": []}]}, 0.8)
     result.update(regressions=[], known=False)
     report = {"tier": "smoke", "harnesses": [
         {"harness": "claude", "model": "m", "cli_version": "1", "cases": [result]}]}
@@ -662,31 +662,3 @@ def test_discard_tree_keeps_the_owner_record_until_the_rest_is_gone(monkeypatch,
     assert workspace.trim_kept(folder) == [folder / "codex-home"]
     monkeypatch.setattr(workspace, "remove_tree", real)
     assert workspace.discard_tree(folder, waits=()) and not folder.exists()
-
-
-@pytest.mark.parametrize("harness, regresses", [("claude", True), ("codex", False)])
-def test_unscored_codex_loads_are_no_regression_through_the_runner(tmp_path, monkeypatch, harness, regresses):
-    run = load_runner()
-
-    class Loads(FakeHarness):
-        name = harness
-
-        def run(self, case, workdir, run_dir, skill_dir):
-            r = super().run(case, workdir, run_dir, skill_dir)
-            r.tool_calls = [{"tool": "Skill", "input": {"skill": case.skill}}] if skill_dir else []
-            (workdir / "STATUS.md").write_text("# Weekly status\n", encoding="utf-8")
-            r.created_files = ["STATUS.md"]
-            return r
-
-    quiet = {"models": {"fake-model": {"cases": {"handoff/status-report-for-manager": {
-        "full": {"score": 1.0, "fired_rate": 0.0, "tokens": 1500}}}}}}
-    monkeypatch.setattr(run, "make_harness", lambda name, args: Loads())
-    monkeypatch.setattr(run.results, "load_baseline", lambda path: quiet)
-    out = tmp_path / "out"
-    code = run.main(["--harness", harness, "--case", "handoff/status-report-for-manager", "--tier", "full",
-                     "--runs", "1", "--out", str(out)])
-    case = json.loads((out / "results.json").read_text())["harnesses"][0]["cases"][0]
-    assert case["fired_rate"] == 1.0
-    assert bool(case["regressions"]) is regresses
-    assert case["score_with"] == (0.0 if regresses else 1.0)
-    assert code == (1 if regresses else 0)

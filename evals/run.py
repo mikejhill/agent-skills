@@ -166,8 +166,7 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
             record["score"] = None
             record["graders"] = []
         else:
-            score, gres = graders.grade(case, run, arm, two_arm, lambda p: harness.judge(p, run_dir), use_judge,
-                                         harness.name)
+            score, gres = graders.grade(case, run, arm, two_arm, lambda p: harness.judge(p, run_dir), use_judge)
             record["graders"] = [g.to_json() for g in gres]
             unjudged = [g.name for g in gres if g.type == "llm" and g.passed is None and use_judge]
             broken = [g.name for g in gres if g.detail.startswith("grader error:")]
@@ -331,7 +330,7 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
     case_results = []
     for case in applicable:
         arms_runs = {a: per_case[case.id][a] for a in results.arms_for(case.kind, full)}
-        cr = results.aggregate_case(case, arms_runs, args.threshold, hname)
+        cr = results.aggregate_case(case, arms_runs, args.threshold)
         cr["regressions"] = [] if mixed else results.compare(cr, baseline, model, args.tier)
         case_results.append(cr)
         # A case below threshold blocks only when it is new or worse than its baseline;
