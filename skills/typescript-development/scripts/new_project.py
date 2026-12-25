@@ -85,14 +85,12 @@ def within(path: str, roots: tuple[str, ...]) -> bool:
 
 
 def collect(target: str, config_only: bool) -> dict[str, str]:
-    """Return the target's files as {destination path: text}, dotfile names restored."""
+    """Return the target's files as {destination path: text}."""
     files: dict[str, str] = {}
     for folder in ("common", FOLDERS[target]):
         for source in sorted((ASSETS / folder).rglob("*")):
             if source.is_file():
-                relative = source.relative_to(ASSETS / folder)
-                name = "." + relative.name[4:] if relative.name.startswith("dot-") else relative.name
-                files[relative.with_name(name).as_posix()] = source.read_text(encoding="utf-8")
+                files[source.relative_to(ASSETS / folder).as_posix()] = source.read_text(encoding="utf-8")
     files = {path: text for path, text in files.items() if not within(path, OMIT.get(target, ()))}
     if config_only:
         files = {path: text for path, text in files.items() if path == SETUP or not within(path, SAMPLES)}
@@ -136,7 +134,7 @@ def create(target: str, folder: Path, name: str | None, config_only: bool) -> di
     files = collect(target, config_only)
     for path in REQUIRED:
         if path not in files:
-            raise ValueError(f"skill asset {path} is missing; reinstall the skill")
+            raise ValueError(f"skill asset {path} is missing; reinstall the skill with its dotfiles")
     package = trim_package(json.loads(files["package.json"]), target, config_only)
     if name:
         package["name"] = name
