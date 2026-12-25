@@ -329,9 +329,9 @@ def test_home_turns_off_account_apps_and_plugins(tmp_path, monkeypatch):
     monkeypatch.setattr(harness_codex, "user_skill_files", lambda: [tmp_path / "s" / "SKILL.md"])
     home = harness_codex.CodexHarness.__new__(harness_codex.CodexHarness)._home(tmp_path / "run")
     config = (home / "config.toml").read_text(encoding="utf-8")  # no tomllib: tests also run on Python 3.10
-    assert config.startswith('model_reasoning_effort = "low"\n') and config.count("effort") == 1
+    assert config.startswith('model_reasoning_effort = "medium"\n') and config.count("effort") == 1
     assert config.split("[features]")[1].split("[[skills.config]]")[0].split() == [
-        "apps", "=", "false", "plugins", "=", "false"]
+        "apps", "=", "false", "plugins", "=", "false", "omit_skill_descriptions", "=", "false"]
     assert config.count("[features]") == 1 and "true" not in config
 
 
