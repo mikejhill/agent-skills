@@ -1,15 +1,29 @@
 # Project Setup
 
-The configuration below is a working Gradle project: it was built with `./gradlew check` on the versions shown, and every gate was shown to fail on a deliberate violation. Copy it, then rename the package and project.
+How to create and configure a FullProject. The files are a working Gradle project: `./gradlew check` passes on the versions shown, and every gate was shown to fail on a deliberate violation.
+
+**Contents:** [Bootstrap](#bootstrap), [Toolset](#toolset), [Repository Layout](#repository-layout), [Package Structure](#package-structure), [Configuration Files](#configuration-files), [Tasks](#tasks), [Tools by Suite](#tools-by-suite), [Verification](#verification)
 
 ## Bootstrap
 
-1. Write `settings.gradle.kts` from this page and an empty `build.gradle.kts`: Gradle refuses to run any task, `wrapper` included, in a directory with no build.
-2. Install the current JDK LTS (or let the toolchain resolver download it) and any Gradle 9 to bootstrap the wrapper once: `gradle wrapper --gradle-version <latest> --distribution-type bin`. From then on use only `./gradlew`.
-3. Write `gradle/libs.versions.toml`, `gradle.properties`, `build.gradle.kts`, `config/checkstyle/checkstyle.xml`, `.editorconfig`, `.gitattributes`, and `.gitignore` from this page.
-4. Add sources and tests from [templates.md](templates.md).
-5. Record the resolved versions: `./gradlew dependencies --write-locks`, and commit `gradle.lockfile` and `settings-gradle.lockfile`.
-6. `./gradlew fix`, then `./gradlew check`.
+Run the script as `SKILL.md` shows. A service uses the `cli` target. Then:
+
+1. Merge each file listed under `kept` by hand. If a link places one outside the project, stop and ask the user: the next steps would write through that link.
+2. Install the current JDK LTS (or let the toolchain resolver download it) and Gradle 9.1 or later, the first to run on JDK 25, to write the wrapper once: `gradle wrapper --gradle-version <latest> --distribution-type bin`. From then on use only `./gradlew`.
+3. Record the resolved versions: `./gradlew dependencies --write-locks`, and commit `gradle.lockfile` and `settings-gradle.lockfile`.
+4. Run `./gradlew fix`, which also repairs import order and line breaks that the new package changed, then `./gradlew check`.
+5. Replace the sample feature `stats` with the real one, tests and fakes included. Keep the shape: `Main` wires, `cli` delivers, and each feature has a factory, ports, `core`, and `adapters`. Give every package, in main, tests, and test fixtures, a `package-info.java`.
+
+With `--config-only`, `ArchitectureTest` expects at least three classes; lower `MINIMUM_CLASSES` for a smaller code base. Existing packages then need `@NullMarked` package files and Javadoc before `check` passes.
+
+### Without the Script
+
+Write the files from `assets/project/` yourself, and never overwrite an existing one. List the folder once, then read every file the target needs in one batch of parallel reads instead of one at a time. Include the dotfiles, which file searches often hide: `.gitignore`, `.gitattributes`, and `.editorconfig`. Replace `com.example.wordstats` (also as a path in folders and in `build.gradle.kts`), the group `com.example`, and `word-stats`. Then make the target's changes:
+
+| Target | Changes |
+| --- | --- |
+| Library | No `Main.java`, its `package-info.java`, or `cli` packages. In `build.gradle.kts`, `java-library` replaces `application` and its block; `api(libs.jspecify)` replaces the picocli and JSpecify dependencies; drop `coverageExclusions`, both `classDirectories.setFrom` lines, and PIT's `excludedClasses`. No picocli in the catalog |
+| Configuration only | From `src/`, only `ArchitectureTest.java`, its `package-info.java`, and `junit-platform.properties` |
 
 ## Toolset
 
@@ -82,239 +96,20 @@ Divide by feature, never by technical role at the top level; the stages and the 
 - Other features, the delivery shell, and `Main` use a feature only through its root package. `shared` uses no feature. Nothing depends on `Main`. Features never form a cycle.
 - Class names are nouns naming one responsibility (`FileTextSource`, `SummarizeText`); no `Utils`, `Helper`, or `Manager` classes.
 
-`ArchitectureTest` checks these rules on every `./gradlew check`. Its rules match any feature package by pattern and allow packages that do not exist yet, so a flat project passes and adding a feature needs no rule change ([templates.md](templates.md#architecturetestjava)).
+`ArchitectureTest` checks these rules on every `./gradlew check`. Its rules match any feature package by pattern and allow packages that do not exist yet, so a flat project passes and adding a feature needs no rule change.
 
-## settings.gradle.kts
+## Configuration Files
 
-```kotlin
-plugins {
-    // Downloads the toolchain JDK when no matching one is installed.
-    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
-}
-
-rootProject.name = "word-stats"
-
-dependencyResolutionManagement {
-    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
-    repositories { mavenCentral() }
-}
-```
-
-## gradle/libs.versions.toml
-
-```toml
-[versions]
-java = "25"
-checkstyle = "14.5.0"
-errorprone = "2.54.0"
-google-java-format = "2.0.0"
-jacoco = "0.8.16"
-junit = "6.1.3"
-nullaway = "0.14.4"
-pitest = "1.31.0"
-
-[libraries]
-archunit = { module = "com.tngtech.archunit:archunit-junit5", version = "1.5.1" }
-assertj = { module = "org.assertj:assertj-core", version = "3.27.7" }
-errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone" }
-jqwik = { module = "net.jqwik:jqwik", version = "1.10.2" }
-jspecify = { module = "org.jspecify:jspecify", version = "1.0.1" }
-junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
-junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
-junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
-nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
-picocli = { module = "info.picocli:picocli", version = "4.7.7" }
-pitest-junit5 = { module = "org.pitest:pitest-junit5-plugin", version = "1.2.3" }
-
-[plugins]
-errorprone = { id = "net.ltgt.errorprone", version = "5.2.0" }
-pitest = { id = "info.solidsoft.pitest", version = "1.19.0" }
-spotless = { id = "com.diffplug.spotless", version = "8.12.0" }
-```
-
-## gradle.properties
-
-```properties
-org.gradle.caching=true
-org.gradle.configuration-cache=true
-org.gradle.parallel=true
-```
-
-Do not set `org.gradle.warning.mode=fail` while a plugin in the build uses deprecated Gradle API (the PIT plugin does, as of 1.19.0); review `--warning-mode all` output when upgrading Gradle instead.
-
-## build.gradle.kts
-
-```kotlin
-import net.ltgt.gradle.errorprone.errorprone
-
-plugins {
-    application
-    checkstyle
-    jacoco
-    `java-test-fixtures`
-    alias(libs.plugins.errorprone)
-    alias(libs.plugins.pitest)
-    alias(libs.plugins.spotless)
-}
-
-group = "com.example"
-version = "0.1.0"
-
-java {
-    toolchain { languageVersion = JavaLanguageVersion.of(libs.versions.java.get()) }
-}
-
-// Every resolved version, transitive ones included, is recorded in gradle.lockfile.
-dependencyLocking { lockAllConfigurations() }
-
-application {
-    mainClass = "com.example.wordstats.Main"
-}
-
-dependencies {
-    implementation(libs.picocli)
-    implementation(libs.jspecify)
-    errorprone(libs.errorprone.core)
-    errorprone(libs.nullaway)
-
-    testFixturesImplementation(libs.jspecify)
-    testImplementation(platform(libs.junit.bom))
-    testImplementation(libs.junit.jupiter)
-    testImplementation(libs.assertj)
-    testImplementation(libs.jqwik)
-    testImplementation(libs.archunit)
-    testRuntimeOnly(libs.junit.platform.launcher)
-}
-
-// Compiler: every lint warning and every Error Prone finding fails the build.
-tasks.withType<JavaCompile>().configureEach {
-    options.release = libs.versions.java.get().toInt()
-    options.encoding = "UTF-8"
-    options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror", "-parameters", "-Xdoclint:all,-missing"))
-    options.errorprone {
-        disableWarningsInGeneratedCode = true
-        // Default checks plus these off-by-default ones; -Werror fails on any warning.
-        error(
-            "NullAway",
-            "CatchingUnchecked",
-            "ConstantPatternCompile",
-            "FieldCanBeFinal",
-            "InterfaceWithOnlyStatics",
-            "InterruptedExceptionSwallowed",
-            "MethodCanBeStatic",
-            "MissingDefault",
-            "MixedArrayDimensions",
-            "MultipleTopLevelClasses",
-            "MultiVariableDeclaration",
-            "PackageLocation",
-            "PrivateConstructorForUtilityClass",
-            "RedundantOverride",
-            "RedundantThrows",
-            "ReturnsNullCollection",
-            "SystemExitOutsideMain",
-            "SystemOut",
-            "ThrowSpecificExceptions",
-            "UngroupedOverloads",
-            "UnnecessaryDefaultInEnumSwitch",
-            "UnusedException",
-        )
-        option("NullAway:OnlyNullMarked", "true")
-        option("NullAway:JSpecifyMode", "true")
-    }
-}
-
-checkstyle {
-    toolVersion = libs.versions.checkstyle.get()
-    maxWarnings = 0
-}
-
-spotless {
-    java {
-        target("src/*/java/**/*.java")
-        googleJavaFormat(libs.versions.google.java.format.get())
-        removeUnusedImports()
-        forbidWildcardImports()
-    }
-    kotlinGradle {
-        target("*.gradle.kts")
-        ktlint()
-    }
-}
-
-tasks.jar {
-    manifest { attributes("Implementation-Version" to project.version) }
-}
-
-tasks.test {
-    useJUnitPlatform()
-    // Random order with a reported seed; reproduce a failure with -PtestSeed=<seed>.
-    val requestedSeed = providers.gradleProperty("testSeed")
-    inputs.property("testSeed", requestedSeed.orElse("random"))
-    // Without a requested seed, every run is a new order: never up to date, never from the cache.
-    outputs.upToDateWhen { requestedSeed.isPresent }
-    outputs.cacheIf { requestedSeed.isPresent }
-    doFirst {
-        val seed = requestedSeed.getOrElse(kotlin.random.Random.nextLong().toString())
-        (this as Test).systemProperty("junit.jupiter.execution.order.random.seed", seed)
-        logger.lifecycle("Test order seed: $seed")
-    }
-    finalizedBy(tasks.jacocoTestReport)
-}
-
-jacoco { toolVersion = libs.versions.jacoco.get() }
-
-// Coverage: the composition root is the only exclusion.
-val coverageExclusions = listOf("com/example/wordstats/Main.class")
-
-tasks.jacocoTestReport {
-    classDirectories.setFrom(files(classDirectories.files.map { fileTree(it) { exclude(coverageExclusions) } }))
-    reports { xml.required = true }
-}
-
-tasks.jacocoTestCoverageVerification {
-    dependsOn(tasks.test)
-    classDirectories.setFrom(tasks.jacocoTestReport.map { it.classDirectories })
-    violationRules {
-        rule {
-            limit {
-                counter = "LINE"
-                minimum = "0.90".toBigDecimal()
-            }
-            limit {
-                counter = "BRANCH"
-                minimum = "0.90".toBigDecimal()
-            }
-        }
-    }
-}
-
-tasks.javadoc {
-    (options as StandardJavadocDocletOptions).addBooleanOption("Xwerror", true)
-}
-
-tasks.check {
-    dependsOn(tasks.jacocoTestCoverageVerification, tasks.javadoc)
-}
-
-tasks.register("fix") {
-    group = "verification"
-    description = "Applies the formatter and nothing else."
-    dependsOn(tasks.spotlessApply)
-}
-
-// Mutation testing is advisory: run it on demand or on a schedule, never in check.
-pitest {
-    pitestVersion = libs.versions.pitest.get()
-    junit5PluginVersion = libs.pitest.junit5.get().version
-    targetClasses = setOf("com.example.wordstats.*")
-    excludedClasses = setOf("com.example.wordstats.Main")
-    threads = 2
-    outputFormats = setOf("HTML", "XML")
-    timestampedReports = false
-}
-```
-
-Notes:
+| File | Holds |
+| --- | --- |
+| [settings.gradle.kts](../assets/project/settings.gradle.kts) | Project name, repositories, toolchain resolver |
+| [libs.versions.toml](../assets/project/gradle/libs.versions.toml) | Every version, library, and plugin |
+| [gradle.properties](../assets/project/gradle.properties) | Build cache, configuration cache, parallel builds |
+| [build.gradle.kts](../assets/project/build.gradle.kts) | Every gate and the `check` and `fix` tasks |
+| [checkstyle.xml](../assets/project/config/checkstyle/checkstyle.xml) | Documentation, complexity, and naming rules |
+| [junit-platform.properties](../assets/project/src/test/resources/junit-platform.properties) | Random test order; discovery problems fail the run |
+| [ArchitectureTest.java](../assets/project/src/test/java/com/example/wordstats/ArchitectureTest.java) | Feature boundaries for any number of features |
+| [.editorconfig](../assets/project/.editorconfig), [.gitattributes](../assets/project/.gitattributes), [.gitignore](../assets/project/.gitignore) | Line endings, ktlint style, and build output |
 
 - **Error Prone** runs its default checks; `-Werror` turns its warnings into errors. The listed off-by-default checks add output discipline (`SystemOut`, `SystemExitOutsideMain`), immutability (`FieldCanBeFinal`), and error handling. Do not use `allDisabledChecksAsWarnings`: it enables contradictory experimental checks (for example `Java8ApiChecker`).
 - **NullAway** checks only `@NullMarked` code (`OnlyNullMarked`), so every `package-info.java` carries `@NullMarked`.
@@ -322,102 +117,8 @@ Notes:
 - **Coverage**: JaCoCo line and branch at 90%, excluding only the composition root. Mostly-UI or orchestration code may set a lower floor (not below 70%) with the reason beside it.
 - **Random order**: `junit-platform.properties` randomizes class and method order; Gradle prints the seed, and `-PtestSeed=<seed>` replays an order (without `-PtestSeed`, tests never come from the up-to-date check or the build cache, so every run tries a new order).
 - **Mutation**: `./gradlew pitest` writes `build/reports/pitest/`; it never runs in `check`.
-
-## config/checkstyle/checkstyle.xml
-
-```xml
-<?xml version="1.0"?>
-<!DOCTYPE module PUBLIC
-    "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN"
-    "https://checkstyle.org/dtds/configuration_1_3.dtd">
-<!-- Documentation, complexity, and naming only: google-java-format owns layout. -->
-<module name="Checker">
-  <property name="severity" value="error"/>
-  <module name="SuppressWarningsFilter"/>
-  <module name="JavadocPackage"/>
-  <module name="TreeWalker">
-    <module name="SuppressWarningsHolder"/>
-    <!-- Documentation presence -->
-    <module name="MissingJavadocType">
-      <property name="scope" value="private"/>
-    </module>
-    <module name="MissingJavadocMethod">
-      <property name="scope" value="private"/>
-      <property name="allowMissingPropertyJavadoc" value="true"/>
-      <property name="allowedAnnotations" value="Override, Test, ParameterizedTest, Property, ArchTest"/>
-      <property name="tokens" value="METHOD_DEF, CTOR_DEF, ANNOTATION_FIELD_DEF, COMPACT_CTOR_DEF"/>
-    </module>
-    <module name="JavadocMethod"/>
-    <module name="InvalidJavadocPosition"/>
-    <!-- Complexity -->
-    <module name="CyclomaticComplexity">
-      <property name="max" value="10"/>
-    </module>
-    <module name="NestedIfDepth"><property name="max" value="2"/></module>
-    <module name="NestedForDepth"><property name="max" value="2"/></module>
-    <module name="NestedTryDepth"><property name="max" value="1"/></module>
-    <!-- Naming -->
-    <module name="TypeName"/>
-    <module name="MethodName"/>
-    <module name="ConstantName"/>
-    <module name="LocalVariableName"/>
-    <module name="MemberName"/>
-    <module name="ParameterName"/>
-    <module name="PackageName">
-      <property name="format" value="^[a-z]+(\.[a-z][a-z0-9]*)*$"/>
-    </module>
-    <module name="AbbreviationAsWordInName"/>
-    <!-- Design -->
-    <module name="AvoidStarImport"/>
-    <module name="IllegalCatch"/>
-    <module name="FinalClass"/>
-    <module name="HideUtilityClassConstructor"/>
-    <module name="OneTopLevelClass"/>
-  </module>
-</module>
-```
-
-Checkstyle never checks layout: google-java-format owns it. Suppress a finding with `@SuppressWarnings("checkstyle:<CheckName>")` and a same-line reason.
-
-## src/test/resources/junit-platform.properties
-
-```properties
-# Random order, with the seed logged, so hidden order dependence fails.
-junit.jupiter.testmethod.order.default=org.junit.jupiter.api.MethodOrderer$Random
-junit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer$Random
-# Discovery problems (bad signatures, unknown config) fail the run.
-junit.platform.discovery.issue.severity.critical=WARNING
-```
-
-## .editorconfig, .gitattributes, .gitignore
-
-```ini
-root = true
-
-[*]
-charset = utf-8
-end_of_line = lf
-insert_final_newline = true
-
-[*.{kt,kts}]
-ktlint_code_style = intellij_idea
-```
-
-```text
-* text=auto eol=lf
-*.bat text eol=crlf
-*.cmd text eol=crlf
-gradlew text eol=lf
-*.jar binary
-```
-
-```text
-.gradle/
-build/
-hs_err_pid*.log
-replay_pid*.log
-.jqwik-database
-```
+- **Checkstyle** never checks layout: google-java-format owns it. Suppress a finding with `@SuppressWarnings("checkstyle:<CheckName>")` and a same-line reason.
+- **Gradle warnings**: do not set `org.gradle.warning.mode=fail` while a plugin in the build uses deprecated Gradle API (the PIT plugin does, as of 1.19.0); review `--warning-mode all` output when upgrading Gradle instead.
 
 ## Tasks
 
