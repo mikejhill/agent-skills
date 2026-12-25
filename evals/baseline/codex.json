@@ -1149,56 +1149,80 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 90462,
-            "uncached": 9433,
+            "tokens": 129980,
+            "uncached": 10964,
             "runs": 3,
-            "effort": "low",
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
             "delta": 0.0,
-            "tokens_without": 85441
+            "tokens_without": 73791
           }
         },
         "python-development/cli-package-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 49838,
-            "uncached": 9091,
+            "tokens": 73544,
+            "uncached": 10990,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
+          }
+        },
+        "python-development/new-project-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 124782,
+            "uncached": 16818,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.857,
+            "tokens_without": 44672
           }
         },
         "python-development/poetry-repo-outcome": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 91222,
-            "uncached": 9862,
+            "tokens": 103683,
+            "uncached": 13492,
             "runs": 3,
-            "effort": "low",
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
             "delta": 0.0,
-            "tokens_without": 70575
+            "tokens_without": 72253
           }
         },
         "python-development/sdist-pax-outcome": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 77859,
-            "uncached": 5066,
+            "tokens": 90181,
+            "uncached": 8785,
             "runs": 3,
-            "effort": "low",
-            "delta": 1.0,
-            "tokens_without": 68808
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.667,
+            "tokens_without": 102756
           }
         },
         "python-development/vitest-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 68730,
-            "uncached": 3143,
+            "tokens": 99654,
+            "uncached": 3325,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "refinement-tribunal/harsh-critique": {

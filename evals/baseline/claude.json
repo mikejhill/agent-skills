@@ -1161,34 +1161,46 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 47808,
-            "uncached": 18141,
+            "tokens": 45525,
+            "uncached": 16659,
             "runs": 3,
             "effort": "medium"
+          }
+        },
+        "python-development/new-project-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 144679,
+            "uncached": 28684,
+            "runs": 3,
+            "effort": "medium",
+            "delta": 0.762,
+            "tokens_without": 47218
           }
         },
         "python-development/poetry-repo-outcome": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 57995,
-            "uncached": 11870,
+            "tokens": 58507,
+            "uncached": 12148,
             "runs": 3,
             "effort": "medium",
             "delta": 0.0,
-            "tokens_without": 48791
+            "tokens_without": 48834
           }
         },
         "python-development/sdist-pax-outcome": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 56189,
-            "uncached": 10834,
+            "tokens": 56539,
+            "uncached": 10994,
             "runs": 3,
             "effort": "medium",
             "delta": 0.333,
-            "tokens_without": 136215
+            "tokens_without": 99495
           }
         },
         "python-development/vitest-no-trigger": {
