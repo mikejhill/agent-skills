@@ -154,7 +154,7 @@ def test_html_report_build_leaves_content_alone(tmp_path: Path) -> None:
 
 
 def test_html_report_check_flags_missing_helpers(tmp_path: Path) -> None:
-    for code in (USE_R, ""):
+    for code in (USE_R, "", "<script>/* window.R = {} */ const R = 5;</script>"):
         assert "helpers (window.R) are missing" in built_report(tmp_path, lambda t, c=code: t.replace(BASE_JS, c))[1]
 
 

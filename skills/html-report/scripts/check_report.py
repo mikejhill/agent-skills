@@ -13,7 +13,7 @@ from pathlib import Path
 EXTERNAL = re.compile(r"^\s*(https?:)?//", re.I)
 # Comments and strings are dropped first, so that text about R is not taken for code.
 JS_TEXT = re.compile(r"/\*.*?\*/|`(?:\\.|[^`\\])*`|(?<![:\\])//[^\n]*|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"", re.S)
-DEFINES_R = re.compile(r"\bwindow\.R\s*=(?!=)|\b(?:var|let|const)\s+R\s*=(?!=)")
+DEFINES_R = re.compile(r"\bwindow\.R\s*=(?!=)")  # not a local R, which is often a radius
 USES_R = re.compile(r"(?<![\w$.])(?:window\.)?R\.(?:css|onTheme|tip|webgl|reduced|visible|theme|esc)\b")
 
 
@@ -131,7 +131,7 @@ def main():
     if s.unbuilt:
         fails.append("base styles or helpers not inlined (leave the data-base tags empty and run scripts/build_report.py)")
     codes = [JS_TEXT.sub('""', c) for c in s.scripts]
-    first_def = next((i for i, c in enumerate(s.scripts) if DEFINES_R.search(c)), None)
+    first_def = next((i for i, c in enumerate(s.scripts) if DEFINES_R.search(re.sub(r"/\*.*?\*/", "", c, flags=re.S))), None)
     first_use = next((i for i, c in enumerate(codes) if USES_R.search(c)), None)
     if first_def is None:
         # A page may bring its own theme switch code instead of the helpers.
