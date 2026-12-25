@@ -3,8 +3,9 @@ name: brand-identity
 description: >-
   Project names and logos: choose a name and check that it is free, then make an
   SVG icon, light and dark wordmarks, app icons, and a README header that
-  follows the reader's theme. Use when naming or renaming a project, or
-  creating, changing, or reviewing its logo, icon, favicon, or banner.
+  follows the reader's theme. Use when a project needs a name or a better
+  one, or when creating, changing, or reviewing its logo, icon, favicon, or
+  banner. Not for applying an already chosen name in code.
 ---
 
 # Brand identity

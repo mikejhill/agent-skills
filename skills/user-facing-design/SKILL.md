@@ -78,6 +78,7 @@ Decide by asking whether the text names something or tells the user something. A
 
 - Lowercase articles, conjunctions, and prepositions of four letters or fewer (`per`, `via`, `from`, `with`) unless first or last, or first after a colon. A word that belongs to a phrasal verb is capitalized: `Set Up`, `Sign In`.
 - Capitalize both parts of a hyphenated word: `Read-Only`.
+- Status tags are not all caps: `Fail`, `Warn`, `Info`, never `FAIL`, `WARN`, `INFO`.
 - Acronyms stay uppercase: `OK`, `UAC`, `CLI`, `ID`, `URL`. Product names keep their official casing, even first in a line: `PowerShell`, `WinGet`, `GitHub`, `macOS`.
 - A hint names the action: `run 'tool broker install' to install`, not `'tool broker install' adds it`.
 - One term per concept: a label and the status line, docs, and help that refer to it use the same words and casing.
