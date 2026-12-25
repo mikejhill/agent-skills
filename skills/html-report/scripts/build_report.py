@@ -9,6 +9,11 @@ In src.html, mark each library with an empty placeholder tag:
   <script data-vendor="d3"></script>        -> assets/vendor/d3.min.js      (global d3)
   <script data-vendor="lil-gui"></script>   -> assets/vendor/lil-gui.min.js (global lil, use new lil.GUI())
 
+The template's shared styles and helpers are inlined the same way:
+  <style data-base></style>                 -> assets/base.css
+  <script data-base></script>               -> assets/runtime.js           (global R)
+and a comment that starts with "<!-- template:" is removed.
+
 Any other name resolves to assets/vendor/<name>.min.js or assets/vendor/<name>.js.
 Each library is inlined once even if referenced twice. Stdlib only.
 """
@@ -16,8 +21,12 @@ import re
 import sys
 from pathlib import Path
 
-VENDOR = Path(__file__).resolve().parent.parent / "assets" / "vendor"
+ASSETS = Path(__file__).resolve().parent.parent / "assets"
+VENDOR = ASSETS / "vendor"
 TAG = re.compile(r'<script\b[^>]*\bdata-vendor="([\w.-]+)"[^>]*>\s*</script>', re.I)
+BASE_CSS = re.compile(r"<style\s+data-base\s*>\s*</style>", re.I)
+BASE_JS = re.compile(r"<script\s+data-base\s*>\s*</script>", re.I)
+NOTE = re.compile(r"<!-- template:.*?-->\n?", re.S)
 
 
 def resolve(name: str) -> Path:
@@ -44,6 +53,11 @@ def main() -> None:
         code = re.sub(r"</(script)", r"<\\/\1", code, flags=re.I)  # never close the tag early
         return f'<script data-inlined="{name}">\n{code}\n</script>'
 
+    css = (ASSETS / "base.css").read_text(encoding="utf-8")
+    runtime = (ASSETS / "runtime.js").read_text(encoding="utf-8")
+    html = NOTE.sub("", html)
+    html = BASE_CSS.sub(lambda _: f"<style>\n{css}</style>", html)
+    html = BASE_JS.sub(lambda _: f"<script>\n{runtime}</script>", html)
     built = TAG.sub(repl, html)
     out.write_text(built, encoding="utf-8")
     kb = len(built.encode("utf-8")) / 1024

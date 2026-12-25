@@ -2,7 +2,7 @@
 
 Static and lightly interactive building blocks. For charts see `d3-recipes.md`, for 3D see `three-recipes.md`, and for signature interactives see `interactive-patterns.md`. Prefer the d3 recipes over the hand-rolled SVG bar chart below whenever d3 is inlined.
 
-Copy-paste snippets. All assume `assets/template.html` (tokens + CSS + helper script). Helpers are wired by `data-*` attributes — no per-component JS unless noted.
+Copy-paste snippets. All assume `assets/template.html`, whose tokens, CSS, and helper script the build inlines. Helpers are wired by `data-*` attributes — no per-component JS unless noted.
 
 | Component | Use for | Helper |
 |---|---|---|

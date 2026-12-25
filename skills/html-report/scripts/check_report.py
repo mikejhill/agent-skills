@@ -108,6 +108,8 @@ def main():
     scripts = " ".join(re.findall(r"<script(?![^>]*(?:application/json|data-inlined))[^>]*>(.*?)</script>", html, re.S | re.I))
     for name in re.findall(r'<script\b[^>]*\bdata-vendor="([\w.-]+)"', html, re.I):
         fails.append(f"vendor placeholder not inlined: {name} (run scripts/build_report.py)")
+    if re.search(r"<(?:style|script)\s+data-base\s*>", html, re.I):
+        fails.append("base styles or helpers not inlined (run scripts/build_report.py)")
     for pat, label in (
         (r"\bfetch\s*\(", "fetch()"),
         (r"XMLHttpRequest", "XMLHttpRequest"),

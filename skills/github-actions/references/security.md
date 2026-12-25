@@ -79,7 +79,7 @@ cover the actions inside a reusable workflow it calls; pin literal SHAs
 regardless.
 
 Configure Dependabot to keep action versions current. See
-[Release Automation Reference](release-automation.md) for
+[dependabot.md](dependabot.md) for
 the Dependabot configuration.
 
 ## Action Version Currency

@@ -25,7 +25,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 | Release | `release.yml` | Default-branch `push`; `workflow_dispatch` from a release tag for recovery only | Release PR; on its merge, build from the tag, attest, publish |
 | CodeQL | `codeql.yml` | `pull_request`, default-branch `push`, weekly | Security gate |
 | Mutation | `mutation.yml`; `mutation-pr.yml` | Weekly `schedule`, `workflow_dispatch`; `pull_request` for the diff run, never required | Score against `.mutation-floor`; open `agent-ready` issues; raise the floor by PR; annotate PR survivors |
-| Dependabot auto-merge | `dependabot-auto-merge.yml` | `pull_request` from Dependabot, no checkout | Arm auto-merge for semver patch/minor updates; majors only with `DEPENDABOT_MERGE_MAJORS=true` ([release-automation.md](references/release-automation.md#auto-merge)) |
+| Dependabot auto-merge | `dependabot-auto-merge.yml` | `pull_request` from Dependabot, no checkout | Arm auto-merge for semver patch/minor updates; majors only with `DEPENDABOT_MERGE_MAJORS=true` ([release-automation.md](references/dependabot.md#auto-merge)) |
 | Deploy (optional) | `deploy.yml` | `workflow_dispatch` from the release workflow's final job | Promote a release to an environment |
 
 ## CI rules
@@ -77,7 +77,9 @@ Manual tags or releases, hand-edited released changelog entries, release pushes 
 ## References
 
 - [ci-workflow-examples.md](references/ci-workflow-examples.md): read when writing a CI workflow: a shared skeleton, the PR title workflow, and jobs per ecosystem (Gradle, Python with uv, Node.js, Go, Rust, .NET).
-- [release-automation.md](references/release-automation.md): read when writing a release or deploy workflow, Release Please config, attestation, or recovery steps.
+- [release-automation.md](references/release-automation.md): read when writing a release or deploy workflow, Release Please config, attestation, or recovery steps. To change one job, read its sections, not the whole file.
+- [release-ecosystems.md](references/release-ecosystems.md): read when writing the release workflow's build and publish jobs: Python, Node.js, Gradle, Go, Rust, .NET, Docker.
+- [dependabot.md](references/dependabot.md): read when configuring Dependabot or merging its PRs automatically.
 - [verification-workflows.md](references/verification-workflows.md): read when adding CodeQL, mutation testing, dependency audits, or performance and UX evidence.
 - [advanced-patterns.md](references/advanced-patterns.md): read for reusable workflows, composite actions, the `ci-pass` job, fork PRs, dynamic matrices, monorepos, and debugging.
 - [security.md](references/security.md): read when setting permissions, tokens, publishing auth, or action pinning.
