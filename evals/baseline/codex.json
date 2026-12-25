@@ -691,6 +691,20 @@
             "descriptions": true
           }
         },
+        "java-development/new-project-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 106320,
+            "uncached": 19639,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 1.0,
+            "tokens_without": 82455
+          }
+        },
         "java-development/python-no-trigger": {
           "full": {
             "score": 1.0,
@@ -707,34 +721,40 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 383425,
-            "uncached": 24952,
+            "tokens": 622994,
+            "uncached": 42937,
             "runs": 3,
-            "effort": "low",
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 169112
+            "tokens_without": 115875
           }
         },
         "java-development/strict-build-outcome": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 159095,
-            "uncached": 15944,
+            "tokens": 231294,
+            "uncached": 23268,
             "runs": 3,
-            "effort": "low",
-            "delta": 0.857,
-            "tokens_without": 72264
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.666,
+            "tokens_without": 97220
           }
         },
         "java-development/typescript-snippet-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 13349,
-            "uncached": 1726,
+            "tokens": 13732,
+            "uncached": 1969,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "mermaid-diagrams/chart-image-script": {

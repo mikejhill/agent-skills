@@ -687,6 +687,18 @@
             "effort": "medium"
           }
         },
+        "java-development/new-project-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 160847,
+            "uncached": 28246,
+            "runs": 3,
+            "effort": "medium",
+            "delta": 0.533,
+            "tokens_without": 129944
+          }
+        },
         "java-development/python-no-trigger": {
           "full": {
             "score": 1.0,
