@@ -91,6 +91,9 @@ def collect(target: str, config_only: bool) -> dict[str, str]:
         for source in sorted((ASSETS / folder).rglob("*")):
             if source.is_file():
                 files[source.relative_to(ASSETS / folder).as_posix()] = source.read_text(encoding="utf-8")
+    for path in REQUIRED:
+        if path not in files:
+            raise ValueError(f"skill asset {path} is missing; reinstall the skill with its dotfiles")
     files = {path: text for path, text in files.items() if not within(path, OMIT.get(target, ()))}
     if config_only:
         files = {path: text for path, text in files.items() if path == SETUP or not within(path, SAMPLES)}
@@ -132,9 +135,6 @@ def create(target: str, folder: Path, name: str | None, config_only: bool) -> di
     if name and not NAME.fullmatch(name):
         raise ValueError(f"invalid package name {name!r}; use lowercase letters, digits, and hyphens, such as csv-to-json")
     files = collect(target, config_only)
-    for path in REQUIRED:
-        if path not in files:
-            raise ValueError(f"skill asset {path} is missing; reinstall the skill with its dotfiles")
     package = trim_package(json.loads(files["package.json"]), target, config_only)
     if name:
         package["name"] = name

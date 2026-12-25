@@ -54,12 +54,13 @@ def test_full_project(target: str, tmp_path: Path) -> None:
     assert set(fields) <= set(manifest) and not set(no_fields) & set(manifest)
 
 
-def test_install_without_dotfiles_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("target", new_project.FOLDERS)
+def test_install_without_dotfiles_fails(target: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assets = tmp_path / "assets"
     shutil.copytree(new_project.ASSETS, assets, ignore=shutil.ignore_patterns(".*"))
     monkeypatch.setattr(new_project, "ASSETS", assets)
     with pytest.raises(ValueError, match="with its dotfiles"):
-        new_project.create("cli", tmp_path / "project", None, False)
+        new_project.create(target, tmp_path / "project", None, False)
     assert not (tmp_path / "project").exists()
 
 
