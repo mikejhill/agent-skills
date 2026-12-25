@@ -81,20 +81,24 @@ def claude(path):
             if not usage.get("cache_read_input_tokens") and not usage.get("cache_creation_input_tokens"):
                 return tokens, last, timedelta(0)  # It used no cache, so an earlier one tells nothing.
         written = usage.get("cache_creation") or {}
-        if written.get("ephemeral_5m_input_tokens"):
-            break  # With both lifetimes in one request, the shorter one counts.
-        if written.get("ephemeral_1h_input_tokens"):
+        if written.get("ephemeral_1h_input_tokens") and not written.get("ephemeral_5m_input_tokens"):
             return tokens, last, timedelta(hours=1)
+        if usage.get("cache_creation_input_tokens"):
+            break  # The shorter lifetime counts, also when the request names both or none.
     return (tokens, last, timedelta(minutes=5)) if last else None
 
 
 def codex(path):
+    found = None
     for record in latest(path, b'"token_count"'):
         payload = record.get("payload") or {}
-        usage = (payload.get("info") or {}).get("last_token_usage")
-        if payload.get("type") == "token_count" and usage:
-            return usage["total_tokens"], moment(record), timedelta(minutes=CODEX_MINUTES)
-    return None
+        info = payload.get("info")
+        if payload.get("type") != "token_count" or not info:
+            continue
+        if found and info != found[0]:
+            break
+        found = info, moment(record)  # A change of the rate limits repeats the last request, so its first record counts.
+    return (found[0]["last_token_usage"]["total_tokens"], found[1], timedelta(minutes=CODEX_MINUTES)) if found else None
 
 
 def moment(record):

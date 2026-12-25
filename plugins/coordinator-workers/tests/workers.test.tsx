@@ -2129,7 +2129,7 @@ function measured(on: On, tokens: number, ttl: '5m' | '1h' = '1h') {
 }
 
 test('an idle coordinator is compacted shortly before its cache expires, also when no app shows it', async ($, on) => {
-  const state = world(on, { board: board([]) }, { surface: null })
+  const state = world(on, { board: board([]), other_projects: ['side'] }, { surface: null })
   const { state: session, request } = measured(on, 100_000)
   await start($, state)
   await request($, state.clock)
@@ -2140,7 +2140,7 @@ test('an idle coordinator is compacted shortly before its cache expires, also wh
   expect(helperRuns(state)).toBe(0)
   await state.clock.advance(2 * MINUTE)
   expect(session.compactions.length).toBe(1)
-  expect(session.compactions[0]).toContain('"demo"')
+  expect(session.compactions[0]).toContain('"demo" and "side"')
   await state.clock.advance(120 * MINUTE)
   expect(session.compactions.length).toBe(1)
 })

@@ -238,14 +238,14 @@ async function takeKeyboard($: EngineInterface, session: string, ask: number, tr
 }
 
 /**
- * The project that this session coordinates now, or null when that is not certain. The board on screen does not tell:
+ * The projects that this session coordinates now, or none when that is not certain. The board on screen does not tell:
  * it can be out of date, and in a background session nothing has read it.
  */
-async function ownProject($: EngineInterface): Promise<string | null> {
+async function ownProjects($: EngineInterface): Promise<string[]> {
   const session = await $.session.id()
-  if (!Object.keys(await boardMarks($)).length) return null
+  if (!Object.keys(await boardMarks($)).length) return []
   const answer = await ask($, settings, session, false)
-  return (await $.session.id()) === session ? answer.board?.project ?? null : null
+  return answer.board && (await $.session.id()) === session ? [answer.board.project, ...(answer.other_projects ?? [])] : []
 }
 
 /** Every request moves the expiry of the prompt cache, and so the timer. */
@@ -257,10 +257,10 @@ async function armCompaction($: EngineInterface): Promise<void> {
 
 async function compactIdle($: EngineInterface): Promise<void> {
   if ((await waitMs($, compactFrom)) !== 0) return // A later request moved the expiry, and set a timer of its own.
-  const project = await ownProject($)
+  const projects = await ownProjects($)
   // Asking takes a while, and the user can have sent a message or changed the session since.
-  if (project === null || (await waitMs($, compactFrom)) !== 0) return
-  await $.session.compact({ instructions: instructions(project) }) // Claude Code refuses while a turn runs.
+  if (!projects.length || (await waitMs($, compactFrom)) !== 0) return
+  await $.session.compact({ instructions: instructions(projects) }) // Claude Code refuses while a turn runs.
 }
 
 /** Answers a press with a toast, which goes to every attached app. */

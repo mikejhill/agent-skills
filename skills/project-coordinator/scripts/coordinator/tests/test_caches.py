@@ -8,7 +8,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from coordinator import caches, cli, sessions
+from coordinator import board, caches, cli, sessions
 
 NOW = datetime(2026, 12, 25, 12, 0, tzinfo=timezone.utc)
 CLAUDE = "11111111-1111-4222-8333-444444444444"
@@ -65,6 +65,13 @@ def test_the_shorter_of_two_lifetimes_counts(homes):
     assert cache()["state"] == "cold"
 
 
+def test_a_write_of_unknown_lifetime_counts_as_the_shorter(homes):
+    unknown = request(20, five=900)
+    del unknown["message"]["usage"]["cache_creation"]
+    transcript(homes, request(50, hour=900), unknown)
+    assert cache()["state"] == "cold"
+
+
 def test_a_request_without_a_cache_is_cold(homes):
     transcript(homes, request(50, hour=900), request(20, read=0))
     assert cache() == {"state": "cold", "context_tokens": 100}
@@ -108,8 +115,11 @@ def test_codex(homes):
     folder.mkdir(parents=True)
     count = {"type": "token_count", "info": {"total_token_usage": {"total_tokens": 900_000}, "last_token_usage": {"total_tokens": 70_000}}}
     log = folder / f"rollout-2026-12-25T12-00-00-{CODEX}.jsonl"
-    log.write_text(json.dumps({"timestamp": at(10), "type": "event_msg", "payload": count}) + "\n" + json.dumps(
-        {"timestamp": at(9), "type": "event_msg", "payload": {"type": "token_count", "info": None}}) + "\n", encoding="utf-8")
+    earlier = {**count, "info": {**count["info"], "total_token_usage": {"total_tokens": 830_000}}}
+    # The rate limits changed after the last request, which repeats its usage.
+    events = [(12, earlier), (10, count), (3, count), (2, {"type": "token_count", "info": None})]
+    log.write_text("".join(json.dumps({"timestamp": at(minutes), "type": "event_msg", "payload": payload}) + "\n"
+                           for minutes, payload in events), encoding="utf-8")
     expected = {"state": "warm", "minutes_left": 20, "context_tokens": 70_000}
     assert cache(backend="codex", harness="codex", address=CODEX) == expected
     assert cache(backend="managed", harness=None, address=CODEX) == expected
@@ -131,6 +141,7 @@ def test_a_slow_disk_does_not_hold_up_status(homes, monkeypatch):
 def test_status_shows_it(homes, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA" if os.name == "nt" else "XDG_STATE_HOME", str(homes))
     monkeypatch.setattr(Path, "home", lambda: homes)
+    monkeypatch.setattr(board, "legacy_home", lambda: homes / "legacy")
 
     def run(*words):
         return cli.execute(cli.parser().parse_args(["--project", "demo", "--owner", "me", *words]))
@@ -141,4 +152,4 @@ def test_status_shows_it(homes, monkeypatch):
     transcript(homes, request(0, hour=900))
     assert run("status")["workers"][0]["cache"]["context_tokens"] == 91_000
     assert run("status", "one")["workers"][0]["cache"]["context_tokens"] == 91_000
-    assert "cache" not in json.dumps(run("status", "--digest"))
+    assert "cache" not in run("status", "--digest")["digest"]["idle"][0]
