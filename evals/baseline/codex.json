@@ -203,12 +203,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 30453,
-            "uncached": 5411,
-            "runs": 3,
-            "effort": "low",
+            "tokens": 71189,
+            "uncached": 8505,
+            "runs": 9,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13390
+            "tokens_without": 58605
           }
         },
         "browser-control/playwright-login-test": {
