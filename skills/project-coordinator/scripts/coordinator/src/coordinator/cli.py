@@ -50,6 +50,9 @@ def parser():
     cmd.add_argument("--worker-effort", metavar="[CLI=]LEVEL", action="append", default=[],
                      help="Default effort, scoped and repeated like --worker-model")
     cmd.add_argument("--worktree-root")
+    cmd.add_argument("--show-in-vscode", metavar="on|off",
+                     help="Let the VS Code extension open managed Claude Code workers that start from now on. Their "
+                          "first turn then names another client to Anthropic; the effect on plan usage is unknown")
     cmd = sub.add_parser("reserve")
     cmd.add_argument("worker")
     cmd.add_argument("backend", choices=[*board.HARNESSES, "managed"])
@@ -202,7 +205,8 @@ def execute(a):
             if not owner or owner["session"] != a.owner:
                 raise ValueError("Coordinator ID mismatch. Check status.")
             if a.action == "config":
-                changes = {"max_workers": a.max_workers, "worktree_root": a.worktree_root}
+                changes = {"max_workers": a.max_workers, "worktree_root": a.worktree_root,
+                           "show_in_vscode": a.show_in_vscode}
                 changes.update(board.cli_setting(kind, value, owner["harness"])
                                for kind in ("worker_model", "worker_effort") for value in getattr(a, kind))
                 return board.configure(db, changes, a.user)

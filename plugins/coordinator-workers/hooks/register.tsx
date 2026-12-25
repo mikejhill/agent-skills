@@ -3,6 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface, Timer } from 'claude-code'
 
 import type { Board, Group, Page, View, Worker } from '../types'
+import { chatLink } from './chat'
 import { costSource, readCosts } from './costs'
 import {
   GROUP_LABELS, STATUS_COLORS, age, alert, approval, clean, cut, findWorker, isResolved, isStale, needsUser, oneLine,
@@ -280,17 +281,21 @@ async function lookAgain($: EngineInterface): Promise<void> {
 }
 
 async function openPull($: EngineInterface, url: string, surface: RenderSurface): Promise<void> {
+  if (!(await openLink($, url))) await copy($, surface, url, 'No browser could be opened.')
+}
+
+/** Hands a link to the program that the system has for it. */
+async function openLink($: EngineInterface, url: string): Promise<boolean> {
   const platform = (await $.session.info()).platform
   const opener = platform === 'windows' ? ['rundll32.exe', 'url.dll,FileProtocolHandler', url]
     : platform === 'macos' ? ['open', url]
       : [platform === 'wsl' ? 'wslview' : 'xdg-open', url]
   try {
     const ran = await $.process.run(opener, { cwd: $.plugin.root })
-    if (ran.exitCode === 0) return
+    return ran.exitCode === 0
   } catch {
-    // No opener here: the address is the next best thing.
+    return false // No opener here.
   }
-  await copy($, surface, url, 'No browser could be opened.')
 }
 
 async function copy($: EngineInterface, surface: RenderSurface, text: string, reason = ''): Promise<void> {
@@ -311,6 +316,11 @@ async function useSession($: EngineInterface, project: string, name: string, to:
     if (typeof session === 'string') return await tell($, `${name} cannot be opened. ${session}`)
     if (now.problem && worker.backend === 'managed') return await tell($, `${name} cannot be opened. ${oneLine(now.problem)}`)
     if (to === 'clipboard') return await copy($, surface, session.argv.join(' '))
+    const link = surface === 'vscode' && to === 'tab' ? await chatLink($, worker) : null
+    if (link) {
+      if (!(await openLink($, link))) return await copy($, surface, session.argv.join(' '), 'VS Code could not be reached.')
+      return await tell($, `Close the tab of ${name} before the coordinator gives it more work.`, 8000)
+    }
     try {
       await openSession($, session, to)
     } catch (error) {
@@ -687,6 +697,7 @@ export const register: Register = (on, options) => {
       act($, now.session, board.project, action, isEditor ? target?.name : undefined)
     )
     const canOpen = target !== undefined && typeof sessionOf(target) !== 'string'
+    const hasOpen = isActing && (isWindows || (isEditor && (await chatLink($, target)) !== null))
     const isAsking = isActing && isResolving(state, target, board.project)
     const keys = (
       <Box flexWrap="wrap">
@@ -694,7 +705,7 @@ export const register: Register = (on, options) => {
         {target && isAsking && <Text color="warning">Resolve {oneLine(target.name)}?</Text>}
         {isAsking && key('confirm', 'Yes', () => run((worker, of) => resolve($, now.session, worker, of)))}
         {target && isAsking && key('cancel', 'No', () => keep($, target))}
-        {target && isActing && !isAsking && isWindows && (
+        {hasOpen && !isAsking && (
           key('session', 'Open', () => run((worker, of) => useSession($, of, worker.name, 'tab', e.surface)), canOpen)
         )}
         {target && isActing && !isAsking && isSideOffered && (
