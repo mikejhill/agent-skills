@@ -13,6 +13,7 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets" / "project"
@@ -59,6 +60,8 @@ FILES = (
     f"{FIXTURES}/stats/InMemoryTextSource.java",
 )
 DEVICES = re.compile(r"con|aux|nul|prn|(?:com|lpt)[1-9]")  # file names that Windows reserves
+PLATFORM = ("java", "javax", "jdk", "sun", "com.sun", "org.ietf.jgss", "org.w3c.dom", "org.xml.sax")  # packages of the JDK
+GROOVY_BUILD = ("build.gradle", "settings.gradle")  # Gradle reads these instead of their .kts counterparts
 NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 PACKAGE_NAME = re.compile(r"[a-z]+(?:\.[a-z][a-z0-9]*)+")
 KEYWORDS = frozenset(
@@ -98,26 +101,45 @@ def rename(text: str, name: str, package: str) -> str:
     return text.replace(PROJECT, name)
 
 
-def blocked(folder: Path, destination: Path) -> bool:
-    """Whether something other than a plain new file is at destination, or a link leads it out of folder."""
-    return destination.is_symlink() or destination.exists() or not destination.resolve().is_relative_to(folder.resolve())
+def outside(folder: Path, destination: Path) -> bool:
+    """Whether a link leads destination out of folder."""
+    return not destination.resolve().is_relative_to(folder.resolve())
+
+
+def check_names(name: str, package: str) -> None:
+    if not NAME.fullmatch(name) or DEVICES.fullmatch(name):
+        raise ValueError(f"invalid project name {name!r}; use lowercase words joined by hyphens, such as log-digest")
+    segments = package.split(".")
+    reserved = KEYWORDS & set(segments) or any(DEVICES.fullmatch(segment) for segment in segments)
+    if not PACKAGE_NAME.fullmatch(package) or reserved or any(f"{package}.".startswith(f"{root}.") for root in PLATFORM):
+        raise ValueError(f"invalid package {package!r}; use a lowercase reverse domain and app, such as com.acme.logdigest")
+
+
+def check_folder(folder: Path, paths: Iterable[str]) -> None:
+    """Reject a folder where the files could not all be written or would have no effect."""
+    for path in GROOVY_BUILD:
+        if (folder / path).exists():
+            raise ValueError(f"{path} exists, and Gradle would read it instead of {path}.kts; convert or remove it first")
+    for path in paths:
+        for parent in (folder / path).relative_to(folder).parents:
+            place = folder / parent
+            if (place.exists() or place.is_symlink()) and not place.is_dir():
+                raise ValueError(f"{place} is not a folder, but the project needs one there")
 
 
 def create(target: str, folder: Path, name: str, package: str, config_only: bool) -> dict[str, list[str]]:
     """Write the target's files that do not exist yet and report the rest."""
-    if not NAME.fullmatch(name):
-        raise ValueError(f"invalid project name {name!r}; use lowercase words joined by hyphens, such as log-digest")
-    segments = package.split(".")
-    reserved = KEYWORDS & set(segments) or any(DEVICES.fullmatch(segment) for segment in segments)
-    if not PACKAGE_NAME.fullmatch(package) or reserved or package.startswith("java."):
-        raise ValueError(f"invalid package {package!r}; use a lowercase reverse domain and app, such as com.acme.logdigest")
+    check_names(name, package)
+    files = {rename(path, name, package): rename(text, name, package) for path, text in collect(target, config_only).items()}
+    check_folder(folder, files)
     written, kept = [], []
-    for source, original in collect(target, config_only).items():
-        path, text = rename(source, name, package), rename(original, name, package)
+    for path, text in files.items():
         destination = folder / path
-        if blocked(folder, destination):
-            same = destination.is_file() and destination.read_bytes().replace(b"\r\n", b"\n") == text.encode()
-            if not same:
+        if outside(folder, destination):  # never read through the link
+            kept.append(path)
+            continue
+        if destination.exists() or destination.is_symlink():
+            if not destination.is_file() or destination.read_bytes().replace(b"\r\n", b"\n") != text.encode():
                 kept.append(path)
             continue
         destination.parent.mkdir(parents=True, exist_ok=True)

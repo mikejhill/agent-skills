@@ -47,8 +47,14 @@ def test_empty_folder_fails(grader: str, tmp_path: Path) -> None:
     [
         ("compiler", "build.gradle.kts", '"-Werror", ', ""),
         ("compiler", "build.gradle.kts", '"NullAway",', ""),
+        ("compiler", "build.gradle.kts", "NullAway:OnlyNullMarked", "NullAway:Other"),
+        ("compiler", "build.gradle.kts", "NullAway:JSpecifyMode", "NullAway:Other"),
+        ("sample", "build.gradle.kts", "useJUnitPlatform()", ""),
+        ("sample", f"{MAIN}/Main.java", "package com.acme.logdigest;", "package com.acme.other;"),
+        ("sample", f"{MAIN}/Main.java", "void main(", "void start("),
         ("packages", f"{MAIN}/stats/package-info.java", "@NullMarked", ""),
         ("architecture", "src/test/java/com/acme/logdigest/ArchitectureTest.java", "@ArchTest", "// removed"),
+        ("architecture", "src/test/java/com/acme/logdigest/ArchitectureTest.java", '"com.acme.logdigest"', '"com.acme.other"'),
         ("names", "build.gradle.kts", "logdigest.Main", "logdigest.Missing"),
         ("names", "settings.gradle.kts", "log-digest", "word-stats"),
         ("dotfiles", ".gitattributes", "eol=lf", ""),
@@ -59,3 +65,34 @@ def test_missing_quality_fails(grader: str, path: str, old: str, new: str, proje
     assert old in text
     (project / path).write_text(text.replace(old, new), encoding="utf-8")
     assert not grade(grader, project)
+
+
+@pytest.mark.parametrize("removed", [f"{MAIN}/cli", "src/test/java/com/acme/logdigest"])
+def test_missing_sample_or_behavior_tests_fail(removed: str, project: Path) -> None:
+    for path in (project / removed).rglob("*.java"):
+        if path.name != "ArchitectureTest.java":
+            path.unlink()
+    assert not grade("sample", project)
+
+
+def test_equivalent_forms_pass(project: Path) -> None:
+    package = project / MAIN / "stats" / "package-info.java"
+    text = package.read_text(encoding="utf-8").replace("@NullMarked", "@org.jspecify.annotations.NullMarked")
+    package.write_text(text.replace("import org.jspecify.annotations.NullMarked;", ""), encoding="utf-8")
+    (project / "src/test/java/com/acme/logdigest/ArchitectureTest.java").write_text(
+        """package com.acme.logdigest;
+
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import org.junit.jupiter.api.Test;
+
+class ArchitectureTest {
+  @Test
+  void layers() {
+    var classes = new ClassFileImporter().importPackages("com.acme.logdigest");
+  }
+}
+""",
+        encoding="utf-8",
+    )
+    assert grade("packages", project)
+    assert grade("architecture", project)

@@ -8,8 +8,8 @@ How to create and configure a FullProject. The files are a working Gradle projec
 
 Run the script as `SKILL.md` shows. A service uses the `cli` target. Then:
 
-1. Merge each file listed under `kept` by hand.
-2. Install the current JDK LTS (or let the toolchain resolver download it) and any Gradle 9 to write the wrapper once: `gradle wrapper --gradle-version <latest> --distribution-type bin`. From then on use only `./gradlew`.
+1. Merge each file listed under `kept` by hand. Leave one alone that a link places outside the project.
+2. Install the current JDK LTS (or let the toolchain resolver download it) and Gradle 9.1 or later, the first to run on JDK 25, to write the wrapper once: `gradle wrapper --gradle-version <latest> --distribution-type bin`. From then on use only `./gradlew`.
 3. Record the resolved versions: `./gradlew dependencies --write-locks`, and commit `gradle.lockfile` and `settings-gradle.lockfile`.
 4. Run `./gradlew fix`, which also repairs import order and line breaks that the new package changed, then `./gradlew check`.
 5. Replace the sample feature `stats` with the real one, tests and fakes included. Keep the shape: `Main` wires, `cli` delivers, and each feature has a factory, ports, `core`, and `adapters`. Give every package, in main, tests, and test fixtures, a `package-info.java`.

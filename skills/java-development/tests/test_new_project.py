@@ -97,6 +97,25 @@ def test_links_do_not_lead_outside_the_folder(tmp_path: Path) -> None:
     assert "src/main/java/org/acme/logdigest/Main.java" in report["kept"]
 
 
+def test_a_linked_file_outside_is_reported_even_when_identical(tmp_path: Path) -> None:
+    create("cli", tmp_path / "original")
+    project = tmp_path / "project"
+    project.mkdir()
+    try:
+        (project / "build.gradle.kts").symlink_to(tmp_path / "original" / "build.gradle.kts")
+    except OSError:
+        pytest.skip("links need extra rights on this system")
+    assert create("cli", project)["kept"] == ["build.gradle.kts"]
+
+
+@pytest.mark.parametrize(("path", "message"), [("build.gradle", "build.gradle.kts"), ("settings.gradle", "instead of"), ("gradle", "not a folder")])
+def test_conflicts_write_nothing(path: str, message: str, tmp_path: Path) -> None:
+    (tmp_path / path).write_text("// existing\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        create("library", tmp_path)
+    assert [entry.name for entry in tmp_path.iterdir()] == [path]
+
+
 def test_install_without_dotfiles_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assets = tmp_path / "assets"
     shutil.copytree(new_project.ASSETS, assets, ignore=shutil.ignore_patterns(".*"))
@@ -150,6 +169,10 @@ def test_tool_output_is_not_copied(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         ("log-digest", "org.acme.log-digest"),
         ("log-digest", "org.acme.new"),
         ("log-digest", "org.acme.nul"),
+        ("nul", PACKAGE),
+        ("com1", PACKAGE),
+        ("log-digest", "javax.crypto"),
+        ("log-digest", "org.w3c.dom"),
         ("log-digest", "java.logdigest"),
         ("log-digest", "org..logdigest"),
     ],

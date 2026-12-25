@@ -77,7 +77,7 @@ Default to **FullProject** when ambiguous. Pick the target too: Library, CLI, Se
    ```
 
    - It writes the Gradle build with every gate configured, the dotfiles, and a sample feature with tests, trimmed to the target, and never changes an existing file. `--config-only` leaves out the sample, for source that has no gates yet. In a project with working gates, run it only if the user asked to replace them.
-   - It prints JSON: `written`, and `kept` for existing files it left alone, which you merge by hand.
+   - It prints JSON: `written`, and `kept` for existing files it left alone, which you merge by hand. It writes nothing beside a Groovy `build.gradle` or `settings.gradle`, because Gradle would ignore the new build.
    - Then write the Gradle wrapper and lockfiles, and replace the sample, as [project-setup.md](references/project-setup.md#bootstrap) lists; it also covers writing the files without a shell or Python.
    - It does not cover Kotlin or Android projects.
 3. **Script:** write `Name.java` and run `java Name.java` ([modes.md](references/modes.md#script)).
