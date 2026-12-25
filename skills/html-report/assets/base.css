@@ -83,6 +83,8 @@ section{margin:0 0 var(--s7)}
 .card.tight{padding:var(--s4)}
 .card h3{margin-bottom:var(--s2)}
 .stack>*+*{margin-top:var(--s3)}
+/* Blocks that follow another block get a gap. Zero specificity, so any margin of your own wins; grids use their own gap. */
+:where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack))>*+:where(.card,.callout,.panel,.stage,.table-wrap,.grid,.grid-2,.viz-grid,.kpis,.legend,.diagram){margin-top:var(--s4)}
 
 /* ───────────── Hero ───────────── */
 .hero{padding-bottom:var(--s5)}
