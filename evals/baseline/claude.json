@@ -1421,8 +1421,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 43372,
-            "uncached": 11558,
+            "tokens": 40996,
+            "uncached": 10327,
             "runs": 3,
             "effort": "medium"
           }
@@ -1431,8 +1431,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 23403,
-            "uncached": 8687,
+            "tokens": 23489,
+            "uncached": 8835,
             "runs": 3,
             "effort": "medium"
           }
@@ -1441,20 +1441,20 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 42368,
-            "uncached": 10922,
+            "tokens": 42636,
+            "uncached": 11084,
             "runs": 3,
             "effort": "medium",
             "delta": 0.333,
-            "tokens_without": 36366
+            "tokens_without": 36530
           }
         },
         "user-facing-design/variable-rename": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 43760,
-            "uncached": 6975,
+            "tokens": 43878,
+            "uncached": 11243,
             "runs": 3,
             "effort": "medium"
           }
