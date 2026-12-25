@@ -19,8 +19,16 @@ from pathlib import Path
 ASSETS = Path(__file__).resolve().parent.parent / "assets" / "project"
 PROJECT = "package-name"  # placeholders in the assets, also in file paths
 PACKAGE = "package_name"
-FILES = ("pyproject.toml", ".gitignore", ".python-version", "README.md")
-FOLDERS = ("src", "tests")
+FILES = (
+    "pyproject.toml", ".gitignore", ".python-version", "README.md",
+    *(f"src/{PACKAGE}/{module}.py" for module in ("__init__", "__main__", "cli", "config", "core", "exceptions", "models")),
+    "tests/conftest.py", "tests/test_cli.py", "tests/test_core.py",
+)
+# Standard modules of Python 3.12, the version the project pins, that other versions running this script lack
+STANDARD_MODULES = sys.stdlib_module_names | frozenset(
+    "aifc audioop cgi cgitb chunk crypt imghdr lib2to3 mailcap msilib nis nntplib ossaudiodev pipes sndhdr spwd sunau "
+    "telnetlib tomllib uu xdrlib".split()
+)
 NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 
 
@@ -29,19 +37,17 @@ def collect(name: str) -> dict[str, str]:
     package = name.replace("-", "_")
     if not NAME.fullmatch(name) or keyword.iskeyword(package):
         raise ValueError(f"invalid project name {name!r}; use lowercase words joined by hyphens, such as log-digest")
-    if package in sys.stdlib_module_names:
+    if package in STANDARD_MODULES:
         raise ValueError(f"project name {name!r} would hide Python's own {package!r} module; choose another name")
     for path in FILES:
         if not (ASSETS / path).is_file():
             raise ValueError(f"skill asset {path} is missing; reinstall the skill with its dotfiles")
-    # Named files and .py sources only: tools run on the skill leave caches, locks, and coverage data behind
-    sources = [ASSETS / path for path in FILES]
-    sources += [source for folder in FOLDERS for source in sorted((ASSETS / folder).rglob("*.py"))]
-    files = {}
-    for source in sources:
-        path = source.relative_to(ASSETS).as_posix().replace(PACKAGE, package)
-        files[path] = source.read_text(encoding="utf-8").replace(PACKAGE, package).replace(PROJECT, name)
-    return files
+    texts = {path: (ASSETS / path).read_text(encoding="utf-8") for path in FILES}
+    if name in re.findall(r'^    "([a-z-]+)>=', texts["pyproject.toml"], re.MULTILINE):
+        raise ValueError(f"project name {name!r} is one of the project's own development tools; choose another name")
+    return {
+        path.replace(PACKAGE, package): text.replace(PACKAGE, package).replace(PROJECT, name) for path, text in texts.items()
+    }
 
 
 def blocked(folder: Path, destination: Path) -> bool:

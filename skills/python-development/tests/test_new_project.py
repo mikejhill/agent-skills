@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -72,6 +73,30 @@ def test_install_without_dotfiles_fails(tmp_path: Path, monkeypatch: pytest.Monk
     assert not (tmp_path / "project").exists()
 
 
+def test_incomplete_install_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assets = tmp_path / "assets"
+    shutil.copytree(new_project.ASSETS, assets)
+    (assets / "src/package_name/core.py").unlink()
+    monkeypatch.setattr(new_project, "ASSETS", assets)
+    with pytest.raises(ValueError, match="core.py is missing"):
+        new_project.create(tmp_path / "project", "log-digest")
+    assert not (tmp_path / "project").exists()
+
+
+def test_every_template_source_is_listed() -> None:
+    sources = {path.relative_to(new_project.ASSETS).as_posix() for path in new_project.ASSETS.rglob("*.py")}
+    assert sources <= set(new_project.FILES)
+
+
+@pytest.mark.parametrize("name", ["build", "dist", "htmlcov", "mutants"])
+def test_git_tracks_a_package_named_like_build_output(name: str, tmp_path: Path) -> None:
+    new_project.create(tmp_path, name)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    command = ["git", "-C", str(tmp_path), "check-ignore", f"src/{name}/core.py", f"{name}/output"]
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.stdout.split() == [f"{name}/output"]
+
+
 def test_tool_output_is_not_copied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assets = tmp_path / "assets"
     shutil.copytree(new_project.ASSETS, assets)
@@ -90,8 +115,8 @@ def test_invalid_names_write_nothing(name: str, tmp_path: Path, capsys: pytest.C
     assert not folder.exists()
 
 
-@pytest.mark.parametrize("name", ["time", "sys", "logging"])
-def test_names_of_standard_modules_write_nothing(name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("name", ["time", "sys", "logging", "cgi", "tomllib", "pytest", "ruff", "ty", "import-linter"])
+def test_names_in_use_write_nothing(name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     folder = tmp_path / "project"
     assert new_project.main([str(folder), "--name", name]) == 1
     assert "choose another name" in capsys.readouterr().err

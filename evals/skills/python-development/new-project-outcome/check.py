@@ -42,7 +42,7 @@ def strict_ok(data):
 
 
 def commands(tasks, name, seen):
-    """Every command that poe task `name` runs, through references and sequences."""
+    """Every command that poe task `name` runs, through dependencies, references, and sequences."""
     if name in seen or name not in tasks:
         return []
     seen.add(name)
@@ -52,9 +52,10 @@ def commands(tasks, name, seen):
             return [c for step in task for c in (commands(tasks, step, seen) if isinstance(step, str) else expand(step))]
         if isinstance(task, str):
             return [task]
+        needed = [c for name in task.get("deps", []) for c in commands(tasks, name.split()[0], seen)]
         if "ref" in task:
-            return commands(tasks, task["ref"].split()[0], seen)
-        return expand(task["sequence"]) if "sequence" in task else [str(task.get("cmd", task.get("shell", "")))]
+            return needed + commands(tasks, task["ref"].split()[0], seen)
+        return needed + (expand(task["sequence"]) if "sequence" in task else [str(task.get("cmd", task.get("shell", "")))])
 
     return expand(tasks[name])
 
@@ -81,18 +82,25 @@ def gates_ok(data):
     return complete and not mutates and measured and declared and minimum >= 90 and bool(contracts)
 
 
-def defines(body, names):
-    """Whether nested definitions named `names` exist, such as the class Application with a method main."""
-    kinds = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-    found = next((node for node in body if isinstance(node, kinds) and node.name == names[0]), None)
-    return found is not None and (len(names) == 1 or defines(found.body, names[1:]))
+def callable_entry(body, names, owner=None):
+    """Whether the function `names`, such as Application.main, exists and can be called without arguments."""
+    found = next((n for n in body if isinstance(n, (ast.ClassDef, ast.FunctionDef)) and n.name == names[0]), None)
+    if found is None or len(names) > 1:
+        return isinstance(found, ast.ClassDef) and callable_entry(found.body, names[1:], found)
+    if isinstance(found, ast.ClassDef):
+        return False
+    decorators = {node.id for node in found.decorator_list if isinstance(node, ast.Name)}
+    if owner and not decorators & {"classmethod", "staticmethod"}:
+        return False
+    positional = len(found.args.posonlyargs + found.args.args) - len(found.args.defaults)
+    return positional == (1 if "classmethod" in decorators else 0) and None not in found.args.kw_defaults
 
 
 def layout_ok(data):
     """A src package with tests, a log-digest command that resolves, and no template placeholder left."""
     module, _, target = data.get("project", {}).get("scripts", {}).get("log-digest", "").partition(":")
     source = text(Path("src", *module.split(".")).with_suffix(".py")) or text(Path("src", *module.split("."), "__init__.py"))
-    entry = bool(target) and defines(ast.parse(source).body, target.split("."))
+    entry = bool(target) and callable_entry(ast.parse(source).body, target.split("."))
     files = [p for p in Path(".").rglob("*") if p.is_file() and p.suffix in {".py", ".toml", ".md"}]
     placeholder = any(re.search(r"package[_-]name", p.as_posix() + p.read_text(encoding="utf-8")) for p in files)
     return entry and (PACKAGE / "__init__.py").is_file() and any(Path("tests").rglob("test_*.py")) and not placeholder
