@@ -1,5 +1,7 @@
 # Mutation Testing
 
+Contents: [Full run](#full-run), [Diff run on pull requests](#diff-run-on-pull-requests), [Floor guard](#floor-guard).
+
 Mutation testing is slow, so it never blocks a merge or a release. Three non-blocking parts still make sure gaps get fixed:
 
 | Part | Where | Effect |

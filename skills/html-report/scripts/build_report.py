@@ -12,7 +12,7 @@ In src.html, mark each library with an empty placeholder tag:
 The template's shared styles and helpers are inlined the same way:
   <style data-base></style>                 -> assets/base.css
   <script data-base></script>               -> assets/runtime.js           (global R)
-and a comment that starts with "<!-- template:" is removed.
+and the template's own note (a comment that starts with "<!-- html-report template note:") is removed.
 
 Any other name resolves to assets/vendor/<name>.min.js or assets/vendor/<name>.js.
 Each library is inlined once even if referenced twice. Stdlib only.
@@ -23,10 +23,12 @@ from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 VENDOR = ASSETS / "vendor"
-TAG = re.compile(r'<script\b[^>]*\bdata-vendor="([\w.-]+)"[^>]*>\s*</script>', re.I)
-BASE_CSS = re.compile(r"<style\s+data-base\s*>\s*</style>", re.I)
-BASE_JS = re.compile(r"<script\s+data-base\s*>\s*</script>", re.I)
-NOTE = re.compile(r"<!-- template:.*?-->\n?", re.S)
+# Whole comments, scripts, and styles, so that text inside them (a string, JSON, an example) is never replaced.
+ELEMENT = re.compile(r"<!--.*?-->\n?|<(script|style)\b([^>]*)>(.*?)</\1\s*>", re.S | re.I)
+VENDOR_ATTR = re.compile(r'\bdata-vendor="([\w.-]+)"', re.I)
+BASE_ATTR = re.compile(r"\bdata-base\b", re.I)
+NOTE = "<!-- html-report template note:"
+BASE = {"style": "base.css", "script": "runtime.js"}
 
 
 def resolve(name: str) -> Path:
@@ -37,6 +39,13 @@ def resolve(name: str) -> Path:
     sys.exit(f"build_report: unknown vendor '{name}'. Available: {avail}")
 
 
+def asset(name: str) -> str:
+    try:
+        return (ASSETS / name).read_text(encoding="utf-8")
+    except OSError as exc:
+        sys.exit(f"build_report: cannot read assets/{name}: {exc}")
+
+
 def main() -> None:
     if len(sys.argv) != 3:
         sys.exit(__doc__)
@@ -45,7 +54,17 @@ def main() -> None:
     seen: set[str] = set()
 
     def repl(m: re.Match) -> str:
-        name = m.group(1)
+        if m.group(1) is None:
+            return "" if m.group(0).startswith(NOTE) else m.group(0)
+        tag, attrs, body = m.group(1).lower(), m.group(2), m.group(3)
+        if body.strip():
+            return m.group(0)
+        if BASE_ATTR.search(attrs):
+            return f"<{tag}>\n{asset(BASE[tag])}</{tag}>"
+        vendor = VENDOR_ATTR.search(attrs)
+        if tag != "script" or not vendor:
+            return m.group(0)
+        name = vendor.group(1)
         if name in seen:
             return f"<!-- vendor {name} already inlined -->"
         seen.add(name)
@@ -53,12 +72,7 @@ def main() -> None:
         code = re.sub(r"</(script)", r"<\\/\1", code, flags=re.I)  # never close the tag early
         return f'<script data-inlined="{name}">\n{code}\n</script>'
 
-    css = (ASSETS / "base.css").read_text(encoding="utf-8")
-    runtime = (ASSETS / "runtime.js").read_text(encoding="utf-8")
-    html = NOTE.sub("", html)
-    html = BASE_CSS.sub(lambda _: f"<style>\n{css}</style>", html)
-    html = BASE_JS.sub(lambda _: f"<script>\n{runtime}</script>", html)
-    built = TAG.sub(repl, html)
+    built = ELEMENT.sub(repl, html)
     out.write_text(built, encoding="utf-8")
     kb = len(built.encode("utf-8")) / 1024
     print(f"built {out} ({kb:,.0f} KB) inlined: {', '.join(sorted(seen)) or 'none'}")

@@ -5,7 +5,8 @@ How release and bot workflows on GitHub open pull requests, which credential the
 1. [Repository setting](#1-repository-setting) and [job permissions](#2-job-permissions), plus the [organization policy](#3-organization-policy) that can block them.
 2. [Release identity](#4-release-identity-chosen-by-owner): the user's App, a fine-grained PAT, or the `GITHUB_TOKEN` fallback.
 3. [Environments](#5-the-main-environment): `main` for the credential, and `tag:v*` for registries.
-4. [Verify](#6-verify).
+4. [Release and publishing jobs](#6-release-and-publishing-jobs): artifacts, registry trust, and permissions.
+5. [Verify](#7-verify).
 
 Release Please, dependency bumpers, and similar bots open PRs from Actions. GitHub blocks this by default, so a new repository fails with `GitHub Actions is not permitted to create or approve pull requests`. Configure it during setup instead of opening those PRs by hand.
 
@@ -212,6 +213,14 @@ Registry environments (`pypi`, `crates-io`) serve only release tag runs, so each
 - When reporting the tag policy, say that it is safe only because of that tag protection (creation limited to the release identity, existing `v*` tags immutable); never present `tag:v*` as safe on its own.
 - The creation rule's bypass must be exactly the release identity: the App, or for a PAT a role or team that only the PAT's account holds; a `github-token` repository cannot meet this. When any of that is missing, set up or report the rulesets first: without them any writer could publish a commit by tagging it, and a required reviewer does not change that. Until then the repository cannot publish.
 
-## 6. Verify
+## 6. Release and publishing jobs
+
+- Choose a reproducible automatic release trigger for verified source, such as the project's version/tag policy. A dispatch button is not the default approval gate. Do not add required environment reviewers unless an explicit project requirement calls for them; preserve already-required approvals until authorized to change them.
+- Publish the tested artifacts associated with the verified source revision. Check artifact hashes and provenance against the expected repository, workflow identity, revision, and artifact; provenance does not replace functional/package tests.
+- Prefer registry-supported OIDC trusted publishing over long-lived upload secrets. Bind trust narrowly to the approved repository, workflow, and registry project, plus environment/ref constraints where supported. Confirm actual registry trust before publishing.
+- Grant `id-token: write` only to the publishing/attestation job that needs it. Give release, attestation, security-upload, and repository writes only their required scopes. Keep ordinary checks read-only; do not grant broad permissions globally.
+- Use reviewed, pinned actions and supported publisher versions. Keep privileged jobs isolated from untrusted PR code, artifacts, and inputs; never run untrusted checkout code with sensitive tokens merely to obtain a check result.
+
+## 7. Verify
 
 Use a qualifying push to the default branch (Release Please runs only there, so a manual dispatch proves nothing). Confirm the token step succeeded, and that the release PR's newest head revision was pushed by the chosen identity (the App's `<app-slug>[bot]` account, or the PAT's user) and its required checks report without approval or dispatch. PR authorship proves the identity only when this run created the PR; updating an existing PR keeps its original author. A saved setting is not proof.

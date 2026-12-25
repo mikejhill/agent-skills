@@ -1,5 +1,7 @@
 # Dependabot
 
+Contents: `dependabot.yml`, then [Auto-merge](#auto-merge): what to tell the user, the workflow, and its rules.
+
 ```yaml
 # .github/dependabot.yml
 version: 2

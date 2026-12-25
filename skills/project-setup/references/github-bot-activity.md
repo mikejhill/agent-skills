@@ -1,6 +1,6 @@
 # Dependency updates and bot notifications on GitHub
 
-The target settings, not permission to change them: apply a change only within the user's authorization.
+These are target settings, not permission to change them. First resolve the repository, the organization rules that apply to it, what its plan supports, and what the user authorized. Check GitHub's current documentation before changing a control, and never weaken an existing control to make a workflow pass.
 
 ## Dependency update auto-merge
 

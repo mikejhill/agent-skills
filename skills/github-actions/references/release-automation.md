@@ -50,7 +50,7 @@ The release PR is the batching point and the release decision. An agent may merg
 
 `.release-please-manifest.json` holds the current version: `{ ".": "0.1.0" }`.
 
-- Pick `release-type` for the ecosystem (`python`, `node`, `rust`, `maven`, `go`, `simple`). Use `extra-files` for any other file that carries the version, such as a lockfile entry:
+- Pick `release-type` for the ecosystem (`python`, `node`, `rust`, `maven`, `go`, `simple`). For Gradle, use `simple` or `java` with the version in `gradle.properties` as an `extra-files` entry. Use `extra-files` for any other file that carries the version, such as a lockfile entry:
 
   ```json
   "extra-files": [

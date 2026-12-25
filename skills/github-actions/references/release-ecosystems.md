@@ -1,5 +1,7 @@
 # Ecosystem Build and Publish Steps
 
+Contents: Python, Node.js, Gradle, Go, Rust, .NET, Registries That Package From Source, Docker. Read only the ecosystem you need.
+
 These replace the `INSERT` placeholders in the release workflow (release-automation.md). Each build stages only the release deliverables in `release-files/`. Release Please already bumps the version file for its release types, so these steps check the version rather than set it.
 
 ## Python (uv, PyPI via OIDC)
@@ -98,8 +100,6 @@ These replace the `INSERT` placeholders in the release workflow (release-automat
 Publish in its own job with `id-token: write` (required for `--provenance`): `npm publish release-files/*.tgz --provenance --access public`, using trusted publishing or `NODE_AUTH_TOKEN`.
 
 ## Gradle (Java/Kotlin)
-
-Use `release-type: simple` or `java` with the version in `gradle.properties` as an `extra-files` entry.
 
 ```yaml
       - uses: actions/setup-java@v6

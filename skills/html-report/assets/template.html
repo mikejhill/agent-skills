@@ -8,7 +8,7 @@
 (function(){try{var m=localStorage.getItem('report-theme');if(m==='light'||m==='dark')document.documentElement.setAttribute('data-theme',m)}catch(e){}})();</script>
 <title>{{TITLE}}</title>
 <meta name="description" content="{{ONE_LINE_SUMMARY}}">
-<!-- template: build_report.py removes this note and inlines the two data-base tags (assets/base.css, assets/runtime.js) and each data-vendor library.
+<!-- html-report template note: build_report.py removes this note and inlines the two data-base tags (assets/base.css, assets/runtime.js) and each data-vendor library.
   Do not read those files; this is what they provide.
   Tokens: --bg --surface --surface-2 --border --text --muted --accent --ok --warn --bad --info (each status and accent also -soft), series --c1..--c6,
     --s1..--s7 spacing, --r radius, --font, --mono. Light and dark values are built in.
