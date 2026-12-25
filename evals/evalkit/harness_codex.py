@@ -138,11 +138,15 @@ DEFAULT_MODEL = "gpt-6.2-sol"
 # Always low, whatever the user's config says: the default effort of the current Sol. Baselines record
 # it, because results at different efforts are not comparable.
 REASONING_EFFORT = "low"
+# Where the skill under test is installed. Codex opens a skill in the workspace more often than one in its
+# home, so baselines record this too. Change the value whenever the install location changes.
+SKILL_INSTALL = "home"
 
 
 class CodexHarness:
     name = NAME
     effort = REASONING_EFFORT
+    setup = {"effort": REASONING_EFFORT, "install": SKILL_INSTALL}  # kept with each baseline entry
 
     def __init__(self, model: str | None = None, judge_model: str | None = None, cli: str | None = None,
                  allow_unsandboxed: bool = False):

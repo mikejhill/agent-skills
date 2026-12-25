@@ -326,7 +326,8 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
         exit_code = exit_code or 2
     baseline_path = EVALS / "baseline" / f"{hname}.json"
     effort = getattr(harness, "effort", None)
-    baseline = results.at_effort(results.load_baseline(baseline_path), effort)
+    setup = getattr(harness, "setup", None)
+    baseline = results.at_setup(results.load_baseline(baseline_path), setup)
     case_results = []
     for case in applicable:
         arms_runs = {a: per_case[case.id][a] for a in results.arms_for(case.kind, full)}
@@ -349,7 +350,7 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
         entry["isolation_problems"] = problems
     if args.update_baseline and not mixed and not problems:
         n = results.update_baseline(baseline_path, model, version, args.tier, case_results, full,
-                                   accept=args.accept, effort=effort)
+                                   accept=args.accept, setup=setup)
         print(f"baseline: wrote {n} case(s) to {baseline_path.relative_to(REPO)}")
     return entry, exit_code
 
