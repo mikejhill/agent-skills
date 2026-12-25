@@ -160,7 +160,7 @@ async function isRewritten($: EngineInterface, files: File[]): Promise<boolean> 
 }
 
 /** The transcript of a Claude session. Its folder is named after the one that the session started in. */
-async function claudeFile($: EngineInterface, home: string, id: string, workspace: string): Promise<string | null> {
+export async function claudeFile($: EngineInterface, home: string, id: string, workspace: string): Promise<string | null> {
   const projects = `${(await $.env.get('CLAUDE_CONFIG_DIR')) || `${home}/.claude`}/projects`
   const guess = workspace.replace(/[^A-Za-z0-9]/g, '-')
   for (const folder of [...(guess ? [guess] : []), ...(await names($, projects))]) {
