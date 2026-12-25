@@ -38,6 +38,8 @@ Hold Java and JVM projects to the same standard as the Python and TypeScript ski
 
 2026-12-18 fixture (Linux, OpenJDK 25.0.5, Gradle 9.9.4): the `word-stats` CLI, now in `assets/project/`, passed `./gradlew check` (22 tests, 97% line and 100% branch coverage). Negative probes confirmed failures for `System.out` in a feature, a NullAway violation, a missing Javadoc, a formatting change, an unused variable, the coverage floor, nesting depth, a feature cycle, `shared` importing a feature, `Main` and a second feature reaching into a feature's adapters, and I/O in `core`. `installDist` produced a launcher with exit codes 0, 1, and 2 and the manifest version; `./gradlew pitest` ran (85% mutation score); `java Name.java` ran a compact source file. Kotlin fixture (same JDK and Gradle): Kotlin 2.5.0, detekt 2.0.0-alpha.8, ktlint 1.8.0, Kover 0.9.11 passed `check`; warnings as errors, explicit API, detekt documentation, nesting, and unused-variable rules, ktlint, and the Kover floor each failed on a deliberate violation. Not exercised: Windows and macOS, Android, Maven, multi-module convention plugins, Testcontainers.
 
+2026-12-25 (same system): projects that `scripts/new_project.py` created passed `./gradlew check` after `./gradlew fix`: a CLI, a library, and `--config-only` for a library with its own class. The CLI's installed distribution exited 0, 1, and 2. Not exercised: writing the wrapper with a freshly installed Gradle, Windows, macOS.
+
 ## Log
 
 - 2026-11-10: Imported into the SkillSinc library layout from a production Android app's conventions.

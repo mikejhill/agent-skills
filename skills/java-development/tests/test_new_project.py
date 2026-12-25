@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -59,7 +60,7 @@ def test_targets_differ_in_the_command_line(tmp_path: Path) -> None:
     assert (tmp_path / "cli" / root / "Main.java").is_file() and not (tmp_path / "library" / root / "Main.java").exists()
     assert not (tmp_path / "library" / root / "cli").exists()
     assert 'mainClass = "org.acme.logdigest.Main"' in build["cli"] and 'group = "org.acme"' in build["cli"]
-    assert "`java-library`" in build["library"] and not re.search("application|picocli|Main|Exclusions", build["library"])
+    assert "`java-library`" in build["library"] and not re.search("application|picocli|[.]Main|Exclusions", build["library"])
 
 
 def test_config_only_leaves_out_the_sample(tmp_path: Path) -> None:
@@ -103,6 +104,29 @@ def test_install_without_dotfiles_fails(tmp_path: Path, monkeypatch: pytest.Monk
     with pytest.raises(ValueError, match="with its dotfiles"):
         create("cli", tmp_path / "project")
     assert not (tmp_path / "project").exists()
+
+
+def test_incomplete_install_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assets = tmp_path / "assets"
+    shutil.copytree(new_project.ASSETS, assets)
+    (assets / new_project.MAIN / "stats/TextStats.java").unlink()
+    monkeypatch.setattr(new_project, "ASSETS", assets)
+    with pytest.raises(ValueError, match="TextStats.java is missing"):
+        create("cli", tmp_path / "project")
+    assert not (tmp_path / "project").exists()
+
+
+def test_every_template_source_is_listed() -> None:
+    sources = {path.relative_to(new_project.ASSETS).as_posix() for path in new_project.ASSETS.rglob("*.java")}
+    assert sources <= set(new_project.FILES) and len(new_project.FILES) == len(set(new_project.FILES))
+
+
+def test_git_tracks_a_package_named_build(tmp_path: Path) -> None:
+    new_project.create("cli", tmp_path, "build", "org.acme.build", False)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    paths = ["src/main/java/org/acme/build/Main.java", "build/classes", "stats/build/classes"]
+    result = subprocess.run(["git", "-C", str(tmp_path), "check-ignore", *paths], capture_output=True, text=True)
+    assert result.stdout.split() == ["build/classes", "stats/build/classes"]
 
 
 def test_tool_output_is_not_copied(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

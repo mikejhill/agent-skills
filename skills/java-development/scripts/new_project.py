@@ -19,7 +19,7 @@ ASSETS = Path(__file__).resolve().parent.parent / "assets" / "project"
 PROJECT = "word-stats"  # the sample's names, also in file paths
 PACKAGE = "com.example.wordstats"
 TARGETS = ("cli", "library")
-MAIN, TEST = (f"src/{kind}/java/{PACKAGE.replace('.', '/')}" for kind in ("main", "test"))
+MAIN, TEST, FIXTURES = (f"src/{kind}/java/{PACKAGE.replace('.', '/')}" for kind in ("main", "test", "testFixtures"))
 # Paths (files or folders) a library does not need
 LIBRARY_OMITS = (f"{MAIN}/Main.java", f"{MAIN}/package-info.java", f"{MAIN}/cli", f"{TEST}/cli")
 # Exact replacements for a library; a missing match is an error, so an edited asset cannot break one silently
@@ -46,6 +46,17 @@ FILES = (
     "build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradle/libs.versions.toml",
     "config/checkstyle/checkstyle.xml", "src/test/resources/junit-platform.properties",
     ".gitignore", ".gitattributes", ".editorconfig",
+    *(f"{folder}/package-info.java" for folder in (MAIN, f"{MAIN}/cli", f"{MAIN}/shared", f"{MAIN}/stats")),
+    *(f"{folder}/stats/{layer}/package-info.java" for folder in (MAIN, TEST) for layer in ("adapters", "core")),
+    f"{TEST}/package-info.java", f"{TEST}/cli/package-info.java", f"{FIXTURES}/stats/package-info.java",
+    f"{MAIN}/Main.java", f"{MAIN}/cli/Application.java", f"{MAIN}/cli/ExitCode.java", f"{MAIN}/shared/AppException.java",
+    *(f"{MAIN}/stats/{name}.java" for name in (
+        "StatsFeature", "StatsService", "TextSource", "TextStats", "TextUnavailableException",
+        "adapters/FileTextSource", "core/SummarizeText", "core/WordCounter",
+    )),
+    f"{TEST}/ArchitectureTest.java", f"{TEST}/cli/ApplicationTest.java", f"{TEST}/stats/adapters/FileTextSourceTest.java",
+    f"{TEST}/stats/core/SummarizeTextTest.java", f"{TEST}/stats/core/WordCounterTest.java",
+    f"{FIXTURES}/stats/InMemoryTextSource.java",
 )
 NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 PACKAGE_NAME = re.compile(r"[a-z]+(?:\.[a-z][a-z0-9]*)+")
@@ -66,9 +77,7 @@ def collect(target: str, config_only: bool) -> dict[str, str]:
     for path in FILES:
         if not (ASSETS / path).is_file():
             raise ValueError(f"skill asset {path} is missing; reinstall the skill with its dotfiles")
-    # Named files and .java sources only: tools run on the skill leave caches and build output behind
-    sources = [ASSETS / path for path in FILES] + sorted((ASSETS / "src").rglob("*.java"))
-    files = {source.relative_to(ASSETS).as_posix(): source.read_text(encoding="utf-8") for source in sources}
+    files = {path: (ASSETS / path).read_text(encoding="utf-8") for path in FILES}
     if target == "library":
         files = {path: text for path, text in files.items() if not within(path, LIBRARY_OMITS)}
         for path, edits in LIBRARY_EDITS.items():
