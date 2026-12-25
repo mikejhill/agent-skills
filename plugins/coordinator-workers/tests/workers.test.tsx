@@ -1123,13 +1123,17 @@ test('VS Code: a session is looked for in the folder of the window and at the to
   delete state.texts[`/home/me/.claude/projects/-home-me-repo/${entries[0]?.address}.jsonl`]
   await ui.press({ key: 'worker:w0' })
   expect(await labels(ui)).not.toContain('Open')
+  await ui.press({ key: 'back' })
+  state.texts[`/home/me/.claude/projects/-home-me-repo/${entries[0]?.address}.jsonl`] = startedBy('sdk-cli')
+  await ui.press({ key: 'worker:w0' })
+  expect(await labels(ui)).not.toContain('Open')
   await ui.unmount()
 })
 
-test('VS Code: a turn that starts during the search for the session keeps it closed', async ($, on) => {
-  const more = { backend: 'managed', address: ID.replace('1111', '3333'), workspace: TREE }
+for (const [client, digits] of [['sdk-cli', '3333'], ['project-coordinator', '4444']] as const) test(`VS Code: a turn that starts during the search for a session of ${client} keeps it closed`, async ($, on) => {
+  const more = { backend: 'managed', address: ID.replace('1111', digits), workspace: TREE }
   const log = `C:/Users/me/.claude/projects/${TREE.replace(/[^A-Za-z0-9]/g, '-')}/${more.address}.jsonl`
-  const state = world(on, { board: board([worker('one', 'Idle', more)]) }, { ...terminals(), surface: 'vscode', texts: { [log]: startedBy('sdk-cli') } })
+  const state = world(on, { board: board([worker('one', 'Idle', more)]) }, { ...terminals(), surface: 'vscode', texts: { [log]: startedBy(client), ...repository('C:/Users/me/repo', TREE) }, cwd: 'C:/Users/me/repo' })
   await start($, state)
   const ui = await editorPane($)
   await ui.press({ key: 'worker:one' })
@@ -1137,7 +1141,7 @@ test('VS Code: a turn that starts during the search for the session keeps it clo
     if (path === log) state.answer = { board: board([worker('one', 'Active', more)]) }
   }
   await ui.press({ key: 'session' })
-  expect(tabs(state)).toEqual([])
+  expect(state.runs.filter(argv => !argv.includes('workers'))).toEqual([])
   expect(state.toasts.at(-1)).toContain('turn is still running')
   await ui.unmount()
 })

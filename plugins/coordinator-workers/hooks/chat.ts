@@ -32,6 +32,7 @@ export async function chatLink($: EngineInterface, worker: Worker): Promise<stri
 async function clientOf($: EngineInterface, id: string, workspace: string): Promise<string | undefined> {
   const known = clients.get(id)
   if (known && (await isThere($, known.path))) return known.client
+  clients.delete(id)
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
   const path = await claudeFile($, home, id, workspace)
   if (!path) return undefined
