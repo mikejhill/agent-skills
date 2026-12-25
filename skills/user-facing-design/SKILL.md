@@ -87,10 +87,11 @@ Decide by asking whether the text names something or tells the user something. A
 | `ok    windows: Windows-11-10.0.26300` | `OK    Windows: Windows-11-10.0.26300` |
 | `ok    powershell 5.1: C:\Windows\...\powershell.exe` | `OK    PowerShell 5.1: C:\Windows\...\powershell.exe` |
 | `ok    broker: ready (optional; 'tool broker install' adds it)` | `OK    Broker: Ready (optional; run 'tool broker install' to install)` |
+| `Config file: found` (check line) | `Config File: Found` |
 | `Broker ready: one UAC prompt per run` (status label) | `Broker Ready: One UAC Prompt per Run` |
 | `Loading Updates…` (progress sentence) | `Loading updates…` |
 | `Type to Search Files (/)` (placeholder) | `Type to search files (/)` |
 | `Running 5 Steps · Expect 2 Restarts` (progress heading) | `Running 5 steps · Expect 2 restarts` |
 | `All 5 Steps Succeeded` (result) | `All 5 steps succeeded` |
 
-Review rendered output, not only source: run the command or open each screen, and read every label against these rules. Text snapshot tests make each wording change visible in review; no casing script replaces reading it.
+Review rendered output, not only source: run the command or open each screen, check every label and status word by word against the casing table, fix each mismatch, and look again before you finish. Text snapshot tests make each wording change visible in review; no casing script replaces reading it.
