@@ -662,3 +662,25 @@ def test_discard_tree_keeps_the_owner_record_until_the_rest_is_gone(monkeypatch,
     assert workspace.trim_kept(folder) == [folder / "codex-home"]
     monkeypatch.setattr(workspace, "remove_tree", real)
     assert workspace.discard_tree(folder, waits=()) and not folder.exists()
+
+
+def test_both_harnesses_pin_and_record_their_effort(tmp_path, monkeypatch):
+    from evalkit import harness_claude, harness_codex
+
+    assert harness_claude.ClaudeHarness.setup == {"effort": "medium"}
+    assert harness_codex.CodexHarness.setup == {"effort": "medium", "install": "home", "descriptions": True}
+    seen = []
+
+    def fake_process(cmd, stdout_path, stderr_path, **_kw):
+        seen.append(cmd)
+        stdout_path.write_text("", encoding="utf-8")
+        stderr_path.write_text("", encoding="utf-8")
+        return 0, 1.0, False
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
+    monkeypatch.setattr(harness_claude.workspace, "run_process", fake_process)
+    harness = harness_claude.ClaudeHarness.__new__(harness_claude.ClaudeHarness)
+    harness.cli = "claude"
+    harness.model = harness.judge_model = "m"
+    harness.judge("rubric", tmp_path)
+    assert seen[0][seen[0].index("--effort") + 1] == "medium"

@@ -9,8 +9,8 @@ connected apps (Slack, Gmail, Drive, GitHub) as tools of a hosted MCP server, an
 plugins, which Codex downloads. ACCOUNT_OFF turns both features off, and a call to any MCP server,
 in a run or a judge call, is an isolation error. The with-arm places the skill under test in the temp
 home at skills/<name>/, where Codex finds it as a user's own skill. Codex 0.176+
-preloads only names and paths by default, and the evals keep that default, so a trigger case
-tests the skill's name. A skill counts as used when the agent's reads of its SKILL.md show
+lists only names and paths by default; the temp config shows descriptions too, as the owner's Codex
+does, so a trigger case tests the name and description. A skill counts as used when the agent's reads of its SKILL.md show
 at least a quarter of its sections. Codex often reads only the first lines
 (`Get-Content SKILL.md -TotalCount 15`) to decide whether a skill applies, and that is not
 a use.
@@ -33,7 +33,9 @@ from .graders import Run
 
 NAME = "codex"
 # Features that load content from the user's ChatGPT account through the copied login.
-ACCOUNT_OFF = "\n[features]\napps = false\nplugins = false\n"
+ACCOUNT_OFF = "apps = false\nplugins = false\n"
+# Codex 0.176+ lists skills by name only by default. The owner's Codex shows descriptions, so runs do too.
+FEATURES = "\n[features]\n" + ACCOUNT_OFF + "omit_skill_descriptions = false\n"
 API_ERROR = re.compile(r"(rate.?limit|usage limit|429|401|unauthorized|quota|stream disconnected)", re.I)
 
 
@@ -135,9 +137,9 @@ def _toml_str(s: str) -> str:
 
 # Always the latest Sol (December 2026). Update when Codex ships a newer Sol; baselines are kept per model.
 DEFAULT_MODEL = "gpt-6.2-sol"
-# Always low, whatever the user's config says: the default effort of the current Sol. Baselines record
-# it, because results at different efforts are not comparable.
-REASONING_EFFORT = "low"
+# Pinned whatever the user's config says. Baselines record it, because results at different efforts are
+# not comparable.
+REASONING_EFFORT = "medium"
 # Where the skill under test is installed. Codex opens a skill in the workspace more often than one in its
 # home, so baselines record this too. Change the value whenever the install location changes.
 SKILL_INSTALL = "home"
@@ -146,7 +148,7 @@ SKILL_INSTALL = "home"
 class CodexHarness:
     name = NAME
     effort = REASONING_EFFORT
-    setup = {"effort": REASONING_EFFORT, "install": SKILL_INSTALL}  # kept with each baseline entry
+    setup = {"effort": REASONING_EFFORT, "install": SKILL_INSTALL, "descriptions": True}  # kept with each baseline entry
 
     def __init__(self, model: str | None = None, judge_model: str | None = None, cli: str | None = None,
                  allow_unsandboxed: bool = False):
@@ -170,7 +172,7 @@ class CodexHarness:
         config = windows_sandbox_setup(minimal_config(real / "config.toml"))
         blocks = [f"\n[[skills.config]]\npath = {_toml_str(str(p))}\nenabled = false\n" for p in user_skill_files()]
         (home / "config.toml").write_text(
-            f'model_reasoning_effort = "{self.effort}"\n' + config + ACCOUNT_OFF + "".join(blocks), encoding="utf-8")
+            f'model_reasoning_effort = "{self.effort}"\n' + config + FEATURES + "".join(blocks), encoding="utf-8")
         return home
 
     def _cmd(self, model: str, sandbox: str, network: bool, extra: list) -> list:
