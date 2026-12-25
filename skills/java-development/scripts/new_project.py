@@ -58,6 +58,7 @@ FILES = (
     f"{TEST}/stats/core/SummarizeTextTest.java", f"{TEST}/stats/core/WordCounterTest.java",
     f"{FIXTURES}/stats/InMemoryTextSource.java",
 )
+DEVICES = re.compile(r"con|aux|nul|prn|(?:com|lpt)[1-9]")  # file names that Windows reserves
 NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 PACKAGE_NAME = re.compile(r"[a-z]+(?:\.[a-z][a-z0-9]*)+")
 KEYWORDS = frozenset(
@@ -106,7 +107,9 @@ def create(target: str, folder: Path, name: str, package: str, config_only: bool
     """Write the target's files that do not exist yet and report the rest."""
     if not NAME.fullmatch(name):
         raise ValueError(f"invalid project name {name!r}; use lowercase words joined by hyphens, such as log-digest")
-    if not PACKAGE_NAME.fullmatch(package) or KEYWORDS & set(package.split(".")) or package.startswith("java."):
+    segments = package.split(".")
+    reserved = KEYWORDS & set(segments) or any(DEVICES.fullmatch(segment) for segment in segments)
+    if not PACKAGE_NAME.fullmatch(package) or reserved or package.startswith("java."):
         raise ValueError(f"invalid package {package!r}; use a lowercase reverse domain and app, such as com.acme.logdigest")
     written, kept = [], []
     for source, original in collect(target, config_only).items():

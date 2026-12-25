@@ -149,6 +149,7 @@ def test_tool_output_is_not_copied(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         ("log-digest", "logdigest"),
         ("log-digest", "org.acme.log-digest"),
         ("log-digest", "org.acme.new"),
+        ("log-digest", "org.acme.nul"),
         ("log-digest", "java.logdigest"),
         ("log-digest", "org..logdigest"),
     ],
