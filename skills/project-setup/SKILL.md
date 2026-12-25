@@ -74,7 +74,7 @@ Use principles → conventions → profiles. This skill supplies principles; pro
 ## References
 
 - [quality-gates.md](references/quality-gates.md): read when choosing or configuring a project's formatter, linter, type checker, boundary check, or `check` and `fix` commands, in any language.
-- [github.md](references/github.md): read when designing or applying GitHub rulesets, required checks, merge settings, or CodeQL gates.
+- [github.md](references/github.md): read when designing or applying GitHub branch rulesets, required checks, merge settings, or CodeQL gates.
 - [github-actions-policy.md](references/github-actions-policy.md): read when changing a repository's Actions settings: which actions may run, SHA pinning, or who may start workflows.
 - [github-bot-activity.md](references/github-bot-activity.md): read when adding, changing, reviewing, or removing `CODEOWNERS` entries, when Dependabot PRs should merge on their own, or when bots or workflow issues email the user.
-- [github-release-identity.md](references/github-release-identity.md): read when release or bot workflows must open PRs that get checks, or when choosing, creating, storing, or moving a release App key or token, or setting up the `main` or a registry (`pypi`) environment, or setting up a job that releases, publishes, attests, uploads security results, or holds write permissions.
+- [github-release-identity.md](references/github-release-identity.md): read when release or bot workflows must open PRs that get checks, or when choosing, creating, storing, or moving a release App key or token, or setting up the `main` or a registry (`pypi`) environment, or protecting release tags (`v*` rulesets), or setting up a job that releases, publishes, attests, uploads security results, or holds write permissions.

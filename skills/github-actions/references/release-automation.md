@@ -392,7 +392,7 @@ jobs:
     ```
 
 - Choose the release identity before setting up publishing: the tag-creation rule must let exactly that identity through (see Tag Protection).
-- Build once, from the tag commit, and publish those exact files. Never rebuild per registry. A rebuild never replaces an attached asset: identical files are skipped and a different digest stops the run.
+- Build once, from the tag commit, and publish those exact files. Never rebuild per registry. Cargo and Gradle publish commands build their own upload: see Registries That Package From Source in [release-ecosystems.md](release-ecosystems.md). A rebuild never replaces an attached asset: identical files are skipped and a different digest stops the run.
 - Verify the distributable, not the source tree: install the built artifact in a clean environment and run one essential command.
 - Gate a registry job on a repository variable (for example `vars.PYPI_PUBLISH == 'true'`) when publishing must start later than tagging. It pauses publishing without editing the workflow.
 - Registry environments (`pypi`, `crates-io`, `npm`) serve only tag runs, so their deployment policy is the single custom policy `tag:v*`. It is safe only with both tag rulesets below active and every existing `v*` tag pointing at a merged release commit on the default branch, with no pending or re-runnable tag run from another commit (the rulesets do not vouch for tags or runs made before them). Without them, any writer could tag a commit and publish it: set them up before the first release. A required reviewer does not replace them. The `main` environment stays default-branch only; tag runs never read it.
