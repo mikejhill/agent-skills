@@ -91,14 +91,14 @@
         },
         "agent-skill-standards/review-wasteful-skill": {
           "full": {
-            "score": 1.0,
+            "score": 0.889,
             "fired_rate": 1.0,
-            "tokens": 54622,
-            "uncached": 23479,
+            "tokens": 54657,
+            "uncached": 23468,
             "runs": 3,
             "effort": "medium",
-            "delta": 0.445,
-            "tokens_without": 42986
+            "delta": 0.111,
+            "tokens_without": 42863
           }
         },
         "agent-skill-standards/skill-scratch-location": {
