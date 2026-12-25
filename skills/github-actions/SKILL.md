@@ -35,7 +35,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 - `concurrency` with `group: ci-${{ github.event.pull_request.number || github.run_id }}` and `cancel-in-progress: true`: a new push replaces a PR's running checks, and every default-branch commit keeps a result. Releases use `cancel-in-progress: false`.
 - No `paths` or `paths-ignore` triggers in CI: a workflow that never starts leaves its required check pending. To spare docs-only PRs the heavy jobs, gate those jobs on a `changes` job instead; `ci-pass` still reports and counts skipped as passed. Filter only on `pull_request`; default-branch pushes and merge groups run everything ([advanced-patterns.md](references/advanced-patterns.md#path-aware-jobs)).
 - Add `workflow_dispatch` to every required workflow that can run without a PR payload, so the release workflow can start it on its PR.
-- Keep slow signals off the merge path. Mutation testing never blocks: a diff run annotates PRs, a weekly full run opens issues for agents and ratchets the floor, and a small required check only stops the floor from dropping silently ([verification-workflows.md](references/verification-workflows.md)).
+- Keep slow signals off the merge path. Mutation testing never blocks: a diff run annotates PRs, a weekly full run opens issues for agents and ratchets the floor, and a small required check only stops the floor from dropping silently ([mutation-testing.md](references/mutation-testing.md)).
 - `timeout-minutes` on every job, at 2-3 times the expected duration.
 - Linux runners unless the project needs another OS (Windows costs 2x, macOS 10x).
 - Matrices use `fail-fast: false`, only supported combinations, and descriptive job names. Collect coverage on one leg and enforce the threshold with the ecosystem tool.
@@ -80,7 +80,8 @@ Manual tags or releases, hand-edited released changelog entries, release pushes 
 - [release-automation.md](references/release-automation.md): read when writing a release or deploy workflow, Release Please config, attestation, or recovery steps. To change one job, read its sections, not the whole file.
 - [release-ecosystems.md](references/release-ecosystems.md): read when writing the release workflow's build and publish jobs: Python, Node.js, Gradle, Go, Rust, .NET, Docker.
 - [dependabot.md](references/dependabot.md): read when configuring Dependabot or merging its PRs automatically.
-- [verification-workflows.md](references/verification-workflows.md): read when adding CodeQL, mutation testing, dependency audits, or performance and UX evidence.
+- [verification-workflows.md](references/verification-workflows.md): read when adding CodeQL, dependency audits, or performance and UX evidence.
+- [mutation-testing.md](references/mutation-testing.md): read when adding mutation testing: the weekly run, the pull request diff run, and the floor guard.
 - [advanced-patterns.md](references/advanced-patterns.md): read for reusable workflows, composite actions, the `ci-pass` job, fork PRs, dynamic matrices, monorepos, and debugging.
 - [security.md](references/security.md): read when setting permissions, tokens, publishing auth, or action pinning.
 - [actions.md](references/actions.md): read when choosing an action.
