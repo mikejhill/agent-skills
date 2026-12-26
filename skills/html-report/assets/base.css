@@ -90,6 +90,7 @@ section{margin:0 0 var(--s7)}
 :where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack,.own-gap,[style*="display:grid"],[style*="display: grid"],[style*="display:flex"],[style*="display: flex"]))>*+:where(.card,.callout,.panel,.stage,.table-wrap,.grid,.grid-2,.viz-grid,.kpis,.legend,.diagram,.timeline,pre){margin-top:var(--s4)}
 :where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack,.own-gap,[style*="display:grid"],[style*="display: grid"],[style*="display:flex"],[style*="display: flex"]))>:where(.card,.callout,.panel,.stage,.table-wrap,.grid,.grid-2,.viz-grid,.kpis,.legend,.diagram,.timeline,pre)+*{margin-top:var(--s4)}
 :where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack,.own-gap,[style*="display:grid"],[style*="display: grid"],[style*="display:flex"],[style*="display: flex"]))>:where(.bar,.seg,.chips)+*{margin-top:var(--s3)}
+:where(.pill)+:where(h1,h2,h3,h4,p){margin-top:var(--s2)}
 
 /* ───────────── Hero ───────────── */
 .hero{padding-bottom:var(--s5)}

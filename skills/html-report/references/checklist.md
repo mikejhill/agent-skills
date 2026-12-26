@@ -6,7 +6,7 @@ Build with `python3 "<skill-dir>/scripts/build_report.py" report.src.html report
 
 - [ ] Headline answers "so what?" in one sentence.
 - [ ] First screen shows headline, 3–5 KPIs, and the ask (or "FYI").
-- [ ] Every number/claim traces to the work, a source, or is labelled *estimate*.
+- [ ] Every number/claim traces to the work, a source, or is labelled *estimate*; links, lessons, and advice of your own are marked as such.
 - [ ] No placeholder text (`lorem`, `TODO`, `TBD`, `XXX`, `{{…}}`). ✱
 - [ ] Items referenced elsewhere are numbered (R1, Q2, Step 3) and anchor-linked.
 - [ ] Risks and open questions are explicit, not buried.
