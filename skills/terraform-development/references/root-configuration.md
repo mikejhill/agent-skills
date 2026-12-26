@@ -31,7 +31,7 @@ A root configuration is where `plan` and `apply` run. It composes modules, confi
 
 - Configure providers only here. Put shared settings (`region`, `default_tags`, assumed role) in the provider block; use aliases for extra regions or accounts and pass them to modules explicitly.
 - Remote state from the start, with locking, encryption, versioning, and restricted access. On S3 use `use_lockfile = true` (1.10+); DynamoDB locking is legacy. Bootstrap the state bucket in its own small root.
-- Pass values between states with outputs read by `terraform_remote_state` or, better, by data sources or a parameter store at true ownership boundaries only. Never read another state for a value you could pass as a variable.
+- Pass values between states only at true ownership boundaries, through a data source on the real resource or a parameter store. Do not use `terraform_remote_state`: it needs read access to the whole other state, secrets included, and ties both sides to its layout.
 - `prevent_destroy = true` (or `destroy = false`, 1.16+) on stateful resources whose loss is unrecoverable: databases, state buckets, KMS keys.
 
 ## Versions

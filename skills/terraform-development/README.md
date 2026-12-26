@@ -12,14 +12,14 @@ Loads automatically when the agent writes, reviews, or refactors Terraform, or s
 
 ## Requirements
 
-- Terraform 1.11+ (or OpenTofu 1.11+) and Python 3.9+ for the bundled checker.
-- For the full check suite: TFLint, Trivy, Checkov, terraform-docs, and pre-commit. The skill pins versions in its config templates.
+- Terraform 1.11+ or OpenTofu 1.11+ for the module template.
+- For the full check suite: TFLint 0.62+, Trivy, Checkov, terraform-docs, and pre-commit. The skill pins versions in its config templates.
 
 ## Results
 
 - Modules: composable, flat, every resource gated by `create` / `create_*` variables, typed and validated inputs, documented outputs, examples, and `terraform test` suites.
 - Root configurations: pinned versions, remote state, small blast radius, no secrets in state where avoidable.
-- One check command that fails on any formatting, lint, security, test, or custom-rule finding.
+- Checks that fail on any formatting, lint, design, security, documentation, or test finding. The design rules come from the [best-practices TFLint plugin](https://github.com/mikejhill/tflint-ruleset-best-practices).
 
 ## Security and side effects
 

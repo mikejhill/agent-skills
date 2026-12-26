@@ -1,13 +1,13 @@
 ---
 name: terraform-development
 description: >-
-  Terraform and OpenTofu standards for shared modules (libraries) and the root
+  Terraform and OpenTofu standards for shared modules and the root
   configurations that call them: composition, create toggles, naming, state,
-  versions, and strict fmt, TFLint, Trivy, Checkov, and test gates. Use when
-  writing, reviewing, or refactoring Terraform, or setting up its checks.
+  versions, tests, and strict lint and security checks. Use when writing,
+  reviewing, or refactoring Terraform (.tf files) or setting up its checks.
 ---
 
-# Terraform Development
+# Terraform development
 
 Terraform has two layers. Decide which one you are writing before anything else, because the rules differ.
 
@@ -25,7 +25,7 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 - Keep the module tree flat: a root calls modules, and modules wire into each other only through the root's expressions (one module's outputs into another's inputs). A shared module calls at most its own `modules/` submodules, one level deep.
 - Inject dependencies. A module takes the IDs or objects it needs (VPC ID, role ARN, KMS key) as inputs; it never creates shared dependencies for itself and never looks up by data source what a caller can pass.
 - Nothing is inherited implicitly. Shared modules declare no `provider` blocks; they list providers in `required_providers` (with `configuration_aliases` when they need more than one), and callers pass `providers = { ... }` explicitly whenever aliases are involved.
-- No pass-through wrapper modules, no "god modules" with environment switches, no `terraform_remote_state` inside a shared module.
+- No pass-through wrapper modules, no "god modules" with environment switches, no `terraform_remote_state` in any layer.
 
 **Interface (shared modules)**
 
@@ -44,38 +44,22 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 - Secrets never go in variable defaults, `.tfvars`, outputs, or state: read them with ephemeral resources or ephemeral variables and pass them to write-only (`*_wo`) arguments. An ordinary data source read lands in state. `sensitive = true` hides display only.
 - Capture assumptions and guarantees as `precondition`, `postcondition`, and `validation`, so errors surface at plan.
 
-**Checks are a gate.** Formatting, linting, security, documentation, tests, and the custom checker all fail on any finding. Fix the code; never relax a config or add a blanket skip. Suppress one finding only inline, with a reason, at the exact line.
+**Checks are a gate.** Formatting, linting, security, documentation, and tests all fail on any finding. Fix the code; never relax a config or add a blanket skip. Suppress one finding only inline, with a reason, at the exact line.
 
 ## Procedure
 
-1. Pick the layer. Read [module-design.md](references/module-design.md) for a shared module or [root-configuration.md](references/root-configuration.md) for a root configuration.
+1. Pick the layer. Read [module-design.md](references/module-design.md) for a shared module or [root-configuration.md](references/root-configuration.md) for a root configuration, together with [code-style.md](references/code-style.md) when you write code.
 2. Start a new shared module from [assets/module/](assets/module/). Replace its resources and its `create_instance_profile` toggle with the real resources and one toggle per secondary resource; keep the gating, outputs, tests, and example shape.
-3. Write code following [code-style.md](references/code-style.md).
-4. Write tests following [testing.md](references/testing.md). Shared modules need the full required set.
-5. Set up and run the checks in [checks.md](references/checks.md), using [assets/tflint.hcl](assets/tflint.hcl), [assets/pre-commit-config.yaml](assets/pre-commit-config.yaml), and [assets/terraform-docs.yml](assets/terraform-docs.yml). Fix every finding before delivering.
-6. For a root configuration, deliver the plan output for review; the saved plan file holds secrets in clear form, so keep it private. Never apply, and never `destroy`, without a reviewed plan and the user's go-ahead.
+3. Give a shared module the full required test set in [testing.md](references/testing.md).
+4. Run the repository's checks, and fix every finding before delivering. If it has none, or lacks some of the gates, propose adding them from [checks.md](references/checks.md); add them without asking only when the task is to create a module repository or set up checks. When a tool is not installed, say which checks did not run.
+5. For a root configuration, deliver the plan output for review; the saved plan file holds secrets in clear form, so keep it private. Never apply, and never `destroy`, without a reviewed plan and the user's go-ahead.
 
-## Custom checker
+## Design rules in TFLint
 
-`scripts/check_terraform.py` enforces the rules no standard tool covers. Copy it into the repository (for example `tools/check_terraform.py`) so CI runs the same version, then run:
+The [best-practices](https://github.com/mikejhill/tflint-ruleset-best-practices) TFLint plugin enforces most of the core rules above, which no standard tool covers: redundant, undocumented, and module-level `depends_on`; names that repeat their type; `count = length(...)`; hardcoded ARNs and AMI IDs; `terraform_remote_state`; missing `create` switches, gates, and toggles; providers, backends, and version ceilings in shared modules; and roots without a remote backend. [assets/tflint.hcl](assets/tflint.hcl) configures it.
 
-```bash
-python3 "<skill-dir>/scripts/check_terraform.py" --recursive --shared <module-dir> [--shared <module-dir>...] <repo-root>
-```
-
-| Rule | Fails when |
-| --- | --- |
-| `redundant-depends-on` | A `depends_on` entry is already a dependency through references, directly or through locals and other resources |
-| `unexplained-depends-on` | A `depends_on` has no comment explaining the hidden dependency |
-| `module-depends-on` | A `module` block has `depends_on` |
-| `type-in-name` | A name repeats words of its type, `module` in a module name, or a `_var` or `_output` suffix |
-| `count-over-collection` | `count` uses `length()` |
-| `create-variable`, `create-gate`, `create-flag-unused` | A shared module lacks the `create` switch, has an ungated block, or has a `create_*` variable that is not a bool gating something |
-| `provider-in-module`, `backend-in-module` | A shared module configures a provider, backend, or cloud block |
-| `module-readme` | A shared module has no `README.md` with terraform-docs markers |
-| `create-secondary-toggle` | Two resources of one type in a shared module are gated only by `var.create` (heuristic; also review other secondary resources by hand) |
-
-It prints `path:line: rule: message` (`--json` for JSON) and exits 1 on any finding. Suppress one finding with `# tfcheck:ignore=<rule> <reason>` on the line above the block or attribute. It reads `.tf` and `.tofu` files (both runtimes' file sets unless `--runtime` picks one) and treats module calls as opaque. A gate passes only when it is provably off with `var.create` false, through `&&`, `||`, ternaries with an empty false branch, and locals; anything cleverer fails.
+- It applies the shared-module and root rules only to folders that match `shared_modules` and `root_modules`, relative to where TFLint starts. A wrong glob, or a runner that changes into each folder first, skips those rules without an error.
+- It finds a missing secondary toggle only when two resources share a type. Check roles, log groups, policies, and alarms by hand.
 
 ## References
 
@@ -85,6 +69,6 @@ It prints `path:line: rule: message` (`--json` for JSON) and exits 1 on any find
 | [references/root-configuration.md](references/root-configuration.md) | Writing a root configuration: layout, environments, state and backends, version pins, calling modules, refactoring, plan and apply safety |
 | [references/code-style.md](references/code-style.md) | Naming, file layout, block and argument order, `for_each`, `depends_on`, locals, dynamic blocks, version-gated language features |
 | [references/testing.md](references/testing.md) | Writing `terraform test` suites, mocks, required shared-module tests, examples as integration tests |
-| [references/checks.md](references/checks.md) | Setting up or running formatting, validation, TFLint, Trivy, Checkov, terraform-docs, pre-commit, the custom checker, and CI order |
+| [references/checks.md](references/checks.md) | Setting up, extending, or debugging the checks: TFLint, Trivy, Checkov, terraform-docs, pre-commit, CI order, and suppressions. Not needed to run checks a repository already has |
 
 User requirements override these defaults unless they break a core rule; when they do, say so and ask.
