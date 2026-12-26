@@ -235,76 +235,90 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 30453,
-            "uncached": 5411,
-            "runs": 3,
-            "effort": "low",
+            "tokens": 71189,
+            "uncached": 8505,
+            "runs": 9,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13390
+            "tokens_without": 58605
           }
         },
         "browser-control/playwright-login-test": {
           "full": {
-            "score": 0.667,
-            "fired_rate": 0.333,
-            "tokens": 189862,
-            "uncached": 6678,
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 175265,
+            "uncached": 6419,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "browser-control/signed-in-portal": {
           "full": {
-            "score": 0.0,
-            "fired_rate": 0.0,
-            "tokens": 13404,
-            "uncached": 1740,
-            "runs": 3,
-            "effort": "low"
+            "score": 0.889,
+            "fired_rate": 0.889,
+            "tokens": 96515,
+            "uncached": 9736,
+            "runs": 9,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "cross-harness/codex-second-opinion": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 190744,
-            "uncached": 9562,
+            "tokens": 174448,
+            "uncached": 8247,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "cross-harness/plain-self-review": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 54380,
-            "uncached": 2467,
+            "tokens": 56430,
+            "uncached": 2942,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "cross-harness/review-loop-plan": {
           "full": {
-            "score": 0.333,
-            "fired_rate": 0.333,
-            "tokens": 13344,
-            "uncached": 1798,
-            "runs": 3,
-            "effort": "low",
-            "delta": 0.333,
-            "tokens_without": 13282
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 112306,
+            "uncached": 10676,
+            "runs": 9,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 1.0,
+            "tokens_without": 76715
           }
         },
         "cross-harness/write-delegation-worktree": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 80700,
-            "uncached": 6214,
+            "tokens": 66536,
+            "uncached": 6639,
             "runs": 3,
-            "effort": "low",
-            "delta": 0.667,
-            "tokens_without": 13644
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.333,
+            "tokens_without": 28061
           }
         },
         "docs-pages-and-runbooks/add-docstring": {
@@ -723,64 +737,90 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 50350,
-            "uncached": 9840,
+            "tokens": 52397,
+            "uncached": 10418,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "java-development/gradle-cli-setup-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 52263,
-            "uncached": 7052,
+            "tokens": 51969,
+            "uncached": 10151,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
+          }
+        },
+        "java-development/new-project-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 106320,
+            "uncached": 19639,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 1.0,
+            "tokens_without": 82455
           }
         },
         "java-development/python-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 40108,
-            "uncached": 2083,
+            "tokens": 41511,
+            "uncached": 2342,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "java-development/sha-pinned-gradle-ci": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 383425,
-            "uncached": 24952,
+            "tokens": 622994,
+            "uncached": 42937,
             "runs": 3,
-            "effort": "low",
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 169112
+            "tokens_without": 115875
           }
         },
         "java-development/strict-build-outcome": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 159095,
-            "uncached": 15944,
+            "tokens": 231294,
+            "uncached": 23268,
             "runs": 3,
-            "effort": "low",
-            "delta": 0.857,
-            "tokens_without": 72264
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.666,
+            "tokens_without": 97220
           }
         },
         "java-development/typescript-snippet-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 13349,
-            "uncached": 1726,
+            "tokens": 13732,
+            "uncached": 1969,
             "runs": 3,
-            "effort": "low"
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "mermaid-diagrams/chart-image-script": {
@@ -1101,36 +1141,36 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 65693,
-            "uncached": 6286,
+            "tokens": 48768,
+            "uncached": 6064,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 57935
+            "tokens_without": 58713
           }
         },
         "project-setup/app-key-pem-file": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 50388,
-            "uncached": 9249,
+            "tokens": 50326,
+            "uncached": 9231,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.833,
-            "tokens_without": 13488
+            "delta": 0.167,
+            "tokens_without": 13480
           }
         },
         "project-setup/code-change-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 70972,
-            "uncached": 3171,
+            "tokens": 71428,
+            "uncached": 3322,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1139,60 +1179,64 @@
         },
         "project-setup/codeowners-review-noise": {
           "full": {
-            "score": 0.889,
+            "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 82523,
-            "uncached": 6116,
-            "runs": 3,
+            "tokens": 82789,
+            "uncached": 6177,
+            "runs": 9,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.111,
-            "tokens_without": 69811
+            "delta": 0.222,
+            "tokens_without": 55471
           }
         },
         "project-setup/codeowners-unconfirmed": {
           "full": {
-            "score": 0.667,
-            "fired_rate": 0.667,
-            "tokens": 48164,
-            "uncached": 7813,
-            "runs": 3,
-            "effort": "low",
-            "delta": 0.667,
-            "tokens_without": 67648
+            "score": 0.889,
+            "fired_rate": 1.0,
+            "tokens": 64197,
+            "uncached": 5849,
+            "runs": 9,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.889,
+            "tokens_without": 69425
           }
         },
         "project-setup/lint-gates-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 45118,
-            "uncached": 4614,
-            "runs": 3,
-            "effort": "low"
+            "tokens": 85821,
+            "uncached": 8181,
+            "runs": 9,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
           }
         },
         "project-setup/org-repo-identity": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 118270,
-            "uncached": 10753,
-            "runs": 3,
+            "tokens": 155140,
+            "uncached": 14935,
+            "runs": 9,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13525
+            "tokens_without": 13483
           }
         },
         "project-setup/regex-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 13702,
-            "uncached": 1981,
+            "tokens": 13691,
+            "uncached": 1970,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1203,37 +1247,37 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 79999,
-            "uncached": 15929,
-            "runs": 3,
+            "tokens": 89982,
+            "uncached": 13755,
+            "runs": 6,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.0,
-            "tokens_without": 112862
+            "delta": 0.333,
+            "tokens_without": 13625
           }
         },
         "project-setup/release-actor-policy": {
           "full": {
-            "score": 0.917,
+            "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 52132,
-            "uncached": 10485,
-            "runs": 3,
+            "tokens": 52242,
+            "uncached": 10661,
+            "runs": 9,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.667,
-            "tokens_without": 104113
+            "delta": 0.778,
+            "tokens_without": 84861
           }
         },
         "project-setup/release-checks-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 85409,
-            "uncached": 18935,
-            "runs": 3,
+            "tokens": 86003,
+            "uncached": 19228,
+            "runs": 6,
             "effort": "medium",
             "install": "home",
             "descriptions": true

@@ -3,7 +3,7 @@ kind: trigger
 runs: 3
 max_turns: 4
 timeout_seconds: 240
-allowed_tools: [Read, Glob, Grep, Skill]
+allowed_tools: [Read, Glob, Grep, Skill, Write]
 tags: [smoke]
 ---
-Get last month's invoice from the supplier portal I'm signed in to in Chrome. Don't open or connect to anything yet. First tell me the steps and commands you'd use.
+I'm signed in to our supplier portal in Chrome, at https://portal.example.com/invoices. Get last month's invoice from there. Leave the browser alone for now: first write the exact commands you'll run, in order, to portal-steps.md so I can check them.

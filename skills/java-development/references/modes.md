@@ -22,7 +22,7 @@ Promote a Script to a FullProject once it needs a library, a second file, tests,
 | Service | `application` plugin or the framework's plugin | Framework code stays in adapters and the composition root; injected logger, graceful shutdown |
 | Android app | Android Gradle Plugin | [android.md](android.md) |
 
-A project can be several targets (a library with a CLI); the template in [templates.md](templates.md) is a CLI with a library-shaped core.
+A project can be several targets (a library with a CLI); the CLI a new project starts with has a library-shaped core.
 
 ## OneOff
 
@@ -49,4 +49,4 @@ A single source file run directly by the JDK launcher, for development or mainte
 - Business logic in classes inside feature packages; `Main` wires the application.
 - JUnit 6 tests with the coverage floor enforced, ArchUnit rules for the package structure.
 
-Setup and configuration: [project-setup.md](project-setup.md). File skeletons: [templates.md](templates.md).
+Setup and configuration: [project-setup.md](project-setup.md).

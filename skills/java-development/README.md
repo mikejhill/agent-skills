@@ -13,6 +13,7 @@ In existing repositories the agent keeps the current build tool and tooling unle
 
 ## Requirements
 
+- Python 3.10 or later for the script that creates a new project. Without it, the agent writes the files itself.
 - A JDK (current LTS) and the project's Gradle wrapper. Every other tool is resolved by Gradle. Android projects need the Android SDK and an emulator for device tests.
 
 ## Results
