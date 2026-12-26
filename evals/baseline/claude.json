@@ -225,12 +225,12 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 27569,
-            "uncached": 11466,
+            "tokens": 47317,
+            "uncached": 18256,
             "runs": 3,
             "effort": "medium",
-            "delta": 0.0,
-            "tokens_without": 12333
+            "delta": 0.333,
+            "tokens_without": 38198
           }
         },
         "browser-control/playwright-login-test": {
@@ -247,8 +247,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 27188,
-            "uncached": 11537,
+            "tokens": 71988,
+            "uncached": 18450,
             "runs": 3,
             "effort": "medium"
           }
@@ -277,12 +277,12 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 38622,
-            "uncached": 9869,
+            "tokens": 88758,
+            "uncached": 17959,
             "runs": 3,
             "effort": "medium",
-            "delta": 1.0,
-            "tokens_without": 23221
+            "delta": 0.667,
+            "tokens_without": 66035
           }
         },
         "cross-harness/write-delegation-worktree": {
@@ -693,8 +693,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 45168,
-            "uncached": 15823,
+            "tokens": 45950,
+            "uncached": 16062,
             "runs": 3,
             "effort": "medium"
           }
@@ -703,18 +703,30 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 47768,
-            "uncached": 18875,
+            "tokens": 24925,
+            "uncached": 9574,
             "runs": 3,
             "effort": "medium"
+          }
+        },
+        "java-development/new-project-outcome": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 160847,
+            "uncached": 28246,
+            "runs": 3,
+            "effort": "medium",
+            "delta": 0.533,
+            "tokens_without": 129944
           }
         },
         "java-development/python-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 21963,
-            "uncached": 6743,
+            "tokens": 21864,
+            "uncached": 6747,
             "runs": 3,
             "effort": "medium"
           }
@@ -747,8 +759,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 11290,
-            "uncached": 6222,
+            "tokens": 11269,
+            "uncached": 6225,
             "runs": 3,
             "effort": "medium"
           }
@@ -1073,32 +1085,32 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 59507,
-            "uncached": 12289,
+            "tokens": 59740,
+            "uncached": 12455,
             "runs": 3,
             "effort": "medium",
             "delta": 0.0,
-            "tokens_without": 57694
+            "tokens_without": 46970
           }
         },
         "project-setup/codeowners-unconfirmed": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 43074,
-            "uncached": 11682,
+            "tokens": 43114,
+            "uncached": 11778,
             "runs": 3,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 46753
+            "tokens_without": 57766
           }
         },
         "project-setup/lint-gates-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 39421,
-            "uncached": 10580,
+            "tokens": 59316,
+            "uncached": 13079,
             "runs": 3,
             "effort": "medium"
           }
@@ -1107,12 +1119,12 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 75674,
-            "uncached": 19877,
+            "tokens": 74761,
+            "uncached": 19886,
             "runs": 3,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 49321
+            "tokens_without": 47652
           }
         },
         "project-setup/regex-no-trigger": {
