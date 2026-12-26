@@ -158,11 +158,12 @@ Checkbox state persists per viewer in localStorage (convenience only). Pre-check
   <title id="dg-t">Request flow: Client → Gateway → Auth (changed) → Sessions DB</title>
   <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0,0L10,5L0,10z"/></marker></defs>
   <g class="node" data-node="client"><rect x="10" y="80" width="110" height="56" rx="8"/><text x="65" y="113" text-anchor="middle">Client</text></g>
-  <g class="node changed" data-node="auth"><rect x="220" y="80" width="120" height="56" rx="8"/><text x="280" y="106" text-anchor="middle">Auth svc</text><text class="sub" x="280" y="124" text-anchor="middle">changed</text></g>
+  <g class="node changed selected" data-node="auth"><rect x="220" y="80" width="120" height="56" rx="8"/><text x="280" y="106" text-anchor="middle">Auth svc</text><text class="sub" x="280" y="124" text-anchor="middle">changed</text></g>
   <g class="node new" data-node="db"><rect x="430" y="80" width="120" height="56" rx="8"/><text x="490" y="113" text-anchor="middle">Sessions DB</text></g>
   <path class="edge" d="M120,108H218" marker-end="url(#ah)"/><path class="edge new" d="M340,108H428" marker-end="url(#ah)"/>
 </svg>
-<div class="card tight" data-node-panel><p class="muted">Click a box for details.</p></div>
+<!-- Starts with the main node, which has class="selected" above; clicking a box replaces it. -->
+<div class="card tight" data-node-panel><h3>Auth service</h3><p>Adds <code>aud</code> claim; validates per tenant.</p></div>
 </div>
 <template id="node-auth"><h3>Auth service</h3><p>Adds <code>aud</code> claim; validates per tenant.</p></template>
 <template id="node-client"><h3>Client</h3><p>No change.</p></template>

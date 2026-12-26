@@ -58,8 +58,8 @@ pre code{background:none;padding:0}
 small,.muted{color:var(--muted)}
 .meta{font-size:.82rem;color:var(--muted)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
-.wrap{max-width:1180px;margin:0 auto;padding:0 16px}
-@media(min-width:720px){.wrap{padding:0 24px}}
+.wrap{max-width:1180px;margin:0 auto;padding-inline:16px}
+@media(min-width:720px){.wrap{padding-inline:24px}}
 .num{font-variant-numeric:tabular-nums}
 
 /* ───────────── Top bar ───────────── */
@@ -74,7 +74,7 @@ small,.muted{color:var(--muted)}
 .icon-btn:hover{background:var(--surface-2)}
 
 /* ───────────── Layout ───────────── */
-main,main.wrap{padding-top:var(--s6);padding-bottom:var(--s7)}
+main{padding-top:var(--s6);padding-bottom:var(--s7)}
 section{margin:0 0 var(--s7)}
 .section-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s4);flex-wrap:wrap;margin-bottom:var(--s4)}
 .section-head h2{margin:0}
@@ -90,7 +90,7 @@ section{margin:0 0 var(--s7)}
 :where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack,.own-gap,[style*="display:grid"],[style*="display: grid"],[style*="display:flex"],[style*="display: flex"]))>*+:where(.card,.callout,.panel,.stage,.table-wrap,.grid,.grid-2,.viz-grid,.kpis,.legend,.diagram,.timeline,pre){margin-top:var(--s4)}
 :where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack,.own-gap,[style*="display:grid"],[style*="display: grid"],[style*="display:flex"],[style*="display: flex"]))>:where(.card,.callout,.panel,.stage,.table-wrap,.grid,.grid-2,.viz-grid,.kpis,.legend,.diagram,.timeline,pre)+*{margin-top:var(--s4)}
 :where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack,.own-gap,[style*="display:grid"],[style*="display: grid"],[style*="display:flex"],[style*="display: flex"]))>:where(.bar,.seg,.chips)+*{margin-top:var(--s3)}
-:where(.pill)+:where(h1,h2,h3,h4,p){margin-top:var(--s2)}
+:where(main,section,.card,.panel,.tab-panel,.body):where(:not(.grid,.grid-2,.viz-grid,.hero-grid,.kpis,.stack,.own-gap,[style*="display:grid"],[style*="display: grid"],[style*="display:flex"],[style*="display: flex"]))>:where(.pill)+:where(h1,h2,h3,h4,p){margin-top:var(--s2)}
 
 /* ───────────── Hero ───────────── */
 .hero{padding-bottom:var(--s5)}
