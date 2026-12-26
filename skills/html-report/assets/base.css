@@ -74,7 +74,7 @@ small,.muted{color:var(--muted)}
 .icon-btn:hover{background:var(--surface-2)}
 
 /* ───────────── Layout ───────────── */
-main{padding:var(--s6) 0 var(--s7)}
+main,main.wrap{padding-top:var(--s6);padding-bottom:var(--s7)}
 section{margin:0 0 var(--s7)}
 .section-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s4);flex-wrap:wrap;margin-bottom:var(--s4)}
 .section-head h2{margin:0}

@@ -25,6 +25,12 @@ Ship **one `.html` file** that works like a small interactive site. Within ten s
 
 When the source has no numbers to model, make the what-if control act on the real content: scrub the timeline, switch an option on or off, or filter by cause. Never invent a formula, a rate, or a projection to give a slider something to do.
 
+The page must inform before anyone touches it:
+
+- **Key facts show without a click**, and sit in the HTML, not only in a script's data: every cause, decision, owner, and date. Interaction adds detail or another view; it never uncovers the main point.
+- **Controls start in the true state.** If four changes were agreed, the page opens with four on. A detail panel opens with the most important item selected, not empty.
+- **Show each set of facts once.** Put related facts side by side (each cause next to its fix) instead of repeating the list in another widget. Drop a control that only fades or recolours boxes.
+
 ## Non-negotiables
 
 1. **One file, zero network.** Libraries are inlined by `scripts/build_report.py` from `assets/vendor/`. No CDNs, no `fetch`, no web fonts. Opens from disk, email, chat.
