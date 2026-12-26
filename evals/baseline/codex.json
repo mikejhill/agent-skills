@@ -793,8 +793,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 69966,
-            "uncached": 2849,
+            "tokens": 69779,
+            "uncached": 2799,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -805,14 +805,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 334576,
-            "uncached": 29474,
+            "tokens": 367556,
+            "uncached": 28541,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 0.167,
-            "tokens_without": 68186
+            "tokens_without": 101122
           }
         },
         "java-development/gradle-ci-trigger": {

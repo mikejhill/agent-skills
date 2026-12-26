@@ -11,6 +11,10 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 EXTERNAL = re.compile(r"^\s*(https?:)?//", re.I)
+# Comments and strings are dropped first, so that text about R is not taken for code.
+JS_TEXT = re.compile(r"/\*.*?\*/|`(?:\\.|[^`\\])*`|(?<![:\\])//[^\n]*|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"", re.S)
+DEFINES_R = re.compile(r"\bwindow\.R\s*=(?!=)")  # not a local R, which is often a radius
+USES_R = re.compile(r"(?<![\w$.])(?:window\.)?R\.(?:css|onTheme|tip|webgl|reduced|visible|theme|esc)\b")
 
 
 class Scan(HTMLParser):
@@ -20,6 +24,10 @@ class Scan(HTMLParser):
         self.has = {k: False for k in ("doctype", "lang", "charset", "viewport", "title", "main")}
         self._in_title = False
         self.title = ""
+        self.unbuilt = False  # a data-base tag that build_report.py has not replaced
+        self.scripts = []  # own scripts in page order, without inlined libraries and data blocks
+        self._in_script = False
+        self.vendors = []  # library placeholders that build_report.py has not replaced
 
     def handle_decl(self, decl):
         if decl.lower().startswith("doctype html"):
@@ -28,6 +36,14 @@ class Scan(HTMLParser):
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         self.tags.append(tag)
+        if tag in ("style", "script") and "data-base" in a:
+            self.unbuilt = True
+        if tag == "script" and a.get("data-vendor"):
+            self.vendors.append(a["data-vendor"])
+        if tag == "script":
+            self._in_script = "data-inlined" not in a and (a.get("type") or "") in ("", "text/javascript")
+            if self._in_script:
+                self.scripts.append("")
         if tag == "html" and a.get("lang"):
             self.has["lang"] = True
         if tag == "meta":
@@ -56,8 +72,12 @@ class Scan(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "title":
             self._in_title = False
+        if tag == "script":
+            self._in_script = False
 
     def handle_data(self, data):
+        if self._in_script:
+            self.scripts[-1] += data
         if self._in_title:
             self.title += data
 
@@ -106,8 +126,22 @@ def main():
         fails.append(f"external CSS: {m.group(0)[:80]}")
     # Vendored libraries (inlined by build_report.py) legitimately contain fetch/XHR code paths; only scan our own scripts.
     scripts = " ".join(re.findall(r"<script(?![^>]*(?:application/json|data-inlined))[^>]*>(.*?)</script>", html, re.S | re.I))
-    for name in re.findall(r'<script\b[^>]*\bdata-vendor="([\w.-]+)"', html, re.I):
+    for name in s.vendors:
         fails.append(f"vendor placeholder not inlined: {name} (run scripts/build_report.py)")
+    if s.unbuilt:
+        fails.append("base styles or helpers not inlined (leave the data-base tags empty and run scripts/build_report.py)")
+    codes = [JS_TEXT.sub('""', c) for c in s.scripts]
+    first_def = next((i for i, c in enumerate(s.scripts) if DEFINES_R.search(re.sub(r"/\*.*?\*/", "", c, flags=re.S))), None)
+    first_use = next((i for i, c in enumerate(codes) if USES_R.search(c)), None)
+    if first_def is None:
+        # A page may bring its own theme switch code instead of the helpers.
+        if not s.unbuilt and (first_use is not None or not any("theme-switch" in c for c in s.scripts)):
+            fails.append("the report helpers (window.R) are missing, so the theme switch and other controls do nothing: "
+                         "put <script data-base></script> before the page scripts, and rebuild")
+    elif first_use is not None and first_use < first_def:
+        # Fine inside a callback that runs later, so this is only a warning.
+        warns.append("a script uses R before the report helpers define it: keep <script data-base></script> "
+                     "before the page scripts, unless that code runs only after the page loads")
     for pat, label in (
         (r"\bfetch\s*\(", "fetch()"),
         (r"XMLHttpRequest", "XMLHttpRequest"),

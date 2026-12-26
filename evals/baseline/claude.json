@@ -639,8 +639,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 59250,
-            "uncached": 25572,
+            "tokens": 45190,
+            "uncached": 13376,
             "runs": 3,
             "effort": "medium"
           }
@@ -649,20 +649,20 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 266163,
-            "uncached": 41541,
-            "runs": 3,
+            "tokens": 244592,
+            "uncached": 28632,
+            "runs": 4,
             "effort": "medium",
-            "delta": 0.667,
-            "tokens_without": 76263
+            "delta": 0.688,
+            "tokens_without": 94549
           }
         },
         "html-report/incident-walkthrough": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 58806,
-            "uncached": 25693,
+            "tokens": 45850,
+            "uncached": 13126,
             "runs": 3,
             "effort": "medium"
           }
@@ -681,12 +681,12 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 366813,
-            "uncached": 43724,
-            "runs": 6,
+            "tokens": 193172,
+            "uncached": 32576,
+            "runs": 4,
             "effort": "medium",
             "delta": 0.167,
-            "tokens_without": 55355
+            "tokens_without": 46010
           }
         },
         "java-development/gradle-ci-trigger": {

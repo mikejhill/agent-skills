@@ -25,12 +25,18 @@ Ship **one `.html` file** that works like a small interactive site. Within ten s
 
 When the source has no numbers to model, make the what-if control act on the real content: scrub the timeline, switch an option on or off, or filter by cause. Never invent a formula, a rate, or a projection to give a slider something to do.
 
+The page must inform before anyone touches it:
+
+- **Key facts show without a click**, and sit in the HTML, not only in a script's data: every cause, decision, owner, and date. Interaction adds detail or another view; it never uncovers the main point.
+- **Controls start in the true state.** If four changes were agreed, the page opens with four on. A detail panel opens with the most important item selected, not empty.
+- **Show each set of facts once.** Put related facts side by side (each cause next to its fix) instead of repeating the list in another widget. Drop a control that only fades or recolours boxes.
+
 ## Non-negotiables
 
 1. **One file, zero network.** Libraries are inlined by `scripts/build_report.py` from `assets/vendor/`. No CDNs, no `fetch`, no web fonts. Opens from disk, email, chat.
 2. **Answer first.** The first screen gives the headline, 3–5 KPIs, the decision needed, and a visual.
 3. **Show, don't tell.** Every section leads with a visual or widget. Prose is at most 2 lines per block. Visible text stays under ~1,500 words.
-4. **Real content only.** Numbers come from the work. Estimates, schematic layouts and illustrative demos are **labelled as such**. Never invent data to make a chart look full; pick a different visual. The file is made to be passed around, so leave out credentials and private details found in the sources (phone numbers, home addresses, health), and tell the user what you left out. Names of owners and authors can stay.
+4. **Real content only.** Numbers come from the work. Estimates, schematic layouts and illustrative demos are **labelled as such**. Mark your own reading as yours: a link you drew between two facts, a lesson, or a piece of advice the sources do not state. Never invent data to make a chart look full; pick a different visual. The file is made to be passed around, so leave out credentials and private details found in the sources (phone numbers, home addresses, health), and tell the user what you left out. Names of owners and authors can stay.
 5. **Light / Auto / Dark theme switch, Auto by default.** Every report keeps the template's three-way switch (`[data-theme-switch]`). Auto follows the OS live. Light and Dark override it and persist. Every chart and scene re-colours on change via `R.onTheme`. Don't remove the switch or hard-code colours. Standard implementation: `references/design-system.md` → *Theme*.
 6. **Degrades, never breaks.** No WebGL means a fallback note plus 2D. No JS means the content and tables are still readable. 360px to desktop, `prefers-reduced-motion` respected.
 
@@ -50,9 +56,9 @@ Include only what you use. A d3-only report is about 330 KB, and everything toge
 1. **Distill:** headline, 3–5 facts, the ask, and the content **shape** (comparison, sequence, hierarchy, flow/system, change, distribution, trend, spatial, model/mechanism).
 2. **Choose the signature interactive** (see `references/interactive-patterns.md`): the one experience that makes the topic click. Examples: a what-if model with sliders, a 3D system you orbit and click, a live algorithm demo, a scrubbable timeline, linked brushing across charts.
 3. **Pick the rest:** recipe per report type in `references/report-types.md`. d3 charts in `references/d3-recipes.md`, 3D in `references/three-recipes.md`, static components in `references/components.md`.
-4. **Write `report.src.html`** from `assets/template.html`. Keep the `<script data-vendor="…">` placeholders you need. Page code goes in the last `<script>`, after the helpers. Use the `R` runtime for tokens, theme changes, tooltips, the WebGL check, visibility and escaping.
+4. **Write `report.src.html`** from `assets/template.html`. It is short: the shared styles and helpers stay in `<style data-base>` and `<script data-base>` until the build inlines them, so copy those tags as they are, and work from the note at the top of the template, which lists what they provide. Reading `assets/base.css` or `assets/runtime.js` is only for restyling a part or debugging a helper. Keep the `<script data-vendor="…">` placeholders you need. Page code goes in the last `<script>`, after the helpers. Use the `R` runtime for tokens, theme changes, tooltips, the WebGL check, visibility and escaping.
 5. **Build:** `python3 "<skill-dir>/scripts/build_report.py" report.src.html report.html` (Windows: `py -3`).
-6. **Verify:** `python3 "<skill-dir>/scripts/check_report.py" report.html`. Then, if any headless browser is available, load the page at 1280px and 390px in light and dark. Check for console errors, horizontal scroll, and blank canvases, and click every control once. Look at the screenshots and fix what's clipped, empty, cramped or unreadable. With no browser, say that the page was linted but not seen.
+6. **Verify:** `python3 "<skill-dir>/scripts/check_report.py" report.html`. Then, if any headless browser is available, load the page at 1280px and 390px in light and dark. Check for console errors, horizontal scroll, and blank canvases, and click every control once. Look at the screenshots, at 390px as well as 1280px, and fix what's clipped, touching, empty, cramped or unreadable. After fixing, rebuild and look again at what you changed. With no browser, say that the page was linted but not seen.
 7. **Deliver** the built file path plus a 1–3 line summary. Keep `.src.html` beside it for edits. Never paste HTML into chat.
 
 ## Design rules for visuals
@@ -86,4 +92,5 @@ Appendix: sources, assumptions, method
 - [components.md](references/components.md): read for static components (KPI, ask card, tabs, diff, tables, timeline, risk grid).
 - [design-system.md](references/design-system.md): read when styling or touching the theme switch.
 - [checklist.md](references/checklist.md): read before delivering.
-- `assets/template.html` (start here), `assets/vendor/` (inlined libraries), and `examples/sample-report.src.html` (a full example: 3D pipeline, live algorithm demo, linked what-if).
+- `assets/template.html`: start here. The build inlines `assets/base.css`, `assets/runtime.js`, and `assets/vendor/`.
+- `examples/sample-report.src.html`: a full 60 KB example (3D pipeline, live algorithm demo, linked what-if). Read it only for a pattern the references do not show.
