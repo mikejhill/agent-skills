@@ -1,10 +1,11 @@
 ---
 name: project-setup
 description: >-
-  Foundations for a repository: layout, root files, review and integration
-  rules, quality and security checks, tests, and automated releases, with a
-  GitHub profile and a new-project sequence. Use when starting a project,
-  setting up a repository, or designing or reviewing its policies.
+  Repository setup and settings: layout, root files, CODEOWNERS and review
+  rules, rulesets, environments, secrets, quality and security checks, tests,
+  and releases and their tokens. Use when starting a project, setting up a
+  repository or its settings, or fixing review requests or release
+  credentials.
 ---
 
 # Project setup
@@ -20,7 +21,7 @@ Run these phases in order. Each phase follows any standards the user has for its
 3. **Repository.** The baseline below, created with the repository and verified on the host.
 4. **Implementation.** Follow the language standards and any language-agnostic architecture standards the user has.
 5. **Verification.** Lint, type checks, and every relevant test suite (unit, integration, end to end, performance, UX), plus SAST and dependency audit. Mutation testing runs on a schedule.
-6. **Workflows and release.** CI, security analysis, mutation schedule, and automated releases that agents can complete without manual steps, matching the owner's sibling projects. Choose the release identity by the repository's owner (for the user's own repositories, their release GitHub App; otherwise a repository-scoped PAT) and keep its secret in a `main` environment limited to the default branch. Ask the user to create or install the App, or create the PAT, and to store the secret; those are the steps an agent cannot do for them.
+6. **Workflows and release.** CI, security analysis, mutation schedule, and automated releases that agents can complete without manual steps, matching the owner's sibling projects. Choose the release identity by the repository's owner (for the user's own repositories, their release GitHub App; otherwise a repository-scoped PAT) and keep its secret in a `main` environment limited to the default branch. Ask the user to create or install the App, or create the PAT, and to store the secret; those are the steps an agent cannot do for them. A PAT gets an expiry, and the user records that date in the repository so it is renewed in time. Require SHA pinning only after every enforced action reference (actions, including those inside composite actions and called reusable workflows) is pinned and merged: enforcing it first fails CI on each one still on a tag or branch.
 
 Inspect two or three recent sibling projects first when the user has them, and copy their current patterns over older ones.
 
@@ -30,10 +31,10 @@ Inspect two or three recent sibling projects first when the user has them, and c
 | --- | --- |
 | Root files | `README.md` (logo, badges, one-line purpose, quick start), `LICENSE`, `CHANGELOG.md` (generated), `CONTRIBUTING.md`, `SECURITY.md`, `.gitignore`, `.editorconfig` where useful |
 | Documentation | `docs/design/philosophy.md`, `docs/design/ux-contract.md` (user-facing tools), `docs/architecture.md` or the architecture section of the philosophy, `docs/testing.md`, `docs/releasing.md`, `docs/brand/`, `docs/decisions/` |
-| Host | Default branch protected by PR-only rules, required CI and security checks (not strict), linear history, auto-merge allowed; Actions may open PRs; release identity chosen by owner (release App installed, or a repository-scoped PAT) with its secret in a `main` environment limited to the default branch; private vulnerability reporting, secret scanning, and push protection on; no catch-all `CODEOWNERS` entry in a repository with one maintainer |
+| Host | Default branch protected by PR-only rules, required CI and security checks (not strict), linear history, auto-merge allowed; Actions allow all actions and require full-length commit SHA pinning; Actions may open PRs; release identity chosen by owner (release App installed, or a repository-scoped PAT) with its secret in a `main` environment limited to the default branch; private vulnerability reporting, secret scanning, and push protection on; no catch-all `CODEOWNERS` entry in a repository with one maintainer |
 | Automation | CI with one aggregate required check and path-aware jobs, PR-title check, CodeQL, mutation testing (advisory on PR diffs, scheduled full runs that open issues for agents and ratchet the floor), Dependabot with grouping, a 7-day cooldown, and auto-merge for action and semver patch/minor updates, release-PR-based releases with provenance |
 | Notifications | Bot activity does not email the owner: workflow-filed issues are labeled, not assigned or @mentioned; bot and release PRs merge by auto-merge or the release App |
-| Quality | Formatter, strict linter and type checker, coverage floor, diff coverage on PRs, every suite documented with its command |
+| Quality | Formatter, strict linter and type checker, architecture boundary check, documentation rule, one non-mutating `check` command ([quality-gates.md](references/quality-gates.md)); test gates such as the coverage floor and diff coverage follow any standards the user has for designing tests; every suite documented with its command |
 
 Skip rows that do not apply, and say which were skipped and why.
 
@@ -52,12 +53,11 @@ Skip rows that do not apply, and say which were skipped and why.
 - Integrate changes through reviewable proposals, including changes by the owner. Protect shared history and resolve review discussions before integration; profiles define host controls and approval requirements.
 - Require reproducible quality and security evidence for the revision being integrated. Verify check identities and reporting tools before making them required. Keep any authorized quality exception narrow and auditable; it must not weaken an independent security gate.
 - A proposed policy is not authority to change repository security settings, permissions, or publishing controls. Apply such changes only within the user's explicit authorization; otherwise deliver the concrete proposal and readiness gaps.
-- For GitHub-hosted projects, read [references/github.md](references/github.md) when designing or applying the collaboration/release profile. Other hosts use equivalent capabilities through their own profiles; do not import GitHub settings into them.
+- For GitHub-hosted projects, read only the GitHub reference for the setting at hand ([References](#references)). Before changing any setting, resolve the repository, its default branch, the organization rules that apply, what its plan supports, and what the user authorized, and check GitHub's current documentation. Never weaken an existing control to make a workflow pass, and record the choices made in the project's own guidance. Other hosts use equivalent capabilities through their own profiles; do not import GitHub settings into them.
 
 ## Tests and releases
 
 - Make core tests deterministic, isolated, and reproducible through the same documented commands locally and in CI. Pin the necessary runtime and dependency inputs.
-- Cover observable behavior, error paths, and meaningful boundaries. Use integration tests at real boundaries; keep mocks from becoming the behavior being tested.
 - Separate fast PR feedback from expensive analysis. Run full mutation testing asynchronously on the default branch, never as a merge or release gate; an advisory run on the PR's changed lines is welcome.
 - Close the loop without blocking: a below-floor score becomes a self-contained work item (survivors listed, labelled for agents) that gets worked like any other issue, and the floor only rises, automatically by PR when the score clears it by a margin. Lowering it is a deliberate, labelled change.
 - Compare a complete, valid mutation score with the configured required threshold. Create or update a durable score finding only when the score is **below** that threshold. Equality passes. Passing survivors remain in reports. Deduplicate findings and retain run/commit evidence.
@@ -73,4 +73,8 @@ Use principles → conventions → profiles. This skill supplies principles; pro
 
 ## References
 
-- [github.md](references/github.md): read when designing or applying rulesets, required checks, CodeQL gates, release identity, bot PR permissions, Dependabot auto-merge prerequisites, or notification noise from automation on GitHub.
+- [quality-gates.md](references/quality-gates.md): read when choosing or configuring a project's formatter, linter, type checker, boundary check, or `check` and `fix` commands, in any language.
+- [github.md](references/github.md): read when designing or applying GitHub branch rulesets, required checks, merge settings, or CodeQL gates.
+- [github-actions-policy.md](references/github-actions-policy.md): read when changing a repository's Actions settings: which actions may run, SHA pinning, or who may start workflows.
+- [github-bot-activity.md](references/github-bot-activity.md): read when adding, changing, reviewing, or removing `CODEOWNERS` entries, when Dependabot PRs should merge on their own, or when bots or workflow issues email the user.
+- [github-release-identity.md](references/github-release-identity.md): read when release or bot workflows must open PRs that get checks, or when choosing, creating, storing, or moving a release App key or token, or setting up the `main` or a registry (`pypi`) environment, or protecting release tags (`v*` rulesets), or setting up a job that releases, publishes, attests, uploads security results, or holds write permissions.

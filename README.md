@@ -5,22 +5,24 @@
 
 Reusable skills, instructions, agents, and prompts for AI coding assistants that follow the open [Agent Skills](https://agentskills.io) format and work across harnesses (Claude Code, Codex, and any other agent that reads `SKILL.md` folders).
 
-The library is a [SkillSinc](https://github.com/mikejhill/skillsinc) source: SkillSinc converts and distributes each item into every configured harness.
+The library is a [SkillSinc](https://github.com/mikejhill/skillsinc) source: SkillSinc distributes the items to each harness you configure.
 
 ## Structure
 
 | Directory       | Contents                                                     |
 | --------------- | ------------------------------------------------------------ |
-| `skills/`       | One folder per skill: `SKILL.md`, `README.md`, `INTENT.md`, and optional `references/`, `scripts/`, `assets/` (standards: `skills/agent-context`) |
+| `skills/`       | One folder per skill: `SKILL.md`, `README.md`, `INTENT.md`, and optional `references/`, `scripts/`, `assets/` (standards: `skills/agent-skill-standards`) |
 | `instructions/` | Always-on instruction files (`<name>.instructions.md`) |
 | `agents/`       | Custom agent definitions (`<name>.agent.md`)                 |
 | `prompts/`      | Explicit, repeatable prompt files (`<name>.prompt.md`)       |
-| `harnesses/<harness>/` | Items for one harness only, in the same kind folders (`skills/`, `instructions/`, `agents/`, `prompts/`); see [Harness-specific items](#harness-specific-items) |
+| `hooks/`, `mcp/`, `resources/` | Hooks (`<name>.json`), MCP servers (`<name>.json`), and reference files (`<name>.md`). None at the root today |
+| `harnesses/<harness>/` | Items for one harness only, in the same kind folders; see [Harness-specific items](#harness-specific-items) |
+| `plugins/`      | Claude Code plugins; see [Plugins](#plugins) |
 | `evals/`        | Behavioral evals for skills (trigger, no-trigger, outcome) and their runner; not distributed. See [Evals](#evals) |
 
 ## Usage
 
-With [SkillSinc](https://github.com/mikejhill/skillsinc) 0.5.0 or later, add this repository as a remote source in `~/.config/skillsinc/config.json`. SkillSinc keeps a cached checkout current (one `git ls-remote` per run) and keeps serving the last good copy if GitHub is unreachable:
+With [SkillSinc](https://github.com/mikejhill/skillsinc), add this repository as a source in its configuration file:
 
 ```jsonc
 {
@@ -32,20 +34,20 @@ With [SkillSinc](https://github.com/mikejhill/skillsinc) 0.5.0 or later, add thi
 }
 ```
 
-Pin a branch, tag, or commit with `"ref"`, and check the remote less often with `"refresh": "1h"`. See [remote sources](https://github.com/mikejhill/skillsinc/blob/main/docs/guides/configuration.md#remote-sources).
+For pinning, refresh, and failures, see [remote sources](https://github.com/mikejhill/skillsinc/blob/main/docs/guides/configuration.md#remote-sources).
 
 To sync a local clone instead (for example while editing it), use `"path": "~/path/to/agent-skills"`.
 
 ### Harness-specific items
 
-Everything at the root is harness-neutral and goes to every harness. An item that only works in, or only applies to, one harness lives under `harnesses/<harness>/` instead, using the same kind folders as the root. `<harness>` is the SkillSinc profile name: `claude`, `codex`, `copilot`, or `vscode`.
+Everything at the root is harness-neutral and goes to every harness. An item that only works in, or only applies to, one harness lives under `harnesses/<harness>/` instead, using the same kind folders as the root. `<harness>` is the name of the harness's [SkillSinc profile](https://github.com/mikejhill/skillsinc/blob/main/docs/guides/harness-profiles.md), such as `claude`.
 
 | Folder | Holds today |
 | --- | --- |
 | `harnesses/claude/` | `instructions/claude-file-links`, `instructions/codex-via-cross-harness`, `prompts/codex-*` (the Codex review gate and commands run from Claude Code) |
 | `harnesses/codex/` | `instructions/codex-attribution` |
 
-SkillSinc reads only the kind folders at a source's root, so the main source never sees `harnesses/`. Add one source per harness folder and route it to that harness's destination alone. Adding or removing a harness-specific item then needs no configuration change:
+Add one source per harness folder, beside the main source, and route it to that harness's destination alone. Adding or removing a harness-specific item then needs no configuration change:
 
 Merge this fragment into your config, using your own destination names:
 
@@ -64,22 +66,12 @@ Merge this fragment into your config, using your own destination names:
 }
 ```
 
-With a local clone, use `"path": "~/path/to/agent-skills/harnesses/claude"`. Add a harness source only once its folder exists: a missing folder fails the source.
-
-**Migrating a config that used per-item excludes:**
-
-1. Keep the existing routes for `public`. Add the harness sources and routes beside them, and copy onto them any `disabled` selectors, route excludes, and `profiles` that applied to the moved items.
-2. If `public` is pinned with `ref`, give the harness sources the same `ref`, and move all three to a commit that has `harnesses/`. With an older pin, keep the old setup.
-3. Remove only the excludes the move made redundant.
-4. Before syncing the real destinations, check that each harness item is selected: point a copy of the config at disposable `generic` destinations (one per real destination, same routes), sync it, and look for each item. For Codex, confirm the attribution rule is in the rendered `AGENTS.md` block; a missing instruction there shows as a changed block, not a `delete`.
+With a local clone, use `"path": "~/path/to/agent-skills/harnesses/claude"`. Add a source only for a harness folder that exists.
 
 Limits:
 
-- Routing picks the destination folder, not every harness that reads it. Shared discovery paths:
-  - Codex, Copilot CLI, and VS Code all load skills from `~/.agents/skills`, so a skill cannot be isolated to one of them.
-  - VS Code also reads `~/.claude/skills` (unless its `chat.agentSkillsLocations` setting turns that off), `~/.copilot/skills`, `~/.copilot/instructions`, `~/.copilot/agents`, and the Claude Code and Copilot CLI user hooks. Skills and hooks under `harnesses/claude/`, and skills, instructions, agents, and hooks under `harnesses/copilot/`, also reach VS Code.
-  - Prefer a harness-neutral item and state any harness limit in its README or description.
-- Use only the kinds the harness's SkillSinc profile writes (`skillsinc harnesses` on 0.9.0 and later, `skillsinc profiles` on earlier versions): `claude` takes every kind; `codex` takes `instructions`, `agents`, `mcp`; `copilot` takes `skills`, `instructions`, `agents`, `mcp`, `resources`, `hooks`; `vscode` takes `instructions`, `agents`, `prompts`, `mcp`. CI rejects other combinations.
+- Routing picks the destination folder, not every harness that reads it. Some harnesses also read another harness's folders, so a skill cannot always be isolated to one harness. Prefer a harness-neutral item and state any harness limit in its README or description. For the folders each harness reads, see [harness profiles](https://github.com/mikejhill/skillsinc/blob/main/docs/guides/harness-profiles.md).
+- Use only the kinds that the harness's profile supports. `skillsinc harnesses` lists them, and CI fails when SkillSinc would skip an item.
 - An item for several harnesses but not all stays at the root and is excluded per route.
 - Harness sidecar files inside a neutral skill, such as `agents/openai.yaml`, stay with the skill; they are ignored by other harnesses.
 
@@ -88,10 +80,23 @@ Then preview and apply:
 ```bash
 skillsinc plan
 skillsinc sync
-skillsinc status   # remote check and error state for each source
+skillsinc status
 ```
 
 Without SkillSinc, copy a skill folder into your harness's skills directory (for example `~/.claude/skills/` or `~/.agents/skills/`).
+
+### Plugins
+
+With SkillSinc, see [copy whole plugins](https://github.com/mikejhill/skillsinc/blob/main/docs/guides/configuration.md#copy-whole-plugins). Without it, install them from this repository, which is also a Claude Code marketplace named `mikejhill`:
+
+```bash
+claude plugin marketplace add mikejhill/agent-skills
+claude plugin install coordinator-workers@mikejhill
+```
+
+| Plugin | What it does |
+| --- | --- |
+| [coordinator-workers](plugins/coordinator-workers/README.md) | Shows a `project-coordinator` session's workers in the terminal and VS Code, and compacts an idle coordinator before its prompt cache expires |
 
 ## Checks
 
@@ -99,24 +104,28 @@ Without SkillSinc, copy a skill folder into your harness's skills directory (for
 
 | Job | What it checks |
 | --- | --- |
-| Skill format | Every skill (`skills/` and `harnesses/*/skills/`) against the [skills-ref](https://github.com/agentskills/agentskills/tree/main/skills-ref) reference validator and the `agent-context` checker |
+| Skill format | Every skill (`skills/` and `harnesses/*/skills/`) against the [skills-ref](https://github.com/agentskills/agentskills/tree/main/skills-ref) reference validator and the `agent-skill-standards` checker |
 | Code lint | Python (ruff), shell (shellcheck), PowerShell (PSScriptAnalyzer), YAML (yamllint), and workflows (actionlint) |
 | Markdown lint | markdownlint-cli2 with [.markdownlint-cli2.jsonc](.markdownlint-cli2.jsonc) |
-| Tests | Layout checks for `harnesses/` and always-on instruction scope, eval case-file checks and runner unit tests, skill unit tests and script smoke tests on Linux (Python 3.9 and latest), Windows, and macOS |
+| Tests | Layout checks for `harnesses/` (with a pinned SkillSinc) and always-on instruction scope, eval case-file checks and runner unit tests, skill unit tests and script smoke tests on Linux (Python 3.10 and latest), Windows, and macOS |
+| Plugins | `claude plugin validate --strict` on the marketplace and each plugin, which also type-checks mods, and `claude plugin test` |
 | Action pins | Every `owner/repo@vN` in a skill doc matches the trusted-actions table (`skills/github-actions/references/actions.md`) |
 | Language coverage | Fails when a skill adds a script in a language no job lints or tests (for example Go or TypeScript); add a job for it first |
 | PR title | Conventional Commits |
 
 A weekly [Action pins](.github/workflows/action-pins.yml) workflow compares that table with each action's newest release and keeps one `action-pins` issue open while any pin is stale.
 
-Run them locally from the repository root (needs Python 3.11+, Node.js, and PowerShell 7):
+Run them locally from the repository root (needs Python 3.12+, Node.js, and PowerShell 7):
 
 ```bash
 pip install -r .github/ci/requirements.txt -r .github/ci/requirements-test.txt
-python .github/ci/check_skills.py   # skills-ref + agent-context checker on skills/ and harnesses/*/skills/
+python .github/ci/check_skills.py   # skills-ref + agent-skill-standards checker on skills/ and harnesses/*/skills/
 .github/ci/lint.sh   # ruff, shellcheck, PSScriptAnalyzer, yamllint, actionlint (same as CI)
 npx markdownlint-cli2
 python -m pytest
+claude plugin validate . --strict   # the marketplace; then for each plugin:
+claude plugin validate plugins/coordinator-workers --strict
+claude plugin test plugins/coordinator-workers
 ```
 
 ## Evals

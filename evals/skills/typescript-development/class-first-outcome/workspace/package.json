@@ -1,0 +1,7 @@
+{
+  "name": "order-totals",
+  "version": "0.1.0",
+  "description": "Total order amounts per customer.",
+  "type": "module",
+  "private": true
+}

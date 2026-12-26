@@ -16,6 +16,7 @@ import check_plugin  # noqa: E402
 
 SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 MCP = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+HOOKS = "https://agent-plugins.org/schemas/1.1.0/hooks.schema.json"
 
 
 def write(root: Path, files: dict[str, object]) -> None:
@@ -65,11 +66,51 @@ class CheckPluginTest(unittest.TestCase):
     def test_unknown_schema_and_bad_name(self) -> None:
         write(self.root, {"plugin.json": {"$schema": "https://example.com/plugin.schema.json", "name": "x"}})
         self.assertTrue(any("unknown $schema" in m for m in self.errors()))
-        write(self.root, {"plugin.json": {"$schema": SCHEMA.replace("1.0.0", "1.1.0"), "name": "x"}})
+        write(self.root, {"plugin.json": {"$schema": SCHEMA.replace("1.0.0", "9.1.0"), "name": "x"}})
         self.assertEqual(self.errors(), [])
-        self.assertTrue(any("1.1.0 is not implemented by this checker" in m for m in self.warnings()))
+        self.assertTrue(any("9.1.0 is not implemented by this checker" in m for m in self.warnings()))
         write(self.root, {"plugin.json": {"$schema": SCHEMA, "name": "Bad--Name"}})
         self.assertTrue(any("name 'Bad--Name'" in m for m in self.errors()))
+
+    def plugin_11(self, hooks: object, server: dict | None = None) -> None:
+        write(self.root, {
+            "plugin.json": {"$schema": SCHEMA.replace("1.0.0", "1.1.0"), "name": "x", "displayName": "X"},
+            "hooks.json": {"$schema": HOOKS, "hooks": hooks},
+            "hooks/check": "#!/bin/sh\n",
+            "mcp.json": {"$schema": MCP.replace("1.0.0", "1.1.0"), "mcpServers": {
+                "s": {"type": "stdio", "command": "node", **(server or {})}}}})
+        (self.root / "hooks/check").chmod(0o755)
+
+    def test_spec_11_hooks_and_server_extensions(self) -> None:
+        self.plugin_11({"PostToolUse": [{"command": "./hooks/check", "args": ["${PLUGIN_ROOT}"]}]},
+                       {"extensions": {"com.openai": {"auth": {"type": "none"}}}})
+        self.assertEqual(self.run_checker(), [])
+
+    def test_spec_11_bad_hooks(self) -> None:
+        for hooks, message in (
+            ({"PreToolUse": [{"matcher": "Bash", "command": "node"}]}, "no matcher, type, or timeout"),
+            ({"SubagentStop": [{"command": "node"}]}, "not a portable event"),
+            ({"Stop": []}, "non-empty array"),
+            ({"Stop": [{"command": "node run.js"}]}, "one executable token"),
+            ({"Stop": [{"command": "./missing"}]}, "not found"),
+            ([], "'hooks' is required"),
+        ):
+            self.plugin_11(hooks)
+            self.assertTrue(any(message in m for m in self.errors()), (message, self.errors()))
+
+    @unittest.skipUnless(os.name == "posix", "execute permission is a POSIX concept")
+    def test_packaged_command_must_be_executable(self) -> None:
+        self.plugin_11({"Stop": [{"command": "./hooks/check"}]})
+        for mode in (0o644, 0o645):  # the owner needs the bit, whoever else has it
+            (self.root / "hooks/check").chmod(mode)
+            self.assertTrue(any("is not executable" in m for m in self.errors()), oct(mode))
+
+    def test_11_features_in_a_10_plugin(self) -> None:
+        write(self.root, {"plugin.json": {"$schema": SCHEMA, "name": "x", "displayName": "X"},
+                          "hooks.json": {"$schema": HOOKS, "hooks": {}}})
+        self.assertEqual(self.errors(), [])
+        self.assertTrue(any("'displayName'" in m for m in self.warnings()))
+        self.assertTrue(any("1.0.0 has no hooks.json" in m for m in self.warnings()))
 
     def test_component_paths_in_core_manifest_warn(self) -> None:
         write(self.root, {"plugin.json": {"$schema": SCHEMA, "name": "x", "agents": "./agents"}})

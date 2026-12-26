@@ -51,11 +51,11 @@ See [examples.md](examples.md) → *Script* for a complete file.
 
 ## FullProject
 
-- `src/<package>/` layout created by `uv init --package --build-backend uv`.
+- `src/<package>/` layout created by the bundled script.
 - `pyproject.toml`, `.python-version`, and `uv.lock` committed.
 - Dev tools in `[dependency-groups] dev` (PEP 735), never `[project.optional-dependencies]`.
 - Tasks defined in `[tool.poe.tasks]`; `uv run poe check` passes clean.
 - Business logic in classes; entry point is `Application.main` in `__main__.py`.
 - pytest tests in `tests/` with coverage enforced.
 
-Setup and configuration: [project-setup.md](project-setup.md). File skeletons: [templates.md](templates.md).
+Setup and configuration: [project-setup.md](project-setup.md).

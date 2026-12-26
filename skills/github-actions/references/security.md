@@ -5,10 +5,10 @@
 Declare explicit permissions in every workflow. Never rely on repository
 defaults. Start from zero and add only what each workflow requires.
 
-- CI: `contents: read`, `checks: write`, `pull-requests: read`
-- Release: `contents: write`, `pull-requests: write`, `issues: write` (Release Please), plus `actions: write` to start checks on its PR
-- OIDC publishing: add `id-token: write`
-- PR interactions: add `pull-requests: write`
+- CI: `contents: read`, plus `checks: write` only for a reporter that creates checks
+- Release Please job: `contents: write`, `pull-requests: write`, `issues: write`; add `actions: write` only for a repository that releases as `GITHUB_TOKEN`
+- OIDC publish job: `id-token: write` and nothing else
+- PR comments: `pull-requests: write`
 
 ## Script Injection Prevention
 
@@ -48,31 +48,43 @@ with minimum necessary scopes.
 
 - Prefer OIDC trusted publishing for registries that support it (PyPI,
   npm).
-- Use GitHub environment protection rules with required reviewers for
-  production deployments.
+- Give each deployment and registry its own GitHub environment. Add
+  required reviewers only where the project asks for a manual approval.
 - Store third-party credentials as encrypted repository or environment
   secrets. Never log them.
 
 ## Action Pinning
 
-Pin to major version tags for readability, or full commit SHAs for
-maximum security in release workflows:
+Pin every action to a full commit SHA, with the release it came from as
+a comment, in every workflow and composite action:
 
 ```yaml
-uses: actions/checkout@v7                                              # Major tag
-uses: actions/checkout@<full-commit-sha>                               # SHA pin
+uses: actions/checkout@<40-hex SHA> # v7.0.1
 ```
 
-When SHA-pinning, look up the full commit hash for the tag on the
-action's releases page. Dependabot automatically updates SHA pins.
+A tag or branch can be moved to new code; a commit cannot. Look up the
+commit with `git ls-remote` (see [Action Version Currency](#action-version-currency)).
+Dependabot updates the SHA and the comment together.
+
+Check whether the repository requires full-length commit SHA pins
+(*Settings → Actions → General*) and report it when it does not;
+changing it belongs to repository setup, after every workflow is
+pinned, because turning it on first fails each unpinned job at setup.
+With it on, GitHub rejects a tag or
+branch ref at job setup, including one inside a third-party composite
+action or a called reusable workflow, but not a local `./` action, a
+`docker://` image, or the reusable workflow reference itself. A
+workflow lockfile also satisfies it, though a caller's lockfile does not
+cover the actions inside a reusable workflow it calls; pin literal SHAs
+regardless.
 
 Configure Dependabot to keep action versions current. See
-[Release Automation Reference](release-automation.md) for
+[dependabot.md](dependabot.md) for
 the Dependabot configuration.
 
 ## Action Version Currency
 
-Every workflow use the latest major version of every action it
+Every workflow uses the latest major version of every action it
 references. Stale versions cause three classes of problem observed in
 practice:
 
@@ -97,8 +109,8 @@ incompatibilities. Bump the action version instead.
 
 ### Verifying currency
 
-Before committing a workflow, verify each `uses:` reference is on the
-latest major version:
+Before committing a workflow, verify each `uses:` reference pins the
+latest release:
 
 ```bash
 # Latest release of an action
@@ -108,21 +120,20 @@ gh api repos/{owner}/{repo}/releases/latest --jq .tag_name
 curl -s https://raw.githubusercontent.com/{owner}/{repo}/{tag}/action.yml | grep "using:"
 ```
 
-Every referenced action declare `using: node24` (or a non-Node
+Every referenced action declares `using: node24` (or a non-Node
 runtime such as `docker` / `composite`) at the pinned tag. If a
 dependency still ships `using: node20` at its latest tag, raise an
 upstream issue and consider alternatives; do not mask the warning.
 
-Not every publisher maintains a floating major tag. Before pinning to
-`@vN`, confirm the tag exists:
+Resolve the pinned commit from the release tag, and confirm the tag
+exists first (take the `^{}` commit when the tag is annotated):
 
 ```bash
-gh api repos/{owner}/{repo}/tags --jq '.[].name' | head
+git ls-remote --tags https://github.com/{owner}/{repo} 'vX.Y.Z' 'vX.Y.Z^{}'
 ```
 
-If only `vN.M.P` tags are published (e.g. `astral-sh/setup-uv` at the
-time of writing), pin to the specific patch version instead of `@vN`;
-a non-existent floating tag causes an immediate workflow failure.
+Before adopting a composite action, check that its own `uses:` lines
+are SHA-pinned: the repository setting rejects a tag there too.
 
 ### Keeping currency
 
@@ -130,6 +141,7 @@ a non-existent floating tag causes an immediate workflow failure.
   `open-pull-requests-limit` that allows batched updates.
 - Treat the resulting bump PRs as routine maintenance. Merge them after
   CI passes; they should rarely require manual intervention.
-- During reviews, reject workflow changes that introduce `@v4` or older
-  of any action with a newer major available, unless there is a
-  documented, time-bounded blocker in a code comment.
+- During reviews, reject workflow changes that pin a release from an
+  older major series when a newer major is available (for example a
+  SHA commented `# v4.2.0` when `v5` exists), unless a code comment
+  documents a time-bounded blocker. The pin is still a full SHA.

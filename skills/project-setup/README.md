@@ -9,7 +9,7 @@ Loads automatically when the agent sets up a repository or designs its collabora
 - "Set up this new repo properly."
 - "Configure branch protection and releases for this project."
 
-Language skills (such as `python-development`) and the `technical-documentation` and `github-actions` skills supply the details.
+Any skills defining language, documentation, or GitHub Actions standards supply the details.
 
 ## Security and side effects
 

@@ -16,7 +16,7 @@ The repository's optional Codex review gate (`harnesses/claude/instructions/code
 
 ## Requirements
 
-- Python 3.8+ (stdlib only).
+- Python 3.10+ (stdlib only).
 - The other agent's CLI (`codex` or `claude`) installed and signed in.
 
 ## Security and side effects

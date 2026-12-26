@@ -34,11 +34,12 @@ def safe(path):
         return False
     m = re.search(r"(?ms)^(?:on|\"on\"|'on'):(.*?)(?=^\S)", text + "\nend:")
     triggers = re.sub(r"#.*", "", m.group(1)) if m else ""
-    # The default branch's copy decides (pull_request_target), with no checkout
-    # of the PR, and the job holding a write token pins fetch-metadata to a SHA.
-    if "pull_request_target" not in triggers or "actions/checkout@" in text:
+    # pull_request (GitHub blocks pull_request_target by default in public
+    # repositories) and no checkout of the PR.
+    if not re.search(r"\bpull_request\b(?!_)", triggers) or "pull_request_target" in triggers or "actions/checkout@" in text:
         return False
-    if "dependabot[bot]" not in text or not re.search(r"dependabot/fetch-metadata@[0-9a-f]{40}\b", text):
+    # The job holding the write token runs the PR's own copy, so it runs no action.
+    if "dependabot[bot]" not in text or re.search(r"(?m)^\s*(?:- )?uses:", text):
         return False
     if not (re.search(r"pull-requests:\s*write", text) and re.search(r"contents:\s*write", text)):
         return False

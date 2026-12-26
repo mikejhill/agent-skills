@@ -46,7 +46,10 @@ def aggregate_case(case, runs: dict, threshold: float) -> dict:
         out[f"uncached_{arm}"] = _median([(r.get("usage") or {}).get("uncached_input") for r in ok])
         out[f"errors_{arm}"] = len(recs) - len(ok)
         if arm == "with":
-            out["fired_rate"] = round(sum(fired(r, case.skill) for r in ok) / len(ok), 3) if ok else None
+            # An explicit call puts the skill in the message, so no load shows up to count.
+            called = getattr(case, "invoke", False)
+            out["fired_rate"] = (
+                round(sum(fired(r, case.skill) for r in ok) / len(ok), 3) if ok and not called else None)
     sw, so = out["score_with"], out["score_without"]
     out["delta"] = round(sw - so, 3) if sw is not None and so is not None else None
     tw, to = out["tokens_with"], out["tokens_without"]
@@ -66,6 +69,20 @@ def load_baseline(path: Path) -> dict:
             "cli_version": data.get("cli_version"), "updated": data.get("updated"), "cases": data.get("cases", {}),
         }}} if model else {"schema": SCHEMA, "models": {}}
     return data
+
+
+def at_setup(baseline: dict, setup: dict | None) -> dict:
+    """The baseline without entries recorded under another setup (the harness's reasoning effort, where the
+    skill is installed), or under an unrecorded one: like another model's, they are not comparable. With no
+    setup (a harness that records none), unchanged."""
+    if not setup:
+        return baseline
+    models = {}
+    for model, slot in (baseline.get("models") or {}).items():
+        cases = {cid: {t: e for t, e in tiers.items() if all(e.get(k) == v for k, v in setup.items())}
+                 for cid, tiers in (slot.get("cases") or {}).items()}
+        models[model] = {**slot, "cases": cases}
+    return {**baseline, "models": models}
 
 
 def _entry(baseline: dict, model: str, case_id: str, tier: str):
@@ -136,17 +153,18 @@ def eligible(c: dict, two_arm: bool, prev: dict | None = None, accept: bool = Fa
 
 
 def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: list, two_arm: bool,
-                    accept: bool = False) -> int:
+                    accept: bool = False, setup: dict | None = None) -> int:
     """Merge eligible case results into this model's baseline. Returns how many were written."""
     base = load_baseline(path)
-    todo = [c for c in cases if eligible(c, two_arm, _entry(base, model, c["id"], tier), accept)]
+    comparable = at_setup(base, setup)
+    todo = [c for c in cases if eligible(c, two_arm, _entry(comparable, model, c["id"], tier), accept)]
     if not todo:
         return 0
     slot = base["models"].setdefault(model, {"cases": {}})
     slot["cli_version"] = cli_version
     slot["updated"] = _dt.date.today().isoformat()
     for c in todo:
-        prev = _entry(base, model, c["id"], tier) or {}
+        prev = _entry(comparable, model, c["id"], tier) or {}
         entry = {
             "score": c["score_with"],
             "fired_rate": c["fired_rate"],
@@ -155,6 +173,7 @@ def update_baseline(path: Path, model: str, cli_version: str, tier: str, cases: 
             "uncached": c["uncached_with"] if c["uncached_with"] is not None else prev.get("uncached"),
             "runs": len(c["arms"].get("with") or []),
         }
+        entry.update(setup or {})
         if c.get("delta") is not None:
             entry["delta"] = c["delta"]
             entry["tokens_without"] = c["tokens_without"]
@@ -180,7 +199,8 @@ def _fmt(v, pct=False):
 def summary_markdown(report: dict) -> str:
     lines = []
     for h in report["harnesses"]:
-        lines.append(f"### {h['harness']} ({h['model']}, CLI {h['cli_version']}, tier {report['tier']})")
+        effort = f"{h['effort']} effort, " if h.get("effort") else ""
+        lines.append(f"### {h['harness']} ({h['model']}, {effort}CLI {h['cli_version']}, tier {report['tier']})")
         lines.append("")
         lines.append("| Case | Kind | With | W/out | Δ | Fired | Tokens with | Tokens w/out | Δ tokens | Result |")
         lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
@@ -189,6 +209,8 @@ def summary_markdown(report: dict) -> str:
                 result = "error"
             elif c["regressions"]:
                 result = "REGRESSION: " + "; ".join(c["regressions"])
+            elif c["score_with"] is None:
+                result = "not graded (needs the judge: full tier)"
             elif not c["passed"]:
                 result = "below threshold (known)" if c.get("known") else "FAIL"
             else:
@@ -203,7 +225,12 @@ def summary_markdown(report: dict) -> str:
         for prob in h.get("isolation_problems") or []:
             # Fixed wording only: the raw diagnostic (paths, CLI stderr) stays in results.json.
             what = {"leak": "skill leaked into a without-skill run",
-                    "contaminated": "a run read your own skill folders"}.get(prob.get("kind"), "isolation not verified")
+                    "contaminated": "a run read your own skill folders",
+                    "account": "a run loaded skills or plugins of your own (synced from claude.ai, or from the "
+                               "environment the runner was started in)",
+                    "apps": "a run called your own connected apps or MCP servers (its trace may hold private content)",
+                    "instructions": "a run loaded instruction files from outside its folder (your CLAUDE.md, "
+                                    "AGENTS.md, or rules)"}.get(prob.get("kind"), "isolation not verified")
             lines.append("")
             lines.append(f"**Isolation check FAILED** ({prob['case']}): {what}. "
                          "Treat this harness's results as invalid; --update-baseline skips it.")

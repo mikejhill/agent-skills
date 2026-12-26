@@ -18,7 +18,7 @@ test "calculateDiscount_expiredCoupon_returnsZeroDiscount":
         "Expected zero discount for expired coupon, got ${discount}")
 ```
 
-**Why this passes validation:**
+**Why this works:**
 
 - Name states unit (`calculateDiscount`), scenario (`expiredCoupon`), expected result (`returnsZeroDiscount`)
 - Single behavior tested: expired coupon handling
@@ -76,14 +76,14 @@ test "withdraw_zero_returnsInvalidAmount":
         "Withdrawing zero should fail with INVALID_AMOUNT, got '${result.error}'")
 ```
 
-**Why this set passes validation:**
+**Why this set works:**
 
 - Three distinct equivalence classes: exact boundary, one-above-boundary, zero (invalid)
 - No overlap — each test covers a unique code path
 - Specific assertions with diagnostic messages
 - Names communicate the scenario and expected result
 
-## Example 5: Regression Test for a Specific Bug
+## Example 4: Regression Test for a Specific Bug
 
 ```text
 test "resolveIndex_simpleIntValue_doesNotRecurseIntoIndexMap":
@@ -98,7 +98,7 @@ test "resolveIndex_simpleIntValue_doesNotRecurseIntoIndexMap":
         "Got ${result} — regression: recursive resolution of non-reference values")
 ```
 
-**Why this passes validation:**
+**Why this works:**
 
 - Documents the exact bug in a comment
 - Constructs the minimal input that triggers the bug

@@ -37,3 +37,7 @@ __pycache__/
 
 # Eval Runner Output
 evals/results/
+
+# Types That Claude Code Writes Beside a Mod It Hot-Reloads
+plugins/*/.claude-plugin/types/
+plugins/*/tsconfig.json

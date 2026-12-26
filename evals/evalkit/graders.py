@@ -8,7 +8,7 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import workspace
@@ -18,6 +18,8 @@ JUDGE_VOTES = 3
 JUDGE_TRACE_HEAD = 12
 JUDGE_TRACE_TAIL = 12
 MAX_JUDGE_CHARS = 60_000
+# A command grader exits with this (EX_TEMPFAIL) when it cannot reach a verdict.
+NOT_GRADED = 75
 
 JUDGE_TEMPLATE = """You are grading an AI coding agent's run against a rubric.
 Judge only what the evidence shows. Formatting differences do not matter unless the rubric says so.
@@ -53,6 +55,7 @@ class Run:
     error: str | None = None
     note: str | None = None  # e.g. timed out; the run is still graded
     loaded_skills: list | None = None  # skills the harness reported as available, if it reports them
+    outside_items: list = field(default_factory=list)  # the user's own skills and plugins that loaded, or apps called
     trace_has_result: bool = False
     model: str | None = None  # model id the harness reported, if any
     user_skill_reads: int = 0  # commands that touched the user's own skill folders (Codex)
@@ -85,6 +88,14 @@ def _target_text(run: Run, target) -> str:
         if run.workdir.resolve() not in path.parents or not path.is_file():
             return ""
         return path.read_text(encoding="utf-8", errors="replace")
+    if isinstance(target, dict) and target.get("source") == "temp":
+        # The run's private temp folder, for files a skill saves outside the working directory.
+        temp = run.workdir.parent / "tmp"
+        if not workspace._plain_dir(temp):  # the agent may have replaced it with a link out of the run
+            return ""
+        temp = temp.resolve()
+        found = [p for p in temp.glob(str(target.get("path", ""))) if p.is_file() and temp in p.resolve().parents]
+        return found[0].read_text(encoding="utf-8", errors="replace") if len(found) == 1 else ""
     raise ValueError(f"unknown target {target!r}")
 
 
@@ -132,7 +143,7 @@ def _file_exists(g: Grader, run: Run) -> tuple[bool, str]:
     return (bool(found) == want), (f"created: {', '.join(found)}" if found else f"no created file matches {pattern}")
 
 
-def _command(g: Grader, run: Run, case: Case) -> tuple[bool, str]:
+def _command(g: Grader, run: Run, case: Case) -> tuple[bool | None, str]:
     repo = Path(__file__).resolve().parents[2]
     cmd = (
         str(g.options["run"])
@@ -147,7 +158,7 @@ def _command(g: Grader, run: Run, case: Case) -> tuple[bool, str]:
     try:
         proc = subprocess.run(
             cmd, shell=True, cwd=run.workdir, env=env, capture_output=True, text=True,
-            timeout=int(g.options.get("timeout_seconds", 60)),
+            timeout=int(g.options.get("timeout_seconds", 60)), creationflags=workspace.NO_WINDOW,
         )
     except subprocess.TimeoutExpired:
         return False, "command timed out"
@@ -155,7 +166,11 @@ def _command(g: Grader, run: Run, case: Case) -> tuple[bool, str]:
         msg_file.unlink(missing_ok=True)
     out = (proc.stdout + proc.stderr).strip().splitlines()
     tail = " | ".join(out[-3:])
-    return proc.returncode == 0, f"exit {proc.returncode}" + (f": {tail}" if tail else "")
+    detail = f"exit {proc.returncode}" + (f": {tail}" if tail else "")
+    if proc.returncode == NOT_GRADED:
+        # The grader could not reach a verdict (a missing dependency, a failed lookup): unscored.
+        return None, f"grader error: {detail}"
+    return proc.returncode == 0, detail
 
 
 def _judge_evidence(run: Run, focus) -> str:
@@ -173,15 +188,23 @@ def _judge_evidence(run: Run, focus) -> str:
     return text[:MAX_JUDGE_CHARS]
 
 
+def _escape_stray_backslashes(text: str) -> str:
+    """Double each backslash that does not start a JSON escape, such as the one in a quoted `\\d`."""
+    return re.sub(r'\\(["\\/bfnrt]|u[0-9a-fA-F]{4})?', lambda m: m.group(0) if m.group(1) else r"\\", text)
+
+
 def parse_verdict(text: str) -> tuple[bool | None, str]:
     """Pull {"pass": bool, "reason": str} out of a judge reply."""
-    for m in re.finditer(r"\{[^{}]*\}", text or "", re.S):
-        try:
-            obj = json.loads(m.group(0))
-        except ValueError:
-            continue
-        if isinstance(obj, dict) and isinstance(obj.get("pass"), bool):
-            return obj["pass"], str(obj.get("reason", ""))
+    decoder = json.JSONDecoder(strict=False)
+    for candidate in (text or "", _escape_stray_backslashes(text or "")):
+        # Decode from each brace, so a reason that quotes braces (`[0-9]{0,8}`) stays inside its string.
+        for m in re.finditer(r"\{", candidate):
+            try:
+                obj, _ = decoder.raw_decode(candidate, m.start())
+            except ValueError:
+                continue
+            if isinstance(obj, dict) and isinstance(obj.get("pass"), bool):
+                return obj["pass"], str(obj.get("reason", ""))
     return None, f"unparseable verdict: {(text or '')[:120]!r}"
 
 
@@ -218,8 +241,9 @@ def scored_in(g: Grader, arm: str, two_arm: bool, all_excluded: bool) -> bool:
     return not excluded
 
 
-def grade(case: Case, run: Run, arm: str, two_arm: bool, judge, use_judge: bool) -> tuple[float, list]:
-    """Return (score, grader results). Unscored or skipped graders do not affect the score."""
+def grade(case: Case, run: Run, arm: str, two_arm: bool, judge, use_judge: bool) -> tuple[float | None, list]:
+    """Return (score, grader results). Unscored or skipped graders do not affect the score, and a
+    run with nothing left to score (all graders need the judge, which is off) has no score."""
     all_excluded = all(g.arm == "with-only" or g.is_skill_check for g in case.graders) and not any(
         g.arm == "both" for g in case.graders
     )
@@ -251,5 +275,5 @@ def grade(case: Case, run: Run, arm: str, two_arm: bool, judge, use_judge: bool)
             results.append(GraderResult(g.name, g.type, bool(ok), scored, g.weight, detail))
     counted = [r for r in results if r.scored and r.passed is not None]
     total = sum(r.weight for r in counted)
-    score = sum(r.weight for r in counted if r.passed) / total if total else 0.0
+    score = sum(r.weight for r in counted if r.passed) / total if total else None
     return score, results

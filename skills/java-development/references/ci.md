@@ -1,5 +1,7 @@
 # Continuous integration (GitHub Actions)
 
+How to run the JVM gates in GitHub Actions. Repository-wide CI policy (required checks, the aggregate job, permissions, action pinning) follows any standards the user has for repository baselines; this page supplies the Gradle and Android specifics. A plain JVM project needs only the first rows of the job table; the emulator, media, and installer rows apply to Android apps.
+
 CI is the project's definition of "done". Every test suite in the pyramid runs there, not just the
 cheap ones. Every job leaves evidence behind: reports, artifacts and summaries. A reviewer can tell
 why something failed without rerunning it.
@@ -37,13 +39,15 @@ why something failed without rerunning it.
 
 | Job | Gradle | Notes |
 |---|---|---|
-| Build + static analysis | `assembleDebug assembleRelease assembleDebugAndroidTest`, then `ktlintCheck detekt lint --continue` | Upload the APKs with a `SHA256SUMS` file. Upload SARIF (section 5). |
-| Tests + coverage | `test --continue`, then `koverVerify koverXmlReport koverHtmlReport` | Covers unit, integration, Robolectric UI/UX and architecture tests. Publish a JUnit check and a coverage table. |
-| Mutation | `pitest` | Put a score table in the summary; use PIT's `detected` flag, as PIT does. |
+| Check (JVM) | `./gradlew check --continue` | The same command developers run: format, compile with Error Prone and NullAway, Checkstyle, tests, ArchUnit, coverage, Javadoc. Publish a JUnit check and a coverage table. |
+| Build + static analysis (Android) | `assembleDebug assembleRelease assembleDebugAndroidTest`, then `ktlintCheck detekt lint --continue` | Upload the APKs with a `SHA256SUMS` file. Upload SARIF (section 5). |
+| Tests + coverage (Android) | `test --continue`, then `koverVerify koverXmlReport koverHtmlReport` | Covers unit, integration, Robolectric UI/UX and architecture tests. |
+| Integration and end to end (JVM) | `integrationTest`, then the `installDist` output as a process | Own jobs; Testcontainers needs Docker, which GitHub-hosted Linux runners provide. |
+| Mutation | `pitest` | Advisory: scheduled full runs and changed-code runs on pull requests, never a required check. Put a score table in the summary. |
 | Performance | `performanceTest`, then `jmh` | The budget tests are the gate. JMH is informational only: shared runners are too noisy for hard limits. |
 | End-to-end | `connectedDebugAndroidTest` on an emulator matrix | Test at minSdk, a common mid version, and targetSdk. Build the APKs before the emulator boots. Cache the AVD snapshot per API level. Set `ANDROID_SERIAL=emulator-5554`. |
 | Installer tests | (none) | Run the install scripts against fakes on every OS and shell they claim to support (section 6). |
-| Script lint | (none) | shellcheck (including `.bats` files with `--shell=bash`), PSScriptAnalyzer at `-Severity Warning,Error`, actionlint. |
+| Script lint | (none) | shellcheck (including `.bats` files with `--shell=bash`), PSScriptAnalyzer at `-Severity Warning,Error`, actionlint (section 8). |
 | Dependency review | (none) | Pull requests only: `actions/dependency-review-action`. |
 | Dependency submission | (none) | Pushes only: `gradle/actions/dependency-submission`, which feeds Dependabot alerts. |
 | Media | `captureMedia` | Default branch only. Upload the result as an artifact, so docs drift is visible. |
@@ -51,10 +55,11 @@ why something failed without rerunning it.
 Also add `.github/dependabot.yml` for `gradle` and `github-actions`, with grouped weekly updates. List
 `directories: ["/", "/.github/actions/*"]` so actions used inside composite actions get updated too.
 
-Pin actions to their current major version, and check what the latest major is before writing the
-workflow; don't copy versions from memory. Releases move quickly: in late 2026 these were
-`checkout@v7`, `setup-java@v6`, `setup-gradle@v6`, `upload-artifact@v7`, `download-artifact@v8`
-and `cache@v6`.
+Pin each action to the full commit SHA of its latest release, with the version as a comment
+(`actions/setup-java@<40-hex SHA> # v6.3.0`), following any skills defining GitHub Actions
+standards. Check the latest release before writing the workflow; don't copy versions from memory.
+Releases move quickly: in late 2026 the current majors were `checkout` v7, `setup-java` v6,
+`setup-gradle` v6, `upload-artifact` v7, `download-artifact` v8 and `cache` v6.
 
 ## 3. Caching
 
@@ -98,6 +103,7 @@ and `cache@v6`.
   `**/build/outputs/androidTest-results/connected/**/*.xml` (device), and adds a check with
   annotations. Use `require_tests: true`, so a suite that silently ran nothing fails.
 - **SARIF.** Enable it in the tools:
+  - Checkstyle: `reports { sarif.required = true }`;
   - ktlint: `reporters { reporter(PLAIN); reporter(SARIF) }`;
   - Android Lint: `sarifReport = true`;
   - detekt writes SARIF by default.
@@ -112,7 +118,7 @@ and `cache@v6`.
   Then upload one file per tool with `github/codeql-action/upload-sarif` and a `category`. Skip the
   upload for pull requests from forks, which can't write security events.
 - **Job summaries.** Append Markdown to `$GITHUB_STEP_SUMMARY`: coverage per module (from the
-  Kover XML), mutation score per module (from PIT's `mutations.xml`), JMH results and APK
+  JaCoCo or Kover XML), mutation score per module (from PIT's `mutations.xml`), JMH results and APK
   checksums. Keep these generators as scripts under `scripts/ci/`, not inline YAML.
 - **Artifacts.**
   - Upload HTML and XML reports for every suite, plus the built binaries, with
@@ -188,8 +194,10 @@ Installers and other user-facing scripts are product code, so test them like it.
 
 ## 8. Validating the workflows themselves
 
-- Run actionlint (it uses shellcheck on `run:` blocks when shellcheck is on PATH) locally before
-  committing, and in CI.
+- Run actionlint locally before committing, and in CI. It uses shellcheck on `run:` blocks when
+  shellcheck is on PATH. Use `actionlint` if it is on PATH, otherwise
+  `uvx --from actionlint-py actionlint`. Never build it from Go source. If neither runs, report the
+  check as not run.
 - Run every new helper script locally against real build output, for example by merging SARIF from
   a deliberately bad file. Run the installer suites locally under each shell available, before
   relying on CI.

@@ -59,8 +59,11 @@ def test_each_skill_with_cases_has_trigger_and_no_trigger():
         kinds.setdefault(c.skill, set()).add(c.kind)
     for skill, ks in kinds.items():
         if user_invoked_only(skill):
-            # The skill must never load on its own: only no-trigger cases make sense.
-            assert ks == {"no-trigger"}, f"{skill} sets disable-model-invocation: use only no-trigger cases"
+            # The skill must never load on its own, so its outcome cases have to call it.
+            assert "no-trigger" in ks and "trigger" not in ks, (
+                f"{skill} sets disable-model-invocation: use no-trigger cases, plus outcome cases with invoke: true")
+            uncalled = [c.id for c in ALL if c.skill == skill and c.kind == "outcome" and not c.invoke]
+            assert not uncalled, f"add invoke: true, because the skill cannot load itself: {uncalled}"
         else:
             assert {"trigger", "no-trigger"} <= ks, f"{skill}: add at least one trigger and one no-trigger case"
 

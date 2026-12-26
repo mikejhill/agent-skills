@@ -26,6 +26,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "skills"
+EVAL_SYNC_PANEL_APP = REPO / "evals/skills/user-facing-design/sync-panel-messages/workspace/app.js"
 PY = sys.executable
 IN_CI = os.environ.get("CI") == "true"
 
@@ -74,15 +75,15 @@ def tracked(pattern: str) -> list[Path]:
 
 
 def test_skills_meet_skill_development_standard() -> None:
-    assert_ok(run(PY, SKILLS / "agent-context" / "scripts" / "check_skill.py", SKILLS))
+    assert_ok(run(PY, SKILLS / "agent-skill-standards" / "scripts" / "check_skill.py", SKILLS))
 
 
 @pytest.mark.parametrize("script", [
     "browser-control/scripts/browser.py",
     "cross-harness/scripts/xh.py",
     "efficient-tool-calls/scripts/shell_probe.py",
-    "session-handoff/scripts/new_handoff.py",
-    "agent-context/scripts/check_skill.py",
+    "handoff/scripts/new_handoff.py",
+    "agent-skill-standards/scripts/check_skill.py",
 ])
 def test_cli_help(script: str) -> None:
     proc = run(PY, SKILLS / script, "--help")
@@ -120,6 +121,68 @@ def test_html_report_check_flags_unbuilt_template() -> None:
     proc = run(PY, skill / "scripts" / "check_report.py", skill / "assets" / "template.html")
     assert proc.returncode == 1
     assert "vendor placeholder not inlined" in proc.stdout
+    assert "base styles or helpers not inlined" in proc.stdout
+
+
+def built_report(tmp_path: Path, edit) -> tuple[str, str]:
+    """Build the template after edit(source). Returns the built page and the checker's output."""
+    skill = SKILLS / "html-report"
+    src, out = tmp_path / "r.src.html", tmp_path / "r.html"
+    src.write_text(edit((skill / "assets" / "template.html").read_text(encoding="utf-8")), encoding="utf-8")
+    assert_ok(run(PY, skill / "scripts" / "build_report.py", src, out))
+    return out.read_text(encoding="utf-8"), run(PY, skill / "scripts" / "check_report.py", out).stdout
+
+
+BASE_JS = "<script data-base></script>"
+USE_R = "<script>\nR.onTheme(function () {});\n</script>"
+
+
+def test_html_report_build_inlines_the_base(tmp_path: Path) -> None:
+    page, report = built_report(tmp_path, lambda t: t.replace("</body>", USE_R + "</body>"))
+    assert "--accent:" in page and "window.R={" in page
+    assert "template note" not in page and "data-base" not in page
+    assert "not inlined" not in report and "uses R before" not in report
+
+
+def test_html_report_build_leaves_content_alone(tmp_path: Path) -> None:
+    data = ('<script>const a = "<!-- html-report template note: x -->", b = "<style data-base></style>";</script>'
+            '<script type="application/json">{"k": "<style data-base></style>"}</script>'
+            "<!-- example: <style data-base></style> -->")
+    page, report = built_report(tmp_path, lambda t: t.replace("</main>", data + "</main>"))
+    assert data in page
+    assert "base styles or helpers not inlined" not in report
+
+
+def test_html_report_check_flags_missing_helpers(tmp_path: Path) -> None:
+    for code in (USE_R, "", "<script>/* window.R = {} */ const R = 5;</script>"):
+        assert "helpers (window.R) are missing" in built_report(tmp_path, lambda t, c=code: t.replace(BASE_JS, c))[1]
+
+
+def test_html_report_check_warns_about_late_helpers(tmp_path: Path) -> None:
+    assert "warn  a script uses R before" in built_report(tmp_path, lambda t: t.replace(BASE_JS, USE_R + BASE_JS))[1]
+
+
+def test_html_report_build_inlines_the_base_once(tmp_path: Path) -> None:
+    page, _ = built_report(tmp_path, lambda t: t.replace(BASE_JS, BASE_JS * 2))
+    assert page.count("window.R={") == 1
+
+
+def test_html_report_build_matches_exact_attributes(tmp_path: Path) -> None:
+    keep = '<script id="data-base"></script><style data-base-color="blue"></style>'
+    page, report = built_report(
+        tmp_path, lambda t: t.replace("</main>", keep + "</main>").replace('data-vendor="d3"', "data-vendor = 'd3'"))
+    assert keep in page
+    assert 'data-inlined="d3"' in page and "placeholder not inlined" not in report
+
+
+def test_html_report_check_ignores_text_about_the_helpers(tmp_path: Path) -> None:
+    label = '<script>/* window.R = {} */ const label = "R.css", t = `R.css(x)`;</script>'
+    assert "uses R before" not in built_report(tmp_path, lambda t: t.replace(BASE_JS, label + BASE_JS))[1]
+
+
+def test_html_report_build_accepts_an_empty_attribute_value(tmp_path: Path) -> None:
+    page, _ = built_report(tmp_path, lambda t: t.replace(BASE_JS, '<script data-base=""></script>'))
+    assert "window.R={" in page
 
 
 def test_new_handoff_reserves_private_file(tmp_path: Path) -> None:
@@ -127,7 +190,7 @@ def test_new_handoff_reserves_private_file(tmp_path: Path) -> None:
     temp = tmp_path / "AppData" / "Local" / "Temp"
     temp.mkdir(parents=True, mode=0o700)
     env = dict(os.environ, USERPROFILE=str(tmp_path), TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp))
-    proc = run(PY, SKILLS / "session-handoff" / "scripts" / "new_handoff.py", "ci", "smoke", "test", env=env)
+    proc = run(PY, SKILLS / "handoff" / "scripts" / "new_handoff.py", "ci", "smoke", "test", env=env)
     assert_ok(proc)
     path = Path(json.loads(proc.stdout)["path"])
     assert path.is_file() and path.stat().st_size == 0
@@ -138,8 +201,59 @@ def test_new_handoff_reserves_private_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
-def test_mermaid_export_parses() -> None:
-    assert_ok(run("node", "--check", SKILLS / "mermaid-diagrams" / "scripts" / "mermaid-export.mjs"))
+def test_mermaid_export(tmp_path: Path) -> None:
+    """Run the exporter against a fake mermaid-cli that copies its input to its output."""
+    script = SKILLS / "mermaid-diagrams" / "scripts" / "mermaid-export.mjs"
+    bin_dir = tmp_path / "bin with space"
+    fake = (
+        "#!/usr/bin/env node\nconst fs = require('fs');\nconst a = process.argv.slice(2);\n"
+        "if (a[0] === '--version') process.exit(0);\n"
+        "const opt = (n) => a[a.indexOf(n) + 1];\nconst text = fs.readFileSync(opt('-i'), 'utf8');\n"
+        "if (text.includes('BROKEN')) { console.error('parse error'); process.exit(1); }\n"
+        "fs.writeFileSync(opt('-o'), JSON.stringify({ text, background: opt('-b'), args: a }));\n")
+    if os.name == "nt":  # the layout npm creates; the script must not start the .cmd file
+        cli = bin_dir / "node_modules" / "@mermaid-js" / "mermaid-cli" / "src" / "cli.js"
+        cli.parent.mkdir(parents=True)
+        (bin_dir / "mmdc.cmd").write_text("@exit /b 99\n", encoding="utf-8")
+    else:
+        bin_dir.mkdir()
+        cli = bin_dir / "mmdc"
+    cli.write_text(fake, encoding="utf-8")
+    cli.chmod(0o755)
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", TMPDIR=str(temp), TEMP=str(temp), TMP=str(temp))
+
+    doc = tmp_path / "doc.md"
+    doc.write_text(
+        "```text\n> ```\n    ```\n```\n\n  ```text\n    ```\n  ```\n\n    ```mermaid\n    indented code\n    ```\n\n"
+        "````markdown\n```mermaid\nexample only\n```\n````\n\n- item\n\n  ```mermaid\n  mindmap\n    root\n  ```\n\n"
+        "```mermaid\nBROKEN\n```\n\n~~~mermaid\nflowchart LR\n~~~\n\n"
+        "1. ```mermaid\n   mindmap\n     - top\n   ```\n\n> - ```mermaid\n>   pie\n>   ```\n\n- ~~~text\n  never closed\n\n```mermaid\ngitGraph\n```\n\n"
+        "- item\n\n ```mermaid\npacket-beta\n ```\n\n- a\n  - b\n    - c\n\n    ```mermaid\n    kanban\n    ```\n", encoding="utf-8")
+    out = tmp_path / "out"
+    proc = run("node", script, doc, out, "--format", "svg", "--background", "#f0f0f0", env=env)
+    assert proc.returncode == 1  # one broken diagram fails the run, and the others are still exported
+    assert "diagram 2 of 8" in proc.stderr
+    assert sorted(p.name for p in out.iterdir()) == [f"diagram-{n}.svg" for n in (1, 3, 4, 5, 6, 7, 8)]
+    first = json.loads((out / "diagram-1.svg").read_text(encoding="utf-8"))
+    assert first["text"] == "mindmap\n  root"
+    exported = [json.loads((out / f"diagram-{n}.svg").read_text(encoding="utf-8"))["text"] for n in (3, 4, 5, 6, 7, 8)]
+    assert exported == ["flowchart LR", "mindmap\n  - top", "pie", "gitGraph", "packet-beta", "kanban"]
+    assert first["background"] == "#f0f0f0"
+    assert "-w" not in first["args"]  # mermaid-cli 12 removed it
+    assert not list(temp.iterdir())
+
+    single = tmp_path / "one.mmd"
+    single.write_text("flowchart LR\n", encoding="utf-8")
+    assert_ok(run("node", script, single, tmp_path / "one.png", env=env))
+    assert (tmp_path / "one.png").is_file()
+    assert run("node", script, single, tmp_path / "one.png", "--format", "svg", env=env).returncode == 1
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
+def test_eval_sync_panel_fixture_parses() -> None:
+    assert_ok(run("node", "--check", EVAL_SYNC_PANEL_APP))
 
 
 def test_tracked_json_parses() -> None:
@@ -163,8 +277,16 @@ COVERED_SUFFIXES = {
 COVERED_SHEBANG = re.compile(r"^#!.*\b(ba|da|k)?sh\b")
 # Single files covered by a dedicated check instead of a language-wide job.
 COVERED_FILES = {
-    "skills/mermaid-diagrams/scripts/mermaid-export.mjs": "test_mermaid_export_parses",
+    "skills/mermaid-diagrams/scripts/mermaid-export.mjs": "test_mermaid_export",
+    "evals/skills/user-facing-design/sync-panel-messages/workspace/app.js": "test_eval_sync_panel_fixture_parses",
+    # Database dumps that these tests load and upgrade.
+    "skills/project-coordinator/scripts/coordinator/tests/boards/1-first.sql": "test_upgrade",
+    "skills/project-coordinator/scripts/coordinator/tests/boards/2-durable-state.sql": "test_upgrade",
+    "skills/project-coordinator/scripts/coordinator/tests/boards/3-skill-fingerprint.sql": "test_upgrade",
+    "skills/project-coordinator/scripts/coordinator/tests/boards/4-resolved-workers.sql": "test_upgrade",
 }
+# The plugins job type-checks and tests the code of every mod.
+COVERED_MOD_CODE = re.compile(r"^plugins/[^/]+/(hooks|tests|types)/[^/]+\.tsx?$")
 # Outside skills/, source-code suffixes are flagged wherever they appear (compared
 # lowercased), since a script run as `deno run x.ts` needs no shebang. Inside a skill every
 # file must be covered or known data, so an unlisted language cannot slip through.
@@ -224,7 +346,7 @@ def notebook_language(path: Path) -> str:
 
 def uncovered_reason(path: Path, rel: str) -> str | None:
     """Why a tracked file is code that no CI job checks, or None if it is covered or not code."""
-    if rel in COVERED_FILES:
+    if rel in COVERED_FILES or COVERED_MOD_CODE.match(rel):
         return None
     if path.suffix == ".ipynb":
         lang = notebook_language(path)

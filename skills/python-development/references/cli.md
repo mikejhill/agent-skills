@@ -1,6 +1,6 @@
 # Command-Line Interfaces
 
-How to build CLI parsing and the application entry point. Full file skeletons are in [templates.md](templates.md).
+How to build CLI parsing and the application entry point. A new project starts with working versions of these files.
 
 ## Structure
 

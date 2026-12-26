@@ -1,9 +1,14 @@
 """End-to-end runner test with a fake harness (no model calls)."""
 
 import importlib.util
+import io
 import json
 from pathlib import Path
+import sys
 
+import pytest
+
+from evalkit import cases
 from evalkit.graders import Run
 
 EVALS = Path(__file__).resolve().parents[1]
@@ -231,12 +236,12 @@ def test_each_skill_gets_its_own_leak_check(tmp_path, monkeypatch):
     harness = CountingHarness()
     monkeypatch.setattr(run, "make_harness", lambda name, args: harness)
     out = tmp_path / "out"
-    run.main(["--harness", "claude", "--skill", "gitignore-standards", "--skill", "session-handoff",
+    run.main(["--harness", "claude", "--skill", "gitignore-standards", "--skill", "handoff",
               "--case", "*python-layout", "--case", "*pause-same-chat", "--case", "*stopping-for-today",
               "--tier", "full", "--runs", "1", "--out", str(out)])
     report = json.loads((out / "results.json").read_text())
-    # gitignore-standards is covered by its outcome case; session-handoff needs its own check.
-    assert [c["case"] for c in report["harnesses"][0]["leak_checks"]] == ["session-handoff/stopping-for-today"]
+    # gitignore-standards is covered by its outcome case; handoff needs its own check.
+    assert [c["case"] for c in report["harnesses"][0]["leak_checks"]] == ["handoff/stopping-for-today"]
 
 
 def test_rejected_skill_call_in_leak_check_is_not_a_leak(tmp_path, monkeypatch):
@@ -395,3 +400,287 @@ def test_slow_cases_run_in_full_tier_only():
     full = argparse.Namespace(**{**vars(smoke), "tier": "full"})
     assert "slow" not in {t for c in run.select(cases, smoke) for t in c.tags}
     assert "slow" in {t for c in run.select(cases, full) for t in c.tags}
+
+
+def test_outside_instructions_are_labelled_and_block_baseline(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Leaks(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.isolation = r.error = "isolation: instruction files outside the run: /h/.claude/CLAUDE.md"
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Leaks())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--out", str(out)])
+    assert code == 2
+    summary = (out / "summary.md").read_text()
+    assert "instruction files from outside its folder" in summary and "/h/.claude" not in summary
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert {p["kind"] for p in problems} == {"instructions"}
+
+
+def test_own_skills_and_plugins_are_labelled_and_block_baseline(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Leaks(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.isolation = r.error = "isolation: your own skills or plugins loaded: plugin mine@inline"
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Leaks())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--out", str(out)])
+    assert code == 2
+    summary = (out / "summary.md").read_text()
+    assert "skills or plugins of your own" in summary and "mine@inline" not in summary
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert {p["kind"] for p in problems} == {"account"}
+
+
+def test_app_calls_are_never_retried_as_login_failures(tmp_path, monkeypatch):
+    run = load_runner()
+    calls = []
+
+    class Leaks(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            calls.append(case.id)
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.isolation = r.error = ("isolation: your own connected apps or MCP servers were called: "
+                                     "codex_apps/get_authentication_status")
+            return r
+
+    denied = {"error": "api error: 401 Unauthorized"}
+    assert run.auth_failed(denied) and not run.auth_failed({"error": None})
+    # An app call followed by a failed login is not retried; missing isolation evidence is.
+    assert not run.auth_failed({**denied, "isolation": "isolation: your own connected apps or MCP servers were called: x"})
+    assert run.auth_failed({**denied, "isolation": "isolation: instruction check unverified: x"})
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Leaks())
+    out = tmp_path / "out"
+    assert run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--runs", "1", "--out", str(out)]) == 2
+    assert len(calls) == 2  # the with-skill run and the leak check, once each
+    assert not list(out.rglob("*.attempt1.*"))
+
+
+def test_app_calls_are_labelled_and_block_baseline(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class Leaks(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.isolation = r.error = "isolation: your own connected apps or MCP servers were called: codex_apps/x"
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: Leaks())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--out", str(out)])
+    assert code == 2
+    summary = (out / "summary.md").read_text()
+    assert "your own connected apps" in summary and "codex_apps" not in summary
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert {p["kind"] for p in problems} == {"apps"}
+
+
+def test_judge_leak_blocks_baseline(tmp_path, monkeypatch):
+    from evalkit import harness_claude
+
+    run = load_runner()
+
+    class JudgeLeaks(FakeHarness):
+        judge_isolation = harness_claude.ClaudeHarness.judge_isolation
+        calls = 0
+
+        def judge(self, prompt, run_dir):
+            JudgeLeaks.calls += 1
+            # A clean-looking vote, but the judge call loaded an outside file.
+            (run_dir / harness_claude.JUDGE_ISOLATION).write_text(
+                "isolation: instruction files outside the run (judge): /h/.claude/CLAUDE.md\n", encoding="utf-8")
+            return super().judge(prompt, run_dir)
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: JudgeLeaks())
+    written = []
+    monkeypatch.setattr(run.results, "update_baseline", lambda *a, **k: written.append(a) or 0)
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "cross-harness", "--case", "review-loop-plan",
+                     "--tier", "full", "--runs", "1", "--update-baseline", "--out", str(out)])
+    assert JudgeLeaks.calls > 0
+    assert code == 2 and written == []
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert "instructions" in {p["kind"] for p in problems}
+
+
+def test_missing_instruction_evidence_is_unverified(tmp_path, monkeypatch):
+    run = load_runner()
+
+    class NoHook(FakeHarness):
+        def run(self, case, workdir, run_dir, skill_dir):
+            r = super().run(case, workdir, run_dir, skill_dir)
+            r.isolation = r.error = "isolation: instruction check unverified: no SessionStart hook event"
+            return r
+
+    monkeypatch.setattr(run, "make_harness", lambda name, args: NoHook())
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--tier", "full", "--out", str(out)])
+    assert code == 2
+    problems = json.loads((out / "results.json").read_text())["harnesses"][0]["isolation_problems"]
+    assert {p["kind"] for p in problems} == {"unverified"}
+
+
+def test_keep_marks_run_folders_and_startup_sweeps(tmp_path, monkeypatch, capsys, private_work_root):
+    from evalkit import workspace
+
+    run = load_runner()
+    root = private_work_root
+    stale = root / "run-0badf00d"
+    (stale / "codex-home").mkdir(parents=True)
+    (stale / workspace.OWNER_FILE).write_text(json.dumps({"pid": 0}), encoding="utf-8")
+    (stale / "codex-home" / "auth.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(run, "make_harness", lambda name, args: FakeHarness())
+    run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+              "--keep", "--out", str(tmp_path / "out")])
+    assert not stale.exists()
+    assert "swept 1 abandoned run folder(s) and 1 login copy file(s)" in capsys.readouterr().out
+    kept = [p for p in root.iterdir() if p.is_dir()]
+    assert not any((p / "codex-home").exists() for p in kept)
+    assert kept and all(json.loads((p / workspace.OWNER_FILE).read_text())["keep"] for p in kept)
+
+
+def test_summary_prints_on_a_legacy_console(monkeypatch):
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252"))
+    load_runner().tolerate_console_encoding()
+    print("\u0394 tokens")
+    sys.stdout.flush()
+    assert raw.getvalue().strip() == b"? tokens"
+
+
+@pytest.mark.parametrize("invoke, installed, expected", [
+    (True, True, "/demo Do it."), (True, False, "Do it."), (False, True, "Do it."),
+])
+def test_invoke_calls_the_skill_only_where_it_is_installed(tmp_path, invoke, installed, expected):
+    case_dir = tmp_path / "demo-case"
+    (case_dir / "graders").mkdir(parents=True)
+    flag = "invoke: true\n" if invoke else ""
+    (case_dir / "prompt.md").write_text(f"---\nkind: outcome\n{flag}---\nDo it.\n", encoding="utf-8")
+    (case_dir / "graders" / "g.md").write_text("---\ntype: regex\npattern: x\n---\n", encoding="utf-8")
+    assert cases.load_case(case_dir, "demo").message(installed, "/") == expected
+
+
+def test_invoke_is_only_for_outcome_cases(tmp_path):
+    (tmp_path / "prompt.md").write_text("---\nkind: no-trigger\ninvoke: true\n---\nDo it.\n", encoding="utf-8")
+    with pytest.raises(cases.CaseError, match="invoke needs kind: outcome"):
+        cases.load_case(tmp_path, "demo")
+
+
+def test_judge_only_case_is_not_graded_without_the_judge(tmp_path):
+    from evalkit import graders, results
+
+    (tmp_path / "graders").mkdir()
+    (tmp_path / "prompt.md").write_text("---\nkind: outcome\ninvoke: true\n---\nDo it.\n", encoding="utf-8")
+    (tmp_path / "graders" / "g.md").write_text("---\ntype: llm\n---\nIt is done.\n", encoding="utf-8")
+    case = cases.load_case(tmp_path, "demo")
+    run = Run(final_message="Done", trace=[], tool_calls=[], created_files=[], workdir=tmp_path, usage={})
+    score, _ = graders.grade(case, run, "with", False, None, use_judge=False)
+    assert score is None
+    result = results.aggregate_case(case, {"with": [{"score": score, "usage": {}, "skills_fired": []}]}, 0.8)
+    result.update(regressions=[], known=False)
+    report = {"tier": "smoke", "harnesses": [
+        {"harness": "claude", "model": "m", "cli_version": "1", "cases": [result]}]}
+    text = results.summary_markdown(report)
+    assert "not graded" in text and "FAIL" not in text
+    assert result["fired_rate"] is None
+    result["regressions"] = ["tokens 10 -> 20 (+100%)"]
+    assert "REGRESSION: tokens" in results.summary_markdown(report)
+
+
+def test_invoke_rejects_a_skill_load_grader(tmp_path):
+    (tmp_path / "graders").mkdir()
+    (tmp_path / "prompt.md").write_text("---\nkind: outcome\ninvoke: true\n---\nDo it.\n", encoding="utf-8")
+    (tmp_path / "graders" / "g.md").write_text("---\ntype: tool_used\ntool: Skill\n---\n", encoding="utf-8")
+    with pytest.raises(cases.CaseError, match="drop the tool_used: Skill grader"):
+        cases.load_case(tmp_path, "demo")
+
+
+def test_low_disk_starts_no_run(tmp_path, monkeypatch):
+    from evalkit import workspace
+
+    run = load_runner()
+    monkeypatch.setattr(run, "make_harness", lambda name, args: FakeHarness())
+    monkeypatch.setattr(FakeHarness, "run", lambda *a, **k: pytest.fail("a run started"))
+    monkeypatch.setattr(workspace, "MIN_FREE_BYTES", 1 << 80)
+    out = tmp_path / "out"
+    code = run.main(["--harness", "claude", "--skill", "gitignore-standards", "--case", "*new-python-project",
+                     "--out", str(out)])
+    assert code == 2
+    assert "low disk space" in (out / "results.json").read_text(encoding="utf-8")
+
+
+def test_discard_tree_retries_a_locked_folder(tmp_path, monkeypatch):
+    from evalkit import workspace
+
+    folder = tmp_path / "run"
+    folder.mkdir()
+    real, calls = workspace.remove_tree, []
+
+    def locked_once(path):
+        calls.append(path)
+        if len(calls) > 1:
+            real(path)
+
+    monkeypatch.setattr(workspace, "remove_tree", locked_once)
+    assert workspace.discard_tree(folder, waits=(0,)) and len(calls) == 2
+    folder.mkdir()
+    monkeypatch.setattr(workspace, "remove_tree", lambda path: None)
+    assert not workspace.discard_tree(folder, waits=(0,))
+
+
+def test_trim_kept_drops_only_the_cli_homes(tmp_path):
+    from evalkit import workspace
+
+    for name in ("codex-home", "claude-config", "work"):
+        (tmp_path / name).mkdir()
+    workspace.trim_kept(tmp_path)
+    assert [p.name for p in tmp_path.iterdir()] == ["work"]
+
+
+def test_discard_tree_keeps_the_owner_record_until_the_rest_is_gone(monkeypatch, private_work_root):
+    from evalkit import workspace
+
+    folder = workspace.new_run_dir("run")
+    (folder / "codex-home").mkdir()
+    real = workspace.remove_tree
+    monkeypatch.setattr(workspace, "remove_tree", lambda path: None)
+    assert not workspace.discard_tree(folder, waits=(0,))
+    assert (folder / workspace.OWNER_FILE).is_file()
+    assert workspace.trim_kept(folder) == [folder / "codex-home"]
+    monkeypatch.setattr(workspace, "remove_tree", real)
+    assert workspace.discard_tree(folder, waits=()) and not folder.exists()
+
+
+def test_both_harnesses_pin_and_record_their_effort(tmp_path, monkeypatch):
+    from evalkit import harness_claude, harness_codex
+
+    assert harness_claude.ClaudeHarness.setup == {"effort": "medium"}
+    assert harness_codex.CodexHarness.setup == {"effort": "medium", "install": "home", "descriptions": True}
+    seen = []
+
+    def fake_process(cmd, stdout_path, stderr_path, **_kw):
+        seen.append(cmd)
+        stdout_path.write_text("", encoding="utf-8")
+        stderr_path.write_text("", encoding="utf-8")
+        return 0, 1.0, False
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake")
+    monkeypatch.setattr(harness_claude.workspace, "run_process", fake_process)
+    harness = harness_claude.ClaudeHarness.__new__(harness_claude.ClaudeHarness)
+    harness.cli = "claude"
+    harness.model = harness.judge_model = "m"
+    harness.judge("rubric", tmp_path)
+    assert seen[0][seen[0].index("--effort") + 1] == "medium"

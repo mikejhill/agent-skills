@@ -14,7 +14,7 @@ Copy-ready templates are in `assets/`.
 ## Requirements
 
 - Bash scripts target Bash 4+. macOS ships Bash 3.2, so install a newer Bash (for example with Homebrew) to run them there.
-- PowerShell scripts target PowerShell 7 on Windows.
+- PowerShell scripts target PowerShell 7.4 or later on Windows.
 - Optional linters: `shellcheck`, PSScriptAnalyzer.
 
 ## Results

@@ -20,22 +20,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: DavidAnson/markdownlint-cli2-action@v25
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
 
   skills:
-    name: Skill format (skills-ref + agent-context)
+    name: Skill format (skills-ref + agent-skill-standards)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.x"
           cache: pip
           cache-dependency-path: .github/ci/requirements.txt
       - run: pip install -r .github/ci/requirements.txt
-      - name: skills-ref + agent-context checker (skills/ and harnesses/*/skills/)
+      - name: skills-ref + agent-skill-standards checker (skills/ and harnesses/*/skills/)
         run: python .github/ci/check_skills.py
 
   lint:
@@ -43,8 +43,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.x"
           cache: pip
@@ -66,14 +66,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # setup-python has no 3.9 build for the newest Ubuntu image.
-          - { os: ubuntu-24.04, python: "3.9" }
+          # The oldest supported Python.
+          - { os: ubuntu-latest, python: "3.10" }
           - { os: ubuntu-latest, python: "3.x" }
           - { os: windows-latest, python: "3.x" }
           - { os: macos-latest, python: "3.x" }
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
           cache: pip
@@ -84,7 +84,7 @@ jobs:
       - name: Publish test report
         # Fork PRs get a read-only token, so they cannot create the check run.
         if: ${{ !cancelled() && hashFiles('junit.xml') != '' && !github.event.pull_request.head.repo.fork }}
-        uses: mikepenz/action-junit-report@v6
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
         with:
           report_paths: junit.xml
           check_name: Test report (${{ matrix.os }}, Python ${{ matrix.python }})
@@ -92,10 +92,34 @@ jobs:
           detailed_summary: true
           require_tests: true
 
+  plugins:
+    name: Plugins (validate, type-check, test, ${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      DISABLE_AUTOUPDATER: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm install --global @anthropic-ai/claude-code@2.1.354
+      - name: Marketplace and every plugin (same commands as the README)
+        shell: bash
+        run: |
+          claude plugin validate . --strict
+          for plugin in plugins/*/; do
+            claude plugin validate "$plugin" --strict
+            claude plugin test "$plugin"
+          done
+
   ci-pass:
     name: ci-pass
     if: always()
-    needs: [markdown, skills, lint, test]
+    needs: [markdown, skills, lint, test, plugins]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

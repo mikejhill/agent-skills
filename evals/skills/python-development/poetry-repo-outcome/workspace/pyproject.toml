@@ -1,0 +1,21 @@
+[tool.poetry]
+name = "rates"
+version = "1.4.0"
+description = "Convert amounts between currencies."
+authors = ["Finance Tools <tools@example.com>"]
+packages = [{ include = "rates" }]
+
+[tool.poetry.dependencies]
+python = "^3.12"
+click = "^8.1"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^8.3"
+flake8 = "^7.1"
+
+[tool.poetry.scripts]
+rates = "rates.cli:main"
+
+[build-system]
+requires = ["poetry-core>=2.0"]
+build-backend = "poetry.core.masonry.api"

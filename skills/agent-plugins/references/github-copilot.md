@@ -6,14 +6,14 @@ Copilot CLI, the Copilot app, the Copilot SDK, and VS Code support Agent Plugins
 
 | Format | Marker | Root variable |
 | --- | --- | --- |
-| Agent Plugins 1.0 (Copilot CLI also recognizes a 1.1.0 schema) | Root `plugin.json` with the canonical `$schema` | `${PLUGIN_ROOT}` |
+| Agent Plugins 1.0.0 (Copilot CLI also recognizes 1.1.0; test 1.1.0 in VS Code before relying on it) | Root `plugin.json` with the canonical `$schema` | `${PLUGIN_ROOT}` |
 | Claude | `.claude-plugin/plugin.json` | `${CLAUDE_PLUGIN_ROOT}` |
 | Copilot (default when nothing else matches) | Root `plugin.json` without `$schema` | `${PLUGIN_ROOT}` or `${CLAUDE_PLUGIN_ROOT}` |
 | Legacy OpenPlugin | `.plugin/plugin.json` | `${PLUGIN_ROOT}` |
 
-The root 1.0 `$schema` wins. Do not ship a Copilot-legacy root `plugin.json` next to a 1.0 one; there is only one root file.
+The root Agent Plugins `$schema` wins. Do not ship a Copilot-legacy root `plugin.json` next to an Agent Plugins one; there is only one root file.
 
-## Components in a 1.0 package
+## Components in an Agent Plugins package
 
 | Component | Location |
 | --- | --- |
@@ -21,12 +21,12 @@ The root 1.0 `$schema` wins. Do not ship a Copilot-legacy root `plugin.json` nex
 | Custom agents | `com.github.copilot/agents/<name>.agent.md` |
 | Slash commands | `com.github.copilot/commands/` |
 | Rules | `com.github.copilot/rules/` |
-| Hooks | `com.github.copilot/hooks/hooks.json` |
+| Hooks | `com.github.copilot/hooks/hooks.json`; portable events can use the root `hooks.json` in 1.1 |
 | LSP | `com.github.copilot/lsp.json` (CLI) |
 | Automations (VS Code) | `automations/*.automation.md`; override with `extensions["com.github.copilot"].automations.paths` |
 
 - VS Code reads `com.github.copilot` and ignores other namespaces. Support for each extension component varies between VS Code, the CLI, and the app; test in each.
-- Legacy Copilot packages declare component paths in `plugin.json` (`agents`, `skills`, `commands`, `hooks`, `mcpServers`, `lspServers`) and default to `agents/`, `skills/`, `hooks.json` or `hooks/hooks.json`, `.mcp.json`, `lsp.json`. Migrate them to 1.0 when touched.
+- Legacy Copilot packages declare component paths in `plugin.json` (`agents`, `skills`, `commands`, `hooks`, `mcpServers`, `lspServers`) and default to `agents/`, `skills/`, `hooks.json` or `hooks/hooks.json`, `.mcp.json`, `lsp.json`. Migrate them to Agent Plugins when touched.
 
 ## Marketplace
 

@@ -1,0 +1,275 @@
+"""Coordinator command line for Windows, Linux, and macOS."""
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+
+from . import adapters, board, briefs, caches, pulls, server, sessions, skill, view, worktrees
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        super().error(f"{message}\nIf the skill told you to run this, it may have changed: read {skill.SKILL} again.")
+
+
+def parser():
+    p = Parser(description="Maintain one coordinator per project slug.",
+                                epilog="Example: --project migration --owner abc init codex")
+    p.add_argument("--version", action="version", version="2.0.0")
+    p.add_argument("--root", type=Path, default=Path.cwd())
+    p.add_argument("--project", help="Project slug (default: default)")
+    p.add_argument("--owner", help="Stable coordinator session ID")
+    p.add_argument("--legacy-board", help="Operate status, record, or stop on a legacy board before adopting it")
+    sub = p.add_subparsers(dest="action", required=True)
+    for name in ("doctor", "init"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("harness", choices=board.HARNESSES)
+        if name == "init":
+            cmd.add_argument("--replace", help="Previous owner ID after checking it is inactive")
+            cmd.add_argument("--legacy", help="Legacy board directory to adopt when several share the slug")
+    cmd = sub.add_parser("status")
+    cmd.add_argument("worker", nargs="?")
+    view = cmd.add_mutually_exclusive_group()
+    view.add_argument("--digest", action="store_true", help="Group workers by what needs the user")
+    view.add_argument("--resolved", nargs="?", const="", metavar="TEXT",
+                      help="List resolved workers, newest first, or only those that mention TEXT")
+    cmd = sub.add_parser("workers", help="Show the workers of the project a session coordinates, without changing its board")
+    cmd.add_argument("session", help="Coordinator session ID")
+    cmd.add_argument("--resolved", action="store_true", help="Also list the latest resolved workers")
+    cmd = sub.add_parser("locate", help="Find the name that reaches a project's Claude Code coordinator now")
+    cmd.add_argument("session", help="Its session ID, current or earlier, for when the board cannot be read")
+    cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
+    cmd.add_argument("--max-workers")
+    cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
+    cmd.add_argument("--worker-model", metavar="[CLI=]MODEL", action="append", default=[],
+                     help="Default for one CLI's workers (the coordinator's if unnamed); default means the CLI's own. "
+                          "Repeat it for several CLIs")
+    cmd.add_argument("--worker-effort", metavar="[CLI=]LEVEL", action="append", default=[],
+                     help="Default effort, scoped and repeated like --worker-model")
+    cmd.add_argument("--worktree-root")
+    cmd.add_argument("--show-in-vscode", metavar="on|off",
+                     help="Let the VS Code extension open managed Claude Code workers that start from now on. While "
+                          "it is on, turns of all of them, older ones too, name another client to Anthropic; the "
+                          "effect on plan usage is unknown")
+    cmd = sub.add_parser("reserve")
+    cmd.add_argument("worker")
+    cmd.add_argument("backend", choices=[*board.HARNESSES, "managed"])
+    cmd.add_argument("role")
+    cmd.add_argument("note")
+    cmd.add_argument("--workspace", type=Path, default=None)
+    cmd.add_argument("--harness", choices=board.HARNESSES, help="CLI for a managed worker (default: coordinator's)")
+    cmd.add_argument("--model")
+    cmd.add_argument("--effort")
+    cmd = sub.add_parser("worktree", help="Create a worker worktree outside every project root")
+    cmd.add_argument("worker")
+    cmd.add_argument("repository", type=Path)
+    cmd.add_argument("--branch")
+    cmd.add_argument("--base")
+    cmd.add_argument("--cached-base", action="store_true", help="Use the local base when fetching it fails")
+    cmd = sub.add_parser("brief", help="Write a native worker's full brief to a file")
+    cmd.add_argument("worker")
+    cmd.add_argument("assignment", help="Text, or - to read it from stdin")
+    cmd.add_argument("--reply", help="Coordinator reply address. Claude Code workers ignore it and "
+                     "look this session up by its ID instead")
+    cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files to include, by stem")
+    cmd = sub.add_parser("record")
+    cmd.add_argument("worker")
+    cmd.add_argument("revision", type=int)
+    cmd.add_argument("status", choices=board.STATUSES)
+    cmd.add_argument("note")
+    cmd.add_argument("--address")
+    cmd.add_argument("--pr", help="Pull request URL the worker owns, or none to detach a finished one")
+    cmd.add_argument("--feedback", help="Comma-separated feedback IDs from prs that were routed")
+    cmd.add_argument("--abandoned-run", help="Exact run ID after verifying its process has exited")
+    cmd = sub.add_parser("resolve", help="Hide a finished, stopped worker once the user agrees; reopen undoes it")
+    cmd.add_argument("worker")
+    cmd.add_argument("note", help="Final result and evidence")
+    cmd = sub.add_parser("reopen", help="Bring a resolved worker back in its original session")
+    cmd.add_argument("worker")
+    cmd.add_argument("note", nargs="?", help="Why it is needed again")
+    how = cmd.add_mutually_exclusive_group()
+    how.add_argument("--base", help="Start new work on a new branch from this one, recreating a removed worktree")
+    how.add_argument("--branch", help="If its worktree was removed: recreate it on this existing branch")
+    cmd.add_argument("--repository", type=Path, help="Needed only when the board does not know the repository")
+    cmd.add_argument("--cached-base", action="store_true", help="Use the local base when fetching it fails")
+    sub.add_parser("prs", help="Check every worker pull request and suggest the next step")
+    for name, purpose in (("run", "Run one managed local turn, resuming the recorded session if present"),
+                          ("deliver", "Run the turn that delivers a managed worker's undelivered messages")):
+        cmd = sub.add_parser(name, help=purpose)
+        cmd.add_argument("worker")
+        if name == "run":
+            cmd.add_argument("prompt", help="Assignment on the first turn, follow-up later; - reads it from stdin")
+        cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files for the first turn, by stem")
+        access = cmd.add_mutually_exclusive_group()
+        access.add_argument("--write", action="store_true", help="Allow workspace, Git, and network access")
+        access.add_argument("--full-access", action="store_true",
+                            help="Disable the sandbox for this turn; only with the user's approval")
+        cmd.add_argument("--timeout", type=int, default=1800)
+    cmd = sub.add_parser("send", aliases=["steer"], help="Leave a message for a managed worker in any state")
+    cmd.add_argument("worker")
+    cmd.add_argument("message", nargs="?", help="Text, or - to read it from stdin")
+    cmd.add_argument("--from", dest="source", metavar="WORKER", help="Also take over that worker's undelivered messages")
+    cmd = sub.add_parser("stop", help="Stop a managed worker's running turn")
+    cmd.add_argument("worker")
+    return p
+
+
+def text(value):
+    """Take long text from stdin on request: shells expand backticks and $ inside quoted arguments."""
+    if value == "-":
+        value = sys.stdin.buffer.read().decode("utf-8-sig", "replace")
+    if not value.strip():
+        raise ValueError("The message is empty.")
+    return value
+
+
+def execute(a):
+    if a.action == "doctor":
+        return adapters.doctor(a.harness, a.project)
+    if a.action == "workers":
+        return view.workers(a.session, a.resolved)
+    if a.action == "locate":
+        try:
+            owner = None if a.project is None else board.coordinator(a.project)
+        except LookupError as error:
+            return sessions.unreachable(str(error))
+        return sessions.locate(owner or a.session)
+    if a.project is None:
+        a.project = "default"
+    for field in ("assignment", "prompt", "message"):
+        if getattr(a, field, None) is not None:
+            setattr(a, field, text(getattr(a, field)))
+    directory = board.project(a.project)
+    if a.legacy_board:
+        if a.action not in ("status", "record", "stop") or str(Path(a.legacy_board)) not in board.legacy(a.project):
+            raise ValueError("Use --legacy-board only with status, record, or stop, on one of this slug's legacy boards.")
+        directory = Path(a.legacy_board)
+    if a.action != "status" and not a.owner:
+        raise ValueError("Pass --owner with your coordinator session ID before the command.")
+    if a.action == "init":
+        board.adopt(directory, a.legacy, a.owner, a.harness, a.replace)
+    with closing(board.connect(directory, a.action == "init")) as db:
+        if a.action == "init":
+            changed = board.claim(db, a.owner, a.harness, a.replace, a.root)
+            return {**({"skill_changed": skill.ADOPTED} if changed else {}), **board.snapshot(db, directory)}
+        owner = db.execute("SELECT * FROM owner").fetchone()
+        mine = owner and owner["session"] == a.owner
+        # A legacy board is only reconciled here, and init records the skill once it is adopted.
+        check = mine and not a.legacy_board
+        if a.action == "status":
+            found = board.snapshot(db, directory, a.worker, a.digest, a.resolved)
+            if a.resolved is None and "workers" in found:
+                caches.annotate(found["workers"])
+            return {**(skill.notice(db) if check else {}), **found}
+        if not mine:
+            board.displaced(directory, a.owner)
+            if owner and sessions.moved(owner["session"], a.owner):
+                raise ValueError("Claude Code gave this session a new ID when it moved to the background. Run init with "
+                                 "the new ID as --owner and without --replace, then repeat the command.")
+            raise ValueError("Coordinator ID mismatch. Check status.")
+        if check and a.action != "stop" and skill.stale(db):  # Ending a turn must never wait for an upgrade.
+            raise ValueError(skill.REFUSED)
+        if a.action == "prs":
+            return {"pulls": pulls.inspect(db)}
+        if a.action == "worktree":
+            root = Path(board.settings(db).get("worktree_root") or board.worktree_home())
+            known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+            return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base, a.cached_base,
+                                    known)
+        if a.action == "brief":
+            w = board.worker(db, a.worker)
+            saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
+                                                             adapters.route(w, a.project, a.reply), a.memory))
+            return {**saved, **adapters.create(w, a.project, saved["message"])}
+        restored = None
+        home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
+            "resolve", "reopen") else None
+        if a.action == "reopen":  # Fetching can take a while, so it stays outside the transaction.
+            w = board.worker(db, a.worker)
+            board.reopenable(db, w)
+            known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+
+            def check():
+                now = db.execute("SELECT session FROM owner").fetchone()
+                if board.worker(db, a.worker)["revision"] != w["revision"] or now["session"] != a.owner:
+                    raise ValueError("Worker changed. Read status again.")
+                if board.shared(db, w):
+                    raise ValueError("Another open worker uses this workspace. Reserve a successor in its own worktree "
+                                     "instead.")
+
+            restored = worktrees.restore(w, a.project, home, a.repository, a.branch, a.base, a.cached_base, known,
+                                         check)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            owner = db.execute("SELECT * FROM owner").fetchone()
+            if not owner or owner["session"] != a.owner:
+                raise ValueError("Coordinator ID mismatch. Check status.")
+            if a.action == "config":
+                changes = {"max_workers": a.max_workers, "worktree_root": a.worktree_root,
+                           "show_in_vscode": a.show_in_vscode}
+                changes.update(board.cli_setting(kind, value, owner["harness"])
+                               for kind in ("worker_model", "worker_effort") for value in getattr(a, kind))
+                return board.configure(db, changes, a.user)
+            if a.action == "reserve":
+                harness = a.harness or owner["harness"]
+                if a.backend != "managed":
+                    if a.harness or a.backend != owner["harness"]:
+                        raise ValueError("Native workers use the coordinator's harness. Use managed for another CLI.")
+                    harness = a.backend
+                a.workspace = a.workspace or a.root
+                board.reserve(db, a, harness)
+                return board.worker(db, a.worker)
+            w = board.worker(db, a.worker)
+            if a.action == "record":
+                if w["backend"] == "managed" and (a.address or a.status == "Active"):
+                    raise ValueError("Only a managed run can bind or activate its own session.")
+                if w["revision"] != a.revision:
+                    raise ValueError("Stale revision. Read status again.")
+                if w["run"] and (a.abandoned_run != w["run"] or a.status != "Lost"):
+                    raise ValueError("Managed worker still owns this turn.")
+                if a.address and w["address"] and a.address != w["address"]:
+                    raise ValueError("New identity requires a new worker record.")
+                board.update(db, w, a.status, a.note, a.address, pr="" if a.pr == "none" else a.pr, feedback=a.feedback)
+                if w["run"]:
+                    board.settle(db, w["run"])
+                return board.worker(db, a.worker)
+            if a.action == "resolve":
+                return board.resolve(db, w, a.note, worktrees.locate(w["workspace"], home))
+            if a.action == "reopen":
+                result = board.reopen(db, w, a.note, restored)
+                route = adapters.route(w, a.project) if w["address"] else None
+                if route:  # Its brief may name a coordinator that a takeover has replaced since.
+                    result["tell_worker"] = " ".join(filter(None, (result.get("tell_worker"), route)))
+                return result
+            if a.action == "stop":
+                return {**(skill.notice(db) if check else {}), **board.stop(db, w)}
+            if a.action in ("send", "steer"):
+                if not a.message and not a.source:
+                    raise ValueError("Pass a message, or --from a worker with undelivered messages.")
+                return board.send(db, w, a.message, a.source)
+            if not 1 <= a.timeout <= 86400:
+                raise ValueError("Specify a timeout from 1 to 86400 seconds.")
+            access = "full" if a.full_access else "write" if a.write else "read"
+            state, space = directory.resolve(), Path(w["workspace"]).resolve()
+            if access != "read" and (worktrees.inside(state, space) or worktrees.inside(space, state)
+                                     and not worktrees.inside(space, state / "files")):
+                raise ValueError("The worker's workspace overlaps project state. Only its files/ may be written.")
+            if w["address"] and a.memory:
+                raise ValueError("--memory applies to the first turn. Put later context in the follow-up.")
+            roots = [directory / "files"] if access != "read" else []
+            git_dir = worktrees.common_dir(w["workspace"]) if access != "read" else None
+            roots += [git_dir] if git_dir else []
+            return server.run(db, w, getattr(a, "prompt", ""), access, a.timeout, roots,
+                              lambda prompt: briefs.compose(directory, w, a.project, prompt, memory=a.memory))
+
+
+def main():
+    try:
+        print(json.dumps(execute(parser().parse_args()), ensure_ascii=True))
+        return 0
+    except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, KeyError) as exc:
+        print(f"Coordinator error: {exc}", file=sys.stderr)
+        return 1

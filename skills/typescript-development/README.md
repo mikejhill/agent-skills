@@ -1,20 +1,26 @@
 # typescript-development
 
-TypeScript standards for snippets, scripts, libraries, browser apps, Node.js services, and CLIs. It mirrors `python-development`: cohesive class-first modules, strict types validated at boundaries, and one reproducible check task.
+TypeScript standards for snippets, scripts, libraries, CLIs, services, and browser apps. It covers class-first design, one fixed toolset, a `src/` layout divided by feature, strict lint and type rules enforced by configuration, and one reproducible check command.
 
 ## Use
 
-Loads automatically when the agent writes, refactors, or reviews TypeScript. Examples:
+Loads automatically when the agent writes, refactors, or reviews TypeScript, or sets up a TypeScript or Node.js project. Examples:
 
 - "Create a small Node CLI that converts CSV to JSON."
+- "Start an HTTP service for storing notes."
 - "Review the typing in src/api."
 
-In existing repositories the agent keeps the current package manager, linter, and module format unless you ask for a migration.
+In existing repositories the agent keeps the current package manager, linter, module format, and code structure unless you ask for a migration.
 
 ## Requirements
 
-- Node.js and the project's package manager. New projects default to pnpm, ESLint with typescript-eslint, Prettier, and Vitest, installed locally per project.
+- Python 3.10 or later for the project script (Windows, macOS, or Linux). Without it, the agent writes the files itself.
+- Node.js (current LTS), pnpm, and access to the npm registry. Every other tool is a local devDependency.
+- Browser apps only: end-to-end tests need a Playwright browser, which the agent downloads to your user cache.
 
 ## Results
 
-New projects get `src/` and tests, a lockfile, strict `tsconfig`, and a non-mutating `check` script covering typecheck, lint, format, tests, and build.
+- Behavior lives in classes. ESLint rejects top-level functions, module state, and work at import time.
+- New projects get `src/` and mirrored `tests/`, a lockfile, strict `tsconfig`, typed lint for source, tests, scripts, and configuration, architecture rules, unused-code checks, and a 90% coverage floor.
+- `pnpm check` runs every gate, and `pnpm verify` adds end-to-end and package tests. A tool is named for each further suite: integration, performance, UX, and mutation.
+- New projects start from a complete CLI, library, service, or browser project. The script never changes an existing file; it reports those, and the agent merges them.

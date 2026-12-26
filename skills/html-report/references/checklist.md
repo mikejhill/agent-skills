@@ -1,22 +1,24 @@
 # Final QA Checklist
 
-Build with `python scripts/build_report.py src.html out.html`, then run `python scripts/check_report.py out.html`. The linter covers the ✱ items automatically.
+Build with `python3 "<skill-dir>/scripts/build_report.py" report.src.html report.html`, then run `python3 "<skill-dir>/scripts/check_report.py" report.html` (Windows: `py -3`). The linter covers the ✱ items automatically.
 
 ## Content
 
 - [ ] Headline answers "so what?" in one sentence.
 - [ ] First screen shows headline, 3–5 KPIs, and the ask (or "FYI").
-- [ ] Every number/claim traces to the work, a source, or is labelled *estimate*.
+- [ ] Every number/claim traces to the work, a source, or is labelled *estimate*; links, lessons, and advice of your own are marked as such.
 - [ ] No placeholder text (`lorem`, `TODO`, `TBD`, `XXX`, `{{…}}`). ✱
 - [ ] Items referenced elsewhere are numbered (R1, Q2, Step 3) and anchor-linked.
 - [ ] Risks and open questions are explicit, not buried.
-- [ ] Prose blocks ≤ ~4 lines; anything longer became a list, table, or visual.
+- [ ] Prose blocks ≤ 2 lines; anything longer became a list, table, or visual.
 
 ## Visual & interactive richness
 
 - [ ] One clear signature interactive the reader can play with.
 - [ ] ≥ 3 interactive visuals; every section leads with a visual or widget. ✱ (heuristic)
-- [ ] ≥ 1 what-if control (slider/toggle → model/projection), defaulted to real current values.
+- [ ] ≥ 1 what-if control, defaulted to real current values, driving a sourced model or the real content. No invented formula.
+- [ ] Before any click, the page shows every cause, decision, owner, and date; controls start in the true state; no detail panel starts empty.
+- [ ] No set of facts is repeated in a second widget.
 - [ ] Views that share data are linked through one state object.
 - [ ] Every mark has a tooltip; every chart title states the takeaway.
 - [ ] Visible prose ≲ 1,500 words. ✱ (warns > 2,500)

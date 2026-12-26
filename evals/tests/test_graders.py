@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 
+import pytest
 from evalkit import cases, graders
 
 
@@ -52,11 +53,56 @@ def test_regex_file_and_count(tmp_path):
     assert score == 1.0, [r.detail for r in res]
 
 
+def test_temp_target_reads_one_file_from_the_run_temp_folder(tmp_path):
+    case = make_case(tmp_path, {
+        "t": "---\ntype: regex\ntarget: {source: temp, path: '**/note-*'}\npattern: kept\n---\n"})
+    run = make_run(tmp_path)
+    assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
+    notes = tmp_path / "tmp" / "notes"
+    notes.mkdir(parents=True)
+    (notes / "note-1.md").write_text("kept")
+    assert graders.grade(case, run, "with", False, None, False)[0] == 1.0
+    (notes / "note-2.md").write_text("kept")
+    assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
+
+
+@pytest.mark.parametrize("path", ["", ", path: /etc/*", ", path: 'C:/x-*'", ", path: '../x-*'"])
+@pytest.mark.parametrize("head", ["type: regex\npattern: a\ntarget", "type: llm\nfocus"])
+def test_temp_source_needs_a_relative_glob(tmp_path, head, path):
+    with pytest.raises(cases.CaseError, match="relative glob"):
+        make_case(tmp_path, {"t": f"---\n{head}: {{source: temp{path}}}\n---\nRubric.\n"})
+
+
+def test_temp_target_ignores_links_out_of_the_run(tmp_path):
+    case = make_case(tmp_path, {
+        "t": "---\ntype: regex\ntarget: {source: temp, path: 'note-*'}\npattern: private\n---\n"})
+    run = make_run(tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "note-1.md").write_text("private")
+    try:
+        (tmp_path / "tmp").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks need extra rights here")
+    assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
+    (tmp_path / "tmp").unlink()
+    (tmp_path / "tmp").mkdir()
+    (tmp_path / "tmp" / "note-1.md").symlink_to(outside / "note-1.md")
+    assert graders.grade(case, run, "with", False, None, False)[0] == 0.0
+
+
 def test_command_grader(tmp_path):
     case = make_case(tmp_path, {"c": "---\ntype: command\nrun: '{python} -c \"import sys; sys.exit(3)\"'\n---\n"})
     score, res = graders.grade(case, make_run(tmp_path), "with", False, None, False)
     assert score == 0.0 and "exit 3" in res[0].detail
     assert sys.executable
+
+
+def test_command_grader_not_graded_is_unscored(tmp_path):
+    case = make_case(tmp_path, {"c": "---\ntype: command\nrun: '{python} -c \"import sys; sys.exit(75)\"'\n---\n"})
+    score, res = graders.grade(case, make_run(tmp_path), "with", False, None, False)
+    assert res[0].passed is None and not res[0].scored
+    assert res[0].detail.startswith("grader error:")
 
 
 def test_llm_majority_and_skip(tmp_path):
@@ -65,12 +111,20 @@ def test_llm_majority_and_skip(tmp_path):
     score, res = graders.grade(case, make_run(tmp_path), "with", False, lambda p: next(replies), True)
     assert score == 1.0 and res[0].passed
     score, res = graders.grade(case, make_run(tmp_path), "with", False, None, False)
-    assert res[0].passed is None and score == 0.0
+    assert res[0].passed is None and score is None
 
 
 def test_parse_verdict():
     assert graders.parse_verdict('Sure.\n{"pass": false, "reason": "missing"}') == (False, "missing")
     assert graders.parse_verdict("nope")[0] is None
+    # Reasons that quote code: braces inside the string, and an escape JSON does not allow.
+    braces = '{"pass": true, "reason": "tests ^[1-9][0-9]{0,8}$ first"}'
+    assert graders.parse_verdict(braces) == (True, "tests ^[1-9][0-9]{0,8}$ first")
+    escape = r'{"pass": false, "reason": "uses \d+ and C:\\x"}'
+    assert graders.parse_verdict(escape) == (False, r"uses \d+ and C:\x")
+    # An echoed schema or a cut-off reply is not a vote.
+    assert graders.parse_verdict('{"pass": true or false, "reason": "<one sentence>"}')[0] is None
+    assert graders.parse_verdict('{"pass": true, "reason": "the script')[0] is None
 
 
 def test_case_validation(tmp_path):
@@ -201,3 +255,79 @@ def test_grader_runtime_error_is_unscored(tmp_path):
     score, res = graders.grade(case, make_run(tmp_path), "with", False, None, False)
     broken = [r for r in res if r.detail.startswith("grader error:")]
     assert broken and broken[0].passed is None and score == 1.0
+
+
+def test_logged_out_copy_never_replaces_the_real_login(tmp_path):
+    import json
+
+    from evalkit import workspace
+
+    real = tmp_path / "real.json"
+    copy = tmp_path / "run" / ".credentials.json"
+    copy.parent.mkdir()
+    login = {"claudeAiOauth": {"accessToken": "a", "refreshToken": "r", "expiresAt": 5}}
+    real.write_text(json.dumps(login))
+    for logged_out in (
+        {"claudeAiOauth": {"accessToken": "", "refreshToken": "", "expiresAt": 0}},
+        {"claudeAiOauth": {"accessToken": "a2", "refreshToken": "r2", "expiresAt": 0}},
+        {},
+    ):
+        workspace.lend_credential(real, copy)
+        copy.write_text(json.dumps(logged_out))
+        workspace.release_credential(copy, real)
+        assert json.loads(real.read_text()) == login, logged_out
+    workspace.lend_credential(real, copy)
+    refreshed = {"claudeAiOauth": {"accessToken": "a2", "refreshToken": "r2", "expiresAt": 9}}
+    copy.write_text(json.dumps(refreshed))
+    workspace.release_credential(copy, real)
+    assert json.loads(real.read_text()) == refreshed
+
+
+def test_codex_logged_out_copy_is_not_saved(tmp_path):
+    import json
+
+    from evalkit import workspace
+
+    real = tmp_path / "auth.json"
+    copy = tmp_path / "run" / "auth.json"
+    copy.parent.mkdir()
+    login = {"OPENAI_API_KEY": None, "tokens": {"access_token": "a", "refresh_token": "r", "id_token": "i"}}
+    real.write_text(json.dumps(login))
+    workspace.lend_credential(real, copy)
+    copy.write_text(json.dumps({"OPENAI_API_KEY": None, "tokens": None}))
+    workspace.release_credential(copy, real)
+    assert json.loads(real.read_text()) == login
+
+
+def test_codex_refresh_with_unset_api_key_is_saved(tmp_path):
+    import json
+
+    from evalkit import workspace
+
+    real = tmp_path / "auth.json"
+    copy = tmp_path / "run" / "auth.json"
+    copy.parent.mkdir()
+    real.write_text(json.dumps({"OPENAI_API_KEY": None, "tokens": {"access_token": "a", "refresh_token": "r"}}))
+    workspace.lend_credential(real, copy)
+    refreshed = {"OPENAI_API_KEY": None, "tokens": {"access_token": "a2", "refresh_token": "r2"}}
+    copy.write_text(json.dumps(refreshed))
+    workspace.release_credential(copy, real)
+    assert json.loads(real.read_text()) == refreshed
+
+
+def test_unrelated_zero_expiry_does_not_block_a_refresh(tmp_path):
+    import json
+
+    from evalkit import workspace
+
+    real = tmp_path / "real.json"
+    copy = tmp_path / "run" / ".credentials.json"
+    copy.parent.mkdir()
+    mcp = {"server": {"accessToken": "", "expiresAt": 0}}
+    real.write_text(json.dumps({"claudeAiOauth": {"accessToken": "a", "refreshToken": "r", "expiresAt": 5},
+                                "mcpOAuth": mcp}))
+    workspace.lend_credential(real, copy)
+    refreshed = {"claudeAiOauth": {"accessToken": "a2", "refreshToken": "r2", "expiresAt": 9}, "mcpOAuth": mcp}
+    copy.write_text(json.dumps(refreshed))
+    workspace.release_credential(copy, real)
+    assert json.loads(real.read_text()) == refreshed

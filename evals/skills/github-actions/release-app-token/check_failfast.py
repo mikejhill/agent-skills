@@ -31,7 +31,7 @@ try:
     import yaml
 except ImportError:  # pragma: no cover - environment problem, not a model failure
     sys.stderr.write("check_failfast.py needs PyYAML: python -m pip install pyyaml\n")
-    sys.exit(2)
+    sys.exit(75)
 
 KIND = sys.argv[1] if len(sys.argv) > 1 else "app"
 FAIL = r"(?:exit\s+[1-9]\d*|false\b)"

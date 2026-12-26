@@ -11,7 +11,7 @@ Loads automatically for requests such as:
 
 ## Requirements
 
-- Python 3.9+ to build and lint the report (stdlib only). d3, three.js, and lil-gui are bundled in `assets/vendor/`.
+- Python 3.10+ to build and lint the report (stdlib only). d3, three.js, and lil-gui are bundled in `assets/vendor/`.
 - Optional: a headless browser, for the agent to check layout and console errors.
 
 ## Results

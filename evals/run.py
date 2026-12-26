@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run agent-skill evals against Claude Code and Codex. Standard library only, Python 3.9+.
+"""Run agent-skill evals against Claude Code and Codex. Standard library only, Python 3.10+.
 
 Examples:
   python evals/run.py --list
@@ -34,6 +34,7 @@ from evalkit import graders, results, workspace  # noqa: E402
 
 HARNESSES = ("claude", "codex")
 DEFAULT_JOBS = 3
+LEFTOVERS: list = []  # run folders that could not be deleted yet
 STOP = threading.Event()  # set on Ctrl+C: queued runs are skipped, runs in progress finish
 # Run errors that a parallel run's token refresh can cause; such a run is retried once with a fresh login copy.
 AUTH_ERROR = re.compile(r"(\b401\b|unauthori[sz]ed|authenticat|oauth|invalid_grant|refresh token|"
@@ -57,7 +58,8 @@ class UsageError(Exception):
 
 def changed_skills() -> set:
     def git(*a):
-        p = subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True)
+        p = subprocess.run(["git", *a], cwd=REPO, capture_output=True, text=True,
+                           creationflags=workspace.NO_WINDOW)
         if p.returncode != 0:
             raise UsageError(f"git {' '.join(a)} failed: {p.stderr.strip()} (fetch origin/main first)")
         return p.stdout.splitlines()
@@ -111,10 +113,21 @@ def skills_fired(run: graders.Run) -> list:
     return out
 
 
+APP_CALLS = "connected apps or MCP servers were called"  # see outside_calls_isolation (Codex)
+
+
+def auth_failed(rec: dict) -> bool:
+    """Whether a run failed on its login and is worth one retry. A run that called the user's apps
+    never is, whatever its error: a retry could repeat the call. Other isolation problems can be
+    retried, because a run that never logged in also leaves its isolation unverified."""
+    error = rec.get("error") or ""
+    return APP_CALLS not in (rec.get("isolation") or "") and bool(AUTH_ERROR.search(error))
+
+
 def execute(harness, case, arm: str, index: int, two_arm: bool, use_judge: bool, out_dir: Path, keep: bool,
             grade: bool = True) -> dict:
     rec = execute_once(harness, case, arm, index, two_arm, use_judge, out_dir, keep, grade, attempt=1)
-    if rec.get("error") and AUTH_ERROR.search(rec["error"]):
+    if auth_failed(rec):
         # Another run may have rotated the shared login mid-run. Save any refresh a running copy
         # holds, then retry with a fresh copy. Each attempt keeps its own trace files.
         workspace.sync_credentials()
@@ -134,8 +147,11 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
     if arm == "with" and skill_dir is None:
         return {"arm": arm, "run": index, "score": None, "graders": [],
                 "error": f"skill {case.skill} is not available for {harness.name}"}
+    problem = workspace.low_disk()  # checked per attempt, because other runs use space meanwhile
+    if problem:
+        return {"arm": arm, "run": index, "score": None, "graders": [], "error": problem}
     # Opaque folder name: the agent sees its working path, which must not reveal the skill or arm.
-    run_dir = workspace.new_run_dir("run")
+    run_dir = workspace.new_run_dir("run", keep=keep)
     workdir = run_dir / "work"
     record = {"arm": arm, "run": index, "run_dir": run_dir.name}
     try:
@@ -161,10 +177,15 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
                 record["score"] = None
                 record["error"] = f"judge gave no verdict for: {', '.join(unjudged)}"
             else:
-                record["score"] = round(score, 3)
+                record["score"] = None if score is None else round(score, 3)
+            judge_leak = getattr(harness, "judge_isolation", lambda _d: None)(run_dir)
+            if judge_leak:
+                record["isolation"] = record.get("isolation") or judge_leak
+                record["error"] = record.get("error") or judge_leak
+                record["score"] = None
         dest = out_dir / harness.name / case.skill / case.name
         dest.mkdir(parents=True, exist_ok=True, mode=0o700)
-        retrying = attempt == 1 and record.get("error") and AUTH_ERROR.search(record["error"])
+        retrying = attempt == 1 and auth_failed(record)
         stem = f"{arm}-{index}.attempt1" if retrying else f"{arm}-{index}"
         (dest / f"{stem}.jsonl").write_text("\n".join(run.trace) + "\n", encoding="utf-8")
         (dest / f"{stem}.final.md").write_text(run.final_message, encoding="utf-8")
@@ -172,9 +193,29 @@ def execute_once(harness, case, arm: str, index: int, two_arm: bool, use_judge: 
         record.update(score=None, error=f"runner: {type(exc).__name__}: {exc}", graders=[])
     finally:
         workspace.kill_strays(run_dir)
-        if not keep:
-            workspace.remove_tree(run_dir)
+        if keep:
+            LEFTOVERS.extend(workspace.trim_kept(run_dir))
+        elif not workspace.discard_tree(run_dir):
+            LEFTOVERS.append(run_dir)
     return record
+
+
+def sweep() -> None:
+    """Clean up login copies and run folders that killed runs left behind."""
+    from evalkit import harness_claude, harness_codex
+
+    reals = {"claude-config/.credentials.json": harness_claude._real_credentials(),
+             "codex-home/auth.json": harness_codex.real_codex_home() / "auth.json"}
+    try:
+        swept = workspace.sweep_abandoned_runs(reals=reals)
+    except OSError as exc:  # an unusable scratch root fails each run with its own message
+        print(f"warning: could not sweep abandoned run folders: {exc}", file=sys.stderr)
+        return
+    if swept["folders"] or swept["logins"]:
+        print(f"swept {swept['folders']} abandoned run folder(s) and {swept['logins']} login copy file(s) "
+              "left by killed runs", flush=True)
+    for item in swept["failed"]:
+        print(f"warning: could not sweep {item} (in use?); will retry next start", file=sys.stderr)
 
 
 def progress(harness_name: str, case, rec: dict, label: str | None = None) -> None:
@@ -248,7 +289,16 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
             if rec.get("isolation"):
                 # Reading your own skill folders is contamination (either arm); the target skill loading
                 # in a without-skill run is a leak.
-                kind = "contaminated" if "own skill folders" in rec["isolation"] or arm == "with" else "leak"
+                if "instruction files outside the run" in rec["isolation"]:
+                    kind = "instructions"  # the user's own CLAUDE.md, AGENTS.md, or rules loaded
+                elif "instruction check unverified" in rec["isolation"]:
+                    kind = "unverified"
+                elif "your own skills or plugins loaded" in rec["isolation"]:
+                    kind = "account"  # synced from claude.ai, or passed on by the runner's environment
+                elif APP_CALLS in rec["isolation"]:
+                    kind = "apps"  # reached the user's accounts through the copied login
+                else:
+                    kind = "contaminated" if "own skill folders" in rec["isolation"] or arm == "with" else "leak"
                 problems.append({"case": cid, "kind": kind, "arm": arm, "error": rec["isolation"]})
             elif arm == "without" and not rec.get("error") and not rec.get("note") and rec.get("complete"):
                 verified.add(cid.split("/", 1)[0])
@@ -275,7 +325,9 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
               "baseline update", file=sys.stderr)
         exit_code = exit_code or 2
     baseline_path = EVALS / "baseline" / f"{hname}.json"
-    baseline = results.load_baseline(baseline_path)
+    effort = getattr(harness, "effort", None)
+    setup = getattr(harness, "setup", None)
+    baseline = results.at_setup(results.load_baseline(baseline_path), setup)
     case_results = []
     for case in applicable:
         arms_runs = {a: per_case[case.id][a] for a in results.arms_for(case.kind, full)}
@@ -290,18 +342,28 @@ def run_harness(hname: str, chosen: list, args, full: bool, out_dir: Path) -> tu
         elif (cr["errors_with"] or cr["errors_without"]) and exit_code == 0:
             exit_code = 2
     entry = {"harness": hname, "model": model, "cli_version": version, "cases": case_results}
+    if effort:
+        entry["effort"] = effort
     if leak_checks:
         entry["leak_checks"] = leak_checks
     if problems:
         entry["isolation_problems"] = problems
     if args.update_baseline and not mixed and not problems:
         n = results.update_baseline(baseline_path, model, version, args.tier, case_results, full,
-                                   accept=args.accept)
+                                   accept=args.accept, setup=setup)
         print(f"baseline: wrote {n} case(s) to {baseline_path.relative_to(REPO)}")
     return entry, exit_code
 
 
+def tolerate_console_encoding() -> None:
+    """Redirected Windows output is often cp1252, which cannot print the summary's delta sign."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
+
 def main(argv=None) -> int:
+    tolerate_console_encoding()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--harness", default="claude,codex", help="comma list of: claude, codex")
     ap.add_argument("--skill", action="append", help="only this skill (repeatable)")
@@ -327,7 +389,7 @@ def main(argv=None) -> int:
                     help="with --update-baseline, also write results below the threshold or the current baseline")
     ap.add_argument("--allow-unsandboxed", action="store_true",
                     help="let Codex run git_write cases with danger-full-access (otherwise they error)")
-    ap.add_argument("--keep", action="store_true", help="keep temp run directories")
+    ap.add_argument("--keep", action="store_true", help="keep temp run directories (without the CLI homes); delete them yourself afterwards")
     ap.add_argument("--list", action="store_true", help="list selected cases and exit")
     ap.add_argument("--allow-missing", action="store_true",
                     help="with --changed, skip changed skills that have no cases instead of failing")
@@ -363,6 +425,9 @@ def main(argv=None) -> int:
     if not names or any(h not in HARNESSES for h in names):
         print(f"error: --harness takes {', '.join(HARNESSES)}", file=sys.stderr)
         return 3
+    sweep()
+    if warning := workspace.provide_actionlint():
+        print(f"warning: {warning}", file=sys.stderr)
     full = args.tier == "full"
     stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = args.out or EVALS / "results" / stamp
@@ -396,6 +461,13 @@ def main(argv=None) -> int:
     print()
     print(summary)
     print(f"results: {out_dir}")
+    stuck = [p for p in LEFTOVERS if not workspace.discard_tree(p, waits=())]
+    LEFTOVERS.clear()
+    for path in stuck:
+        print(f"warning: could not delete {path} (in use?); "
+              + ("delete it yourself" if args.keep else "the next run tries again"), file=sys.stderr)
+    if args.keep:
+        print(f"kept run folders are in {workspace.temp_root()}; delete them when you are done")
     return exit_code
 
 

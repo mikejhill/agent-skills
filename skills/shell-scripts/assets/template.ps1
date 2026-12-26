@@ -9,6 +9,9 @@ the processing logic, and returns objects for downstream use.
 .PARAMETER InputPath
 Path to process.
 
+.PARAMETER Limit
+Maximum number of items to return.
+
 .OUTPUTS
 [object] Results produced by the processor.
 
@@ -19,14 +22,20 @@ Processes items under C:\Data.
 .NOTES
 Use for reusable automation. Requires read access to InputPath.
 #>
+#Requires -Version 7.4
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)]
   [ValidateNotNullOrEmpty()]
-  [string]$InputPath
+  [string]$InputPath,
+
+  [ValidateRange(1, 10000)]
+  [int]$Limit = 10
 )
 
 Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
 
 #region Constants
 # Constants (global scope only)
@@ -40,6 +49,7 @@ Example class with documented behavior.
 #>
 class ExampleProcessor {
   [string]$InputPath
+  [int]$Limit
 
   <#
   .SYNOPSIS
@@ -47,21 +57,25 @@ class ExampleProcessor {
 
   .PARAMETER InputPath
   Input path to process.
+
+  .PARAMETER Limit
+  Maximum number of items to return.
   #>
-  ExampleProcessor([string]$inputPath) {
+  ExampleProcessor([string]$inputPath, [int]$limit) {
     $this.InputPath = $inputPath
+    $this.Limit = $limit
   }
 
   <#
   .SYNOPSIS
   Execute the processing action.
   #>
-  [object] Execute() {
-    if (-not (Test-Path -Path $this.InputPath)) {
+  [object[]] Execute() {
+    if (-not (Test-Path -LiteralPath $this.InputPath)) {
       throw "Process: Validate input. Error: Path not found. Cause: Missing path. Solution: Provide a valid path."
     }
 
-    return Get-Item -Path $this.InputPath
+    return @(Get-ChildItem -LiteralPath $this.InputPath | Select-Object -First $this.Limit)
   }
 }
 #endregion Classes
@@ -75,13 +89,17 @@ function Main {
   param(
     [Parameter(Mandatory)]
     [ValidateNotNullOrEmpty()]
-    [string]$InputPath
+    [string]$InputPath,
+
+    [Parameter(Mandatory)]
+    [int]$Limit
   )
 
   Write-Verbose "Script version $ScriptVersion"
-  $processor = [ExampleProcessor]::new($InputPath)
+  $processor = [ExampleProcessor]::new($InputPath, $Limit)
   return $processor.Execute()
 }
 
-Main @PSBoundParameters
+# Name each parameter: @PSBoundParameters would drop defaulted values.
+Main -InputPath $InputPath -Limit $Limit
 #endregion Main

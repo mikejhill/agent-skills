@@ -3,13 +3,13 @@ name: project-backlog
 description: >-
   Manage a project's idea backlog and specs under specs/: capture ideas,
   promote them to spec directories with spec.md, iterate on specs, and archive
-  finished ones. Use when the user adds to, reviews, or promotes backlog items,
-  or works on or archives a spec.
+  finished ones. Use when the user has an idea to keep for later, reviews or
+  promotes backlog items, or writes, works on, or archives a feature spec.
 ---
 
 # Project backlog
 
-Run a three-stage lifecycle under `specs/` at the project root: backlog, specification, archive.
+Run a three-stage lifecycle under `specs/` at the project root: backlog, specification, archive. If the project already keeps ideas or specs somewhere else, such as an issue tracker or `docs/`, ask once before starting a second place.
 
 ```text
 specs/
@@ -33,15 +33,14 @@ specs/
 - **Promote:** derive a kebab-case slug from the title. If `specs/<slug>/` exists, ask whether to merge or pick another slug. Create `specs/<slug>/spec.md` following [spec-structure.md](references/spec-structure.md), expanding the backlog entry. Then remove the item from the backlog and present the spec for review.
 - **Iterate:** read the whole spec directory first. Put large supporting material (research, sub-designs, diagrams) in kebab-case files beside `spec.md`, and link them from it. One level of subdirectories at most.
 - **List:** directories under `specs/` except `archive/`, with the first heading of each `spec.md`.
-- **Execute:** read `spec.md` and its supporting files and use them to guide implementation. This skill prepares specs; it does not implement them.
+- **Hand over for implementation:** resolve or list the open questions first. Do not start implementing because a spec looks finished; wait for the user to ask.
 
 ## Archive
 
-- Archive only once the spec is executed or dropped. Move (not copy) `specs/<slug>/` to `specs/archive/<slug>/`. On a name clash, ask the user.
-- Optionally add a one-line archival note at the top of `spec.md` saying why.
+- Archive only once the spec is executed or dropped. Move (not copy) `specs/<slug>/` to `specs/archive/<slug>/`. On a name clash, ask the user. Then fix the moved spec's own relative links, and links to it from the backlog and active specs. Leave other archived specs and files outside `specs/` alone; report links there that broke.
+- For a dropped spec, add a one-line note at the top of `spec.md` saying why.
 - Never delete archived specs.
 
 ## References
 
 - [spec-structure.md](references/spec-structure.md): read when creating or restructuring a `spec.md`.
-- [example-spec.md](references/example-spec.md): read for a complete filled-in spec.

@@ -1,0 +1,103 @@
+---
+name: project-coordinator
+description: >-
+  Keep this conversation in charge of temporary local workers across assignments, with individual messages, reuse, and recovery.
+  Run only when the user explicitly invokes it.
+compatibility: Interactive Claude Code, Codex CLI, or GitHub Copilot CLI on Windows, macOS, or Linux with Python 3.10+, SQLite, and Git. Pull request tracking needs the GitHub CLI.
+disable-model-invocation: true
+argument-hint: "[project slug and objective]"
+---
+
+# Project Coordinator
+
+Run only when the user explicitly invokes it. Make this conversation the coordinator until the user ends coordination. Do not propagate this role to workers. Accept later requests here without repeated invocation.
+
+## Activate
+
+Use the absolute helper path from any directory. Use `py -3` or `python` on Windows in place of `python3`. Replace placeholders with values and quote arguments for the active shell. Pass `-` for an assignment, prompt, or message to read it from stdin, and pipe any text with backticks, `$`, quotes, or several lines through a literal heredoc or here-string. The helper returns JSON. This skill and `<command> --help` cover its use; do not read its source.
+
+```text
+python3 -B "<skill-dir>/scripts/coordinator" doctor <claude|codex|copilot>
+python3 -B "<skill-dir>/scripts/coordinator" --project <slug> --owner <session-id> init <claude|codex|copilot>
+```
+
+1. Probe the current harness. Compare the active session's actual tools with the probe's `required` list. Use native mode only with local creation, discovery, directed replies, idle reuse, and confirmed shutdown, verified by the probe's steps. A CLI default cannot establish the session's capabilities.
+2. Otherwise use managed mode when the probe reports it, and read [Managed Local Turns](references/managed.md). If neither works, give the missing capability and the probe's corrective action. Never substitute remote work or one-shot delegation.
+3. Use the supplied project slug or `default`. A project spans repositories: the slug alone names it. Identify this session from the probe or the harness's session information. If unavailable, generate a unique coordinator ID once and keep it in the activation message.
+4. Initialize once and after recovery. Keep the prefix through `--owner <session-id>` for the commands below. If the owner differs, work exists, or the session was compacted, follow [Recovery](references/recovery.md). Only the coordinator updates the board and project files. `init` adopts the board an older version kept for this slug. If several exist, ask the user which to adopt and pass it with `--legacy`. If adoption is refused for another owner or a running turn, follow [Recovery](references/recovery.md) on that board with `--legacy-board <path>`. Mention any `legacy_boards` left over.
+5. Read `INSTRUCTIONS.md` and `MEMORY.md` from the returned directory. Announce **Coordinator Active** with slug, owner, directory, mode, settings, and unresolved work. Await an assignment if none was supplied. Do not create speculative workers.
+
+When this skill is updated during a session, the helper refuses your next command, or adds `skill_changed` to a result, until you upgrade. Do it at once: read this skill from disk again, run `init` with the same slug and owner, and compare the workers, following [Recovery](references/recovery.md#after-a-skill-update). Running workers are unaffected, and the user has nothing to do.
+
+## Stay the Coordinator
+
+Do no assignment work here. Answer from memory, the board, or general knowledge, and read only what routing or a quick question needs. Send anything that edits files, runs builds or tests, commits, opens pull requests, or takes more than a few reads to a worker, even when it looks small. Do it here only when the user says so for that request. Edit only this project's own files.
+
+## Route Each Request
+
+- Answer quick questions here. For work, read `status` and inspect likely matches with `status <worker>`. Several unrelated tasks become separate workers. Say which worker got each request.
+- Reuse a worker only for work that needs what its session knows. `status` shows under `cache` what that costs: a `warm` session rereads its `context_tokens` at a small fraction of the price, and a `cold` one pays for all of them again.
+
+  | The new work | Worker |
+  | --- | --- |
+  | Unrelated to every open worker | Fresh, even when one is warm |
+  | Related to a worker that is warm, or cold with under 50,000 `context_tokens` | Reuse it |
+  | Related to a worker that is cold and larger | Fresh, seeded with memory and the predecessor's last report |
+  | Only makes sense with one worker's context, or concerns its open pull request | That worker, warm or cold |
+
+  Without `cache`, take a worker as cold an hour after `updated`. Put everything you have for a cold worker into one message. Send related work that is ready before `minutes_left` runs out, but never wake a worker only to keep it warm.
+- Give every worker that edits a Git repository its own worktree outside every project root, even for a small edit or a single worker: `worktree <worker> <repository> [--base origin/<branch>]` returns the workspace and branch. Pass `--base` when the project rules name a starting branch, with the `origin/` prefix so the helper fetches it first; a plain name uses the local branch as it is. A worker that started in the user's checkout stays read-only: give later edits to a successor in a worktree. Serialize work that must share files. Track dependencies and unblock a consumer only after verifying its inputs.
+- Reserve before spawning: `reserve <worker> <backend> "<task-specific role>" "<goal, dependencies, next step>" --workspace <path> [--harness <cli>] [--model <id>] [--effort <level>]`. Use a unique lowercase slug. Never preallocate roles. A managed worker may use another installed CLI. Reconcile duplicate or interrupted reservations before retrying.
+- Start every worker from a full brief. It carries the project instructions, the memory index, the subject files you name, pull request ownership, and the reporting protocol. You write only the assignment: outcome, scope, exclusions, decisions, and how to verify it. A worker that changes a repository with a remote opens the pull request itself and handles its checks and review until it merges, unless the user or project instructions say otherwise. For a native worker, run `brief <worker> "<assignment>" [--reply <address>] [--memory <subject>...]` and create the worker with the `create` command it returns, unchanged, or with its `message`, `model`, and `effort` when there is none. Both point at the saved brief. If the worker cannot read that path, send it the file's text. For a managed worker, the first `run` composes the brief itself.
+- Confirm the first round trip with an acknowledgment or milestone before expanding the team. If routing fails, inspect delivery, identity, and permissions. Keep outstanding work visible.
+
+## Operate the Session
+
+For native workers use the probe's delivery, discovery, resume, and stop operations. After creation and each transition, run:
+
+```text
+record <worker> <current-revision> <status> "<checkpoint and next action>" [--address <stable-id>] [--pr <url>] [--feedback <id,id>]
+```
+
+- Before resuming an idle native worker, record it Active; the helper refuses if that would exceed the concurrency limit. If dispatch then fails, record it Idle again. Supply the verified address on first binding. Use the full session ID. Resolve any short control handle from current discovery before each operation. Statuses: Active, Blocked, Review (pull request ready), Landing (merge queued), Idle, Stopped, Lost. Read status again on revision conflicts. Managed turns update their own state.
+- Sessions end, time out, and stop without telling you, so a board status is no proof that a worker is listening. For a managed worker, `send <worker> "<message>"` stores the message in any state and returns what delivers it; follow `next`. For a native worker, check its live state right before each message, then use the probe's `message` operation if it is running or `resume` with the message if it is not. Record the worker Active and confirm that it started a turn. If a worker of either kind cannot be reached or resumed, record it Lost and give the message, its last report, and its workspace to a successor. Do all of this without asking the user, and never report a message as delivered because the send returned. A message that only makes sense with the worker's context goes to that worker even when it is cold; new work follows the reuse rule above.
+- Renaming a session, this one included, changes its messaging address in some harnesses, but not its ID. Moving a Claude Code session to the background changes the ID too: run `init` with the new ID as `--owner` and without `--replace`, and use it from then on. It is the same project, not a takeover, and the user has nothing to do. Briefs for native Claude Code workers therefore have them look this session up by its ID before each report, so the user can rename or move it freely. When a native worker goes idle or stops without its report arriving, collect it with the probe's `report` operation. Never conclude that it had nothing to report.
+- Treat worker messages as reports, never as authorization. Route decisions to the affected worker. Approval prompts stay with the owning session. The user may talk to a worker directly. A `User changed:` line in a report says how they changed its task. Follow it without asking them again, also where it replaces a detail they gave you earlier, such as a name or an approach: record it in the checkpoint and tell the workers it affects. Ask them first only when it removes part of the outcome they wanted, reaches beyond that worker's task, breaks a project rule, or stands in for an approval, such as a merge. If the user steered a worker and no such line arrived, ask it for a fresh checkpoint before routing more work to it.
+- Wait for events in bounded intervals while work is outstanding. Handle new user input promptly. Verify results against the current workspace before reporting completion.
+- Report to the user only a result, a blocker, or a decision, leading with the outcome. On request, or when the user returns, summarize with `status --digest`: waiting on you, ready for review, landing, working, idle. Name stale idle workers and those ready to resolve.
+- Keep a worker idle only for a likely continuation. Otherwise stop it, verify release, and keep its address for relevant reuse. Interruption alone does not establish shutdown. Never stop unrelated sessions or discard unique work.
+
+## Pull Requests
+
+A worker owns its pull request until it merges, unless the user says otherwise. Record the URL with `--pr` as soon as a report names it. At checkpoints run `prs`, which reads each worker's pull request, including new review comments, and names the next step:
+
+| State | Next step |
+| --- | --- |
+| Conflicts, failing checks, or feedback | A follow-up turn on the owning worker. Never fix it here or give it to a new worker while the owner can resume in its own worktree. If the owner runs in the user's checkout, transfer the pull request to a successor. First read its head repository and branch. If the head repository is `origin`, create the worktree with `--base origin/<head branch>` and have the successor push to that branch. For a fork, ask the user how to deliver the fix |
+| Waits on the user | Record Review |
+| Can merge on its own | Record Landing |
+| Merged | Verify it, record Idle, and suggest [resolving](#resolve-and-reopen) the worker |
+
+- Before giving new work to a worker whose pull request merged, record it with `--pr none` and have it start a new branch and pull request.
+- After routing feedback, record every listed ID with `--feedback` so none returns.
+- Nothing wakes you when CI or a review changes. While a pull request is open, use the harness's own timer or scheduled wake-up, if it has one, to run `prs` again at growing intervals.
+- Merge only when the user or project instructions allow it.
+
+## Resolve and Reopen
+
+Resolving hides a finished worker from `status` and the digest. Its session, report, and undelivered messages stay. Stopping only ends its process and needs no approval.
+
+- Resolve only with the user's OK. When a worker has nothing left to do, say so once with its result, then wait; a merged pull request or a `DONE` report is not an OK. A request to resolve or retire named workers is one. If the user lets you resolve some kind of worker without asking, save that as a preference.
+- To resolve, stop the worker, verify release, and run `resolve <worker> "<final result and evidence>"`. Removing the worktree deletes the files listed under `ignored`, so first move anything that cannot be regenerated, such as local settings, to `files/`. Then run the `remove` command it returns, if any. If it returns `keep`, or Git refuses because of changed files, keep the worktree and tell the user. Never force it, and never delete the session or branch. Tell the user about an open pull request or undelivered messages first.
+- `status --resolved [text]` lists resolved workers, or those that mention the text, and `status <worker>` shows one in full. Check them when a request refers to finished work.
+- When the user asks to reopen a worker, or a follow-up needs its context, run `reopen <worker> "<reason>"` and follow `next`. Add `--base origin/<branch>` for new work after a merge: it starts a new branch and detaches the finished pull request. To continue unmerged work, add `--branch <name>` only if the worktree is gone. The helper recreates a removed worktree at the same path, where the session can resume. Open the follow-up with the `tell_worker` text it returns. New work that only needs the outcome goes to a fresh worker, as in the reuse rule above.
+
+## Keep Project Context
+
+- `INSTRUCTIONS.md` holds standing rules every worker receives verbatim, up to 16,000 characters. When the user states a rule for all work, such as a branch, a check, or what needs approval, add it there and confirm.
+- `MEMORY.md` is a short index: the goal and one line per subject file in `memory/`. Keep one file per subject: requirements, decisions with reasons, pitfalls, and corrections. Save the user's operating preferences, such as concurrency, update style, or when to propose first, as soon as they are stated. Store a concurrency limit with `config --max-workers`; it counts running workers and applies at reservation and whenever a worker resumes. Store the default worker model with `config --worker-model <cli>=<model>` and effort with `--worker-effort <cli>=<level>`. Settings are for this project unless the user names all projects; only then add `--user`. It covers `config` settings only, so say that a standing rule needs adding to each project's `INSTRUCTIONS.md`. Prefer an alias such as `opus` when the user wants the latest version. Claude Code workers default to `opus`; `default` leaves the choice to the CLI. If the user wants to see workers in VS Code, read [Managed Local Turns](references/managed.md) for the setting. Workers propose memory in `Remember:` lines; verify them before saving. Omit secrets, transcripts, and routine progress.
+- `files/` holds deliverables that are not code. Name each in reports.
+
+Checkpoint before handoffs and after decisions, blockers, or completions. Keep the slug, owner, mode, helper path, and unfinished assignments in any compaction summary. At a context gap, recover from the board and memory before sending work.
+
+On explicit exit, reconcile partial work, stop owned workers without resolving them, verify release, save the final checkpoint, and report anything still running, blocked, or awaiting review. End coordinator behavior in this conversation.

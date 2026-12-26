@@ -11,9 +11,10 @@ Always emit JUnit XML from test runs and render it into the run UI with a
 dedicated reporter action. Two reporters are currently node24-native and
 actively maintained:
 
-- **`dorny/test-reporter@v3`** — creates a GitHub check with file-level
-  annotations for failures. Good when you want a linkable check listed
-  alongside other required checks.
+- **`dorny/test-reporter@v3`** — writes the report to the job summary, which needs
+  no extra permission and works on fork PRs. With
+  `use-actions-summary: 'false'` it creates a check with annotations
+  instead, which needs `checks: write`.
 - **`mikepenz/action-junit-report@v6`** — posts a detailed table into the
   run summary, adds check annotations, and supports passing a custom
   `check_name` per matrix leg. Good default when you want the results
@@ -44,8 +45,8 @@ an `if: always()` step so failures still produce a report:
 
 When running a matrix, give each leg a unique `check_name` so results
 don't overwrite each other. When running a `pull_request` from a fork,
-note that `checks: write` is unavailable — fall back to
-`$GITHUB_STEP_SUMMARY` markdown tables in that case.
+note that `checks: write` is unavailable: write only the job summary
+there.
 
 **Do NOT omit test reporters.** A green workflow with no visible test
 results is operationally equivalent to one that never ran tests.
@@ -62,7 +63,7 @@ workflow commands to surface issues inline on files.
 
 ## README Badges
 
-Every project with GitHub Actions workflows include status badges
+Every project with GitHub Actions workflows includes status badges
 in the README. Badges go immediately below the top-level heading
 (`# Project Name`), before any description text.
 

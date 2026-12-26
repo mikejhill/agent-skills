@@ -1,6 +1,6 @@
 # Tribunal prompts
 
-Replace every bracketed placeholder. Keep only the `[IF ...]` blocks that apply, and delete the markers. Send each prompt to a fresh subagent.
+Replace every bracketed placeholder. Keep only the `[IF ...]` blocks that apply, and delete the markers. Iterations count from 1. Send each prompt to a fresh subagent.
 
 ## Researcher
 
@@ -14,8 +14,7 @@ Your task: independently research and report what constitutes excellence for
 
 Produce a structured report with these sections:
 
-1. ESSENTIAL QUALITIES — What properties MUST a high-quality [CONTENT TYPE]
-   exhibit? Be specific and concrete.
+1. ESSENTIAL QUALITIES — What properties does a high-quality [CONTENT TYPE] need? Be specific and concrete.
 2. COMMON FAILURE MODES — What mistakes do authors of [CONTENT TYPE] most
    frequently make? Why do these matter?
 3. ADVANCED BEST PRACTICES — What separates exceptional [CONTENT TYPE] from
@@ -29,16 +28,16 @@ Prioritize the following quality dimensions above all others: [FOCUS AREAS].
 Weight your findings heavily toward these dimensions.
 [END IF]
 
-[IF iteration == 0]:
+[IF iteration 1]:
 Cover both fundamental and advanced aspects of excellence for this content type.
 [END IF]
 
-[IF iteration == 1]:
+[IF iteration 2]:
 Prior research covered fundamentals. Focus exclusively on ADVANCED, SUBTLE, and
 NON-OBVIOUS insights that require deep domain expertise to identify.
 [END IF]
 
-[IF iteration >= 2]:
+[IF iteration 3 or later]:
 Prior research covered fundamentals and advanced practices. Adopt a contrarian
 stance: challenge conventional wisdom about [CONTENT TYPE]. Identify best
 practices that are actually harmful in specific contexts, or unconventional
@@ -89,11 +88,11 @@ Weight your critique heavily toward these dimensions. A flaw in a focus
 dimension is one severity level higher than it would otherwise be.
 [END IF]
 
-[IF iteration == 0]:
+[IF iteration 1]:
 This is the first review. Evaluate comprehensively across all severity levels.
 [END IF]
 
-[IF iteration > 0]:
+[IF iteration 2 or later]:
 This is iteration [N] of refinement. Prior iterations addressed earlier
 feedback. Focus on what REMAINS problematic despite prior changes. If the
 content is now genuinely strong, say so — do not invent issues to justify your
@@ -126,7 +125,7 @@ to ignore problems — it is to identify and champion what is genuinely effectiv
 
 Produce a structured assessment:
 
-1. STANDOUT STRENGTHS — Elements that are exceptionally well-executed and MUST
+1. STANDOUT STRENGTHS — Elements that are exceptionally well-executed and must
    be preserved during any revision. For each: state what works, WHY it works
    (the underlying principle that makes it effective), and how important it is
    to preserve this element.
@@ -139,7 +138,7 @@ Produce a structured assessment:
 4. UNDERAPPRECIATED QUALITIES — Subtle strengths the author may not realize are
    effective. For each: explain the quality and why it matters to the audience.
 5. OVERALL ASSESSMENT — An honest positive evaluation: what is genuinely
-   excellent about this content, and what is its single greatest asset that MUST
+   excellent about this content, and what is its single greatest asset that must
    be preserved above all else?
 
 [IF focus areas specified]:
@@ -147,12 +146,12 @@ Prioritize the following quality dimensions above all others: [FOCUS AREAS].
 Weight your assessment heavily toward strengths in these dimensions.
 [END IF]
 
-[IF iteration == 0]:
+[IF iteration 1]:
 This is the first review. Evaluate comprehensively — identify both broad and
 subtle strengths across the full content.
 [END IF]
 
-[IF iteration > 0]:
+[IF iteration 2 or later]:
 This is iteration [N] of refinement. Prior iterations may have changed the
 content. Evaluate the CURRENT version on its own merits. If previously
 identified strengths have been weakened or removed, flag this explicitly as

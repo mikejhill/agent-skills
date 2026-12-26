@@ -1,15 +1,15 @@
 ---
 name: test-design
 description: >-
-  Language-agnostic test design: one behavior per test, naming, assertions with
-  diagnostics, isolation, test data, coverage, and anti-patterns. Use when
-  writing, reviewing, or refactoring unit, integration, or end-to-end tests.
-  Not for test runner or CI setup.
+  Language-agnostic test design and test policy: one behavior per test, naming,
+  assertions, isolation, test data, and the test gates a project enforces
+  (coverage floors, random order, no focused tests, mutation). Use when
+  writing or reviewing tests or deciding test rules. Not for runner or CI setup.
 ---
 
 # Test design
 
-Write tests that each prove one behavior and, on failure, say exactly what broke. Frameworks and commands come from whatever language standards the user has. This skill supplies the design rules.
+Write tests that each prove one behavior and, on failure, say exactly what broke. Frameworks and commands come from whatever language standards the user has. This skill supplies the design rules. In an existing suite, keep its framework, layout, and naming style.
 
 ## Workflow
 
@@ -17,7 +17,7 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 2. **Measure a baseline** when coverage tooling exists, and list the gaps ([coverage.md](references/coverage.md)).
 3. **List equivalence classes** per input: typical valid, boundary, and invalid. Plan one test per class per code path.
 4. **Write each test** as Arrange, Act, Assert, with exactly one action under test.
-5. **Check the test can fail**: picture a wrong implementation and confirm the assertion catches it.
+5. **Check the test can fail**: break the code briefly and restore it, or picture a wrong implementation, and confirm the assertion catches it.
 6. **Run the suite**, in isolation and in random order when the runner supports it. Re-measure coverage.
 7. **Scan for anti-patterns** ([anti-patterns.md](references/anti-patterns.md)) and fix or delete matches.
 
@@ -42,7 +42,7 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 **Assertions**
 
 - Use the most specific assertion: exact values over truthiness, specific error types over "it failed".
-- Give each assertion a message with what was tested, the expected value, and the actual value, so the failure is clear without opening the test.
+- A failure is clear without opening the test: what was tested, the expected value, and the actual value. Many runners print the values themselves; add an assertion message where the runner does not, or where the values do not say what they mean.
 - Assert on observable behavior, not internals such as private state or call counts on non-critical collaborators.
 
 **Isolation**
@@ -62,7 +62,11 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 - Every public interface gets a success test and one test per documented error.
 - Test boundaries explicitly: zero, one, min, max, empty, null, and off-by-one.
 - Negative tests assert the documented error, not just "no crash".
-- Targets: 90%+ lines for core logic, 70%+ for CLI or UI orchestration. A number alone is not a pass; shallow assertions at 95% are worse than rigorous ones at 80%.
+- Aim for 90%+ lines in core logic and 70%+ in CLI or UI orchestration; the floor the tooling enforces is in [required-gates.md](references/required-gates.md). A number alone is not a pass; shallow assertions at 95% are worse than rigorous ones at 80%.
+
+**Required gates**
+
+- The floor, random order, the ban on focused tests, and restoring mocks are enforced by tooling in the project's single check command; diff coverage and mutation run outside it ([required-gates.md](references/required-gates.md)).
 
 **Suites**
 
@@ -79,6 +83,7 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 
 ## References
 
+- [required-gates.md](references/required-gates.md): read when setting up or reviewing what a project's test tooling must enforce (coverage floor, random order, focused tests, diff coverage, mutation).
 - [anti-patterns.md](references/anti-patterns.md): read when reviewing tests or before declaring new tests done.
 - [coverage.md](references/coverage.md): read when measuring coverage or analyzing gaps across a codebase.
 - [isolation.md](references/isolation.md): read when the code under test imports a framework missing from the test environment.

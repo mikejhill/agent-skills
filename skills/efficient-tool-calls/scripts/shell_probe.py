@@ -14,7 +14,7 @@ shell saves that difference on every call. Measure once per machine; reuse the r
                                           (runs your startup scripts runs+1 times each)
 
 Prints one JSON object: per-shell median/p90 startup in ms, the fastest POSIX shell, the
-fastest PowerShell, and a recommendation. Stdlib only, Python 3.8+. Cache:
+fastest PowerShell, and a recommendation. Stdlib only, Python 3.10+. Cache:
 $EFFICIENT_TOOL_CALLS_CACHE, else <user-cache>/agent-skills/efficient-tool-calls/shell-probe.json.
 """
 import argparse

@@ -12,6 +12,7 @@ Loads automatically when the agent writes, refactors, or reviews Python. Example
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/) for scripts and projects. uv installs Python, ruff, ty, pytest, and poe per project, so nothing else is installed globally.
+- Python 3.10 or later for the script that creates a new project. Without it, the agent writes the files itself.
 
 ## Results
 

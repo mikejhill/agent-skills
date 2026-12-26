@@ -13,4 +13,4 @@ Language standards still supply idioms, frameworks, and tooling.
 
 ## Results
 
-A module layout with a pure core, ports, one adapter per technology, delivery interfaces, and one composition root, documented as a layer table with key decisions, and enforced by an import-boundary check.
+A module layout with a pure core, ports, one adapter per technology, a delivery layer, and one composition root, documented as a layer table with key decisions, and enforced by an import-boundary check.

@@ -1,0 +1,4 @@
+{
+  "name": "web-shop",
+  "dependencies": { "express": "^4.19.0", "zod": "3.23.8" }
+}

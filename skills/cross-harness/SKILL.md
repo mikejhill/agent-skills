@@ -1,11 +1,11 @@
 ---
 name: cross-harness
 description: >-
-  Run a code review, prompt, or task in the other coding-agent CLI (Codex from
-  Claude Code, or Claude Code from Codex) and collect the result, files, and
-  generated images, with self-cleaning processes. Use only when the user or their
-  instructions explicitly ask to involve the other agent.
-compatibility: Claude Code or Codex, with the other agent's CLI installed and signed in. Python 3.8+.
+  Only when the user or their instructions explicitly ask for the other coding-agent
+  CLI (Codex from Claude Code, or Claude Code from Codex): run a code review, prompt,
+  or task there and collect the result, files, and generated images. Not for reviews
+  or tasks you do yourself.
+compatibility: Claude Code or Codex, with the other agent's CLI installed and signed in. Python 3.10+.
 ---
 
 # Cross-harness
@@ -25,7 +25,7 @@ on your own initiative.
 
 ## How it works
 
-`scripts/xh.py` (Python 3.8+, stdlib only) runs each job as **one** short-lived CLI
+`scripts/xh.py` (Python 3.10+, stdlib only) runs each job as **one** short-lived CLI
 process (`codex exec` or `claude -p`) under a small supervisor. No daemon or shared
 server runs, and nothing is installed into either harness. The supervisor:
 
@@ -97,7 +97,20 @@ read-only. `--fix` and `--post` still work as follow-up steps.
 Before relaying findings, check each one against the code. Say which you confirmed,
 which you refuted and why, and fix only what the user asked for. Posting and fixing
 change things outside the conversation, so do either only when the user or their
-instructions ask. Details: [reviews](references/reviews.md).
+instructions ask.
+
+For repeated rounds:
+
+- Keep the same model and effort in every round, and pass neither unless the user named
+  one.
+- Stop after 3 rounds. Only a number from the user or their instructions changes that:
+  "until it's clean" is a goal, not a cap, so stop at 3 and offer to continue.
+- Stop sooner when a round finds nothing confirmed that blocks shipping, or only repeats
+  findings you already declined.
+- At the end, list each finding still open with your own verdict on it (confirmed,
+  refuted, or unclear).
+
+Details: [reviews](references/reviews.md).
 
 ## Tasks
 

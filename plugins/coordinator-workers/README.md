@@ -1,0 +1,126 @@
+# Coordinator Workers
+
+A Claude Code mod that shows the workers of a [`project-coordinator`](../../skills/project-coordinator/README.md) session while you view that session in the terminal or in the VS Code extension. It draws nothing in other sessions, and nothing in Claude Desktop or other apps. It also [keeps an idle coordinator small](#idle-compaction), wherever that runs. Only the short answer to a press shows in every app that is connected to the session.
+
+- **Summary above the prompt**: how many workers wait on you or are in review, landing, working, or idle. It shows only while the panel is not on screen, and names the command that opens it.
+- **Workers panel**: every open worker with its status, time since the coordinator last recorded it, cost, and pull request. Blocked, Lost, and Review workers also show the first line of their checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are behind a button.
+- **Cost**: an estimate in dollars at list price for Claude Code workers, which your plan may already cover, and the tokens for Codex workers. `+` means that a model without a known price is left out, and `…` that the history is not read to its end, because it is long or could not be read. Requests that Claude Code does not log are missing until the session exits. Copilot workers have none.
+- **Details**: a worker's full role and checkpoint, model, branch, pull request, and undelivered message count.
+- **Other mods**: the summary comes before the lines that other mods draw above the prompt.
+- **Notifications**: when a worker becomes Blocked, Lost, or ready for Review.
+- **Idle compaction**: a large coordinator that waits for you is [compacted before its prompt cache expires](#idle-compaction), so that your next message does not pay for the whole conversation again.
+
+## Use
+
+The panel opens by itself, without taking the keyboard, when the session coordinates a project and the terminal is at least 144 columns wide. In a narrower terminal, run `/workers`. After that it opens by itself from 110 columns, until you close it.
+
+| Key | What it does |
+| --- | --- |
+| Ctrl+X Tab | Goes from the prompt to the panel. A click on the panel does too. For a shorter key, [set your own](#go-to-the-panel-with-one-key) |
+| Esc | Goes back to the prompt. The panel stays open |
+| `↑` `↓` | Moves the highlight between workers. Scrolls in the details |
+| Enter | Shows the worker's details, or presses the button |
+| `/` | Searches the workers |
+| `o` | Opens the worker's session in a new Windows Terminal tab (Windows only) |
+| `s` | Opens it in a split pane on the right (in Windows Terminal, see below) |
+| `c` | Copies the command that opens the session |
+| `p` | Opens the pull request in the browser |
+| `a` | Sends the coordinator a visible prompt that asks about the worker |
+| `r`, then `y` | Sends the coordinator a visible prompt to resolve the worker. `n` keeps it |
+| `r` on a resolved worker | Sends the coordinator a visible prompt to reopen it |
+| `h` | Shows or hides resolved workers |
+| `b` | Goes from the details back to the list |
+| Tab | Moves between workers and buttons |
+| Ctrl+X X | Closes the panel, from inside it |
+
+The keys act on the highlighted worker, in the list and in the details alike. While the highlight is on a button, the worker's name is bold. A dim key cannot do anything for that worker, and pressing it says why.
+
+The top of the panel shows the keys, which you can also click. If another mod has buttons above the prompt, the first press of that key goes to those and the next one to the panel.
+
+### Go to the Panel with One Key
+
+Claude Code can use one key for both directions, also while the prompt has text. Run `/keybindings`, add this block to the `bindings` list, and save:
+
+```json
+{ "context": "Chat", "bindings": { "ctrl+q": "abovePrompt:focus" } }
+```
+
+Claude Code and Windows Terminal give Ctrl+Q no meaning by default. Editors do, so in the terminal of one, pick a key that it leaves free. A single letter or symbol works too, but then you cannot type it in the prompt. Do not use Tab, which completes commands and file names. The panel names your key from the next turn on. The mod cannot set it for you.
+
+### Search
+
+Press `/` and type. The list shows what fits, and the best match gets the highlight. Enter or `↓` goes to it, where the keys work as usual. Esc clears the search.
+
+A name fits when it has your letters in that order, so `lgfx` finds `login-fix`. Status, branch, pull request, role, and checkpoint have to contain the text as you type it. Several words must all fit. The search covers resolved workers only while they are shown.
+
+### In the VS Code Extension
+
+The panel sits beside the conversation when the chat is at least 800 pixels wide, and above the prompt otherwise. The keys above do not exist there, because VS Code gives a mod's buttons none. Click a worker for its details and actions, or use Tab and Enter, and use **Clear Search** instead of Esc. A button that cannot do anything for the worker is left out. **Side** shows only when you set **Side Key** to Always. In the terminal inside VS Code, everything works as in any terminal.
+
+- **Keyboard**: VS Code has no shortcut that leads to a mod's panel. Type `/workers` and press Enter while Claude is idle: the panel takes the keyboard. Then Tab moves on, Enter presses, and Esc goes back.
+- **Open a session**: **Open** shows a managed Claude Code worker in a chat tab if the extension lists its session. It lists those that a coordinator in the extension started. For one in a terminal, there is a setting that is off by default: ask the coordinator to show workers in VS Code. Workers that already started usually stay hidden; read what it does in the [README of the skill](../../skills/project-coordinator/README.md#requirements) first. VS Code can ask whether the extension may open the link. This works for a worker in the same repository as the coordinator, its worktrees included. If the window shows another folder, you get an empty chat with a note. Close the tab before the coordinator gives the worker more work.
+- **All other workers**: the extension hides or does not know their sessions. On Windows, **Open** shows them in Windows Terminal. To stay in VS Code, press **Copy** and paste the command in the terminal of VS Code. For a managed worker, go to its folder there first.
+
+### Resolve or Reopen a Worker
+
+The coordinator does the work in an ordinary turn, after the one that is running: it stops the worker, checks for work that is not saved, cleans up the worktree, and records the result. It can come back to you first, for example about an open pull request. The worker leaves the list when the coordinator has resolved it. To undo it, press `h` to show the resolved workers and `r` on the worker. The coordinator reopens it and asks you what it should do next.
+
+### Open a Worker's Session
+
+`s` shows when Claude Code runs in Windows Terminal, and in every background session on Windows, because Claude Code does not tell those which terminal shows them. If you open a background session elsewhere, such as in an editor, `s` splits your last Windows Terminal window instead, or opens a new one if there is none. If `s` is missing in Windows Terminal, the shell was probably started outside it, such as from the Start menu. Set **Side Key** in `/config` to Always.
+
+A split pane takes half the width. If fewer than 110 columns are left for the coordinator, the panel moves above the prompt. Windows Terminal splits the pane in use in the window you used last. That is the coordinator's, unless you switch in the second after the key press.
+
+- **Claude background worker**: opens at any time, also in the middle of a turn. A stopped one starts again from its saved conversation. Press `←` on an empty prompt or run `/exit` to leave it running.
+- **Managed worker** (Claude Code, Codex, or Copilot): opens between turns, in the worker's folder. Exit it before the coordinator gives it more work. While a Claude Code worker is open, the coordinator's turn is refused, because it would split the conversation. A Codex worker's turn fails and the worker becomes Lost. The details say so while a turn is running.
+- **Resolved worker**: opens to read, as long as its folder exists. Ask the coordinator to reopen it before you give it work.
+
+The CLI can ask something first: Claude Code whether to trust a folder that is new to it, and Codex whether to update, with Update Now already selected. A tab that closes at once had an error. Copy the command and run it in an open terminal to read it.
+
+The CLI can be a program or a script, such as the `claude.cmd` that npm installs. If the tab cannot be opened, the command is copied instead, and the message gives the reason. Opening needs Windows Terminal 1.18 or later, with its `wt.exe` alias on (Windows Settings, App execution aliases). The tab gets your normal Windows environment, not that of the coordinator's terminal, so a `CLAUDE_CONFIG_DIR` that is set only there does not reach it. On macOS and Linux, copy the command and run it in another terminal. A managed worker's command has to run in the worker's folder.
+
+You can talk to a worker directly. It reports to the coordinator when you change its task. Do not use `/clear` in a worker: that starts a new session, which the board does not know.
+
+After you close the panel, it stays closed in that session until you run `/workers`. A resume keeps this. A session moved to the background opens the panel again. The panel sits beside the conversation in a wide terminal and above the prompt in a narrow one.
+
+### Idle Compaction
+
+Claude Code sends the whole conversation with every message. The part in the prompt cache costs little, but the cache expires after a pause: one hour on a Claude subscription, five minutes with an API key or usage credits ([Claude Code's documentation](https://code.claude.com/docs/en/prompt-caching#cache-lifetime)). A coordinator runs for days with few messages, so without this most of them would pay for the full history.
+
+- **When**: the coordinator is idle, has 100,000 tokens or more, and a sixth of its cache's lifetime is left. That is after about 50 minutes with a one-hour cache and 4 minutes with a five-minute one. Claude Code reports the exact expiry, and each message moves it.
+- **What stays**: a summary with the project, the open workers, and open questions. The board, instructions, and memory are files, so they lose nothing. The full conversation stays in the transcript.
+- **Afterwards**: the next compaction waits until the conversation has grown to that size again.
+- **Not compacted**: other sessions, a session in the middle of a turn, and one whose cache is already gone, such as after the computer slept.
+- **Change it**: set **Compact Idle Coordinator From** in `/config` to another size in tokens, or to 0 to turn it off. Claude Code also compacts idle sessions by itself, but only larger ones on a one-hour cache.
+
+## Install
+
+Requires Claude Code 2.1.354 or later, Python 3.10 or later, and a `project-coordinator` skill with the `workers` helper command.
+
+```bash
+claude plugin marketplace add mikejhill/agent-skills
+claude plugin install coordinator-workers@mikejhill
+```
+
+To try it from a clone for one session, resume a coordinator with `claude --plugin-dir plugins/coordinator-workers --resume <session-id>`. A clone uses the skill beside it. An installed plugin uses the skill in your Claude configuration folder or `~/.agents/skills`.
+
+Options in `/config`: **Compact Idle Coordinator From** is the size for [idle compaction](#idle-compaction). **Side Key** sets when `s` is offered: Automatic, Always, or Never. **Coordinator Helper** is the full path to the skill's `scripts/coordinator` folder, for a skill in another place, and **Python** is the Python to run it with (on Windows, the full path of a `pythonw.exe`).
+
+## Behavior
+
+- The agents view (`←`, or `claude agents`) shows nothing of this mod. Claude Code runs no mods there.
+- A session shows a board when its session ID is the board's owner. The ID stays the same after a resume. `/clear` starts a new session, so the workers disappear until you resume the coordinator.
+- Moving a session to the background gives it a new ID. The moved session still shows the board, because the helper follows the move. If you resume the earlier session too, both show it. A fork never does. If following a move takes over 5 seconds, the mod says that it could not tell and tries again after the next turn.
+- The mod looks for a board when a session starts or changes and after each turn. With a board it checks the times of the board files every 5 seconds while the summary or the pane shows. It starts the helper only after one of them changed, when you run `/workers`, when you press Show Resolved, Open, Side, or Copy, or after a turn or when VS Code connects if the last read failed. It also starts it once before an idle compaction, to make sure that the session is still the coordinator.
+- On Windows it starts the helper with `pythonw.exe`, which has no console window. It looks for one in `PATH` and in `%LOCALAPPDATA%\Programs\Python`, and never uses `python.exe`, `py`, or a Microsoft Store alias.
+- When a board cannot be read, the last data stays and is marked Not Updating.
+- It only reads the board. It never changes it, and never messages, stops, resolves, or reopens a worker. It reads costs from the workers' session files in `~/.claude/projects` and `~/.codex/sessions`, only while the panel shows. It sends nothing over the network itself. An idle compaction is a request of Claude Code, which uses your account. Open starts the worker's own CLI. Ask, Resolve, and Reopen start an ordinary turn, which uses your account.
+
+## Development
+
+```bash
+claude plugin validate plugins/coordinator-workers --strict
+claude plugin test plugins/coordinator-workers
+```
+
+The board reader is the skill's `scripts/coordinator/src/coordinator/view.py`, tested in `test_view.py` against every released board schema.

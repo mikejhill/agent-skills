@@ -1,0 +1,37 @@
+/**
+ * Compacts an idle coordinator shortly before its prompt cache expires. The summary request then still reads the
+ * conversation from the cache, and the next message, hours later, sends a short history instead of a long one uncached.
+ */
+import type { EngineInterface } from 'claude-code'
+
+export const COMPACT_FROM = 100_000
+/** The part of the cache's lifetime that is left when the compaction starts, and the least that it needs. */
+const LEAD = 1 / 6
+const LEAST_LEAD_MS = 45_000
+/** With less than this left, the request could come too late and pay for the whole conversation. */
+const TOO_LATE_MS = 10_000
+const UNITS: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000 }
+
+/** How long before the expiry to start. Claude Code names the lifetime, such as 5m or 1h. */
+export function leadMs(ttl: string): number {
+  const [, count = '0', unit = 'm'] = /^(\d+)([smh])$/.exec(ttl) ?? []
+  return Math.max(LEAST_LEAD_MS, Number(count) * (UNITS[unit] ?? 0) * LEAD)
+}
+
+export function instructions(projects: string[]): string {
+  return `This session coordinates ${projects.map(project => `"${project}"`).join(' and ')} with the project-coordinator \
+skill. For each project, and any other one that it coordinates, keep the slug, the owner session ID, the exact helper \
+command with its options, and native or managed mode. Keep each open worker with what it is doing or waiting for, \
+commands that still run, questions that wait for the user, and anything the user said that is not saved in the project's \
+files yet. Leave out worker reports and command output that the board already holds. Say that the skill's recovery steps \
+come before any new work. If the user has ended the coordination, say only that, and summarize the rest as in any other conversation.`
+}
+
+/** How long to wait before compacting a conversation of at least `from` tokens, or null when there is nothing to gain. */
+export async function waitMs($: EngineInterface, from: number): Promise<number | null> {
+  const { context, promptCache } = await $.session.usage()
+  if (promptCache?.expiresAt === undefined || (context.tokens ?? 0) < from) return null
+  const left = promptCache.expiresAt - (await $.clock.now())
+  if (left < TOO_LATE_MS) return null // Such as after the computer slept. Compacting would cost as much as the next message.
+  return Math.max(0, left - leadMs(promptCache.ttl))
+}
