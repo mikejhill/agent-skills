@@ -78,6 +78,7 @@ Decide by asking whether the text names something or tells the user something. A
 
 - Lowercase articles, conjunctions, and prepositions of four letters or fewer (`per`, `via`, `from`, `with`) unless first or last, or first after a colon. A word that belongs to a phrasal verb is capitalized: `Set Up`, `Sign In`.
 - Capitalize both parts of a hyphenated word: `Read-Only`.
+- Status tags are not all caps: `Fail`, `Warn`, `Info`, never `FAIL`, `WARN`, `INFO`.
 - Acronyms stay uppercase: `OK`, `UAC`, `CLI`, `ID`, `URL`. Product names keep their official casing, even first in a line: `PowerShell`, `WinGet`, `GitHub`, `macOS`.
 - A hint names the action: `run 'tool broker install' to install`, not `'tool broker install' adds it`.
 - One term per concept: a label and the status line, docs, and help that refer to it use the same words and casing.
@@ -87,10 +88,11 @@ Decide by asking whether the text names something or tells the user something. A
 | `ok    windows: Windows-11-10.0.26300` | `OK    Windows: Windows-11-10.0.26300` |
 | `ok    powershell 5.1: C:\Windows\...\powershell.exe` | `OK    PowerShell 5.1: C:\Windows\...\powershell.exe` |
 | `ok    broker: ready (optional; 'tool broker install' adds it)` | `OK    Broker: Ready (optional; run 'tool broker install' to install)` |
+| `Config file: found` (check line) | `Config File: Found` |
 | `Broker ready: one UAC prompt per run` (status label) | `Broker Ready: One UAC Prompt per Run` |
 | `Loading Updates…` (progress sentence) | `Loading updates…` |
 | `Type to Search Files (/)` (placeholder) | `Type to search files (/)` |
 | `Running 5 Steps · Expect 2 Restarts` (progress heading) | `Running 5 steps · Expect 2 restarts` |
 | `All 5 Steps Succeeded` (result) | `All 5 steps succeeded` |
 
-Review rendered output, not only source: run the command or open each screen, and read every label against these rules. Text snapshot tests make each wording change visible in review; no casing script replaces reading it.
+Review rendered output, not only source: run the command or open each screen, and check every label and status word by word against the casing table. When making the change, fix each mismatch and look again before you finish; when asked only to review, report each one. Text snapshot tests make each wording change visible in review; no casing script replaces reading it.
