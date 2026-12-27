@@ -49,3 +49,9 @@ def test_plugin_follows_commits() -> None:
     # could set one too, and would make the whole skills/ folder load.
     assert "version" not in plugin_entry()
     assert not (REPO / ".claude-plugin" / "plugin.json").exists()
+
+
+def test_claude_ai_accepts_the_entry() -> None:
+    # Without a plugin.json, claude.ai drops an entry that does not set this,
+    # although claude plugin validate and Claude Code accept it.
+    assert plugin_entry().get("strict") is False
