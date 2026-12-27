@@ -179,18 +179,6 @@
             "tokens_without": 56483
           }
         },
-        "brand-identity/logo-for-readme": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 207544,
-            "uncached": 19530,
-            "runs": 3,
-            "effort": "medium",
-            "delta": 0.0,
-            "tokens_without": 150801
-          }
-        },
         "brand-identity/pick-a-name": {
           "full": {
             "score": 1.0,
@@ -471,18 +459,6 @@
             "effort": "medium",
             "delta": 1.0,
             "tokens_without": 33962
-          }
-        },
-        "github-actions/sdist-pax-check": {
-          "full": {
-            "score": 1.0,
-            "fired_rate": 1.0,
-            "tokens": 63311,
-            "uncached": 13731,
-            "runs": 3,
-            "effort": "medium",
-            "delta": 0.0,
-            "tokens_without": 49999
           }
         },
         "github-actions/sha-pinned-ci": {

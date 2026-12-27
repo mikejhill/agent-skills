@@ -1,0 +1,16 @@
+[project]
+name = "tidewatch"
+version = "0.3.0"
+description = "Warns you before a scheduled job overlaps the next one."
+readme = "README.md"
+requires-python = ">=3.12"
+
+[project.scripts]
+tidewatch = "tidewatch.cli:main"
+
+[project.urls]
+Repository = "https://github.com/harborline-tools/tidewatch"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
