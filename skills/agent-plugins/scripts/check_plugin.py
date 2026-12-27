@@ -809,6 +809,7 @@ class Checker:
         if entry.get("strict") is False and manifest.is_file() and CLAUDE_REPLACING_KEYS & set(entry):
             self.error(path, f"{where}: strict false with component fields conflicts with "
                              f"{manifest.relative_to(self.root).as_posix()}; Claude Code refuses to load it")
+        self.check_claude_ai(path, where, entry, local)
         if "version" in entry and manifest.is_file() and self.inside(local, manifest):
             try:
                 has_version = "version" in json.loads(manifest.read_text(encoding="utf-8-sig"))
@@ -817,6 +818,23 @@ class Checker:
             if has_version:
                 self.warn(path, f"{where}: version is set in both the entry and the plugin manifest; "
                                 "the manifest wins. Set it in one place")
+
+    def check_claude_ai(self, path: Path, where: str, entry: dict, local: Path) -> None:
+        """Warn about plugins that Claude Code loads but claude.ai skips when it syncs the catalog."""
+        manifest = local / ".claude-plugin" / "plugin.json"
+        if not manifest.is_file() and not (local / "SKILL.md").is_file() and entry.get("strict") is not False:
+            self.warn(path, f"{where}: claude.ai skips a plugin without .claude-plugin/plugin.json unless the "
+                            "entry sets strict to false")
+        nested = []
+        for folder, dirs, files in os.walk(local):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            if Path(folder).name == ".claude-plugin" and "plugin.json" in files and Path(folder) != manifest.parent:
+                nested.append((Path(folder) / "plugin.json").relative_to(self.root).as_posix())
+        if nested:
+            self.warn(path, f"{where}: claude.ai skips a plugin whose folder holds another plugin manifest: "
+                            f"{', '.join(sorted(nested))}; use a narrower source")
+        if (local / "bin").is_dir():
+            self.warn(path, f"{where}: claude.ai refuses a plugin with a top-level bin folder")
 
     def loadable(self, kind: str, d: Path, supplies: bool) -> bool:
         if kind == "claude":

@@ -56,4 +56,4 @@ Run `/reload-plugins` in a session to pick up edits. Validate each plugin folder
 
 ## Marketplace
 
-`.claude-plugin/marketplace.json` at the marketplace root. See [marketplaces.md](marketplaces.md) for fields, source types, and strict mode.
+`.claude-plugin/marketplace.json` at the marketplace root. See [marketplaces.md](marketplaces.md) for fields, source types, strict mode, and what claude.ai refuses.

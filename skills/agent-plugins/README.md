@@ -28,4 +28,4 @@ The agent writes plugin manifests, `mcp.json`, and catalog files in the library 
 
 ## Notes
 
-- Plugin formats and harness support change often. Facts are dated (last checked 2026-12-22) and link to the source docs; verify anything critical before relying on it.
+- Plugin formats and harness support change often. Facts are dated (last checked 2026-12-22, claude.ai marketplace rules 2026-12-27) and link to the source docs; verify anything critical before relying on it.
