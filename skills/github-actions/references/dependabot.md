@@ -1,6 +1,6 @@
 # Dependabot
 
-Contents: `dependabot.yml`, then [Auto-merge](#auto-merge): what to tell the user, the workflow, and its rules.
+Contents: `dependabot.yml`, then [Auto-merge](#auto-merge): what to tell the user, the workflow, and its rules; then [Branch cleanup](#branch-cleanup), installed with it.
 
 ```yaml
 # .github/dependabot.yml
@@ -27,7 +27,9 @@ Dependabot PRs merge on their own once required checks pass. Semver-major update
 
 Install this as its own workflow file, exactly as shown. It arms auto-merge as soon as the PR opens, and GitHub then merges when the required checks pass, so do not gate arming on CI, move it into `ci.yml`, or make it a reusable `workflow_call` workflow. In the answer, always tell the user:
 
-- The repository must allow auto-merge, and the default branch must require the aggregate CI check: auto-merge waits only for required checks, so without one it merges at once.
+- The repository must allow auto-merge, and the default branch must require the aggregate CI check.
+- Why the check must be required, not only present: auto-merge waits only for required checks, so without one it merges at once, whatever CI says.
+- The [branch cleanup](#branch-cleanup) workflow's first run also deletes branches left by earlier Dependabot merges. If the repository already has such branches, get the user's approval before merging that workflow.
 - Keep the 7-day `cooldown` on every Dependabot entry.
 - When majors are wanted: set the repository variable `DEPENDABOT_MERGE_MAJORS` to `true`.
 - When majors are wanted, also state this risk, not only the advice that follows from it: PR CI does not run actions used only by release or deploy jobs, so a breaking major of one shows only when the next release fails. A dry run on PRs closes the gap only for the actions it runs.
@@ -131,3 +133,75 @@ jobs:
 - Majors, of actions and packages alike, merge only with `DEPENDABOT_MERGE_MAJORS=true`. Set it only after checking that the required checks would catch a breaking change in each ecosystem: tests import and exercise the runtime dependencies, the build or package step runs on PRs, and dev tools are actually invoked. Actions used only by release or deploy jobs are not exercised on a PR, so an opted-in repository needs a PR-time dry run of its release path (build, attest, publish to a test index or with `--dry-run`); without one, a broken release action shows only on the next release. Leave the variable unset where the checks would not catch a break.
 - Auto-merge does not wait for checks that are not required. Before adding the workflow, verify the repository allows auto-merge and that a ruleset or branch protection on the default branch requires the aggregate CI check; without a required check, `gh pr merge --auto` merges at once or fails. Repository settings belong to repository setup; report them when missing.
 - A merge armed with `GITHUB_TOKEN` starts no workflows, so the default-branch push from a Dependabot merge does not run Release Please, CI, or CodeQL. `ci:` and `build:` commits do not release, and the next push catches up. Do not merge as the release App to avoid that: Dependabot runs cannot read the `main` environment, and a Dependabot secret is readable by every Dependabot run on any branch, which breaks the rule that a shared App key lives only in `main`.
+
+## Branch cleanup
+
+Install this second workflow whenever you install the auto-merge one. The repository setting *Automatically delete head branches* deletes the branch of a PR that a person or a GitHub App merged, but often not of one that auto-merge merged for `GITHUB_TOKEN`.
+
+```yaml
+# .github/workflows/dependabot-branch-cleanup.yml
+name: Dependabot branch cleanup
+
+# GitHub does not delete the branch of a PR it auto-merged for GITHUB_TOKEN, even
+# with "Automatically delete head branches" on, and such a merge starts no
+# workflow. So a schedule removes the leftovers.
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependabot-branch-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    # A manual run can pick any ref; only the default branch's copy may delete.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Delete branches of merged Dependabot PRs
+        shell: bash
+        run: |
+          failed=0
+          git init -q "$RUNNER_TEMP/cleanup"
+          cd "$RUNNER_TEMP/cleanup"
+          gh auth setup-git
+          pulls() {
+            gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/pulls" -f per_page=100 "$@" --jq '.[]' | jq -s .
+          }
+          refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/dependabot" \
+            --jq '.[] | "\(.object.sha) \(.ref | ltrimstr("refs/heads/"))"')
+          while read -r sha branch; do
+            [ -n "$branch" ] || continue
+            from=$(pulls -f state=all -f head="$GITHUB_REPOSITORY_OWNER:$branch")
+            onto=$(pulls -f state=open -f base="$branch")
+            # Delete only a branch that still points at the commit Dependabot's PR
+            # merged, with no open PR from it or onto it.
+            if jq -e --arg sha "$sha" --argjson onto "$onto" '
+              ($onto | length) == 0 and all(.[]; .state != "open") and any(.[];
+                .merged_at != null and .head.sha == $sha and .user.login == "dependabot[bot]")
+              ' <<< "$from" > /dev/null; then
+              echo "Deleting $branch ($sha)"
+              # The lease refuses the deletion if the branch moved since it was read.
+              git push --force-with-lease="refs/heads/$branch:$sha" \
+                "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" ":refs/heads/$branch" || failed=1
+            else
+              echo "Keeping $branch"
+            fi
+          done <<< "$refs"
+          exit "$failed"
+```
+
+- Do not replace the schedule with a `pull_request: closed` trigger: a merge made with `GITHUB_TOKEN` starts no workflows. `gh pr merge --auto --delete-branch` does not help either: `gh` skips the deletion when the merge happens later.
+- It runs only from the default branch (the job's `if` skips a manual run on another ref), runs no action, and checks out nothing, so no PR code reaches its write token.
+- It keeps a branch that someone pushed to after the merge, that has an open PR, or that another open PR targets. Branches of Dependabot PRs closed without merging are not touched.
+- A ruleset that restricts deletions on `dependabot/**` makes the run fail. Report that instead of adding a bypass.

@@ -7,7 +7,7 @@ The target settings, not permission to change them: apply a change only within t
 Dependabot PRs merge themselves once required checks pass: action updates and semver patch or minor package updates. Semver-major package updates wait for a person. The workflow itself belongs to the workflow standards; the repository must provide what it relies on. Check each before adding it:
 
 ```bash
-gh api "repos/$OWNER/$REPO" -q '{auto_merge: .allow_auto_merge, squash: .allow_squash_merge}'
+gh api "repos/$OWNER/$REPO" -q '{auto_merge: .allow_auto_merge, squash: .allow_squash_merge, delete_branches: .delete_branch_on_merge}'
 gh api "repos/$OWNER/$REPO/rules/branches/$BRANCH" \
   -q '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]'
 gh api "repos/$OWNER/$REPO/rules/branches/$BRANCH" \
@@ -18,6 +18,7 @@ gh api "repos/$OWNER/$REPO/rules/branches/$BRANCH" \
 | --- | --- |
 | *Allow auto-merge* on | `gh pr merge --auto` fails without it |
 | A required check on the default branch (the aggregate CI check) | Auto-merge waits only for required checks; with none, it merges at once |
+| *Automatically delete head branches* on | Merged PRs should leave no branch behind. Merges made with the workflow token can skip it, so also add the scheduled branch cleanup from the workflow standards |
 | Mandatory approvals at 0 | A required approval leaves every bot PR waiting for a person, which defeats the workflow |
 | Dependabot `cooldown` (default 7 days) on every ecosystem | Version updates age before they merge unattended, so a compromised or broken release is likelier to be pulled first. Security updates skip the cooldown and merge once checks pass |
 | Merge method, no merge queue | The workflow's merge method must be allowed (squash under this profile). A required merge queue blocks it, because the workflow's token cannot add PRs to the queue |
