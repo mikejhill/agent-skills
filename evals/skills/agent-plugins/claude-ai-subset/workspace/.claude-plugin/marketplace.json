@@ -1,0 +1,8 @@
+{
+  "name": "example-team",
+  "owner": { "name": "Example Team" },
+  "description": "Plugins for release work.",
+  "plugins": [
+    { "name": "team-status", "source": "./plugins/team-status", "description": "Shows the team's release status." }
+  ]
+}

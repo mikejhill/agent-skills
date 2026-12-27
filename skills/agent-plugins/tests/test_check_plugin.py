@@ -234,6 +234,35 @@ class CheckPluginTest(unittest.TestCase):
             "plugins": [{"name": "alpha", "source": "alpha"}]}})
         self.assertEqual(self.errors(), [])
 
+    def claude_ai_warnings(self, entry: dict[str, object]) -> list[str]:
+        write(self.root, {
+            "skills/notes/SKILL.md": skill("notes"),
+            "plugins/other/.claude-plugin/plugin.json": {"name": "other"},
+            ".claude-plugin/marketplace.json": {"name": "cat", "owner": {"name": "o"},
+                                                "plugins": [{"name": "alpha", **entry}]}})
+        self.assertEqual(self.errors(), [])
+        return [m for m in self.warnings() if "claude.ai" in m]
+
+    def test_claude_ai_needs_strict_false_without_manifest(self) -> None:
+        found = self.claude_ai_warnings({"source": "./skills", "skills": ["./notes"]})
+        self.assertEqual(len(found), 1)
+        self.assertIn("strict to false", found[0])
+
+    def test_claude_ai_skips_nested_manifests(self) -> None:
+        found = self.claude_ai_warnings({"source": "./", "strict": False, "skills": ["./skills/notes"]})
+        self.assertEqual(len(found), 1)
+        self.assertIn("plugins/other/.claude-plugin/plugin.json", found[0])
+
+    def test_claude_ai_accepts_narrow_source_and_own_manifest(self) -> None:
+        self.assertEqual(self.claude_ai_warnings({"source": "./skills", "strict": False, "skills": ["./notes"]}), [])
+        write(self.root, {"skills/.claude-plugin/plugin.json": {"name": "alpha"}})
+        self.assertEqual(self.claude_ai_warnings({"source": "./skills", "skills": ["./notes"]}), [])
+
+    def test_claude_ai_refuses_bin(self) -> None:
+        write(self.root, {"skills/bin/tool": "x"})
+        found = self.claude_ai_warnings({"source": "./skills", "strict": False, "skills": ["./notes"]})
+        self.assertTrue(any("bin folder" in m for m in found))
+
     def test_codex_entry_warnings(self) -> None:
         write(self.root / "plugins" / "alpha", good_plugin("alpha"))
         write(self.root, {".agents/plugins/marketplace.json": {"name": "m", "plugins": [

@@ -35,9 +35,24 @@ A marketplace is a catalog file that lists plugins and where to fetch them. Agen
   - No manifest in the plugin: the entry is the manifest, at either strictness.
   - Manifest exists, `strict: true` (default): the manifest is authoritative; entry `commands`, `agents`, `skills`, and `outputStyles` are appended, and entry `mcpServers`, `lspServers`, and `userConfig` are ignored.
   - Manifest exists, `strict: false`: any component field in the entry fails the load, even when the manifest itself declares no components.
-  - To publish a subset of a shared `skills/` folder, use an entry with a `skills` list and no per-plugin manifest.
+  - To publish a subset of a shared `skills/` folder, use an entry with a `skills` list and no per-plugin manifest. If claude.ai is a target, see the next section.
 - Reserved marketplace names include `agent-skills`, `claude-plugins-official`, `anthropic-plugins`, and any `claudeai-` prefix. Name the catalog after the publisher or the collection.
 - Users install `<entry-name>@<marketplace-name>`. Keep the entry name equal to the manifest name.
+
+### Also for claude.ai
+
+claude.ai and Cowork read the same catalog but refuse plugins that Claude Code loads and `claude plugin validate --strict` passes (2026-12; the first two rules come from sync errors, such as [this report](https://github.com/anthropics/claude-code/issues/91933), not from the docs):
+
+- **No manifest:** an entry whose plugin has no `.claude-plugin/plugin.json` needs `"strict": false`. Without it, the plugin is skipped, or the whole sync fails when it is the only one.
+- **Nested manifests:** the plugin's folder may hold no other `.claude-plugin/plugin.json` at any depth, test fixtures included. So `"source": "./"` fails in a repository that also has `plugins/<name>/`. Use a narrower folder as the source. For a shared `skills/` folder:
+
+  ```json
+  { "name": "all-skills", "source": "./skills", "strict": false, "skills": ["./release-notes", "./code-review"] }
+  ```
+
+- **`bin/`:** a top-level `bin/` folder in the plugin is refused.
+
+The checker warns about all three. After publishing, add the marketplace under **Customize > Plugins** in claude.ai and check it for a "skipped" badge, which gives the reason.
 
 ## Versioning and updates
 

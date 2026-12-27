@@ -15,7 +15,7 @@ How to add plugins to a library repository, especially one that already ships lo
 Agent Plugins has fixed locations, so such a plugin cannot select skills from a shared folder by path. Choose one:
 
 1. **Generate.** A build step copies the selected components into `plugins/<name>/` and writes its manifests. Commit the output or publish it from CI. Keep one source of truth and never hand-edit the copies; add a check that fails when they drift.
-2. **Harness path fields.** Claude catalog entries with a `skills` list and no per-plugin `.claude-plugin/plugin.json`, or Copilot legacy path fields, can select from the shared folder without copies. This serves only those harnesses.
+2. **Harness path fields.** Claude catalog entries with a `skills` list and no per-plugin `.claude-plugin/plugin.json`, or Copilot legacy path fields, can select from the shared folder without copies. This serves only those harnesses, and claude.ai has [rules of its own](marketplaces.md#also-for-claudeai) for such entries.
 3. **Symlinks inside the plugin root.** Allowed by the spec only when the target stays inside the root, so they cannot reach a shared folder above it.
 
 Prefer generating when Agent Plugins clients are targets.
