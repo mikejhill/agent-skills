@@ -79,5 +79,5 @@ The plan after a refactor must show no destroy or create for moved objects. Remo
 
 - Read secrets with an ephemeral resource (1.10+, for example `ephemeral "aws_secretsmanager_secret_version"`) or an `ephemeral = true` variable supplied from outside, and pass them only to write-only arguments (`password_wo`, 1.11+), provider configuration, or other ephemeral contexts. Then neither the source nor the destination reaches state.
 - An ordinary data source that reads a secret stores the value in state, even when only a write-only argument uses it. `*_wo` protects the destination, not the read.
-- Where a secret must reach state, protect the state as a secret: encrypted backend, least-privilege access, no local copies.
+- Where a secret must reach state, protect the state as a secret: encrypted backend, least-privilege access, no local copies. On OpenTofu (1.7+), also turn on its client-side state and plan encryption (`terraform { encryption { ... } }`) with a key from a KMS, so the backend never holds the clear text.
 - Never commit credentials; provider authentication comes from the environment (OIDC in CI, SSO or profiles locally).

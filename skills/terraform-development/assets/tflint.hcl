@@ -1,6 +1,6 @@
 # Strict TFLint config. Copy to the repository root as .tflint.hcl and run:
 #   tflint --init
-#   tflint --recursive --config "$(pwd)/.tflint.hcl" --minimum-failure-severity=notice
+#   tflint --recursive --config "$(pwd)/.tflint.hcl" --minimum-failure-severity=notice --format=compact
 
 config {
   call_module_type = "local"

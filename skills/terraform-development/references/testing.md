@@ -10,7 +10,7 @@ Use the native framework (`terraform test`, 1.6+; `tofu test`). Reach for Terrat
 └── integration.tftest.hcl   # real providers, command = apply; runs on main or a schedule
 ```
 
-- Run unit tests with `terraform test -filter=tests/unit.tftest.hcl`. A bare `terraform test` also runs the integration file and creates real infrastructure; run it only where sandbox credentials are meant to be used.
+- Run unit tests with `terraform test -filter=tests/unit.tftest.hcl` (on Windows, `tests\unit.tftest.hcl`: a forward slash there matches no file and runs zero tests, with only a warning). A bare `terraform test` also runs the integration file and creates real infrastructure; run it only where sandbox credentials are meant to be used.
 - Tests run from the module root, so the module under test is the root module and its resources are addressed directly (`aws_iam_role.this`).
 
 ## Required tests for a shared module

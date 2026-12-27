@@ -2,6 +2,8 @@
 
 `terraform fmt` decides layout. These rules cover what it does not.
 
+Contents: [Names](#names), [Files](#files), [Block order](#block-order), [Iteration and conditionals](#iteration-and-conditionals), [Dependencies](#dependencies), [Expressions and locals](#expressions-and-locals), [Version-gated features](#version-gated-features).
+
 ## Names
 
 - Snake case for every label and attribute name: lowercase letters, digits, underscores. Hyphens only inside values humans read (resource `name` arguments, DNS names).

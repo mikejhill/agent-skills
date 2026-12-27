@@ -1,5 +1,7 @@
 # Shared module design
 
+Contents: [Scope](#scope), [Layout](#layout), [Composition patterns](#composition-patterns), [Create toggles](#create-toggles), [Variables](#variables), [Outputs](#outputs), [Versions and releases](#versions-and-releases), [Review checklist](#review-checklist).
+
 ## Scope
 
 | Kind | Holds | Example |

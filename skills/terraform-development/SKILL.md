@@ -66,6 +66,7 @@ The [best-practices](https://github.com/mikejhill/tflint-ruleset-best-practices)
 
 - It applies the shared-module and root rules only to folders that match `shared_modules` and `root_modules`, relative to where TFLint starts. A wrong glob, or a runner that changes into each folder first, skips those rules without an error.
 - It finds a missing secondary toggle only when two resources share a type. Check roles, log groups, policies, and alarms by hand.
+- Version 0.1.0 misses a redundant `depends_on` when the reference is indexed (`aws_iam_role.this[0].name`), which is how every gated resource is referenced. Check each `depends_on` in a shared module by hand.
 
 ## References
 
