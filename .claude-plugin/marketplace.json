@@ -12,6 +12,7 @@
       "name": "agent-skills",
       "displayName": "Agent Skills",
       "source": "./",
+      "strict": false,
       "description": "The library's skills that work without the user's own machine, for claude.ai, Cowork, and cloud sessions.",
       "author": { "name": "mikejhill", "url": "https://github.com/mikejhill" },
       "repository": "https://github.com/mikejhill/agent-skills",
