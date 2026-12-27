@@ -48,7 +48,7 @@ class Folder:
 
 
 folders = {".": Folder(".")}
-for name, call in folders["."].calls.items():
+for call in folders["."].calls.values():
     source = argument(call, "source").strip().strip('"')
     if source.startswith("./"):
         folders[posixpath.normpath(source)] = Folder(source)
