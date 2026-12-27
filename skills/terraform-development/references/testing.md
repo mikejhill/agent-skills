@@ -18,7 +18,7 @@ Use the native framework (`terraform test`, 1.6+; `tofu test`). Reach for Terrat
 | Test | Asserts |
 | --- | --- |
 | Defaults | The expected resources exist with the expected key arguments |
-| `create = false` | Every `length(<resource>)` and gated data source is 0, and every output is null |
+| `create = false` | Every `length(<resource>)` and gated data source is 0, and every output is null, or an empty map when it comes from `for_each` |
 | Each `create_*` flipped from its default | Only the resources it names appear or disappear |
 | Each `validation` | A bad value fails, with `expect_failures = [var.<name>]` |
 | Each `for_each` input | Keys map to instances (`aws_x.this["a"]`), and adding a key leaves others untouched |

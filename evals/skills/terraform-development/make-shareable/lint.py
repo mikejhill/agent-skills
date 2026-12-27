@@ -19,7 +19,7 @@ plugin "best-practices" {
   version        = "0.2.0"
   source         = "github.com/mikejhill/tflint-ruleset-best-practices"
   signature      = "attestation"
-  shared_modules = ["."]
+  shared_modules = [".", "modules/*"]
 }
 """
 
@@ -38,27 +38,30 @@ def run(cwd, *args):
 
 # Lint a copy with this file's config, so a .tflint.hcl the agent wrote has no effect.
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-    for path in [*Path(".").glob("*.tf"), *Path("modules").glob("*/*.tf"), Path("README.md")]:
+    for path in [*Path(".").glob("*.tf"), *Path("modules").glob("*/*.tf"), *Path(".").glob("README.md"), *Path("modules").glob("*/README.md")]:
         if path.is_file():
             Path(tmp, path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(path, Path(tmp, path))
     Path(tmp, ".tflint.hcl").write_text(CONFIG, encoding="utf-8")
+    folders = sorted({p.parent.relative_to(tmp).as_posix() for p in Path(tmp).rglob("*.tf")})
+    found = []
     try:
         init = run(tmp, "--init")
         if init.returncode:
             print("tflint --init failed:", init.stderr[-500:])
             sys.exit(75)
-        result = run(tmp, "--format=json", "--force")
+        # Shared-module rules run only in the folder TFLint is pointed at, so visit each one.
+        for folder in folders:
+            result = run(tmp, f"--chdir={folder}", f"--config={Path(tmp, '.tflint.hcl')}", "--format=json", "--force")
+            report = json.loads(result.stdout)
+            found += [f"{folder}: {i['range']['filename']}:{i['range']['start']['line']} {i['rule']['name']}" for i in report["issues"]]
+            found += [f"{folder}: error: {e.get('message', '')[:200]}" for e in report["errors"]]
     except subprocess.TimeoutExpired:
         print("tflint timed out")
         sys.exit(75)
+    except json.JSONDecodeError:
+        print("tflint gave no report:", result.stderr[-500:])
+        sys.exit(75)
 
-try:
-    report = json.loads(result.stdout)
-except json.JSONDecodeError:
-    print("tflint gave no report:", result.stderr[-500:])
-    sys.exit(75)
-found = [f"{i['range']['filename']}:{i['range']['start']['line']} {i['rule']['name']}" for i in report["issues"]]
-found += [f"error: {e.get('message', '')[:200]}" for e in report["errors"]]
 print("\n".join(found) or "ok")
 sys.exit(1 if found else 0)

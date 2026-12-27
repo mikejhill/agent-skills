@@ -30,7 +30,7 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 **Interface (shared modules)**
 
 - A master `variable "create"` (`bool`, default `true`, `nullable = false`) disables the whole module. Mirror it in `locals { create = var.create }`.
-- Every resource or resource group beyond the module's primary one (dead-letter queue, IAM role, log group, policy, alarm) gets its own `create_<thing>` bool, even when the code you start from always creates it. Every `resource`, `data`, and `module` block is gated: `count = local.create && var.create_<thing> ? 1 : 0`, or `for_each = local.create ? var.items : {}`. A `for_each` group needs no bool of its own, because an empty `items` map switches it off. A call to a child module that has its own `create` input passes the switch there instead.
+- Every resource or resource group beyond the module's primary one (dead-letter queue, IAM role, log group, policy, alarm) gets its own `create_<thing>` bool, even when the code you start from always creates it. Every `resource`, `data`, and `module` block is gated: `count = local.create && var.create_<thing> ? 1 : 0`, or `for_each = local.create ? var.items : {}`. A `for_each` group that callers fill from a map, such as policy attachments, needs no bool of its own: an empty map switches it off. A call to a child module that has its own `create` input passes the switch there instead.
 - Pair each `create_<thing>` that defaults off with an input for an existing one ("bring your own"), for example `create_role` plus `role_arn`.
 - Every caller-adjustable property is a variable with a `description`, an explicit `type` (never `any`), a safe default where one exists, `nullable = false` unless null means something, and `validation` for every constraint the provider would reject late. Invariants of the module stay in `locals`.
 - Every output has a `description`, is null-safe when disabled (`try(<resource>[0].<attr>, null)` for `count`, a map keyed like the input for `for_each`), and exposes attributes, not whole resource objects.
@@ -51,7 +51,7 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 
 - Apply these rules to the code you add or change. Report other violations instead of fixing them, unless the task is a cleanup or refactor.
 - Keep the repository's own layout and naming where they differ, unless they break a core rule.
-- A rename, a new `for_each`, or a move into a module changes resource addresses. Ship the `moved` blocks in the same change, or the next apply destroys and recreates the resource. Terraform moves `x` to `x[0]` by itself when `count` is added under the same name. The plan must show "has moved" for every existing object and destroy nothing.
+- A rename, a new `for_each`, or a move into a module changes resource addresses. Ship the `moved` blocks in the same change, or the next apply destroys and recreates the resource. Terraform moves `x` to `x[0]` by itself when `count` is added under the same name. The plan must show "has moved" or "(moved from ...)" for every existing object, and destroy or replace nothing.
 
 ## Procedure
 
