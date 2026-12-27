@@ -3,12 +3,26 @@
   "models": {
     "gpt-6.2-sol": {
       "cases": {
+        "agent-plugins/claude-ai-subset": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 132734,
+            "uncached": 9502,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 1.0,
+            "tokens_without": 186663
+          }
+        },
         "agent-plugins/marketplace-two-harnesses": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 545984,
-            "uncached": 28289,
+            "tokens": 328943,
+            "uncached": 25571,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -19,22 +33,22 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 146737,
-            "uncached": 15839,
+            "tokens": 117002,
+            "uncached": 11881,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 0.0,
-            "tokens_without": 167395
+            "tokens_without": 250242
           }
         },
         "agent-plugins/vite-plugin": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 70579,
-            "uncached": 2962,
+            "tokens": 69957,
+            "uncached": 2791,
             "runs": 3,
             "effort": "medium",
             "install": "home",

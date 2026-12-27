@@ -3,12 +3,24 @@
   "models": {
     "claude-sonnet-5-6": {
       "cases": {
+        "agent-plugins/claude-ai-subset": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 68704,
+            "uncached": 16507,
+            "runs": 3,
+            "effort": "medium",
+            "delta": 0.0,
+            "tokens_without": 50023
+          }
+        },
         "agent-plugins/marketplace-two-harnesses": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 50403,
-            "uncached": 19775,
+            "tokens": 51225,
+            "uncached": 20338,
             "runs": 3,
             "effort": "medium"
           }
@@ -17,20 +29,20 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 71276,
-            "uncached": 18072,
+            "tokens": 71109,
+            "uncached": 18026,
             "runs": 3,
             "effort": "medium",
-            "delta": 0.667,
-            "tokens_without": 48582
+            "delta": 0.445,
+            "tokens_without": 62055
           }
         },
         "agent-plugins/vite-plugin": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 33500,
-            "uncached": 6727,
+            "tokens": 33478,
+            "uncached": 6710,
             "runs": 3,
             "effort": "medium"
           }
@@ -1604,7 +1616,7 @@
           }
         }
       },
-      "cli_version": "2.1.357",
+      "cli_version": "2.1.358",
       "updated": "2026-12-27"
     }
   }
