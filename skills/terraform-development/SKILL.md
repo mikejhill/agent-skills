@@ -58,7 +58,7 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 1. For a task that only sets up or fixes checks, read [checks.md](references/checks.md) and go to step 4. Otherwise pick the layer. Read [module-design.md](references/module-design.md) for a shared module or [root-configuration.md](references/root-configuration.md) for a root configuration, together with [code-style.md](references/code-style.md) when you write code.
 2. Start a new shared module from [assets/module/](assets/module/). Replace its resources and its `create_instance_profile` toggle with the real resources and one toggle per secondary resource; keep the gating, outputs, tests, and example shape.
 3. Give a shared module the full required test set in [testing.md](references/testing.md).
-4. Run TFLint and the repository's other checks, and fix every finding in the code you added or changed before delivering. Report findings in code you did not touch. If the repository has no checks, or lacks some of the gates, propose adding them from [checks.md](references/checks.md); add them without asking only when the task is to create a module repository or set up checks. When a tool is not installed, say which checks did not run.
+4. Run TFLint and the repository's other checks (`python scripts/check.py` where [assets/check.py](assets/check.py) is set up; it needs no state or cloud credentials), and fix every finding in the code you added or changed before delivering. Report findings in code you did not touch. If the repository has no checks, or lacks some of the gates, propose adding them from [checks.md](references/checks.md); add them without asking only when the task is to create a module repository or set up checks. When a tool is not installed, say which checks did not run.
 5. For a root configuration, plan and deliver a summary of addresses and actions for review. The saved plan file holds secrets in clear form, and its text prints every value not marked sensitive, so keep both private. Never apply, and never `destroy`, without a reviewed plan and the user's go-ahead.
 
 ## TFLint is the main check
@@ -86,6 +86,6 @@ What it cannot see, so check by hand:
 | [references/root-configuration.md](references/root-configuration.md) | Writing a root configuration: layout, environments, state and backends, version pins, calling modules, refactoring, plan and apply safety |
 | [references/code-style.md](references/code-style.md) | Naming, file layout, block and argument order, `for_each`, `depends_on`, locals, dynamic blocks, version-gated language features |
 | [references/testing.md](references/testing.md) | Writing `terraform test` suites, mocks, required shared-module tests, examples as integration tests |
-| [references/checks.md](references/checks.md) | Setting up, extending, or debugging the checks: TFLint, Trivy, Checkov, terraform-docs, pre-commit, CI order, and suppressions. Not needed to run checks a repository already has |
+| [references/checks.md](references/checks.md) | Setting up, extending, or debugging the checks: the local check command, TFLint, Trivy, Checkov, terraform-docs, CI order, and suppressions. Not needed to run checks a repository already has |
 
 User requirements override these defaults unless they break a core rule; when they do, say so and ask.
