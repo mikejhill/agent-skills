@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -84,8 +85,12 @@ def git(*args):
     return subprocess.run([tool("git"), *map(str, args)], cwd=ROOT, capture_output=True, text=True)
 
 
+@contextmanager
 def initialized(folder):
-    """Initialize a folder without its backend, and return the environment to use it with."""
+    """Initialize a folder without its backend. Gives the environment to use it with, or None if that failed.
+
+    Terraform needs the lock file until the last command, so a lock file that is not committed is put back after it.
+    """
     env = {"TF_DATA_DIR": str(CACHE / "data" / (folder.relative_to(ROOT).as_posix().replace("/", "__") or "root"))}
     if "TF_PLUGIN_CACHE_DIR" not in os.environ:
         plugins = CACHE / "plugins"
@@ -102,12 +107,12 @@ def initialized(folder):
     before = lock.read_bytes() if lock.is_file() else None
     try:
         result = run(terraform(), *command, cwd=folder, capture=True, **env)
+        yield env if result.returncode == 0 else None
     finally:
         if before is None:
             lock.unlink(missing_ok=True)
         elif not committed:
             lock.write_bytes(before)
-    return env if result.returncode == 0 else None
 
 
 def check_fmt():
@@ -125,8 +130,8 @@ def check_validate():
                 print(f"{folder.relative_to(ROOT).as_posix()} takes provider aliases, so it needs an example to validate it")
                 good = False
             continue
-        env = initialized(folder)
-        passed = env is not None and run(terraform(), "validate", "-no-color", cwd=folder, **env).returncode == 0
+        with initialized(folder) as env:
+            passed = env is not None and run(terraform(), "validate", "-no-color", cwd=folder, **env).returncode == 0
         good = good and passed
     return good
 
@@ -190,13 +195,13 @@ def check_test():
         print(f"{module.relative_to(ROOT).as_posix()} is a shared module without tests/unit.tftest.hcl")
     good = not untested if tested or untested else None
     for module in tested:
-        env = initialized(module)
-        if env is None:
-            good = False
-            continue
         # A filter needs the system's own path separator, or it matches nothing and passes.
         filters = [f"-filter={p.relative_to(module)}" for p in sorted(module.glob("tests/unit*.tftest.hcl"))]
-        result = run(terraform(), "test", "-no-color", *filters, cwd=module, capture=True, **env)
+        with initialized(module) as env:
+            if env is None:
+                good = False
+                continue
+            result = run(terraform(), "test", "-no-color", *filters, cwd=module, capture=True, **env)
         if result.returncode or not re.search(r"Success! [1-9]\d* passed, 0 failed", result.stdout):
             good = False
     return good

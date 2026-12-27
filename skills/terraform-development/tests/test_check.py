@@ -25,6 +25,8 @@ def check(tmp_path, monkeypatch):
         module.calls.append(SimpleNamespace(command=command, cwd=Path(cwd), env=env))
         if "init" in command:
             (Path(cwd) / ".terraform.lock.hcl").write_text("from init")
+        elif {"validate", "test"} & set(command) and not (Path(cwd) / ".terraform.lock.hcl").exists():
+            return SimpleNamespace(returncode=1, stdout="Error: Missing required provider")
         return SimpleNamespace(returncode=0, stdout="Success! 2 passed, 0 failed.")
 
     monkeypatch.setattr(module, "run", run)
