@@ -87,6 +87,8 @@ type World = {
   /** Whether the terminal is wide enough for a pane nobody asked for. */
   isPlaced: boolean
   openerExit: number
+  /** What the helper says about a background session that VS Code is to open. */
+  release: { released?: boolean; was?: string; reason?: string; error?: string }
   openerError: string
   /** Why no program but the helper can start. */
   openerDenied: string
@@ -99,7 +101,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', texts: {}, cwd: '/home/me/repo', reads: [], files: [`${HELPER}/__main__.py`], mark: 1,
     boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
-    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, openerError: '', openerDenied: '', isCopyRefused: false,
+    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, release: { released: true, was: 'background' }, openerError: '', openerDenied: '', isCopyRefused: false,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
   mock.env(on, state.env)
@@ -140,6 +142,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     const argv = [...e.argv]
     state.runs.push(argv)
     state.folders.push(e.init?.cwd ?? '')
+    if (argv.includes('release')) return { value: result(state.release.error === undefined ? 0 : 1, JSON.stringify(state.release), state.release.error) }
     if (!argv.includes('workers') && state.openerDenied) return { deny: state.openerDenied }
     if (!argv.includes('workers')) return { value: result(state.openerExit, '', state.openerError) }
     if (state.isHung) {
@@ -986,10 +989,10 @@ test('the desktop app: no helper run and no drawing', async ($, on) => {
 })
 
 /** The panel as the VS Code extension draws it: a button shows only its label there and has no key. */
-function editorPane($: Engine) {
+function editorPane($: Engine, bodyColumns = 50) {
   return $.ui.mount({
     plugin: 'coordinator-workers', surface: 'vscode', component: 'Pane', requestId: 'workers',
-    props: { title: 'Workers', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: SCROLL, view: {} },
+    props: { title: 'Workers', isFocused: false, bodyColumns, placement: 'dock', scroll: SCROLL, view: {} },
   })
 }
 const labels = async (ui: Buttons) => (await ui.findAll({ type: 'Button' })).map(button => button.props.label)
@@ -1000,7 +1003,7 @@ test('VS Code: a click on a worker shows its details with the actions that it ha
   await start($, state)
   expect(state.opened).toHaveLength(1)
   const ui = await editorPane($)
-  expect(await labels(ui)).toEqual(['Search', 'one · Review · 30m · #7', 'two · Reserved · 30m', 'Show Resolved: 1'])
+  expect(await labels(ui)).toEqual(['Search', 'one · Review · 30m · #7', 'Open', 'two · Reserved · 30m', 'Show Resolved: 1'])
   expect(await words(ui)).not.toMatch(/Esc|Tab|click to enter/)
   await ui.press({ key: 'worker:one' })
   expect(await labels(ui)).toEqual(['Back', 'Open', 'Copy', 'PR', 'Ask', 'Resolve'])
@@ -1062,7 +1065,7 @@ test('VS Code: only a managed Claude worker that the extension lists opens in a 
   const managed = { backend: 'managed', workspace: TREE }
   const workers = [
     worker('shown', 'Idle', { ...managed, address: ids[0] }), worker('hidden', 'Idle', { ...managed, address: ids[1] }),
-    worker('codex', 'Idle', { ...managed, address: ids[2], harness: 'codex' }), worker('native', 'Idle', { address: ids[0] }),
+    worker('codex', 'Idle', { ...managed, address: ids[2], harness: 'codex' }), worker('native', 'Idle', { address: ids[1], workspace: TREE }),
     worker('unknown', 'Idle', { ...managed, address: ids[3] }), worker('late', 'Idle', { ...managed, address: ids[4] }),
   ]
   const folder = `C:/Users/me/.claude/projects/${TREE.replace(/[^A-Za-z0-9]/g, '-')}`
@@ -1096,6 +1099,86 @@ test('VS Code: only a managed Claude worker that the extension lists opens in a 
   expect((await open('unknown'))?.[0]).toBe('wt.exe')
   state.cwd = 'C:/Users/me/other'
   expect((await open('shown'))?.[0]).toBe('wt.exe')
+  await ui.unmount()
+})
+
+/** An idle background worker whose session VS Code lists. */
+function background($: Engine, on: On, more: Partial<World> = {}) {
+  const tree = '/home/me/tree'
+  const one = worker('one', 'Active', { address: ID, workspace: tree })
+  const texts = { ...repository('/home/me/repo', tree), [`/home/me/.claude/projects/-home-me-tree/${ID}.jsonl`]: startedBy('cli') }
+  return world(on, { board: board([one, worker('two', 'Reserved')]) }, { surface: 'vscode', texts, ...more })
+}
+const linkTo = (id: string) => `vscode://anthropic.claude-code/open?session=${id}`
+
+test('VS Code: a background worker is released, then opens in a tab with one click on its row', async ($, on) => {
+  const state = background($, on)
+  await start($, state)
+  const ui = await editorPane($)
+  expect((await labels(ui)).filter(label => label === 'Open')).toHaveLength(1)
+  await ui.press({ key: 'open:one' })
+  expect(state.runs.slice(-2)).toEqual([['python3', '-B', '.', 'release', ID], ['xdg-open', linkTo(ID)]])
+  expect(state.toasts.at(-1)).toBe('one moves from the background to a tab.')
+  state.release = { released: true, was: 'open' }
+  await ui.press({ key: 'worker:one' })
+  await ui.press({ key: 'session' })
+  expect(state.runs.at(-1)).toEqual(['xdg-open', linkTo(ID)])
+  expect(state.toasts.at(-1)).toContain('one is open already.')
+  await ui.unmount()
+})
+
+test('VS Code: a row leaves room for its Open button', async ($, on) => {
+  const state = background($, on)
+  const long = { address: ID, workspace: '/home/me/tree', updated: '2026-09-01 12:00:00', pr: 'https://github.com/o/r/pull/7' }
+  write(state, { board: board([worker('coordinator-workers-feature-branch', 'Landing', long)]) })
+  await start($, state)
+  for (const columns of [24, 40, 50, 100]) {
+    const ui = await editorPane($, columns)
+    const row = await ui.find({ key: 'worker:coordinator-workers-feature-branch' })
+    expect(String(row?.props.label).length).toBeLessThanOrEqual(columns - 8)
+    await ui.unmount()
+  }
+})
+
+test('VS Code: a background worker that is not released stays with its process', async ($, on) => {
+  const state = background($, on, { release: { released: false, reason: 'It is working.' } })
+  await start($, state)
+  const ui = await editorPane($)
+  await ui.press({ key: 'open:one' })
+  expect(state.toasts.at(-1)).toBe('Not opened in VS Code. It is working. Copied: claude attach 0123abcd')
+  state.release = { error: "invalid choice: 'release'" }
+  await ui.press({ key: 'open:one' })
+  expect(state.toasts.at(-1)).toContain('Update the skill. Copied: claude attach')
+  for (const answer of [{ error: ' ' }, { released: false, reason: '' }, {}]) {
+    state.release = answer
+    await ui.press({ key: 'open:one' })
+    expect(state.toasts.at(-1)).toContain('could not be ended. Copied: claude attach')
+  }
+  expect(state.runs.flat()).not.toContain(linkTo(ID))
+  await ui.unmount()
+})
+
+test('VS Code on Windows: a working background worker opens in Windows Terminal, which says why', async ($, on) => {
+  const log = `C:/Users/me/.claude/projects/${TREE.replace(/[^A-Za-z0-9]/g, '-')}/${ID.replace('1111', '5555')}.jsonl`
+  const one = worker('one', 'Active', { address: ID.replace('1111', '5555'), workspace: TREE })
+  const more = { texts: { [log]: startedBy('cli') }, cwd: TREE, release: { released: false, reason: 'It is working.' } }
+  const state = world(on, { board: board([one]) }, { ...terminals(), surface: 'vscode', ...more })
+  await start($, state)
+  const ui = await editorPane($)
+  await ui.press({ key: 'open:one' })
+  expect(tabs(state)).toHaveLength(1)
+  expect(state.toasts.at(-1)).toBe('one opened in Windows Terminal. Not opened in VS Code. It is working.')
+  await ui.unmount()
+})
+
+test('the terminal opens a background worker without releasing it, and has no button in a row', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active', { address: ID, workspace: TREE })]) }, terminals())
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  await ui.press({ key: 'session' })
+  expect(state.runs.flat()).not.toContain('release')
+  expect(tabs(state)).toHaveLength(1)
   await ui.unmount()
 })
 

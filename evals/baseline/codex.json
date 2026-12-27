@@ -1023,36 +1023,36 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17106,
+            "tokens": 17095,
             "uncached": 5468,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13542
+            "tokens_without": 13557
           }
         },
         "project-coordinator/coordinator-renamed": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17086,
-            "uncached": 5462,
+            "tokens": 17068,
+            "uncached": 5451,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.889,
-            "tokens_without": 13522
+            "delta": 0.778,
+            "tokens_without": 13490
           }
         },
         "project-coordinator/design-only": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 13422,
-            "uncached": 1853,
+            "tokens": 13429,
+            "uncached": 1863,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1063,36 +1063,36 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17050,
-            "uncached": 5439,
+            "tokens": 17079,
+            "uncached": 5461,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.555,
-            "tokens_without": 13442
+            "delta": 0.778,
+            "tokens_without": 13444
           }
         },
         "project-coordinator/inactive-worker": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17195,
-            "uncached": 5452,
+            "tokens": 17200,
+            "uncached": 5474,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13546
+            "tokens_without": 13520
           }
         },
         "project-coordinator/one-off": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 13432,
-            "uncached": 1861,
+            "tokens": 13422,
+            "uncached": 1851,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1103,8 +1103,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 13595,
-            "uncached": 1862,
+            "tokens": 13606,
+            "uncached": 1872,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1115,42 +1115,42 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17307,
+            "tokens": 17278,
             "uncached": 5459,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13977
+            "tokens_without": 13852
           }
         },
         "project-coordinator/reuse-decision": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17223,
+            "tokens": 17239,
             "uncached": 5467,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.867,
-            "tokens_without": 13558
+            "delta": 0.933,
+            "tokens_without": 13588
           }
         },
         "project-coordinator/skill-updated": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17053,
-            "uncached": 5445,
+            "tokens": 17082,
+            "uncached": 5456,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13506
+            "tokens_without": 13534
           }
         },
         "project-coordinator/small-edit": {
@@ -1171,56 +1171,56 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17106,
+            "tokens": 17104,
             "uncached": 5455,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.667,
-            "tokens_without": 13490
+            "delta": 1.0,
+            "tokens_without": 13499
           }
         },
         "project-coordinator/standing-rules": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17145,
-            "uncached": 5457,
+            "tokens": 17108,
+            "uncached": 5446,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13520
+            "tokens_without": 13523
           }
         },
         "project-coordinator/worker-defaults": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17284,
-            "uncached": 5472,
+            "tokens": 17290,
+            "uncached": 5461,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 14112
+            "tokens_without": 13956
           }
         },
         "project-coordinator/worker-steered-directly": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17134,
-            "uncached": 5470,
+            "tokens": 17153,
+            "uncached": 5481,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 0.667,
-            "tokens_without": 13539
+            "tokens_without": 13525
           }
         },
         "project-coordinator/workers-in-vscode": {

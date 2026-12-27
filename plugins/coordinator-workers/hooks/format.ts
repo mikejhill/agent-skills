@@ -120,6 +120,13 @@ export function sessionOf(worker: Worker): Session | string {
   return isPlain ? { argv: [...resume, id], folder } : 'Its folder has a path that cannot be used here.'
 }
 
+/** The full session ID of a Claude worker that can be opened now, or null. */
+export function claudeId(worker: Worker): string | null {
+  const session = sessionOf(worker)
+  const id = worker.address ?? ''
+  return typeof session !== 'string' && session.argv[0] === 'claude' && id.length === 36 ? id : null
+}
+
 /** The worker as the coordinator knows it, or null for a name the board would never have accepted. */
 function mention(worker: Worker, project: string): string | null {
   return /^[a-z][a-z0-9-]{0,47}$/.test(worker.name) && /^[a-z0-9][a-z0-9-]*$/.test(project)

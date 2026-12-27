@@ -10,8 +10,8 @@ import {
   GROUP_LABELS, STATUS_COLORS, age, alert, approval, clean, cut, findWorker, isResolved, isStale, needsUser, oneLine,
   openWorkers, pullLabel, pullUrl, question, reopening, sessionOf,
 } from './format'
-import { ask } from './helper'
-import type { Answer, Options } from './helper'
+import { ask, release } from './helper'
+import type { Answer, Options, Released } from './helper'
 import { panelKey } from './keys'
 import { fit } from './search'
 import { isWindowsTerminal, openSession } from './terminal'
@@ -31,6 +31,14 @@ const STATUS_WIDTH = 8
 const AGE_WIDTH = 4
 /** Long enough for a drawing to reach the screen. */
 const SETTLE_MS = 50
+/** What the Open button of a row takes in VS Code. */
+const OPEN_WIDTH = 8
+/** The extension does not say whether it could open a session, so this tells only what was asked for. */
+const ASKED: Record<'background' | 'open' | 'closed', string> = {
+  background: 'moves from the background to a tab.',
+  open: 'is open already. VS Code shows its tab, or a notice if it is in another window or a terminal.',
+  closed: 'opens in a tab.',
+}
 /** How long to wait before asking VS Code for the keyboard, which it refuses while a command runs, and for its answer. */
 const FOCUS_MS = 300
 const FOCUS_TRIES = 3
@@ -350,15 +358,23 @@ async function useSession($: EngineInterface, project: string, name: string, to:
     if (typeof session === 'string') return await tell($, `${name} cannot be opened. ${session}`)
     if (now.problem && worker.backend === 'managed') return await tell($, `${name} cannot be opened. ${oneLine(now.problem)}`)
     if (to === 'clipboard') return await copy($, surface, session.argv.join(' '))
+    const isManaged = worker.backend === 'managed'
+    let reason = ''
     if (link && drawn?.address === worker.address && drawn?.workspace === worker.workspace) {
-      if (!(await openLink($, link))) return await copy($, surface, session.argv.join(' '), 'VS Code could not be reached.')
-      return await tell($, `Close the tab of ${name} before the coordinator gives it more work.`, 8000)
+      const released: Released = isManaged ? { was: 'closed' } : await release($, worker.address ?? '')
+      if ('was' in released) {
+        if (!(await openLink($, link))) return await copy($, surface, session.argv.join(' '), 'VS Code could not be reached.')
+        return await tell($, isManaged ? `Close the tab of ${name} before the coordinator gives it more work.` : `${name} ${ASKED[released.was]}`, 8000)
+      }
+      reason = `Not opened in VS Code. ${oneLine(released.reason)}`
+      if ((await $.session.info()).platform !== 'windows') return await copy($, surface, session.argv.join(' '), reason)
     }
     try {
       await openSession($, session, to)
     } catch (error) {
       return await copy($, surface, session.argv.join(' '), error instanceof Error ? error.message : String(error))
     }
+    if (reason) return await tell($, `${name} opened in Windows Terminal. ${reason}`, 8000)
     if (worker.backend === 'managed') await tell($, `Exit ${name} before the coordinator gives it more work.`, 8000)
   } finally {
     isOpening = false
@@ -478,6 +494,11 @@ async function act(
   if (worker && drawnFor !== undefined && worker.name !== drawnFor) return await tell($, 'The panel has just changed. Press the button again.')
   if (worker) await action(worker, board.project)
   else await tell($, 'No worker is highlighted.')
+}
+
+/** Opens the worker of a row, which the button names, so nothing has to be highlighted. */
+async function openRow($: EngineInterface, session: string, project: string, name: string): Promise<void> {
+  if ((await $.session.id()) === session) await useSession($, project, name, 'tab', 'vscode')
 }
 
 /** Puts the highlight back on the worker that the keys act on. They wait until that worked for the latest change. */
@@ -822,28 +843,41 @@ export const register: Register = (on, options) => {
     }
     if (!isEditor) drawn = order
     const pullWidth = Math.max(0, ...all.map(worker => pullLabel(worker).length))
-    // Two spaces before each column. What does not fit is dropped here, because a wrapped row is hard to read.
-    const room = width - (STATUS_WIDTH + 2)
-    const isAgeShown = room - (AGE_WIDTH + 2) >= NAME_MINIMUM
+    // The space before each column: two spaces, or ' · ' in VS Code. What does not fit is dropped here, because a wrapped row is hard to read.
+    const gap = isEditor ? 3 : 2
+    const room = width - (STATUS_WIDTH + gap) - (isEditor ? OPEN_WIDTH : 0)
+    const isAgeShown = room - (AGE_WIDTH + gap) >= NAME_MINIMUM
     const costWidth = Math.max(0, ...all.map(worker => costOf(spent, worker).length))
-    const costRoom = costWidth && costWidth + 2
-    const isCostShown = costWidth > 0 && room - (AGE_WIDTH + 2) - costRoom >= NAME_MINIMUM
-    const isPullShown = pullWidth > 0 && room - (AGE_WIDTH + 2) - costRoom - (pullWidth + 2) >= NAME_MINIMUM
-    const nameRoom = Math.max(1, room - (isAgeShown ? AGE_WIDTH + 2 : 0) - (isCostShown ? costRoom : 0) - (isPullShown ? pullWidth + 2 : 0))
+    const costRoom = costWidth && costWidth + gap
+    const isCostShown = costWidth > 0 && room - (AGE_WIDTH + gap) - costRoom >= NAME_MINIMUM
+    const isPullShown = pullWidth > 0 && room - (AGE_WIDTH + gap) - costRoom - (pullWidth + gap) >= NAME_MINIMUM
+    const nameRoom = Math.max(1, room - (isAgeShown ? AGE_WIDTH + gap : 0) - (isCostShown ? costRoom : 0) - (isPullShown ? pullWidth + gap : 0))
     const nameWidth = Math.min(nameRoom, Math.max(0, ...all.map(worker => oneLine(worker.name).length)))
+    // In VS Code a click on a row shows the details, so opening has a button of its own there.
+    const usable = !isEditor ? [] : all.filter(worker => typeof sessionOf(worker) !== 'string')
+    const links = isWindows ? [] : await Promise.all(usable.map(worker => chatLink($, worker)))
+    const quick = new Set(usable.filter((_, index) => isWindows || links[index]).map(worker => worker.name))
     const row = (worker: Worker) => {
       const flags = [isStale(board, worker, now.nowMinute) && 'Stale', worker.undelivered && `${worker.undelivered} Undelivered`].filter(Boolean)
-      const texts = [worker.name, worker.status, age(worker.updated, now.nowMinute), costOf(spent, worker), pullLabel(worker)]
+      // VS Code draws this text and wraps nothing, so it has to leave room for the button beside it.
+      const texts = [
+        cut(oneLine(worker.name), nameRoom), worker.status, isAgeShown && age(worker.updated, now.nowMinute),
+        isCostShown && costOf(spent, worker), isPullShown && pullLabel(worker),
+      ]
       const note = needsUser(worker) ? cut(oneLine(worker.checkpoint), width) : ''
+      const button = (
+      <Button key={`worker:${worker.name}`} label={texts.filter(text => typeof text === 'string').map(oneLine).filter(Boolean).join(' · ')} plain autoFocus={worker === first || undefined} onPress={() => show($, board.project, worker.name, 'back')}>
+        <Text bold={worker === target}>{cut(oneLine(worker.name), nameWidth).padEnd(nameWidth)}</Text>{'  '}
+        <Text color={STATUS_COLORS[worker.status]}>{cut(oneLine(worker.status), STATUS_WIDTH).padEnd(STATUS_WIDTH)}</Text>
+        {isAgeShown && `  ${age(worker.updated, now.nowMinute).padStart(AGE_WIDTH)}`}
+        {isCostShown && `  ${costOf(spent, worker).padStart(costWidth)}`}
+        {isPullShown && `  ${pullLabel(worker).padEnd(pullWidth)}`}
+      </Button>
+      )
+      const open = quick.has(worker.name) && <Button key={`open:${worker.name}`} label="Open" onPress={() => openRow($, now.session, board.project, worker.name)} />
       return (
         <Box flexDirection="column">
-          <Button key={`worker:${worker.name}`} label={texts.map(oneLine).filter(Boolean).join(' · ')} plain autoFocus={worker === first || undefined} onPress={() => show($, board.project, worker.name, 'back')}>
-            <Text bold={worker === target}>{cut(oneLine(worker.name), nameWidth).padEnd(nameWidth)}</Text>{'  '}
-            <Text color={STATUS_COLORS[worker.status]}>{cut(oneLine(worker.status), STATUS_WIDTH).padEnd(STATUS_WIDTH)}</Text>
-            {isAgeShown && `  ${age(worker.updated, now.nowMinute).padStart(AGE_WIDTH)}`}
-            {isCostShown && `  ${costOf(spent, worker).padStart(costWidth)}`}
-            {isPullShown && `  ${pullLabel(worker).padEnd(pullWidth)}`}
-          </Button>
+          {isEditor ? <Box flexWrap="wrap" columnGap={1}>{button}{open}</Box> : button}
           {(flags.length > 0 || note) && (
             <Box paddingLeft={2}>
               <Text wrap="truncate-end">
