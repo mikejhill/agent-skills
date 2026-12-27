@@ -10,7 +10,7 @@ import {
   GROUP_LABELS, STATUS_COLORS, age, alert, approval, clean, cut, findWorker, isResolved, isStale, needsUser, oneLine,
   openWorkers, pullLabel, pullUrl, question, reopening, sessionOf,
 } from './format'
-import { ask } from './helper'
+import { ask, release } from './helper'
 import type { Answer, Options } from './helper'
 import { panelKey } from './keys'
 import { fit } from './search'
@@ -350,15 +350,23 @@ async function useSession($: EngineInterface, project: string, name: string, to:
     if (typeof session === 'string') return await tell($, `${name} cannot be opened. ${session}`)
     if (now.problem && worker.backend === 'managed') return await tell($, `${name} cannot be opened. ${oneLine(now.problem)}`)
     if (to === 'clipboard') return await copy($, surface, session.argv.join(' '))
+    const isManaged = worker.backend === 'managed'
+    let reason = ''
     if (link && drawn?.address === worker.address && drawn?.workspace === worker.workspace) {
-      if (!(await openLink($, link))) return await copy($, surface, session.argv.join(' '), 'VS Code could not be reached.')
-      return await tell($, `Close the tab of ${name} before the coordinator gives it more work.`, 8000)
+      if (!isManaged) reason = oneLine(await release($, worker.address ?? ''))
+      if (!reason) {
+        if (!(await openLink($, link))) return await copy($, surface, session.argv.join(' '), 'VS Code could not be reached.')
+        return await tell($, isManaged ? `Close the tab of ${name} before the coordinator gives it more work.` : `${name} moved from the background to a tab.`, 8000)
+      }
+      reason = `Not opened in VS Code. ${reason}`
+      if ((await $.session.info()).platform !== 'windows') return await copy($, surface, session.argv.join(' '), reason)
     }
     try {
       await openSession($, session, to)
     } catch (error) {
       return await copy($, surface, session.argv.join(' '), error instanceof Error ? error.message : String(error))
     }
+    if (reason) return await tell($, `${name} opened in Windows Terminal. ${reason}`, 8000)
     if (worker.backend === 'managed') await tell($, `Exit ${name} before the coordinator gives it more work.`, 8000)
   } finally {
     isOpening = false
@@ -478,6 +486,11 @@ async function act(
   if (worker && drawnFor !== undefined && worker.name !== drawnFor) return await tell($, 'The panel has just changed. Press the button again.')
   if (worker) await action(worker, board.project)
   else await tell($, 'No worker is highlighted.')
+}
+
+/** Opens the worker of a row, which the button names, so nothing has to be highlighted. */
+async function openRow($: EngineInterface, session: string, project: string, name: string): Promise<void> {
+  if ((await $.session.id()) === session) await useSession($, project, name, 'tab', 'vscode')
 }
 
 /** Puts the highlight back on the worker that the keys act on. They wait until that worked for the latest change. */
@@ -831,19 +844,27 @@ export const register: Register = (on, options) => {
     const isPullShown = pullWidth > 0 && room - (AGE_WIDTH + 2) - costRoom - (pullWidth + 2) >= NAME_MINIMUM
     const nameRoom = Math.max(1, room - (isAgeShown ? AGE_WIDTH + 2 : 0) - (isCostShown ? costRoom : 0) - (isPullShown ? pullWidth + 2 : 0))
     const nameWidth = Math.min(nameRoom, Math.max(0, ...all.map(worker => oneLine(worker.name).length)))
+    // In VS Code a click on a row shows the details, so opening has a button of its own there.
+    const usable = !isEditor ? [] : all.filter(worker => typeof sessionOf(worker) !== 'string')
+    const links = isWindows ? [] : await Promise.all(usable.map(worker => chatLink($, worker)))
+    const quick = new Set(usable.filter((_, index) => isWindows || links[index]).map(worker => worker.name))
     const row = (worker: Worker) => {
       const flags = [isStale(board, worker, now.nowMinute) && 'Stale', worker.undelivered && `${worker.undelivered} Undelivered`].filter(Boolean)
       const texts = [worker.name, worker.status, age(worker.updated, now.nowMinute), costOf(spent, worker), pullLabel(worker)]
       const note = needsUser(worker) ? cut(oneLine(worker.checkpoint), width) : ''
+      const button = (
+      <Button key={`worker:${worker.name}`} label={texts.map(oneLine).filter(Boolean).join(' · ')} plain autoFocus={worker === first || undefined} onPress={() => show($, board.project, worker.name, 'back')}>
+        <Text bold={worker === target}>{cut(oneLine(worker.name), nameWidth).padEnd(nameWidth)}</Text>{'  '}
+        <Text color={STATUS_COLORS[worker.status]}>{cut(oneLine(worker.status), STATUS_WIDTH).padEnd(STATUS_WIDTH)}</Text>
+        {isAgeShown && `  ${age(worker.updated, now.nowMinute).padStart(AGE_WIDTH)}`}
+        {isCostShown && `  ${costOf(spent, worker).padStart(costWidth)}`}
+        {isPullShown && `  ${pullLabel(worker).padEnd(pullWidth)}`}
+      </Button>
+      )
+      const open = quick.has(worker.name) && <Button key={`open:${worker.name}`} label="Open" onPress={() => openRow($, now.session, board.project, worker.name)} />
       return (
         <Box flexDirection="column">
-          <Button key={`worker:${worker.name}`} label={texts.map(oneLine).filter(Boolean).join(' · ')} plain autoFocus={worker === first || undefined} onPress={() => show($, board.project, worker.name, 'back')}>
-            <Text bold={worker === target}>{cut(oneLine(worker.name), nameWidth).padEnd(nameWidth)}</Text>{'  '}
-            <Text color={STATUS_COLORS[worker.status]}>{cut(oneLine(worker.status), STATUS_WIDTH).padEnd(STATUS_WIDTH)}</Text>
-            {isAgeShown && `  ${age(worker.updated, now.nowMinute).padStart(AGE_WIDTH)}`}
-            {isCostShown && `  ${costOf(spent, worker).padStart(costWidth)}`}
-            {isPullShown && `  ${pullLabel(worker).padEnd(pullWidth)}`}
-          </Button>
+          {isEditor ? <Box flexWrap="wrap" columnGap={1}>{button}{open}</Box> : button}
           {(flags.length > 0 || note) && (
             <Box paddingLeft={2}>
               <Text wrap="truncate-end">

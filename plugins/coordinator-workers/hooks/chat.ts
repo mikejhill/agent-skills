@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Worker } from '../types'
 import { claudeFile } from './costs'
-import { sessionOf } from './format'
+import { claudeId } from './format'
 import { isThere } from './helper'
 
 /** How much of each end of a session file the extension reads. */
@@ -15,14 +15,12 @@ const HIDDEN = new Set(['sdk-cli', 'sdk-ts', 'sdk-py'])
 const clients = new Map<string, { path: string; client: string }>()
 
 /**
- * The link that opens a worker's session in the extension, or null if it would not find it. A background session stays
- * with the process that runs it, so the extension could only start a second one. Other CLIs it does not know.
+ * The link that opens a worker's session in the extension, or null if it would not find it. A background session has to be
+ * released first, because the extension can only start a process of its own. Other CLIs it does not know.
  */
 export async function chatLink($: EngineInterface, worker: Worker): Promise<string | null> {
-  const session = sessionOf(worker)
-  if (typeof session === 'string') return null
-  const [cli, option, id = ''] = session.argv
-  if (cli !== 'claude' || option !== '--resume') return null
+  const id = claudeId(worker)
+  if (!id) return null
   const client = await clientOf($, id, worker.workspace ?? '')
   if (client === undefined || HIDDEN.has(client)) return null
   return (await isSearched($, worker.workspace ?? '')) ? `vscode://anthropic.claude-code/open?session=${id}` : null

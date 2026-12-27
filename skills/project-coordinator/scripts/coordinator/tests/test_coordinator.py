@@ -1366,3 +1366,42 @@ def test_failed_resume_keeps_the_last_report(call, monkeypatch):
     with pytest.raises(ValueError, match="exited 1"):
         call("run", "fix", "Brief")
     assert "parser notes" in call("status", "fix")["workers"][0]["checkpoint"]
+
+
+@pytest.mark.parametrize(("entries", "released", "stops"), [
+    ([], True, 0),
+    ([{"kind": "background", "state": "done"}], True, 0),
+    ([{"kind": "interactive", "pid": 7, "status": "busy"}], True, 0),
+    ([{"kind": "background", "state": "done", "pid": 7, "status": "idle"}], True, 1),
+    ([{"kind": "background", "state": "blocked", "pid": 7, "status": "idle"}], True, 1),
+    ([{"kind": "background", "state": "working", "pid": 7, "status": "idle"}], False, 0),
+    ([{"kind": "background", "state": "working", "pid": 7, "status": "busy"}], False, 0),
+    ([{"kind": "background", "state": "blocked", "pid": 7, "status": "waiting"}], False, 0),
+])
+def test_release_stops_only_an_idle_background_process(monkeypatch, entries, released, stops):
+    session = "0123abcd-1111-4222-8333-444444444444"
+    listed = [{"id": "other", "sessionId": "x", "kind": "background", "pid": 1, "status": "busy"},
+              *({"id": "0123abcd", "sessionId": session, **entry} for entry in entries)]
+    stopped = []
+
+    def claude(*args):
+        if args[0] == "stop":
+            stopped.append(args[1])
+            for entry in listed[1:]:
+                entry.pop("pid")
+                entry.pop("status")
+        return json.dumps(listed)
+
+    monkeypatch.setattr(server.sessions, "claude", claude)
+    assert cli.execute(cli.parser().parse_args(["release", session]))["released"] is released
+    assert stopped == ["0123abcd"] * stops
+
+
+def test_release_reports_a_process_that_stays(monkeypatch):
+    session = "0123abcd-1111-4222-8333-444444444444"
+    entry = {"id": "0123abcd", "sessionId": session, "kind": "background", "pid": 7, "status": "idle", "state": "done"}
+    monkeypatch.setattr(server.sessions, "claude", lambda *args: json.dumps([entry]))
+    monkeypatch.setattr(server.sessions, "STOP_LIMIT", 0)
+    assert server.sessions.release(session) == {"released": False, "reason": "Its background process did not end."}
+    with pytest.raises(ValueError, match="full session ID"):
+        server.sessions.release("0123abcd")

@@ -83,6 +83,22 @@ async function windowlessPython($: EngineInterface, chosen: string): Promise<str
   throw new Error(NO_PYTHON)
 }
 
+/**
+ * Ends the background process of an idle Claude session, so that VS Code can open the conversation. Returns why it did
+ * not, or nothing. The helper does it, since Claude Code itself is a console program, which could open a window.
+ */
+export async function release($: EngineInterface, session: string): Promise<string> {
+  if (!found) return NO_ANSWER
+  try {
+    const ran = await $.process.run([found.python, '-B', '.', 'release', session], { cwd: found.helper, timeoutMs: 2 * TIMEOUT_MS })
+    if (ran.exitCode !== 0) return ran.stderr.includes("invalid choice: 'release'") ? OUTDATED : ran.stderr.trim().slice(0, 300)
+    const answer = JSON.parse(ran.stdout) as { released: boolean; reason?: string }
+    return answer.released ? '' : answer.reason ?? NO_ANSWER
+  } catch {
+    return NO_ANSWER
+  }
+}
+
 /** The board this session coordinates. Rejects with a sentence for the user. */
 export async function ask(
   $: EngineInterface,

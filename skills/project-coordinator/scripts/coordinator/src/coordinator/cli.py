@@ -41,6 +41,9 @@ def parser():
     cmd.add_argument("--resolved", action="store_true", help="Also list the latest resolved workers")
     cmd = sub.add_parser("locate", help="Find the name that reaches a project's Claude Code coordinator now")
     cmd.add_argument("session", help="Its session ID, current or earlier, for when the board cannot be read")
+    cmd = sub.add_parser("release", help="End the background process of an idle Claude Code session, so that VS Code can "
+                                         "open the conversation")
+    cmd.add_argument("session", help="Full session ID")
     cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
     cmd.add_argument("--max-workers")
     cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
@@ -131,6 +134,8 @@ def execute(a):
         return adapters.doctor(a.harness, a.project)
     if a.action == "workers":
         return view.workers(a.session, a.resolved)
+    if a.action == "release":
+        return sessions.release(a.session)
     if a.action == "locate":
         try:
             owner = None if a.project is None else board.coordinator(a.project)

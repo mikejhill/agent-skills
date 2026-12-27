@@ -100,14 +100,16 @@ def doctor(name, project=None):
                        "auto mode was unavailable. No command changes the mode of an existing session. Give its "
                        "work to a successor, or ask the user to attach and press Shift+Tab until it shows auto."),
             discover="claude agents --json (match name, cwd, short id and sessionId before controlling a worker)",
-            message=("Find the worker by sessionId in claude agents --json --all. With a status field its process is "
+            message=("Find the worker by sessionId in claude agents --json --all. If the user has it open in VS Code or a "
+                     "terminal, the same sessionId is listed twice: use the entry with a status field. With a status field its process is "
                      "running: SendMessage to the name that entry shows now, since a rename changes the address, or to "
                      "its exact ListAgents address when copies share the name, and request notify_when_idle. A busy "
                      "worker takes the message as its next turn. Without a status field its process has exited: use "
                      "resume. If a send fails while the status is there, look the name up again and retry once. If "
                      "that fails too, do not resume, which could start a second copy: check its inbound settings, or "
                      "stop it and verify first."),
-            stop="claude stop <short-id> then verify via claude agents --json --all",
+            stop=("claude stop <short-id> then verify via claude agents --json --all. If its entry with a status field has "
+                  "the kind interactive, the user has it open in VS Code or a terminal: ask them to close it instead."),
             resume=('From the worker\'s workspace: claude --resume <full-session-uuid> --bg "<message>", with no other '
                     "flags. It keeps its saved options, and any flag starts a copy with a new ID instead. Confirm in "
                     "claude agents --json --all that the same sessionId has a status again. If a new ID appears, stop "
