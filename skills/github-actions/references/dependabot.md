@@ -168,7 +168,12 @@ jobs:
         shell: bash
         run: |
           failed=0
-          pulls() { gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f per_page=100 "$@"; }
+          git init -q "$RUNNER_TEMP/cleanup"
+          cd "$RUNNER_TEMP/cleanup"
+          gh auth setup-git
+          pulls() {
+            gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/pulls" -f per_page=100 "$@" --jq '.[]' | jq -s .
+          }
           refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/dependabot" \
             --jq '.[] | "\(.object.sha) \(.ref | ltrimstr("refs/heads/"))"')
           while read -r sha branch; do
@@ -182,7 +187,9 @@ jobs:
                 .merged_at != null and .head.sha == $sha and .user.login == "dependabot[bot]")
               ' <<< "$from" > /dev/null; then
               echo "Deleting $branch ($sha)"
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch" || failed=1
+              # The lease refuses the deletion if the branch moved since it was read.
+              git push --force-with-lease="refs/heads/$branch:$sha" \
+                "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" ":refs/heads/$branch" || failed=1
             else
               echo "Keeping $branch"
             fi
@@ -190,6 +197,7 @@ jobs:
           exit "$failed"
 ```
 
+- Its first run also deletes branches left by earlier Dependabot merges. In the answer, tell the user that. If the repository already has such branches, get their approval before merging the workflow.
 - Do not replace the schedule with a `pull_request: closed` trigger: a merge made with `GITHUB_TOKEN` starts no workflows. `gh pr merge --auto --delete-branch` does not help either: `gh` skips the deletion when the merge happens later.
 - It runs from the default branch, runs no action, and checks out nothing, so no PR code reaches its write token.
 - It keeps a branch that someone pushed to after the merge, that has an open PR, or that another open PR targets. Branches of Dependabot PRs closed without merging are not touched.

@@ -28,7 +28,12 @@ jobs:
         shell: bash
         run: |
           failed=0
-          pulls() { gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f per_page=100 "$@"; }
+          git init -q "$RUNNER_TEMP/cleanup"
+          cd "$RUNNER_TEMP/cleanup"
+          gh auth setup-git
+          pulls() {
+            gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/pulls" -f per_page=100 "$@" --jq '.[]' | jq -s .
+          }
           refs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/dependabot" \
             --jq '.[] | "\(.object.sha) \(.ref | ltrimstr("refs/heads/"))"')
           while read -r sha branch; do
@@ -42,7 +47,9 @@ jobs:
                 .merged_at != null and .head.sha == $sha and .user.login == "dependabot[bot]")
               ' <<< "$from" > /dev/null; then
               echo "Deleting $branch ($sha)"
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch" || failed=1
+              # The lease refuses the deletion if the branch moved since it was read.
+              git push --force-with-lease="refs/heads/$branch:$sha" \
+                "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" ":refs/heads/$branch" || failed=1
             else
               echo "Keeping $branch"
             fi
