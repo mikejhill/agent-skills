@@ -70,7 +70,7 @@ tflint --init
 tflint --recursive --config "$(pwd)/.tflint.hcl" --minimum-failure-severity=notice --format=compact
 ```
 
-Three rulesets work together: `terraform` (language hygiene, all rules on), the provider's (invalid values), and [best-practices](https://github.com/mikejhill/tflint-ruleset-best-practices), which enforces the design rules above that no standard tool covers. Its [rule list](https://github.com/mikejhill/tflint-ruleset-best-practices/blob/main/docs/rules/README.md) gives the reason and the fix for each finding. Fix a finding by changing the design, not by rewording the code until the rule stops matching. For a real exception, write `# tflint-ignore: <rule> # <reason>` on that line and mention it when you deliver.
+Three rulesets work together: `terraform` (language hygiene, all rules on), the provider's (invalid values), and [best-practices](https://github.com/mikejhill/tflint-ruleset-best-practices), which enforces the design rules above that no standard tool covers. Its [rule list](https://github.com/mikejhill/tflint-ruleset-best-practices/blob/main/docs/rules/README.md) gives the reason and the fix for each finding. Fix a finding by changing the design, not by rewording the code until the rule stops matching. For a real exception, write `# tflint-ignore: <rule> # <reason>` on the line above and mention it when you deliver.
 
 What it cannot see, so check by hand:
 
