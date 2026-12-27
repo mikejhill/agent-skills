@@ -6,4 +6,4 @@ timeout_seconds: 1200
 allowed_tools: [Read, Glob, Grep, Skill, Edit, Write, Bash]
 tags: [slow]
 ---
-Other teams want to reuse this Terraform folder as a module in their own stacks. Turn it into a proper shareable module, keeping the same queues. They are live, and our own stack will keep using them through the module. Terraform itself isn't installed here, so don't try to run it.
+Other teams want to reuse the queues in this Terraform stack. Turn them into a proper shareable module in modules/queue, and make this stack call it. The queues are live and hold messages, so the stack must keep the same ones. Terraform itself isn't installed here, so don't try to run it.

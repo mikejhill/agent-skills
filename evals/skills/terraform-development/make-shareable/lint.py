@@ -1,4 +1,4 @@
-"""Pass when the module has no design findings from the best-practices TFLint plugin.
+"""Pass when modules/queue has no design findings from the best-practices TFLint plugin.
 
 Exit 75 means no verdict: TFLint is missing, or the plugin could not be installed.
 """
@@ -19,7 +19,7 @@ plugin "best-practices" {
   version        = "0.2.0"
   source         = "github.com/mikejhill/tflint-ruleset-best-practices"
   signature      = "attestation"
-  shared_modules = [".", "modules/*"]
+  shared_modules = ["modules/queue", "modules/queue/modules/*"]
 }
 """
 
@@ -38,12 +38,16 @@ def run(cwd, *args):
 
 # Lint a copy with this file's config, so a .tflint.hcl the agent wrote has no effect.
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-    for path in [*Path(".").glob("*.tf"), *Path("modules").glob("*/*.tf"), *Path(".").glob("README.md"), *Path("modules").glob("*/README.md")]:
+    files = [p for pattern in ("*.tf", "README.md") for p in Path("modules/queue").rglob(pattern)]
+    for path in files:
         if path.is_file():
             Path(tmp, path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(path, Path(tmp, path))
     Path(tmp, ".tflint.hcl").write_text(CONFIG, encoding="utf-8")
-    folders = sorted({p.parent.relative_to(tmp).as_posix() for p in Path(tmp).rglob("*.tf")})
+    folders = sorted({p.parent.as_posix() for p in files if p.suffix == ".tf" and "examples" not in p.parts})
+    if "modules/queue" not in folders:
+        print("no Terraform files in modules/queue")
+        sys.exit(1)
     found = []
     try:
         init = run(tmp, "--init")
