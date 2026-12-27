@@ -25,7 +25,7 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 - Keep the module tree flat: a root calls modules, and modules wire into each other only through the root's expressions (one module's outputs into another's inputs). A shared module calls at most its own `modules/` submodules, one level deep.
 - Inject dependencies. A module takes the IDs or objects it needs (VPC ID, role ARN, KMS key) as inputs; it never creates shared dependencies for itself and never looks up by data source what a caller can pass.
 - Nothing is inherited implicitly. Shared modules declare no `provider` blocks; they list providers in `required_providers` (with `configuration_aliases` when they need more than one), and callers pass `providers = { ... }` explicitly whenever aliases are involved.
-- No pass-through wrapper modules, no "god modules" with environment switches, no `terraform_remote_state` in any layer.
+- No pass-through wrapper modules, no "god modules", no behaviour that depends on an environment's name or on `terraform.workspace`, no `terraform_remote_state` in any layer.
 
 **Interface (shared modules)**
 
@@ -41,6 +41,7 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 - `count` only for a bool toggle. Use `for_each` over a map or set with stable keys for anything plural; never `count = length(...)`.
 - `depends_on` only for a dependency Terraform cannot see, with a `#` comment saying what it is. Never on a `module` block. Pass the value instead, so the reference creates the edge.
 - Rename or move an address only with a `moved` block; adopt with `import` blocks and drop with `removed` blocks, never with `terraform state` commands in normal work.
+- Keep plans repeatable: no `timestamp()`, `uuid()`, or `bcrypt()` in resource arguments, no `ignore_changes = all`, no provisioners, no `external` data sources, and no `for_each` keys taken from an `id` or `arn`.
 - Secrets never go in variable defaults, `.tfvars`, outputs, or state: read them with ephemeral resources or ephemeral variables and pass them to write-only (`*_wo`) arguments. An ordinary data source read lands in state. `sensitive = true` hides display only.
 - Capture assumptions and guarantees as `precondition`, `postcondition`, and `validation`, so errors surface at plan.
 
@@ -57,16 +58,25 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 1. Pick the layer. Read [module-design.md](references/module-design.md) for a shared module or [root-configuration.md](references/root-configuration.md) for a root configuration, together with [code-style.md](references/code-style.md) when you write code.
 2. Start a new shared module from [assets/module/](assets/module/). Replace its resources and its `create_instance_profile` toggle with the real resources and one toggle per secondary resource; keep the gating, outputs, tests, and example shape.
 3. Give a shared module the full required test set in [testing.md](references/testing.md).
-4. Run the repository's checks, and fix every finding before delivering. If it has none, or lacks some of the gates, propose adding them from [checks.md](references/checks.md); add them without asking only when the task is to create a module repository or set up checks. When a tool is not installed, say which checks did not run.
+4. Run TFLint and the repository's other checks, and fix every finding before delivering. If it has none, or lacks some of the gates, propose adding them from [checks.md](references/checks.md); add them without asking only when the task is to create a module repository or set up checks. When a tool is not installed, say which checks did not run.
 5. For a root configuration, deliver the plan output for review; the saved plan file holds secrets in clear form, so keep it private. Never apply, and never `destroy`, without a reviewed plan and the user's go-ahead.
 
-## Design rules in TFLint
+## TFLint is the main check
 
-The [best-practices](https://github.com/mikejhill/tflint-ruleset-best-practices) TFLint plugin enforces most of the core rules above, which no standard tool covers: redundant, undocumented, and module-level `depends_on`; names that repeat their type; `count = length(...)`; hardcoded ARNs and AMI IDs; `terraform_remote_state`; missing `create` switches, gates, and toggles; providers, backends, and version ceilings in shared modules; and roots without a remote backend. [assets/tflint.hcl](assets/tflint.hcl) configures it.
+Treat TFLint as essential, like a compiler: run it after every edit, and do not call Terraform work done while it reports anything. If a repository has no TFLint setup, say so and propose [assets/tflint.hcl](assets/tflint.hcl).
 
-- It applies the shared-module and root rules only to folders that match `shared_modules` and `root_modules`, relative to where TFLint starts. A wrong glob, or a runner that changes into each folder first, skips those rules without an error.
-- It finds a missing secondary toggle only when two resources share a type. Check roles, log groups, policies, and alarms by hand.
-- Version 0.1.0 misses a redundant `depends_on` when the reference is indexed (`aws_iam_role.this[0].name`), which is how every gated resource is referenced. Check each `depends_on` in a shared module by hand.
+```bash
+tflint --init
+tflint --recursive --config "$(pwd)/.tflint.hcl" --minimum-failure-severity=notice --format=compact
+```
+
+Three rulesets work together: `terraform` (language hygiene, all rules on), the provider's (invalid values), and [best-practices](https://github.com/mikejhill/tflint-ruleset-best-practices), which enforces the design rules above that no standard tool covers. Its [rule list](https://github.com/mikejhill/tflint-ruleset-best-practices/blob/main/docs/rules/README.md) gives the reason and the fix for each finding. Fix a finding by changing the design, not by rewording the code until the rule stops matching. For a real exception, write `# tflint-ignore: <rule> # <reason>` on that line and mention it when you deliver.
+
+What it cannot see, so check by hand:
+
+- **Folders outside the globs.** Shared-module and root rules run only in folders that match `shared_modules` and `root_modules`, relative to where TFLint starts. A wrong glob, or a runner that changes into each folder first, skips them without an error.
+- **Secondary resources of another type.** A missing `create_*` toggle is found only when two resources share a type. Check roles, log groups, policies, and alarms.
+- **Missing `moved` blocks**, missing `validation` blocks, and secrets under names that do not look like one.
 
 ## References
 

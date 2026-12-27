@@ -10,6 +10,7 @@ Codify best practices for Terraform at both layers of development: shareable mod
 4. Validation of shared modules is particularly strong and strict.
 5. Static analysis goes beyond the standard tools where they leave gaps, for example verifying that a `depends_on` is necessary.
 6. Formatting is consistent across the board.
+7. TFLint is a critical and essential verifier for Terraform work, and is expanded where possible to increase the robustness, safety, consistency, performance, and maintainability of Terraform modules.
 
 ## Requirements
 
@@ -39,3 +40,4 @@ Codify best practices for Terraform at both layers of development: shareable mod
 - 2026-12-26: [agent] Brought up to the current skill standards: shorter description, config assets copied unread, and `checks.md` read only when setting up checks. The pre-commit TFLint hook uses `--delegate-chdir`, because its default changes into each folder and the plugin's folder globs then match nothing. Versions re-checked against upstream tags: Checkov 3.4.17, terraform-docs 0.25.1, pre-commit-terraform 1.110.0, OpenTofu 1.13.13; the others were unchanged.
 - 2026-12-26: [agent] Review pass before the operator's own review: added rules for existing code (scope of changes, `moved` blocks when toggles or renames change addresses), aligned the child-module gate in `SKILL.md` with `module-design.md`, and dropped `examples/minimal`, which the template never had.
 - 2026-12-27: [agent] Review against the current skill standards, testing the assets with Terraform 1.17.3 and TFLint 0.66.0 on a fixture repository. Confirmed the template passes every rule, the plugin fires on planted violations, and `--delegate-chdir` is needed (changing into the folder drops the shared-module rules). Added what the tests turned up: on Windows `terraform test -filter` needs a backslash, `tflint --recursive` ignores the config's `format`, and plugin 0.1.0 misses a redundant `depends_on` behind an indexed reference. Added OpenTofu state encryption and contents lists for the two long references.
+- 2026-12-27: Operator asked that TFLint be treated as a critical and essential verifier and expanded where possible (goal 7). [agent] Pinned `tflint-ruleset-best-practices` 0.2.0, which adds 17 rules and finds a redundant `depends_on` behind `this[0]`, so the hand check for that is gone. `SKILL.md` now makes TFLint the main check, run after every edit, and lists only what it cannot see.

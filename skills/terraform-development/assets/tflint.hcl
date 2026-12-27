@@ -15,7 +15,7 @@ plugin "terraform" {
 # Design rules no other tool covers. The globs are relative to the folder TFLint starts in.
 plugin "best-practices" {
   enabled   = true
-  version   = "0.1.0"
+  version   = "0.2.0"
   source    = "github.com/mikejhill/tflint-ruleset-best-practices"
   signature = "attestation" # refuse a release that does not verify; needs TFLint 0.62+
 
