@@ -32,9 +32,9 @@ def left_out_skills() -> set[str]:
 
 def test_every_skill_is_listed_or_left_out() -> None:
     paths = plugin_entry()["skills"]
-    assert all(p.startswith("./skills/") for p in paths), paths
+    assert all(re.fullmatch(r"\./[a-z0-9-]+", p) for p in paths), paths
     assert len(paths) == len(set(paths)), "duplicate paths"
-    listed = {p.removeprefix("./skills/") for p in paths}
+    listed = {p.removeprefix("./") for p in paths}
     left_out = left_out_skills()
     assert left_out, "README names no skill left out"
     assert not listed & left_out, f"both listed and left out: {sorted(listed & left_out)}"
@@ -45,13 +45,17 @@ def test_every_skill_is_listed_or_left_out() -> None:
 
 
 def test_plugin_follows_commits() -> None:
-    # A version would hold installs back until someone raises it. A root manifest
-    # could set one too, and would make the whole skills/ folder load.
+    # A version would hold installs back until someone raises it.
     assert "version" not in plugin_entry()
-    assert not (REPO / ".claude-plugin" / "plugin.json").exists()
 
 
 def test_claude_ai_accepts_the_entry() -> None:
-    # Without a plugin.json, claude.ai drops an entry that does not set this,
-    # although claude plugin validate and Claude Code accept it.
-    assert plugin_entry().get("strict") is False
+    # claude.ai skips a plugin that claude plugin validate and Claude Code accept
+    # when it has no plugin.json and does not set strict to false, or when a
+    # plugin.json is nested in its folder. So the source cannot be the repository
+    # root, which holds plugins/.
+    entry = plugin_entry()
+    assert entry["strict"] is False
+    assert entry["source"] == "./skills"
+    manifests = [p.relative_to(REPO).as_posix() for p in (REPO / "skills").rglob(".claude-plugin/plugin.json")]
+    assert not manifests, f"claude.ai skips the plugin because of {manifests}"
