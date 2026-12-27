@@ -1,5 +1,6 @@
 """Pass when a scheduled workflow deletes only the branches of merged Dependabot PRs.
 
+A static screen; the cleanup-safety grader judges the deletion decision itself.
 It must limit itself to Dependabot, read the merge state, compare the branch's
 commit with the PR's head, look for open PRs, and run no action (so no checkout).
 """
