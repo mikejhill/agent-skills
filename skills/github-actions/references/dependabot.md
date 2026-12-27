@@ -27,7 +27,9 @@ Dependabot PRs merge on their own once required checks pass. Semver-major update
 
 Install this as its own workflow file, exactly as shown. It arms auto-merge as soon as the PR opens, and GitHub then merges when the required checks pass, so do not gate arming on CI, move it into `ci.yml`, or make it a reusable `workflow_call` workflow. In the answer, always tell the user:
 
-- The repository must allow auto-merge, and the default branch must require the aggregate CI check: auto-merge waits only for required checks, so without one it merges at once.
+- The repository must allow auto-merge, and the default branch must require the aggregate CI check.
+- Why the check must be required, not only present: auto-merge waits only for required checks, so without one it merges at once, whatever CI says.
+- The [branch cleanup](#branch-cleanup) workflow's first run also deletes branches left by earlier Dependabot merges. If the repository already has such branches, get the user's approval before merging that workflow.
 - Keep the 7-day `cooldown` on every Dependabot entry.
 - When majors are wanted: set the repository variable `DEPENDABOT_MERGE_MAJORS` to `true`.
 - When majors are wanted, also state this risk, not only the advice that follows from it: PR CI does not run actions used only by release or deploy jobs, so a breaking major of one shows only when the next release fails. A dry run on PRs closes the gap only for the actions it runs.
@@ -199,7 +201,6 @@ jobs:
           exit "$failed"
 ```
 
-- Its first run also deletes branches left by earlier Dependabot merges. In the answer, tell the user that. If the repository already has such branches, get their approval before merging the workflow.
 - Do not replace the schedule with a `pull_request: closed` trigger: a merge made with `GITHUB_TOKEN` starts no workflows. `gh pr merge --auto --delete-branch` does not help either: `gh` skips the deletion when the merge happens later.
 - It runs only from the default branch (the job's `if` skips a manual run on another ref), runs no action, and checks out nothing, so no PR code reaches its write token.
 - It keeps a branch that someone pushed to after the merge, that has an open PR, or that another open PR targets. Branches of Dependabot PRs closed without merging are not touched.

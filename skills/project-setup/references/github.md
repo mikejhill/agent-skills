@@ -34,7 +34,7 @@ Use separate rule boundaries so a CI exception cannot bypass history, review, or
 
   ```bash
   gh api -X PATCH "repos/$OWNER/$REPO" -F delete_branch_on_merge=true --silent
-  gh api "repos/$OWNER/$REPO" --jq .delete_branch_on_merge   # must print true
+  gh api "repos/$OWNER/$REPO" --jq .delete_branch_on_merge   # must print true; right after the change it can still print false, so read it again after a few seconds
   ```
 
   It covers only later merges: branches already left behind stay until someone deletes them, and deleting them needs the user's approval. A ruleset that restricts deletions still protects the branches it matches, so keep that rule off short-lived branches such as release PR branches. PRs that auto-merge with the workflow token (`GITHUB_TOKEN`) can keep their branch even with the setting on; those need the scheduled cleanup from any workflow standards the user has.
