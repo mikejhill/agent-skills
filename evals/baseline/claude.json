@@ -1377,6 +1377,60 @@
             "tokens_without": 36838
           }
         },
+        "terraform-development/cloudformation-queue": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 34518,
+            "uncached": 7198,
+            "runs": 3,
+            "effort": "medium"
+          }
+        },
+        "terraform-development/lint-setup": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 134640,
+            "uncached": 22129,
+            "runs": 3,
+            "effort": "medium",
+            "delta": 0.867,
+            "tokens_without": 131996
+          }
+        },
+        "terraform-development/make-shareable": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 182976,
+            "uncached": 34744,
+            "runs": 3,
+            "effort": "medium",
+            "delta": 1.0,
+            "tokens_without": 45866
+          }
+        },
+        "terraform-development/new-module": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 193737,
+            "uncached": 45651,
+            "runs": 3,
+            "effort": "medium"
+          }
+        },
+        "terraform-development/review-root": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 66942,
+            "uncached": 16603,
+            "runs": 3,
+            "effort": "medium"
+          }
+        },
         "test-design/required-gates-trigger": {
           "full": {
             "score": 1.0,
@@ -1551,7 +1605,7 @@
         }
       },
       "cli_version": "2.1.357",
-      "updated": "2026-12-25"
+      "updated": "2026-12-26"
     }
   }
 }

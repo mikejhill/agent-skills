@@ -1627,6 +1627,70 @@
             "tokens_without": 59411
           }
         },
+        "terraform-development/cloudformation-queue": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 0.0,
+            "tokens": 56639,
+            "uncached": 2976,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
+          }
+        },
+        "terraform-development/lint-setup": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 113964,
+            "uncached": 11125,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 1.0,
+            "tokens_without": 936539
+          }
+        },
+        "terraform-development/make-shareable": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 212782,
+            "uncached": 20857,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 1.0,
+            "tokens_without": 73651
+          }
+        },
+        "terraform-development/new-module": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 459374,
+            "uncached": 25616,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
+          }
+        },
+        "terraform-development/review-root": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 156622,
+            "uncached": 20146,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true
+          }
+        },
         "test-design/required-gates-trigger": {
           "full": {
             "score": 1.0,
@@ -1833,7 +1897,7 @@
         }
       },
       "cli_version": "0.180.0",
-      "updated": "2026-12-25"
+      "updated": "2026-12-26"
     }
   }
 }

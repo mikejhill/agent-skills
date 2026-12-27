@@ -1,0 +1,20 @@
+# Copy to the repository root as .terraform-docs.yml. Check each module with:
+#   terraform-docs --config "$(pwd)/.terraform-docs.yml" --output-check <module-dir>
+formatter: markdown table
+
+output:
+  file: README.md
+  mode: inject
+
+sort:
+  enabled: true
+  by: required
+
+settings:
+  anchor: false
+  default: true
+  hide-empty: true
+  lockfile: false
+  required: true
+  sensitive: true
+  type: true
