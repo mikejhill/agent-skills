@@ -78,7 +78,7 @@ Manual tags or releases, hand-edited released changelog entries, release pushes 
 
 - [ci-workflow-examples.md](references/ci-workflow-examples.md): read when writing a CI workflow: a shared skeleton, the PR title workflow, and jobs per ecosystem (Gradle, Python with uv, Node.js, Go, Rust, .NET).
 - [release-automation.md](references/release-automation.md): read when writing a release or deploy workflow, Release Please config, attestation, or recovery steps. To change one job, read its sections, not the whole file.
-- [release-ecosystems.md](references/release-ecosystems.md): read when writing the release workflow's build and publish jobs: Python, Node.js, Gradle, Go, Rust, .NET, Docker.
+- [release-ecosystems.md](references/release-ecosystems.md): read when writing or changing the release workflow's build and publish jobs, or checking what they publish (PyPI's sdist rules included): Python, Node.js, Gradle, Go, Rust, .NET, Docker.
 - [dependabot.md](references/dependabot.md): read when configuring Dependabot or merging its PRs automatically.
 - [verification-workflows.md](references/verification-workflows.md): read when adding CodeQL, dependency audits, or performance and UX evidence.
 - [mutation-testing.md](references/mutation-testing.md): read when adding mutation testing: the weekly run, the pull request diff run, and the floor guard.

@@ -215,14 +215,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 292897,
-            "uncached": 12619,
+            "tokens": 239610,
+            "uncached": 14610,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.0,
-            "tokens_without": 195127
+            "delta": 0.25,
+            "tokens_without": 176001
           }
         },
         "brand-identity/pick-a-name": {
@@ -455,36 +455,36 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 120619,
-            "uncached": 11942,
+            "tokens": 117790,
+            "uncached": 11621,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13437
+            "tokens_without": 13471
           }
         },
         "github-actions/fork-coverage-comment": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 164570,
-            "uncached": 15228,
+            "tokens": 154113,
+            "uncached": 19884,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.333,
-            "tokens_without": 75642
+            "delta": 0.667,
+            "tokens_without": 13453
           }
         },
         "github-actions/makefile-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 69067,
-            "uncached": 2501,
+            "tokens": 55529,
+            "uncached": 2719,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -535,14 +535,14 @@
           "full": {
             "score": 0.917,
             "fired_rate": 1.0,
-            "tokens": 101285,
-            "uncached": 15741,
+            "tokens": 108551,
+            "uncached": 16788,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.167,
-            "tokens_without": 35872
+            "delta": 0.5,
+            "tokens_without": 13967
           }
         },
         "github-actions/release-tag-trigger": {
@@ -563,28 +563,28 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 116671,
-            "uncached": 11885,
+            "tokens": 134798,
+            "uncached": 12026,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.0,
-            "tokens_without": 156290
+            "delta": 0.083,
+            "tokens_without": 427286
           }
         },
         "github-actions/sha-pinned-ci": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 291381,
-            "uncached": 23643,
+            "tokens": 274113,
+            "uncached": 21725,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 115505
+            "tokens_without": 139516
           }
         },
         "gitignore-standards/dockerignore": {
@@ -1897,7 +1897,7 @@
         }
       },
       "cli_version": "0.180.0",
-      "updated": "2026-12-26"
+      "updated": "2026-12-27"
     }
   }
 }

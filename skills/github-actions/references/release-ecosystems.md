@@ -32,7 +32,7 @@ These replace the `INSERT` placeholders in the release workflow (release-automat
                           break
                       keys.add(payload[pos:pos + length].split(b" ", 1)[1].split(b"=", 1)[0].decode())
                       pos += length
-                  posix_type = header[156:157] in b"\x0001234567xg"
+                  posix_type = header[156:157] in b"\x000123456xg"
                   if header[257:265] != b"ustar\x0000" or not posix_type or keys - POSIX_KEYS:
                       print(f"{sdist}: not a POSIX pax archive, which PyPI requires")
                       failed = True
