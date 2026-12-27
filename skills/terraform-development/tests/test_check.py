@@ -174,6 +174,15 @@ def test_checks_see_edits_but_not_state_or_ignored_files(check, repository, monk
     assert before == {p: p.read_bytes() for p in repository.rglob("*") if p.is_file()}
 
 
+def test_a_deleted_lock_file_fails_after_validate_made_a_new_one(check, repository):
+    write(repository, "live/main.tf", 'terraform {\n  backend "s3" {}\n}\n')
+    lock = write(repository, "live/.terraform.lock.hcl")
+    subprocess.run(["git", "-C", repository, "add", "."], check=True)
+    assert check.main(["validate", "lock"]) == 0
+    lock.unlink()
+    assert check.main(["validate", "lock"]) == 1
+
+
 def test_outside_git_nothing_runs(check, tmp_path, monkeypatch):
     monkeypatch.setattr(check, "git", check.real_git)
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
@@ -206,7 +215,7 @@ def test_the_chosen_binary_must_exist(monkeypatch, tmp_path):
     with pytest.raises(module.CannotRun):
         module.terraform()
     monkeypatch.delenv("TF_BINARY")
-    assert module.terraform() == "terraform"
+    assert Path(module.terraform()).is_absolute()
     write(tmp_path, "modules/a/main.tofu")
     with pytest.raises(module.CannotRun):
         module.terraform()

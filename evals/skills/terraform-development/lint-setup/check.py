@@ -73,8 +73,12 @@ else:
         problems.append("no local command that the workflow also runs")
     if "pull_request" not in workflow:
         problems.append("nothing runs on pull requests")
-    if arguments and "" not in arguments and not re.search(r"lint|all|matrix", " ".join(arguments)):
+    listed = " ".join(arguments) + (workflow if "matrix" in " ".join(arguments) else "")
+    everything = any(not a or re.match(r"[>|&#;]|2>|all\b|--all\b", a) for a in arguments)
+    if arguments and not everything and not (re.search(r"fmt|format", listed) and "lint" in listed):
         problems.append("the workflow runs only some of the checks")
+    if re.search(r"continue-on-error:\s*true", workflow):
+        problems.append("a failed check does not fail the workflow")
     if not re.search(r"\bfmt\b", runner) or "-check" not in runner:
         problems.append("the command does not check formatting")
     if "tflint" not in runner:

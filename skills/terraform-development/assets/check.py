@@ -25,9 +25,9 @@ REPOSITORY = Path(__file__).resolve().parent.parent
 ROOT = REPOSITORY  # main() points this at the temporary copy
 PLUGINS = Path(os.environ.get("TF_PLUGIN_CACHE_DIR") or Path.home() / ".terraform.d" / "plugin-cache").absolute()
 # Settings from the caller's shell that would change what a check does.
-ENVIRONMENT = {k: v for k, v in os.environ.items() if not k.startswith("TF_CLI_ARGS") and k != "TF_WORKSPACE"}
+ENVIRONMENT = {k: v for k, v in os.environ.items() if not k.startswith(("TF_CLI_ARGS", "TF_LOG", "TF_WORKSPACE"))}
 # Unit tests use mock providers. A test that forgets the mock must fail, not reach a real account.
-CLOUD = ("AWS_", "ARM_", "AZURE_", "GOOGLE_", "CLOUDSDK_")
+ACCOUNT = ("TF_VAR_", "AWS_", "ARM_", "AZURE_", "GOOGLE_", "CLOUDSDK_")
 NO_ACCOUNT = {
     "AWS_CONFIG_FILE": os.devnull, "AWS_SHARED_CREDENTIALS_FILE": os.devnull, "AWS_EC2_METADATA_DISABLED": "true",
     "ARM_USE_CLI": "false", "GOOGLE_APPLICATION_CREDENTIALS": os.devnull,
@@ -43,7 +43,7 @@ def tool(name):
     path = shutil.which(name)
     if not path:
         raise CannotRun(f"{name} is not installed")
-    return path
+    return os.path.abspath(path)  # commands run in other folders
 
 
 def terraform():
@@ -145,7 +145,8 @@ def copy_repository(target):
 
 
 def committed(lock):
-    return lock.is_file() and git("ls-files", "--error-unmatch", name_of(lock)).returncode == 0
+    # Look in the repository itself: init may have put a new lock file in the copy.
+    return (REPOSITORY / name_of(lock)).is_file() and git("--literal-pathspecs", "ls-files", "--error-unmatch", name_of(lock)).returncode == 0
 
 
 def initialized(folder):
@@ -163,14 +164,16 @@ def initialized(folder):
 
 def check_fmt():
     """Formatting of every Terraform file."""
-    return run(terraform(), "fmt", "-check", "-recursive", "-diff").returncode == 0
+    diff = ["-diff"] if shutil.which("diff") else []  # Terraform calls diff, which Windows lacks
+    return run(terraform(), "fmt", "-check", "-recursive", *diff).returncode == 0
 
 
 def check_validate():
     """Syntax, types, and references in every folder. Needs network access to the registry."""
+    terraform()  # a missing tool or .tofu files are reported even when no .tf file exists
     good = True if folders() else None
     # Terraform cannot validate a module with provider aliases without a caller that passes them.
-    aliased = [folder for folder in folders() if re.search(r'\bconfiguration_aliases"?\s*[=:]', code(folder))]
+    aliased = [folder for folder in folders() if re.search(r'\bconfiguration_aliases"?\s*[=:]\s*\[\s*[^\]\s]', code(folder))]
     for folder in set(aliased) - called_with_providers(aliased):
         print(f"{name_of(folder)} takes provider aliases, so it needs an example that passes them")
         good = False
@@ -247,7 +250,7 @@ def check_test():
         if env is None:
             good = False
             continue
-        env = {k: v for k, v in env.items() if not k.startswith(CLOUD)} | NO_ACCOUNT
+        env = {k: v for k, v in env.items() if not k.startswith(ACCOUNT)} | NO_ACCOUNT
         result = run(terraform(), "test", "-no-color", *filters, cwd=module, capture=True, env=env)
         if result.returncode or not re.search(r"Success! [1-9]\d* passed, 0 failed", result.stdout):
             good = False

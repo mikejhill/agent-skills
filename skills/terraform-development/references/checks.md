@@ -15,7 +15,7 @@ python scripts/check.py fmt tflint   # only these, for a quick look while editin
 
 - No check reads state, contacts a backend, or needs a cloud account. `init` runs with `-backend=false`, unit tests use mock providers, and TFLint's `deep_check` stays off. Only downloads need the network; private module sources also need access to their registry or Git host.
 - The checks run in a temporary copy of the files that Git tracks or would add. They see uncommitted edits, but not ignored files or local state, and they change nothing in the repository.
-- Providers are kept in `TF_PLUGIN_CACHE_DIR`, by default `~/.terraform.d/plugin-cache`, so later runs are faster. Cache that folder in CI.
+- Providers are kept in `TF_PLUGIN_CACHE_DIR`, by default `~/.terraform.d/plugin-cache`, so later runs are faster. Cache that folder in CI. TFLint keeps its plugins in `~/.tflint.d`, and Trivy its checks in its own cache folder.
 - A check whose tool is missing reports `NOT RUN` and the script exits 2. Say so when you deliver; it is not a pass.
 - Anything that needs state or credentials runs only in CI: plans, drift checks, integration tests, and TFLint with `deep_check`.
 - If the repository already has one command for its checks (a Makefile target, a task runner), put the missing checks there instead of adding a second entry point.
@@ -27,7 +27,7 @@ The script runs these commands. The names in the first column are the ones it ta
 
 | Check | Tool | Command | Fails on |
 | --- | --- | --- | --- |
-| `fmt` | `terraform fmt` | `terraform fmt -check -recursive -diff` | Any file fmt would change, including `.tfvars` and `.tftest.hcl` |
+| `fmt` | `terraform fmt` | `terraform fmt -check -recursive`, with `-diff` where a `diff` command exists | Any file fmt would change, including `.tfvars` and `.tftest.hcl` |
 | `validate` | `terraform validate` | `terraform init -backend=false -input=false` (plus `-lockfile=readonly` where a lock file is committed) then `terraform validate` in each module, example, and root | Syntax, types, references, provider schema. A module with `configuration_aliases` cannot be validated alone, so a root, example, or parent module here must call it and pass the providers |
 | `tflint` | TFLint 0.66 with `tflint-ruleset-terraform` 0.17 (`preset = "all"`), the provider ruleset, and `tflint-ruleset-best-practices` 0.2 | `tflint --init` then `tflint --recursive --config "$(pwd)/.tflint.hcl" --minimum-failure-severity=notice --format=compact`, from the repository root (`--recursive` ignores the config's `format`) | Unused declarations, undocumented or untyped variables and outputs, unpinned modules, module structure, naming, invalid provider values, and the design rules listed in `SKILL.md` |
 | `trivy` | Trivy 0.77 | `trivy config --exit-code 1 --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL .` | Misconfigurations (tfsec's checks now live here) |
