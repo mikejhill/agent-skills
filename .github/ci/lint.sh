@@ -16,7 +16,7 @@ shell_files() {
   {
     git -c core.quotePath=false ls-files '*.sh' '*.bash'
     git -c core.quotePath=false ls-files | while IFS= read -r f; do
-      [ -f "$f" ] && head -n1 "$f" | grep -qE '^#!.*\b(ba|da|k)?sh\b' && echo "$f"
+      [ -f "$f" ] && grep -qE '^#!.*\b(ba|da|k)?sh\b' < <(head -n1 "$f") && echo "$f"
     done
   } | sort -u
 }
