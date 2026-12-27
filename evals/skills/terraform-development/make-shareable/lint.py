@@ -16,7 +16,7 @@ plugin "terraform" {
 
 plugin "best-practices" {
   enabled        = true
-  version        = "0.2.0"
+  version        = "0.2.1"
   source         = "github.com/mikejhill/tflint-ruleset-best-practices"
   signature      = "attestation"
   shared_modules = ["modules/queue", "modules/queue/modules/*"]
