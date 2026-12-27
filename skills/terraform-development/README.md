@@ -13,7 +13,7 @@ Loads automatically when the agent writes, reviews, or refactors Terraform, or s
 ## Requirements
 
 - Terraform 1.11+ or OpenTofu 1.11+ for the module template.
-- For the full check suite: TFLint 0.62+, Trivy, Checkov, terraform-docs, and pre-commit. The skill pins versions in its config templates.
+- For the full check suite: TFLint 0.62+, Trivy, Checkov, terraform-docs, and Python 3.10+. One script, `check.py`, runs them the same way locally and in CI, without state or cloud credentials.
 
 ## Results
 
