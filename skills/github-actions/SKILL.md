@@ -26,6 +26,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 | CodeQL | `codeql.yml` | `pull_request`, default-branch `push`, weekly | Security gate |
 | Mutation | `mutation.yml`; `mutation-pr.yml` | Weekly `schedule`, `workflow_dispatch`; `pull_request` for the diff run, never required | Score against `.mutation-floor`; open `agent-ready` issues; raise the floor by PR; annotate PR survivors |
 | Dependabot auto-merge | `dependabot-auto-merge.yml` | `pull_request` from Dependabot, no checkout | Arm auto-merge for semver patch/minor updates; majors only with `DEPENDABOT_MERGE_MAJORS=true` ([dependabot.md](references/dependabot.md#auto-merge)) |
+| Dependabot branch cleanup | `dependabot-branch-cleanup.yml` | Daily `schedule`, `workflow_dispatch` | Delete the branches those merges leave behind; install it with the auto-merge workflow ([dependabot.md](references/dependabot.md#branch-cleanup)) |
 | Deploy (optional) | `deploy.yml` | `workflow_dispatch` from the release workflow's final job | Promote a release to an environment |
 
 ## CI rules

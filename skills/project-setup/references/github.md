@@ -30,6 +30,14 @@ Use separate rule boundaries so a CI exception cannot bypass history, review, or
 - The profile target is **0** mandatory approving reviews. Preserve an existing explicit approval mandate unless the user authorizes replacing it; report that conflict before claiming the target is met. PRs and resolved threads still apply; voluntary review remains useful. Do not fabricate an approving review to satisfy a gate.
 - Select compatible linear merge methods, such as squash or rebase. Do not enable merge commits that defeat the linear-history requirement.
 - Enable *Allow auto-merge*. When a PR is ready, the agent arms auto-merge so it merges the moment required checks pass instead of when someone next looks. Auto-merge never skips a required check.
+- Enable *Automatically delete head branches*, so a merged PR leaves no branch behind, and read it back:
+
+  ```bash
+  gh api -X PATCH "repos/$OWNER/$REPO" -F delete_branch_on_merge=true --silent
+  gh api "repos/$OWNER/$REPO" --jq .delete_branch_on_merge   # must print true
+  ```
+
+  It covers only later merges: branches already left behind stay until someone deletes them, and deleting them needs the user's approval. A ruleset that restricts deletions still protects the branches it matches, so keep that rule off short-lived branches such as release PR branches. PRs that auto-merge with the workflow token (`GITHUB_TOKEN`) can keep their branch even with the setting on; those need the scheduled cleanup from any workflow standards the user has.
 - Leave *Require branches to be up to date before merging* (strict status checks) off unless the repository uses a merge queue. Strict mode makes every open PR update and rerun CI after each merge. Without it, CI on the default-branch push still catches a semantic conflict between two PRs, right after the merge.
 - Keep owner CI bypass in a CI-only ruleset with GitHub's **For pull requests only** mode when supported. Never add the actor to the structural or security boundary. An owner exception is not permission to push directly, force-push, delete the branch, or bypass CodeQL.
 - Read back active rules, inherited controls, bypass actors/modes, and check bindings. Verify their combined behavior; a saved ruleset is not proof that the intended checks run.
