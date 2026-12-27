@@ -97,6 +97,29 @@ claude plugin install coordinator-workers@mikejhill
 | Plugin | What it does |
 | --- | --- |
 | [coordinator-workers](plugins/coordinator-workers/README.md) | Shows a `project-coordinator` session's workers in the terminal and VS Code, and compacts an idle coordinator before its prompt cache expires |
+| `agent-skills` | The skills that work without your own machine, for claude.ai; see [Claude.ai](#claudeai) |
+
+### Claude.ai
+
+SkillSinc writes to folders, which claude.ai does not have. The `agent-skills` plugin covers it from the same `skills/` folder, for chat, Cowork, and cloud sessions:
+
+1. On each machine that SkillSinc covers, set `"syncClaudeAiPlugins": false` in `~/.claude/settings.json`. Otherwise Claude Code also downloads the plugins of your claude.ai account, and every skill appears twice. This setting turns off all plugins synced from the account, not only this one.
+2. In claude.ai, open **Customize > Plugins > Add > Add marketplace** and enter `mikejhill/agent-skills`.
+3. Turn on **Sync automatically** for the marketplace, so merged changes arrive without another step.
+4. Install **Agent Skills**.
+
+The plugin has no `version`, so every commit counts as an update. Skills appear with the plugin's name in front, such as `agent-skills:html-report`.
+
+Skills that need your own machine are left out:
+
+| Skill | Needs |
+| --- | --- |
+| `browser-control` | Your running browser |
+| `cross-harness` | Another agent's CLI, installed and signed in |
+| `meta-workspace` | Your projects folder |
+| `project-coordinator` | Local worker sessions |
+
+A new skill goes either in the plugin's `skills` list in [marketplace.json](.claude-plugin/marketplace.json) or in this table. CI fails when it is in neither or in both.
 
 ## Checks
 
@@ -107,7 +130,7 @@ claude plugin install coordinator-workers@mikejhill
 | Skill format | Every skill (`skills/` and `harnesses/*/skills/`) against the [skills-ref](https://github.com/agentskills/agentskills/tree/main/skills-ref) reference validator and the `agent-skill-standards` checker |
 | Code lint | Python (ruff), shell (shellcheck), PowerShell (PSScriptAnalyzer), YAML (yamllint), and workflows (actionlint) |
 | Markdown lint | markdownlint-cli2 with [.markdownlint-cli2.jsonc](.markdownlint-cli2.jsonc) |
-| Tests | Layout checks for `harnesses/` (with a pinned SkillSinc) and always-on instruction scope, eval case-file checks and runner unit tests, skill unit tests and script smoke tests on Linux (Python 3.10 and latest), Windows, and macOS |
+| Tests | Layout checks for `harnesses/` (with a pinned SkillSinc), always-on instruction scope, and the claude.ai skill list, eval case-file checks and runner unit tests, skill unit tests and script smoke tests on Linux (Python 3.10 and latest), Windows, and macOS |
 | Plugins | `claude plugin validate --strict` on the marketplace and each plugin, which also type-checks mods, and `claude plugin test` |
 | Action pins | Every `owner/repo@vN` in a skill doc matches the trusted-actions table (`skills/github-actions/references/actions.md`) |
 | Language coverage | Fails when a skill adds a script in a language no job lints or tests (for example Go or TypeScript); add a job for it first |

@@ -1,12 +1,47 @@
 {
   "name": "mikejhill",
   "owner": { "name": "mikejhill" },
-  "description": "Claude Code plugins that go with the agent-skills library.",
+  "description": "The agent-skills library's portable skills, and Claude Code plugins that go with it.",
   "plugins": [
     {
       "name": "coordinator-workers",
       "source": "./plugins/coordinator-workers",
       "description": "Shows a project-coordinator session's workers in the terminal and VS Code: a summary above the prompt and a panel that stays open."
+    },
+    {
+      "name": "agent-skills",
+      "displayName": "Agent Skills",
+      "source": "./",
+      "description": "The library's skills that work without the user's own machine, for claude.ai, Cowork, and cloud sessions.",
+      "author": { "name": "mikejhill", "url": "https://github.com/mikejhill" },
+      "repository": "https://github.com/mikejhill/agent-skills",
+      "license": "MIT",
+      "skills": [
+        "./skills/agent-plugins",
+        "./skills/agent-skill-standards",
+        "./skills/architecture-decisions",
+        "./skills/brand-identity",
+        "./skills/docs-pages-and-runbooks",
+        "./skills/efficient-tool-calls",
+        "./skills/github-actions",
+        "./skills/gitignore-standards",
+        "./skills/handoff",
+        "./skills/html-report",
+        "./skills/java-development",
+        "./skills/mermaid-diagrams",
+        "./skills/project-backlog",
+        "./skills/project-setup",
+        "./skills/project-upgrade",
+        "./skills/python-development",
+        "./skills/refinement-tribunal",
+        "./skills/shell-scripts",
+        "./skills/software-architecture",
+        "./skills/terraform-development",
+        "./skills/test-design",
+        "./skills/typescript-development",
+        "./skills/user-facing-design",
+        "./skills/worktree-isolation"
+      ]
     }
   ]
 }
