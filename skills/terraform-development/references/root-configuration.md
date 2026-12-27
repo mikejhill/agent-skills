@@ -32,7 +32,7 @@ A root configuration is where `plan` and `apply` run. It composes modules, confi
 - Configure providers only here. Put shared settings (`region`, `default_tags`, assumed role) in the provider block; use aliases for extra regions or accounts and pass them to modules explicitly.
 - Remote state from the start, with locking, encryption, versioning, and restricted access. On S3 use `use_lockfile = true` (1.10+); DynamoDB locking is legacy. Bootstrap the state bucket in its own small root.
 - Pass values between states only at true ownership boundaries, through a data source on the real resource or a parameter store. Do not use `terraform_remote_state`: it needs read access to the whole other state, secrets included, and ties both sides to its layout.
-- `prevent_destroy = true` (or `destroy = false`, 1.16+) on stateful resources whose loss is unrecoverable: databases, state buckets, KMS keys.
+- `prevent_destroy = true` on stateful resources whose loss is unrecoverable: databases, state buckets, KMS keys. It makes any plan that would destroy them fail. `destroy = false` is not the same: Terraform forgets the object and leaves it running unmanaged.
 
 ## Versions
 
@@ -48,7 +48,7 @@ A root configuration is where `plan` and `apply` run. It composes modules, confi
 
 ## Calling modules
 
-- Call a module with `count` or `for_each` only to create several instances; to disable one, set its `create = false` input.
+- Call a module with `count` or `for_each` only to create several instances; to disable one, set its `create = false` input. On a deployed module, that destroys everything in it: show the plan and get the user's go-ahead first.
 - Pass every input the module needs; do not rely on module defaults for values that differ between environments.
 - Wire modules through outputs (`module.network.private_subnet_ids`), never with `depends_on` on the module block.
 - Keep few direct resources in a root. Several related resources repeated across roots belong in a module.
@@ -72,7 +72,7 @@ The plan after a refactor must show no destroy or create for moved objects. Remo
 - `-auto-approve` only in automation that applies a reviewed plan file.
 - Never run `apply` or `destroy` for the user without their explicit go-ahead. For a destroy, run `terraform plan -destroy -out=<file>` first and show every resource it deletes.
 - Avoid `-target` except to recover from an incident; it hides dependencies and leaves state inconsistent with code.
-- Watch plans for replacements (`-/+`, `+/-`) of stateful resources; add `create_before_destroy` or stop and ask when one appears.
+- Watch plans for replacements (`-/+`, `+/-`) of stateful resources (databases, buckets, volumes). Stop and ask when one appears: `create_before_destroy` does not carry the data over. Use it only for stateless resources whose two copies can exist side by side.
 - Check drift on a schedule with `terraform plan -refresh-only -detailed-exitcode`: exit 2 means real infrastructure differs from state. A normal plan's exit 2 also counts committed but unapplied changes, so do not report it as drift.
 
 ## Secrets

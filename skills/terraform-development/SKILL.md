@@ -24,16 +24,16 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 
 - Keep the module tree flat: a root calls modules, and modules wire into each other only through the root's expressions (one module's outputs into another's inputs). A shared module calls at most its own `modules/` submodules, one level deep.
 - Inject dependencies. A module takes the IDs or objects it needs (VPC ID, role ARN, KMS key) as inputs; it never creates shared dependencies for itself and never looks up by data source what a caller can pass.
-- Nothing is inherited implicitly. Shared modules declare no `provider` blocks; they list providers in `required_providers` (with `configuration_aliases` when they need more than one), and callers pass `providers = { ... }` explicitly whenever aliases are involved.
+- Shared modules declare no `provider` blocks. They list providers in `required_providers`, with `configuration_aliases` when they need more than one configuration. A child module inherits only the caller's default provider configurations, so callers pass aliased ones with `providers = { ... }`.
 - No pass-through wrapper modules, no "god modules", no behaviour that depends on an environment's name or on `terraform.workspace`, no `terraform_remote_state` in any layer.
 
 **Interface (shared modules)**
 
 - A master `variable "create"` (`bool`, default `true`, `nullable = false`) disables the whole module. Mirror it in `locals { create = var.create }`.
-- Every resource or resource group beyond the module's primary one (dead-letter queue, IAM role, log group, policy, alarm) gets its own `create_<thing>` bool, even when the code you start from always creates it. Every `resource`, `data`, and `module` block is gated: `count = local.create && var.create_<thing> ? 1 : 0`, or `for_each = local.create ? var.items : {}`. A call to a child module that has its own `create` input passes the switch there instead.
+- Every resource or resource group beyond the module's primary one (dead-letter queue, IAM role, log group, policy, alarm) gets its own `create_<thing>` bool, even when the code you start from always creates it. Every `resource`, `data`, and `module` block is gated: `count = local.create && var.create_<thing> ? 1 : 0`, or `for_each = local.create ? var.items : {}`. A `for_each` group needs no bool of its own, because an empty `items` map switches it off. A call to a child module that has its own `create` input passes the switch there instead.
 - Pair each `create_<thing>` that defaults off with an input for an existing one ("bring your own"), for example `create_role` plus `role_arn`.
 - Every caller-adjustable property is a variable with a `description`, an explicit `type` (never `any`), a safe default where one exists, `nullable = false` unless null means something, and `validation` for every constraint the provider would reject late. Invariants of the module stay in `locals`.
-- Every output has a `description`, uses `try(<resource>[0].<attr>, null)` so it is null when disabled, and exposes attributes, not whole resource objects.
+- Every output has a `description`, is null-safe when disabled (`try(<resource>[0].<attr>, null)` for `count`, a map keyed like the input for `for_each`), and exposes attributes, not whole resource objects.
 
 **Code**
 
@@ -43,7 +43,7 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 - Rename or move an address only with a `moved` block; adopt with `import` blocks and drop with `removed` blocks, never with `terraform state` commands in normal work.
 - Keep plans repeatable: no `timestamp()`, `uuid()`, or `bcrypt()` in resource arguments, no `ignore_changes = all`, no provisioners, no `external` data sources, and no `for_each` keys taken from an `id` or `arn`.
 - Secrets never go in variable defaults, `.tfvars`, outputs, or state: read them with ephemeral resources or ephemeral variables and pass them to write-only (`*_wo`) arguments. An ordinary data source read lands in state. `sensitive = true` hides display only.
-- Capture assumptions and guarantees as `precondition`, `postcondition`, and `validation`, so errors surface at plan.
+- Capture assumptions and guarantees as `precondition`, `postcondition`, and `validation`, so errors surface at plan where the values are known then.
 
 **Checks are a gate.** Formatting, linting, security, documentation, and tests all fail on any finding. Fix the code; never relax a config or add a blanket skip. Suppress one finding only inline, with a reason, at the exact line.
 
@@ -51,19 +51,19 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 
 - Apply these rules to the code you add or change. Report other violations instead of fixing them, unless the task is a cleanup or refactor.
 - Keep the repository's own layout and naming where they differ, unless they break a core rule.
-- A rename, a new `count` or `for_each`, or a move into a module changes resource addresses. Ship the `moved` blocks in the same change, or the next apply destroys and recreates the resource.
+- A rename, a new `for_each`, or a move into a module changes resource addresses. Ship the `moved` blocks in the same change, or the next apply destroys and recreates the resource. Terraform moves `x` to `x[0]` by itself when `count` is added under the same name. The plan must show "has moved" for every existing object and destroy nothing.
 
 ## Procedure
 
-1. Pick the layer. Read [module-design.md](references/module-design.md) for a shared module or [root-configuration.md](references/root-configuration.md) for a root configuration, together with [code-style.md](references/code-style.md) when you write code.
+1. For a task that only sets up or fixes checks, read [checks.md](references/checks.md) and go to step 4. Otherwise pick the layer. Read [module-design.md](references/module-design.md) for a shared module or [root-configuration.md](references/root-configuration.md) for a root configuration, together with [code-style.md](references/code-style.md) when you write code.
 2. Start a new shared module from [assets/module/](assets/module/). Replace its resources and its `create_instance_profile` toggle with the real resources and one toggle per secondary resource; keep the gating, outputs, tests, and example shape.
 3. Give a shared module the full required test set in [testing.md](references/testing.md).
-4. Run TFLint and the repository's other checks, and fix every finding before delivering. If it has none, or lacks some of the gates, propose adding them from [checks.md](references/checks.md); add them without asking only when the task is to create a module repository or set up checks. When a tool is not installed, say which checks did not run.
-5. For a root configuration, deliver the plan output for review; the saved plan file holds secrets in clear form, so keep it private. Never apply, and never `destroy`, without a reviewed plan and the user's go-ahead.
+4. Run TFLint and the repository's other checks, and fix every finding in the code you added or changed before delivering. Report findings in code you did not touch. If the repository has no checks, or lacks some of the gates, propose adding them from [checks.md](references/checks.md); add them without asking only when the task is to create a module repository or set up checks. When a tool is not installed, say which checks did not run.
+5. For a root configuration, plan and deliver a summary of addresses and actions for review. The saved plan file holds secrets in clear form, and its text prints every value not marked sensitive, so keep both private. Never apply, and never `destroy`, without a reviewed plan and the user's go-ahead.
 
 ## TFLint is the main check
 
-Treat TFLint as essential, like a compiler: run it after every edit, and do not call Terraform work done while it reports anything. If a repository has no TFLint setup, say so and propose [assets/tflint.hcl](assets/tflint.hcl).
+Treat TFLint as essential, like a compiler: run it after every edit, and do not call Terraform work done while it reports anything in code you added or changed. If a repository has no TFLint setup, say so and propose [assets/tflint.hcl](assets/tflint.hcl).
 
 ```bash
 tflint --init

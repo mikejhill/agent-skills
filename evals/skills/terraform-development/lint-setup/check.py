@@ -11,6 +11,17 @@ def read(name):
     return re.sub(r"(?m)^\s*#.*$", "", text)
 
 
+def tf_files(root):
+    paths = [p for p in Path(root).rglob("*.tf") if ".terraform" not in p.parts]
+    return {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8", errors="replace") for p in paths}
+
+
+def plugin_body(name):
+    """The body of a plugin block, whose lists and strings hold no closing brace."""
+    found = re.search(rf'plugin\s+"{name}"\s*\{{([^}}]*)\}}', tflint)
+    return found.group(1) if found else ""
+
+
 def globs(key):
     found = re.search(rf"\b{key}\s*=\s*\[([^\]]*)\]", tflint)
     return re.findall(r'"([^"]+)"', found.group(1)) if found else []
@@ -37,8 +48,11 @@ else:
         problems.append("no TFLint hook")
     if not re.search(r'preset\s*=\s*"all"', tflint):
         problems.append("the terraform ruleset is not on its strictest preset")
-    if not re.search(r'plugin\s+"best-practices"', tflint):
+    design = plugin_body("best-practices")
+    if not all(re.search(p, design) for p in (r"\benabled\s*=\s*true\b", r'\bsource\s*=\s*"', r'\bversion\s*=\s*"')):
         problems.append("nothing checks depends_on or create switches")
+    if tf_files(".") != tf_files(Path(__file__).parent / "workspace"):
+        problems.append("the .tf files changed")
     if re.search(r'plugin\s+"(azurerm|google)"', tflint):
         problems.append("a plugin for a provider the code does not use")
 print("; ".join(problems) or "ok")

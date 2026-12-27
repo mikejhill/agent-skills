@@ -38,15 +38,20 @@ def run(cwd, *args):
 
 # Lint a copy with this file's config, so a .tflint.hcl the agent wrote has no effect.
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-    for path in [*Path(".").glob("*.tf"), Path("README.md")]:
+    for path in [*Path(".").glob("*.tf"), *Path("modules").glob("*/*.tf"), Path("README.md")]:
         if path.is_file():
-            shutil.copy(path, tmp)
+            Path(tmp, path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(path, Path(tmp, path))
     Path(tmp, ".tflint.hcl").write_text(CONFIG, encoding="utf-8")
-    init = run(tmp, "--init")
-    if init.returncode:
-        print("tflint --init failed:", init.stderr[-500:])
+    try:
+        init = run(tmp, "--init")
+        if init.returncode:
+            print("tflint --init failed:", init.stderr[-500:])
+            sys.exit(75)
+        result = run(tmp, "--format=json", "--force")
+    except subprocess.TimeoutExpired:
+        print("tflint timed out")
         sys.exit(75)
-    result = run(tmp, "--format=json", "--force")
 
 try:
     report = json.loads(result.stdout)

@@ -77,7 +77,7 @@ Module calls: `source`, `version`, blank line, `count`/`for_each`, `providers`, 
 ## Dependencies
 
 - Real cases for `depends_on`: IAM policy propagation, a log group the service would otherwise create, an API that must be enabled first. Put the comment on the line above.
-- `depends_on` on a module or data source defers every read in it to apply time and makes plans noisy. Pass an attribute of the dependency instead.
+- `depends_on` on a module or data source defers its reads to apply whenever the dependency has pending changes, so the plan shows unknown values. Pass an attribute of the dependency instead.
 - A local that prefers a conditional resource's attribute over its parent's (`try(aws_vpc_ipv4_cidr_block_association.this[0].vpc_id, aws_vpc.this[0].id)`) orders deletion without `depends_on`.
 
 ## Expressions and locals

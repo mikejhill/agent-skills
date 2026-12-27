@@ -45,7 +45,7 @@ run "create_false_creates_nothing" {
   }
 
   assert {
-    condition     = output.iam_role_arn == null && output.iam_instance_profile_arn == null
+    condition     = output.iam_role_arn == null && output.iam_role_name == null && output.iam_instance_profile_arn == null
     error_message = "Outputs must be null when nothing is created."
   }
 }
@@ -84,4 +84,14 @@ run "rejects_non_service_principal" {
   }
 
   expect_failures = [var.trusted_services]
+}
+
+run "rejects_invalid_name" {
+  command = plan
+
+  variables {
+    name = "not a role name"
+  }
+
+  expect_failures = [var.name]
 }

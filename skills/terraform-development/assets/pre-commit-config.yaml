@@ -1,5 +1,5 @@
 # Copy to the repository root as .pre-commit-config.yaml. CI runs: pre-commit run --all-files
-# Needs terraform (or tofu), tflint, trivy, checkov, and terraform-docs on PATH.
+# Needs terraform (or tofu), tflint, trivy, checkov, terraform-docs, and jq on PATH.
 repos:
   - repo: https://github.com/antonbabenko/pre-commit-terraform
     rev: v1.110.0
@@ -16,10 +16,10 @@ repos:
           - --args=--minimum-failure-severity=notice
       - id: terraform_docs
         args:
-          - --args=--config=__GIT_WORKING_DIR__/.terraform-docs.yml
+          - --args=--config=.terraform-docs.yml
       - id: terraform_trivy
         args:
-          - --args=--severity=LOW,MEDIUM,HIGH,CRITICAL
+          - --args=--severity=UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
           - --args=--skip-dirs=**/.terraform
       - id: terraform_checkov
         args:
