@@ -30,7 +30,7 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 **Interface (shared modules)**
 
 - A master `variable "create"` (`bool`, default `true`, `nullable = false`) disables the whole module. Mirror it in `locals { create = var.create }`.
-- Every resource or resource group beyond the module's primary one (dead-letter queue, IAM role, log group, policy, alarm) gets its own `create_<thing>` bool, even when the code you start from always creates it. Every `resource`, `data`, and `module` block is gated: `count = local.create && var.create_<thing> ? 1 : 0`, or `for_each = local.create ? var.items : {}`.
+- Every resource or resource group beyond the module's primary one (dead-letter queue, IAM role, log group, policy, alarm) gets its own `create_<thing>` bool, even when the code you start from always creates it. Every `resource`, `data`, and `module` block is gated: `count = local.create && var.create_<thing> ? 1 : 0`, or `for_each = local.create ? var.items : {}`. A call to a child module that has its own `create` input passes the switch there instead.
 - Pair each `create_<thing>` that defaults off with an input for an existing one ("bring your own"), for example `create_role` plus `role_arn`.
 - Every caller-adjustable property is a variable with a `description`, an explicit `type` (never `any`), a safe default where one exists, `nullable = false` unless null means something, and `validation` for every constraint the provider would reject late. Invariants of the module stay in `locals`.
 - Every output has a `description`, uses `try(<resource>[0].<attr>, null)` so it is null when disabled, and exposes attributes, not whole resource objects.
@@ -45,6 +45,12 @@ Example folders (`examples/*`) are root configurations. Rules for OpenTofu are t
 - Capture assumptions and guarantees as `precondition`, `postcondition`, and `validation`, so errors surface at plan.
 
 **Checks are a gate.** Formatting, linting, security, documentation, and tests all fail on any finding. Fix the code; never relax a config or add a blanket skip. Suppress one finding only inline, with a reason, at the exact line.
+
+## Existing code
+
+- Apply these rules to the code you add or change. Report other violations instead of fixing them, unless the task is a cleanup or refactor.
+- Keep the repository's own layout and naming where they differ, unless they break a core rule.
+- A rename, a new `count` or `for_each`, or a move into a module changes resource addresses. Ship the `moved` blocks in the same change, or the next apply destroys and recreates the resource.
 
 ## Procedure
 

@@ -22,7 +22,6 @@
 ├── outputs.tf           # every output
 ├── versions.tf          # terraform { required_version, required_providers }
 ├── examples/
-│   ├── minimal/         # required inputs only
 │   └── complete/        # every option exercised; same version floors as the module, so both Terraform and OpenTofu run it
 ├── modules/<part>/      # optional internal submodules, one level only
 └── tests/*.tftest.hcl
@@ -124,5 +123,5 @@ Expose a provider argument when a caller could reasonably need a different value
 - [ ] `create = false` plans zero resources and zero data reads; every `create_*` gates something and is tested.
 - [ ] No provider, backend, `terraform_remote_state`, or environment names; inputs injected.
 - [ ] Every variable typed, described, validated where constrained; every output described and null-safe.
-- [ ] `examples/minimal` and `examples/complete` validate; README regenerated.
+- [ ] `examples/complete` validates; README regenerated.
 - [ ] All checks in [checks.md](checks.md) pass with no new suppressions, or each has a reason.
