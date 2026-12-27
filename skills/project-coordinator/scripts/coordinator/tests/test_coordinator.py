@@ -1,4 +1,5 @@
 """Exercise coordinator ownership, recovery, and targeted local session controls."""
+from functools import partial
 import io
 import json
 import os
@@ -9,7 +10,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from coordinator import adapters, board, briefs, cli, pulls, server
+from coordinator import adapters, board, briefs, cli, handoff, pulls, server
 
 
 @pytest.fixture
@@ -1368,40 +1369,64 @@ def test_failed_resume_keeps_the_last_report(call, monkeypatch):
     assert "parser notes" in call("status", "fix")["workers"][0]["checkpoint"]
 
 
-@pytest.mark.parametrize(("entries", "released", "stops"), [
-    ([], True, 0),
-    ([{"kind": "background", "state": "done"}], True, 0),
-    ([{"kind": "interactive", "pid": 7, "status": "busy"}], True, 0),
-    ([{"kind": "background", "state": "done", "pid": 7, "status": "idle"}], True, 1),
-    ([{"kind": "background", "state": "blocked", "pid": 7, "status": "idle"}], True, 1),
-    ([{"kind": "background", "state": "working", "pid": 7, "status": "idle"}], False, 0),
-    ([{"kind": "background", "state": "working", "pid": 7, "status": "busy"}], False, 0),
-    ([{"kind": "background", "state": "blocked", "pid": 7, "status": "waiting"}], False, 0),
+HANDED = "0123abcd-1111-4222-8333-444444444444"
+
+
+@pytest.mark.parametrize(("entries", "was"), [
+    ([], "closed"),
+    ([{"kind": "background", "state": "done"}], "closed"),
+    ([{"kind": "background", "state": "done"}, {"kind": "interactive", "pid": 7, "status": "busy"}], "open"),
+    ([{"kind": "background", "state": "done", "pid": 7, "status": "idle"}], "background"),
+    ([{"kind": "background", "state": "blocked", "pid": 7, "status": "idle"}], "background"),
+    ([{"kind": "background", "state": "working", "pid": 7, "status": "idle"}], None),
+    ([{"kind": "background", "state": "working", "pid": 7, "status": "busy"}], None),
+    ([{"kind": "background", "state": "blocked", "pid": 7, "status": "waiting"}], None),
+    ([{"kind": "background", "state": "new", "pid": 7, "status": "idle"}], None),
+    ([{"kind": "background", "pid": 7, "status": "idle"}], None),
 ])
-def test_release_stops_only_an_idle_background_process(monkeypatch, entries, released, stops):
-    session = "0123abcd-1111-4222-8333-444444444444"
+def test_release_stops_only_an_idle_background_process(call, monkeypatch, entries, was):
     listed = [{"id": "other", "sessionId": "x", "kind": "background", "pid": 1, "status": "busy"},
-              *({"id": "0123abcd", "sessionId": session, **entry} for entry in entries)]
+              *({"id": "0123abcd", "sessionId": HANDED, **entry} for entry in entries)]
     stopped = []
 
     def claude(*args):
         if args[0] == "stop":
+            assert HANDED in handoff.marks()
             stopped.append(args[1])
             for entry in listed[1:]:
                 entry.pop("pid")
-                entry.pop("status")
         return json.dumps(listed)
 
-    monkeypatch.setattr(server.sessions, "claude", claude)
-    assert cli.execute(cli.parser().parse_args(["release", session]))["released"] is released
-    assert stopped == ["0123abcd"] * stops
+    monkeypatch.setattr(handoff, "claude", claude)
+    answer = call("release", HANDED)
+    assert (answer["released"], answer.get("was")) == (was is not None, was)
+    assert stopped == ["0123abcd"] * (was == "background")
+    assert (HANDED in handoff.marks()) is (was is not None)
 
 
-def test_release_reports_a_process_that_stays(monkeypatch):
-    session = "0123abcd-1111-4222-8333-444444444444"
-    entry = {"id": "0123abcd", "sessionId": session, "kind": "background", "pid": 7, "status": "idle", "state": "done"}
-    monkeypatch.setattr(server.sessions, "claude", lambda *args: json.dumps([entry]))
-    monkeypatch.setattr(server.sessions, "STOP_LIMIT", 0)
-    assert server.sessions.release(session) == {"released": False, "reason": "Its background process did not end."}
+def test_release_reports_a_process_that_stays(call, monkeypatch):
+    entry = {"id": "0123abcd", "sessionId": HANDED, "kind": "background", "pid": 7, "status": "idle", "state": "done"}
+    monkeypatch.setattr(handoff, "claude", lambda *args: json.dumps([entry]))
+    monkeypatch.setattr(handoff, "STOP_LIMIT", 0)
+    assert handoff.release(HANDED) == {"released": False, "reason": "Its background process did not end."}
     with pytest.raises(ValueError, match="full session ID"):
-        server.sessions.release("0123abcd")
+        handoff.release("0123abcd")
+
+
+def test_coordinator_does_not_wake_a_worker_that_the_user_is_opening(call, monkeypatch):
+    call = partial(call, project="opened")
+    call("init", "claude")
+    call("reserve", "one", "claude", "Fix", "n")
+    call("record", "one", "1", "Idle", "Ready", "--address", HANDED)
+    monkeypatch.setattr(handoff, "claude", lambda *args: "[]")
+    call("release", HANDED)
+    with pytest.raises(ValueError, match="opening this worker"):
+        call("record", "one", "2", "Active", "More work")
+    call("record", "one", "2", "Idle", "Still ready")
+    monkeypatch.setattr(server.sessions, "running", lambda: [{"id": HANDED, "name": "one"}])
+    call("record", "one", "3", "Active", "It is open now")
+    monkeypatch.setattr(server.sessions, "running", list)
+    monkeypatch.setattr(handoff, "OPENING_LIMIT", 0)
+    call("record", "one", "4", "Active", "It was closed again")
+    handoff.file().write_text("[1]", encoding="utf-8")
+    assert handoff.marks() == {}

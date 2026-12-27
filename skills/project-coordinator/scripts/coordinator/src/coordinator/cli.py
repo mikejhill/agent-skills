@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import adapters, board, briefs, caches, pulls, server, sessions, skill, view, worktrees
+from . import adapters, board, briefs, caches, handoff, pulls, server, sessions, skill, view, worktrees
 
 
 class Parser(argparse.ArgumentParser):
@@ -135,7 +135,7 @@ def execute(a):
     if a.action == "workers":
         return view.workers(a.session, a.resolved)
     if a.action == "release":
-        return sessions.release(a.session)
+        return handoff.release(a.session)
     if a.action == "locate":
         try:
             owner = None if a.project is None else board.coordinator(a.project)
@@ -233,6 +233,8 @@ def execute(a):
                     raise ValueError("Only a managed run can bind or activate its own session.")
                 if w["revision"] != a.revision:
                     raise ValueError("Stale revision. Read status again.")
+                if w["backend"] == "claude" and w["address"] and a.status == "Active":
+                    handoff.check(w["address"])
                 if w["run"] and (a.abandoned_run != w["run"] or a.status != "Lost"):
                     raise ValueError("Managed worker still owns this turn.")
                 if a.address and w["address"] and a.address != w["address"]:

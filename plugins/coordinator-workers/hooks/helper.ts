@@ -11,6 +11,7 @@ const NOT_ABSOLUTE = 'Coordinator Helper in /config must be a full path.'
 const OUTDATED = 'The installed project-coordinator skill is too old for this mod. Update the skill.'
 const NO_PYTHON = 'Python 3.10 or later was not found. Set Python in /config.'
 const NOT_WINDOWLESS = 'On Windows, Python in /config must be the full path of a pythonw.exe, not a Microsoft Store alias.'
+const NOT_RELEASED = 'Its background process could not be ended.'
 const NO_ANSWER = 'The project-coordinator helper did not answer in time.'
 const TOO_LONG = 'The board is too large to show.'
 const TIMEOUT_MS = 15_000
@@ -83,19 +84,24 @@ async function windowlessPython($: EngineInterface, chosen: string): Promise<str
   throw new Error(NO_PYTHON)
 }
 
+/** Where a session was before VS Code may open it, or why it may not. */
+export type Released = { was: 'background' | 'open' | 'closed' } | { reason: string }
+
 /**
- * Ends the background process of an idle Claude session, so that VS Code can open the conversation. Returns why it did
- * not, or nothing. The helper does it, since Claude Code itself is a console program, which could open a window.
+ * Ends the background process of an idle Claude session, so that VS Code can open the conversation. The helper does it,
+ * since Claude Code itself is a console program, which could open a window.
  */
-export async function release($: EngineInterface, session: string): Promise<string> {
-  if (!found) return NO_ANSWER
+export async function release($: EngineInterface, session: string): Promise<Released> {
+  if (!found) return { reason: NO_ANSWER }
   try {
     const ran = await $.process.run([found.python, '-B', '.', 'release', session], { cwd: found.helper, timeoutMs: 2 * TIMEOUT_MS })
-    if (ran.exitCode !== 0) return ran.stderr.includes("invalid choice: 'release'") ? OUTDATED : ran.stderr.trim().slice(0, 300)
-    const answer = JSON.parse(ran.stdout) as { released: boolean; reason?: string }
-    return answer.released ? '' : answer.reason ?? NO_ANSWER
+    if (ran.stderr.includes("invalid choice: 'release'")) return { reason: OUTDATED }
+    if (ran.exitCode !== 0) return { reason: ran.stderr.trim().slice(0, 300) || NOT_RELEASED }
+    const answer = JSON.parse(ran.stdout) as { released?: unknown; was?: string; reason?: string }
+    if (answer.released !== true) return { reason: answer.reason || NOT_RELEASED }
+    return { was: answer.was === 'open' || answer.was === 'closed' ? answer.was : 'background' }
   } catch {
-    return NO_ANSWER
+    return { reason: NO_ANSWER }
   }
 }
 

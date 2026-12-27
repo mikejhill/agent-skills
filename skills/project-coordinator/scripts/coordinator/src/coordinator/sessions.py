@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import time
 
 from . import adapters
@@ -18,9 +17,6 @@ RECORD_LIMIT = 4096
 BLOCK = 4 * 1024 * 1024
 TRANSCRIPT_LIMIT = 512 * 1024 * 1024
 LIMIT = ContextVar("limit", default=None)
-# Without a console of its own, this process would make Windows open one for every program it starts.
-HIDDEN = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-STOP_LIMIT = 5
 
 
 class Limit:
@@ -169,47 +165,6 @@ def running():
     """Every session that runs now, as {id, name}. Closed background sessions are left out."""
     listed = json.loads(adapters.probe(adapters.binary("claude"), "agents", "--json"))
     return [{"id": entry.get("sessionId"), "name": entry.get("name")} for entry in listed]
-
-
-def release(session):
-    """End the background process of an idle session, so that another program can open the conversation.
-
-    Claude Code stops a busy one without asking, and two processes on one conversation mix it up. The conversation, its
-    name, model, and mode are kept, and it can go on in the background once the other program has closed it.
-    """
-    if not SESSION_ID.fullmatch(session):
-        raise ValueError("Pass the full session ID.")
-    held = background(session)
-    for entry in held:
-        # Working with an idle process means that it waits between steps, such as for checks to finish.
-        if entry.get("status") != "idle" or entry.get("state") == "working":
-            return {"released": False, "reason": "It is working or waits for an answer."}
-    for entry in held:
-        claude("stop", entry["id"])
-    deadline = time.monotonic() + STOP_LIMIT
-    while held and background(session):
-        if time.monotonic() > deadline:
-            return {"released": False, "reason": "Its background process did not end."}
-        time.sleep(0.2)
-    return {"released": True}
-
-
-def background(session):
-    """The background processes that hold this session. A closed one stays listed, without a process ID."""
-    return [entry for entry in json.loads(claude("agents", "--json", "--all"))
-            if entry.get("sessionId") == session and entry.get("kind") == "background" and entry.get("pid")]
-
-
-def claude(*args):
-    result = subprocess.run([adapters.binary("claude"), *args], stdin=subprocess.DEVNULL, capture_output=True,
-                            timeout=10, encoding="utf-8", errors="replace", **HIDDEN)
-    if result.returncode:
-        raise ValueError(f"claude {args[0]} failed: {oneline(result.stderr or result.stdout)}")
-    return result.stdout
-
-
-def oneline(text):
-    return " ".join(text.split())[:200]
 
 
 def locate(session):

@@ -88,7 +88,7 @@ type World = {
   isPlaced: boolean
   openerExit: number
   /** What the helper says about a background session that VS Code is to open. */
-  release: { released?: boolean; reason?: string; error?: string }
+  release: { released?: boolean; was?: string; reason?: string; error?: string }
   openerError: string
   /** Why no program but the helper can start. */
   openerDenied: string
@@ -101,7 +101,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', texts: {}, cwd: '/home/me/repo', reads: [], files: [`${HELPER}/__main__.py`], mark: 1,
     boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
-    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, release: { released: true }, openerError: '', openerDenied: '', isCopyRefused: false,
+    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, release: { released: true, was: 'background' }, openerError: '', openerDenied: '', isCopyRefused: false,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
   mock.env(on, state.env)
@@ -142,7 +142,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     const argv = [...e.argv]
     state.runs.push(argv)
     state.folders.push(e.init?.cwd ?? '')
-    if (argv.includes('release')) return { value: result(state.release.error ? 1 : 0, JSON.stringify(state.release), state.release.error) }
+    if (argv.includes('release')) return { value: result(state.release.error === undefined ? 0 : 1, JSON.stringify(state.release), state.release.error) }
     if (!argv.includes('workers') && state.openerDenied) return { deny: state.openerDenied }
     if (!argv.includes('workers')) return { value: result(state.openerExit, '', state.openerError) }
     if (state.isHung) {
@@ -1118,10 +1118,12 @@ test('VS Code: a background worker is released, then opens in a tab with one cli
   expect((await labels(ui)).filter(label => label === 'Open')).toHaveLength(1)
   await ui.press({ key: 'open:one' })
   expect(state.runs.slice(-2)).toEqual([['python3', '-B', '.', 'release', ID], ['xdg-open', linkTo(ID)]])
-  expect(state.toasts.at(-1)).toContain('one moved from the background')
+  expect(state.toasts.at(-1)).toBe('one moves from the background to a tab.')
+  state.release = { released: true, was: 'open' }
   await ui.press({ key: 'worker:one' })
   await ui.press({ key: 'session' })
   expect(state.runs.at(-1)).toEqual(['xdg-open', linkTo(ID)])
+  expect(state.toasts.at(-1)).toContain('one is open already.')
   await ui.unmount()
 })
 
@@ -1134,6 +1136,11 @@ test('VS Code: a background worker that is not released stays with its process',
   state.release = { error: "invalid choice: 'release'" }
   await ui.press({ key: 'open:one' })
   expect(state.toasts.at(-1)).toContain('Update the skill. Copied: claude attach')
+  for (const answer of [{ error: ' ' }, { released: false, reason: '' }, {}]) {
+    state.release = answer
+    await ui.press({ key: 'open:one' })
+    expect(state.toasts.at(-1)).toContain('could not be ended. Copied: claude attach')
+  }
   expect(state.runs.flat()).not.toContain(linkTo(ID))
   await ui.unmount()
 })
