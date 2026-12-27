@@ -989,10 +989,10 @@ test('the desktop app: no helper run and no drawing', async ($, on) => {
 })
 
 /** The panel as the VS Code extension draws it: a button shows only its label there and has no key. */
-function editorPane($: Engine) {
+function editorPane($: Engine, bodyColumns = 50) {
   return $.ui.mount({
     plugin: 'coordinator-workers', surface: 'vscode', component: 'Pane', requestId: 'workers',
-    props: { title: 'Workers', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: SCROLL, view: {} },
+    props: { title: 'Workers', isFocused: false, bodyColumns, placement: 'dock', scroll: SCROLL, view: {} },
   })
 }
 const labels = async (ui: Buttons) => (await ui.findAll({ type: 'Button' })).map(button => button.props.label)
@@ -1125,6 +1125,19 @@ test('VS Code: a background worker is released, then opens in a tab with one cli
   expect(state.runs.at(-1)).toEqual(['xdg-open', linkTo(ID)])
   expect(state.toasts.at(-1)).toContain('one is open already.')
   await ui.unmount()
+})
+
+test('VS Code: a row leaves room for its Open button', async ($, on) => {
+  const state = background($, on)
+  const long = { address: ID, workspace: '/home/me/tree', updated: '2026-09-01 12:00:00', pr: 'https://github.com/o/r/pull/7' }
+  write(state, { board: board([worker('coordinator-workers-feature-branch', 'Landing', long)]) })
+  await start($, state)
+  for (const columns of [24, 40, 50, 100]) {
+    const ui = await editorPane($, columns)
+    const row = await ui.find({ key: 'worker:coordinator-workers-feature-branch' })
+    expect(String(row?.props.label).length).toBeLessThanOrEqual(columns - 8)
+    await ui.unmount()
+  }
 })
 
 test('VS Code: a background worker that is not released stays with its process', async ($, on) => {

@@ -843,14 +843,15 @@ export const register: Register = (on, options) => {
     }
     if (!isEditor) drawn = order
     const pullWidth = Math.max(0, ...all.map(worker => pullLabel(worker).length))
-    // Two spaces before each column. What does not fit is dropped here, because a wrapped row is hard to read.
-    const room = width - (STATUS_WIDTH + 2) - (isEditor ? OPEN_WIDTH : 0)
-    const isAgeShown = room - (AGE_WIDTH + 2) >= NAME_MINIMUM
+    // The space before each column: two spaces, or ' · ' in VS Code. What does not fit is dropped here, because a wrapped row is hard to read.
+    const gap = isEditor ? 3 : 2
+    const room = width - (STATUS_WIDTH + gap) - (isEditor ? OPEN_WIDTH : 0)
+    const isAgeShown = room - (AGE_WIDTH + gap) >= NAME_MINIMUM
     const costWidth = Math.max(0, ...all.map(worker => costOf(spent, worker).length))
-    const costRoom = costWidth && costWidth + 2
-    const isCostShown = costWidth > 0 && room - (AGE_WIDTH + 2) - costRoom >= NAME_MINIMUM
-    const isPullShown = pullWidth > 0 && room - (AGE_WIDTH + 2) - costRoom - (pullWidth + 2) >= NAME_MINIMUM
-    const nameRoom = Math.max(1, room - (isAgeShown ? AGE_WIDTH + 2 : 0) - (isCostShown ? costRoom : 0) - (isPullShown ? pullWidth + 2 : 0))
+    const costRoom = costWidth && costWidth + gap
+    const isCostShown = costWidth > 0 && room - (AGE_WIDTH + gap) - costRoom >= NAME_MINIMUM
+    const isPullShown = pullWidth > 0 && room - (AGE_WIDTH + gap) - costRoom - (pullWidth + gap) >= NAME_MINIMUM
+    const nameRoom = Math.max(1, room - (isAgeShown ? AGE_WIDTH + gap : 0) - (isCostShown ? costRoom : 0) - (isPullShown ? pullWidth + gap : 0))
     const nameWidth = Math.min(nameRoom, Math.max(0, ...all.map(worker => oneLine(worker.name).length)))
     // In VS Code a click on a row shows the details, so opening has a button of its own there.
     const usable = !isEditor ? [] : all.filter(worker => typeof sessionOf(worker) !== 'string')

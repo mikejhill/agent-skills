@@ -21,8 +21,11 @@ def release(session):
     """
     if not sessions.SESSION_ID.fullmatch(session):
         raise ValueError("Pass the full session ID.")
-    mark(session, True)  # Before the look, so that the coordinator cannot wake it from here on.
-    released = False
+    is_kept = is_opening(session)  # An earlier click may still wait for its tab, so a failure now keeps its mark.
+    try:
+        mark(session)  # Before the look, so that the coordinator cannot wake it from here on.
+    except OSError as error:
+        return {"released": False, "reason": f"The coordinator could not be told to wait: {error}"}
     try:
         live = processes(session)
         held = [entry for entry in live if entry.get("kind") == "background"]
@@ -38,11 +41,11 @@ def release(session):
             if time.monotonic() > deadline:
                 return {"released": False, "reason": "Its background process did not end."}
             time.sleep(0.2)
-        released = True
-        return {"released": True, "was": "background" if held else "open" if live else "closed"}
+        is_kept = True
+        return {"released": True, "was": "open" if len(live) > len(held) else "background" if held else "closed"}
     finally:
-        if not released:
-            mark(session, False)
+        if not is_kept:
+            unmark(marker(session))
 
 
 def processes(session):
@@ -59,33 +62,42 @@ def claude(*args):
     return result.stdout
 
 
-def file():
-    return board.home() / "opening.json"  # Never a project: slugs cannot contain a dot.
+def marker(session):
+    """One file for each session, so that two clicks at once cannot undo each other. Its time is that of the click."""
+    return board.home() / f"opening.{session}"  # Never a project: slugs cannot contain a dot.
 
 
-def marks():
-    """The sessions that the user is opening, with the time of the click. A lost or broken file only loses the warning."""
+def is_opening(session):
+    return is_recent(marker(session))
+
+
+def is_recent(path):
     try:
-        found = json.loads(file().read_text(encoding="utf-8"))
-        return {session: at for session, at in found.items() if 0 <= time.time() - at < OPENING_LIMIT}
-    except (OSError, ValueError, AttributeError, TypeError):
-        return {}
-
-
-def mark(session, is_opening):
-    found = {key: at for key, at in marks().items() if key != session}
-    if is_opening:
-        found[session] = time.time()
-    try:
-        part = file().with_name(f"opening.{os.getpid()}.tmp")
-        part.write_text(json.dumps(found), encoding="utf-8")
-        part.replace(file())
+        return abs(time.time() - path.stat().st_mtime) < OPENING_LIMIT
     except OSError:
-        pass
+        return False
+
+
+def mark(session):
+    board.home().mkdir(parents=True, exist_ok=True)
+    marker(session).touch()
+    for path in board.home().glob("opening.*"):
+        if not is_recent(path):
+            unmark(path)
+
+
+def unmark(path):
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass  # It ends by itself after OPENING_LIMIT.
 
 
 def check(session):
-    """Refuse to wake a session that the user is opening. Two processes would split its conversation."""
-    if session in marks() and not any(entry["id"] == session for entry in sessions.running()):
+    """Refuse to wake a session that the user is opening. Two processes would split its conversation.
+
+    The background process does not count as the new one: it may be about to end.
+    """
+    if is_opening(session) and not any(entry.get("kind") == "interactive" for entry in processes(session)):
         raise ValueError("The user is opening this worker in VS Code. Send nothing yet. Look it up again in a minute: "
                          "message it if it is running then, or resume it otherwise.")
