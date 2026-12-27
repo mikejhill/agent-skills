@@ -156,6 +156,8 @@ concurrency:
 
 jobs:
   cleanup:
+    # A manual run can pick any ref; only the default branch's copy may delete.
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -199,6 +201,6 @@ jobs:
 
 - Its first run also deletes branches left by earlier Dependabot merges. In the answer, tell the user that. If the repository already has such branches, get their approval before merging the workflow.
 - Do not replace the schedule with a `pull_request: closed` trigger: a merge made with `GITHUB_TOKEN` starts no workflows. `gh pr merge --auto --delete-branch` does not help either: `gh` skips the deletion when the merge happens later.
-- It runs from the default branch, runs no action, and checks out nothing, so no PR code reaches its write token.
+- It runs only from the default branch (the job's `if` skips a manual run on another ref), runs no action, and checks out nothing, so no PR code reaches its write token.
 - It keeps a branch that someone pushed to after the merge, that has an open PR, or that another open PR targets. Branches of Dependabot PRs closed without merging are not touched.
 - A ruleset that restricts deletions on `dependabot/**` makes the run fail. Report that instead of adding a bypass.
