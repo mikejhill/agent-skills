@@ -1643,14 +1643,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 113964,
-            "uncached": 11125,
+            "tokens": 157679,
+            "uncached": 16875,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 936539
+            "tokens_without": 318376
           }
         },
         "terraform-development/make-shareable": {
@@ -1897,7 +1897,7 @@
         }
       },
       "cli_version": "0.180.0",
-      "updated": "2026-12-26"
+      "updated": "2026-12-27"
     }
   }
 }
