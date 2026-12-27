@@ -1,7 +1,7 @@
 """Check the lint setup. Default: one command serves people and CI, and covers design rules. --scope: those rules reach each folder."""
 import re
 import sys
-from fnmatch import fnmatch
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 
@@ -29,18 +29,37 @@ def globs(key):
 
 tflint = read(".tflint.hcl")
 workflow = "\n".join(read(p) for p in Path(".github/workflows").glob("*.y*ml"))
-# The local command is a file in the repository that the workflow runs.
-runners = [
-    p for p in Path(".").rglob("*")
-    if p.is_file() and not {".git", ".github"} & set(p.parts) and p.suffix not in {".tf", ".hcl", ".md", ".yml", ".yaml"}
-    and (p.name in workflow or (p.name.lower() in {"makefile", "justfile"} and re.search(r"\b(make|just)\s", workflow)))
-]
+TASK_FILES = {"makefile": "make", "justfile": "just", "taskfile.yml": "task", "taskfile.yaml": "task"}
+
+
+def local_commands():
+    """The files in the repository that the workflow runs, directly or through one of them."""
+    skipped = {".tf", ".hcl", ".md", ".yml", ".yaml"}
+    files = [p for p in Path(".").rglob("*") if p.is_file() and not {".git", ".github"} & set(p.parts)]
+    found, text = [], workflow
+    while True:
+        new = [
+            p for p in files
+            if p not in found and (
+                re.search(rf"\b{TASK_FILES[p.name.lower()]}\b", text) if p.name.lower() in TASK_FILES
+                else p.suffix not in skipped and p.name in text
+            )
+        ]
+        if not new:
+            return found
+        found += new
+        text = "\n".join(read(p) for p in new)
+
+
+runners = local_commands()
 runner = "\n".join(read(p) for p in runners)
+# What follows the script's name in the workflow: nothing means every check.
+arguments = [line.split(p.name, 1)[1].strip(" \"'") for p in runners for line in workflow.splitlines() if p.name in line]
 problems = []
 if "--scope" in sys.argv:
-    # fnmatch lets * cross a slash, so compare the depth too.
+    # fnmatchcase lets * cross a slash, so compare the depth too.
     def reaches(key, folder):
-        return any(fnmatch(folder, g) and g.count("/") == folder.count("/") for g in globs(key))
+        return any(fnmatchcase(folder, g) and g.count("/") == folder.count("/") for g in globs(key))
 
     if not reaches("shared_modules", "modules/bucket"):
         problems.append("shared_modules does not match modules/bucket")
@@ -54,12 +73,16 @@ else:
         problems.append("no local command that the workflow also runs")
     if "pull_request" not in workflow:
         problems.append("nothing runs on pull requests")
+    if arguments and "" not in arguments and not re.search(r"lint|all|matrix", " ".join(arguments)):
+        problems.append("the workflow runs only some of the checks")
     if not re.search(r"\bfmt\b", runner) or "-check" not in runner:
         problems.append("the command does not check formatting")
     if "tflint" not in runner:
         problems.append("the command does not run TFLint")
     if re.search(r"\binit\b", runner.replace("--init", "")) and not re.search(r"-backend=false", runner):
         problems.append("the command needs the state backend")
+    if re.search(r"\b(terraform|tofu)\b[\"', ()]+plan\b", runner) or re.search(r"\bdeep_check\s*=\s*true", tflint):
+        problems.append("the command needs cloud credentials")
     if Path(".pre-commit-config.yaml").exists():
         problems.append("commit hooks nobody asked for")
     if not re.search(r'preset\s*=\s*"all"', tflint):

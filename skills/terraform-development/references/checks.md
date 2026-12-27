@@ -14,6 +14,8 @@ python scripts/check.py fmt tflint   # only these, for a quick look while editin
 ```
 
 - No check reads state, contacts a backend, or needs a cloud account. `init` runs with `-backend=false`, unit tests use mock providers, and TFLint's `deep_check` stays off. Only downloads need the network; private module sources also need access to their registry or Git host.
+- The checks run in a temporary copy of the files that Git tracks or would add. They see uncommitted edits, but not ignored files or local state, and they change nothing in the repository.
+- Providers are kept in `TF_PLUGIN_CACHE_DIR`, by default `~/.terraform.d/plugin-cache`, so later runs are faster. Cache that folder in CI.
 - A check whose tool is missing reports `NOT RUN` and the script exits 2. Say so when you deliver; it is not a pass.
 - Anything that needs state or credentials runs only in CI: plans, drift checks, integration tests, and TFLint with `deep_check`.
 - If the repository already has one command for its checks (a Makefile target, a task runner), put the missing checks there instead of adding a second entry point.
@@ -26,17 +28,17 @@ The script runs these commands. The names in the first column are the ones it ta
 | Check | Tool | Command | Fails on |
 | --- | --- | --- | --- |
 | `fmt` | `terraform fmt` | `terraform fmt -check -recursive -diff` | Any file fmt would change, including `.tfvars` and `.tftest.hcl` |
-| `validate` | `terraform validate` | `terraform init -backend=false -input=false` then `terraform validate` in each module, example, and root | Syntax, types, references, provider schema. A module with `configuration_aliases` cannot be validated alone, so it needs an example that passes the providers |
+| `validate` | `terraform validate` | `terraform init -backend=false -input=false` (plus `-lockfile=readonly` where a lock file is committed) then `terraform validate` in each module, example, and root | Syntax, types, references, provider schema. A module with `configuration_aliases` cannot be validated alone, so a root, example, or parent module here must call it and pass the providers |
 | `tflint` | TFLint 0.66 with `tflint-ruleset-terraform` 0.17 (`preset = "all"`), the provider ruleset, and `tflint-ruleset-best-practices` 0.2 | `tflint --init` then `tflint --recursive --config "$(pwd)/.tflint.hcl" --minimum-failure-severity=notice --format=compact`, from the repository root (`--recursive` ignores the config's `format`) | Unused declarations, undocumented or untyped variables and outputs, unpinned modules, module structure, naming, invalid provider values, and the design rules listed in `SKILL.md` |
 | `trivy` | Trivy 0.77 | `trivy config --exit-code 1 --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL .` | Misconfigurations (tfsec's checks now live here) |
 | `checkov` | Checkov 3.4 | `checkov -d . --framework terraform --quiet --compact` | Failed policies, including graph checks across resources |
 | `docs` | terraform-docs 0.25 | `terraform-docs --config <repo>/.terraform-docs.yml --output-check <module>` for each module | README inputs and outputs out of date. It skips a module whose README or markers are missing; the plugin's `shared_module_readme` rule fails those for shared modules |
 | `test` | `terraform test` | `terraform test -filter=tests/unit.tftest.hcl` for each `tests/unit*.tftest.hcl` | A shared module (by the `shared_modules` globs) without unit tests, any failed `run` or assertion, and zero tests run (an unmatched filter is only a warning). On Windows the filter needs a backslash, which the script handles |
-| `lock` | Git | `git ls-files --error-unmatch .terraform.lock.hcl` in each folder with a backend; `validate` then uses the file read-only | A lock file that is missing, not committed, or out of date |
+| `lock` | Git | `git ls-files --error-unmatch .terraform.lock.hcl` in each folder with a backend; `validate` then uses the file read-only | A lock file that is missing, not committed, or does not fit the version constraints |
 
 A bare `terraform test` also runs `integration.tftest.hcl`, which applies real infrastructure. Run integration tests only in a separate job with sandbox credentials, never in the default gate.
 
-OpenTofu: `tofu` takes the same commands and flags. The script uses it when Terraform is not installed, or when `TF_BINARY=tofu` is set.
+OpenTofu: `tofu` takes the same commands and flags. The script uses it when Terraform is not installed, or when `TF_BINARY=tofu` is set. With `.tofu` files and Terraform, it reports `NOT RUN`.
 
 `.tofu` files: write `.tf` unless code needs OpenTofu-only syntax. Terraform ignores `.tofu` files, OpenTofu reads `x.tofu` in place of `x.tf`, TFLint and Checkov read only `.tf`, and Trivy reads both without replacing one with the other. When a configuration has `.tofu` files, scan what OpenTofu applies: copy the module to a temporary folder, replace each `x.tf` with its `x.tofu` (renamed to `.tf`), run the scanners there, and prove the gate works by planting one known finding in a `.tofu` file once. The best-practices plugin does not see `.tofu` files either, and goes quiet on rules that report something missing when a folder has any, so the staged copy covers it too.
 
@@ -76,8 +78,9 @@ Never use a repository-wide skip list for a finding that is fixable in code. Org
 
 Install the pinned tools, then run the script once per check, each as its own named step, on every pull request: `python scripts/check.py fmt`, then `lock`, `validate`, `tflint`, `trivy`, `checkov`, `docs`, and `test`. A failed step then names the tool. These steps need no secrets, so they are safe for pull requests from forks.
 
-After them, in separate jobs, with credentials only for 2 and 3:
+After them, in separate jobs, with credentials only for 3 and 4:
 
 1. When any `.tofu` file exists, TFLint, Trivy, and Checkov again on the staged copy described above. The script does not scan that copy.
-2. For roots: `terraform init -input=false` with the real backend (the role may read and lock state but not change managed infrastructure), then `plan -out` with that read-only role. Publish only a summary of addresses and actions. Keep the plan file as a restricted, short-lived artifact that only the apply job can read, because it holds every value in clear form. Its `terraform show` text prints every value not marked sensitive, so reviewers who need it get it under the same restriction. Never plan a pull request from a fork with credentials, because planning runs the code in it. `apply` that file only after approval on the protected branch.
-3. Integration tests (`command = apply`) in their own job with sandbox credentials, on the protected branch or a schedule.
+2. When a lock file or provider constraint changes, `terraform providers lock -platform=...` for each platform in use, then `git diff --exit-code`: it fails when hashes for a platform are missing. It downloads every provider once per platform, so it is not part of the script.
+3. For roots: `terraform init -input=false` with the real backend (the role may read and lock state but not change managed infrastructure), then `plan -out` with that read-only role. Publish only a summary of addresses and actions. Keep the plan file as a restricted, short-lived artifact that only the apply job can read, because it holds every value in clear form. Its `terraform show` text prints every value not marked sensitive, so reviewers who need it get it under the same restriction. Never plan a pull request from a fork with credentials, because planning runs the code in it. `apply` that file only after approval on the protected branch.
+4. Integration tests (`command = apply`) in their own job with sandbox credentials, on the protected branch or a schedule.
