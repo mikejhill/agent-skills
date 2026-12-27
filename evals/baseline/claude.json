@@ -373,12 +373,12 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 81942,
-            "uncached": 22605,
-            "runs": 3,
+            "tokens": 92826,
+            "uncached": 22686,
+            "runs": 6,
             "effort": "medium",
-            "delta": 0.8,
-            "tokens_without": 50786
+            "delta": 0.889,
+            "tokens_without": 50779
           }
         },
         "github-actions/dependabot-auto-merge-majors": {
@@ -1051,12 +1051,12 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 58272,
-            "uncached": 12493,
-            "runs": 3,
+            "tokens": 69553,
+            "uncached": 14285,
+            "runs": 6,
             "effort": "medium",
             "delta": 0.867,
-            "tokens_without": 33961
+            "tokens_without": 46451
           }
         },
         "project-setup/app-key-pem-file": {
@@ -1119,12 +1119,12 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 107466,
-            "uncached": 18803,
-            "runs": 3,
+            "tokens": 107305,
+            "uncached": 18916,
+            "runs": 6,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 38321
+            "tokens_without": 48301
           }
         },
         "project-setup/org-repo-identity": {

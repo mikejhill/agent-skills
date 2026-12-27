@@ -455,28 +455,28 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 117790,
-            "uncached": 11621,
-            "runs": 3,
+            "tokens": 112090,
+            "uncached": 12235,
+            "runs": 6,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13471
+            "tokens_without": 52146
           }
         },
         "github-actions/fork-coverage-comment": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 154113,
-            "uncached": 19884,
-            "runs": 3,
+            "tokens": 174249,
+            "uncached": 16033,
+            "runs": 6,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.667,
-            "tokens_without": 13453
+            "delta": 0.333,
+            "tokens_without": 75975
           }
         },
         "github-actions/makefile-no-trigger": {
