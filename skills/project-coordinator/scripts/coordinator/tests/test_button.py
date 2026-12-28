@@ -59,7 +59,7 @@ def test_resolve_ends_the_process_and_removes_the_worktree(call, tree, claude): 
     (tree / "a.pyc").write_text("", encoding="utf-8")
     claude.live = [IDLE]
     assert press(call, "resolve") == {"resolved": "fix"}
-    assert claude.stopped == [HANDED[:8]] and not tree.exists() and not list(tree.parent.iterdir())
+    assert claude.stopped == [HANDED[:8]] and not tree.exists() and not (tree.parent.parent / button.REMOVED).exists()
     w = status(call)
     assert w["status"] == "Resolved" and w["checkpoint"].startswith("Resolved by the user in the workers panel.\nLast report:\nMerged")
 
@@ -269,3 +269,98 @@ def test_undelivered_messages_are_counted(call, tree, claude):  # noqa: F811
     with sqlite3.connect(Path(call("status")["directory"]) / "board.sqlite3") as db:
         db.execute("INSERT INTO messages(worker,kind,body,status) VALUES('fix','steer','x','Undelivered')")
     assert press(call, "resolve")["undelivered"] == 1
+
+
+def test_a_second_reopen_does_not_undo_the_first(call, tree, claude, monkeypatch):  # noqa: F811
+    press(call, "resolve")
+    real = button.board.reopen
+
+    def overtaken(db, *args):
+        db.rollback()
+        with monkeypatch.context() as patch:
+            patch.setattr(button.board, "reopen", real)
+            press(call, "reopen")
+        raise ValueError("It has just changed.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(button.board, "reopen", overtaken)
+        with pytest.raises(ValueError, match="just changed"):
+            press(call, "reopen")
+    assert tree.exists() and status(call)["status"] == "Stopped"
+
+
+def test_a_file_saved_at_the_last_moment_is_kept(call, tree, claude, monkeypatch):  # noqa: F811
+    real = os.rename
+
+    def late(old, new):
+        if not (Path(old) / "late.txt").exists():
+            (Path(old) / "late.txt").write_text("mine", encoding="utf-8")
+        real(old, new)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(button.os, "rename", late)
+        assert press(call, "resolve")["kept"] == "it has uncommitted changes"
+    assert (tree / "late.txt").exists() and git("-C", tree, "branch", "--show-current") == "default/fix"
+
+
+def test_the_cleanup_touches_only_its_own_folder(call, tree, claude):  # noqa: F811
+    mine = tree.parent / ".other.removed-backup"
+    mine.mkdir()
+    (mine / "notes").write_text("mine", encoding="utf-8")
+    left = tree.parent.parent / button.REMOVED / "earlier-1"
+    left.mkdir(parents=True)
+    assert press(call, "resolve") == {"resolved": "fix"}
+    assert (mine / "notes").exists() and not left.parent.exists()
+
+
+def test_a_session_that_opens_during_the_stop_keeps_the_worktree(call, tree, claude, monkeypatch):  # noqa: F811
+    claude.live = [IDLE]
+    real = handoff.release
+
+    def opened(session):
+        answer = real(session)
+        claude.live = [{"kind": "interactive", "status": "idle"}]
+        return answer
+
+    monkeypatch.setattr(handoff, "release", opened)
+    assert press(call, "resolve")["kept"] == "its session is still open" and tree.exists()
+
+
+def test_a_history_that_cannot_be_read_is_not_taken_for_closed(call, tree, claude, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+    folder = tmp_path / "config" / "projects" / "x"
+    (folder / f"{HANDED}.jsonl").mkdir(parents=True)  # Opening it fails, as with a locked file.
+    claude.live = [{**IDLE, "sessionId": "0123abcd-1111-4222-8333-555555555555"}]
+    with pytest.raises(ValueError, match="could not be told"):
+        press(call, "resolve")
+    assert tree.exists()
+
+
+def test_a_cache_tag_needs_its_signature(call, tree, claude):  # noqa: F811
+    (tree / ".gitignore").write_text("dist/\n", encoding="utf-8")
+    git("-C", tree, "add", ".")
+    git("-C", tree, "commit", "-q", "-m", "ignore")
+    (tree / "dist").mkdir()
+    (tree / "dist" / "CACHEDIR.TAG").touch()
+    assert "yours: dist/" in press(call, "resolve")["kept"]
+
+
+def test_the_mark_for_opening_is_respected_and_only_its_own_is_cleared(call, tree, claude, monkeypatch):  # noqa: F811
+    handoff.mark(HANDED)
+    with pytest.raises(ValueError, match="may be opening"):
+        press(call, "resolve")
+    handoff.unmark(handoff.marker(HANDED))
+    claude.live = [IDLE]
+    press(call, "resolve")
+    assert not handoff.is_opening(HANDED)
+    press(call, "reopen")
+    claude.live = [IDLE]
+    real = cli.worktrees.locate
+
+    def opened(*args):
+        os.utime(handoff.marker(HANDED))
+        return real(*args)
+
+    monkeypatch.setattr(cli.worktrees, "locate", opened)
+    press(call, "resolve")
+    assert handoff.is_opening(HANDED)
