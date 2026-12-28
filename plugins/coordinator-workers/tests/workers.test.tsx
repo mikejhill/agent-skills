@@ -76,6 +76,12 @@ type World = {
   /** Apps attached after the first. */
   others: ('vscode' | 'mobile')[]
   prompts: { text: string; asUser?: boolean; consent?: string }[]
+  /** Why another mod keeps a prompt from being sent. */
+  drop?: string
+  /** What the prompt box holds, or null where it cannot be filled. */
+  draft: string | null
+  /** What happens while the mod reads the prompt box. */
+  onPromptRead?: () => void
   isOpen: boolean
   /** Whether the panel is without the keyboard. */
   isUnfocused?: boolean
@@ -101,7 +107,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', texts: {}, cwd: '/home/me/repo', reads: [], files: [`${HELPER}/__main__.py`], mark: 1,
     boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
-    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, release: { released: true, was: 'background' }, openerError: '', openerDenied: '', isCopyRefused: false,
+    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], draft: '', isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, release: { released: true, was: 'background' }, openerError: '', openerDenied: '', isCopyRefused: false,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
   mock.env(on, state.env)
@@ -185,7 +191,16 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   }))
   on('prompt.submit', (_, e) => {
     state.prompts.push(e as World['prompts'][number])
-    return { text: e.text }
+    return state.drop ? { drop: state.drop } : { text: e.text }
+  })
+  on('prompt.read', () => {
+    state.onPromptRead?.()
+    return { value: { text: state.draft ?? '', cursor: 0 } }
+  })
+  on('prompt.fill', (_, e) => {
+    if (state.draft === null) return { isFilled: false, refusal: 'no_composer' }
+    state.draft = e.mode === 'append' ? state.draft + e.text : e.text
+    return { isFilled: true }
   })
   return state
 }
@@ -640,8 +655,7 @@ test('the highlight stays with its worker when the list changes, and never passe
   await words(ui)
   await state.clock.advance(100)
   await ui.press({ key: 'ask' })
-  expect(state.prompts).toHaveLength(1)
-  expect(state.prompts[0]?.text).toContain('worker "zero" in project "second"')
+  expect(state.draft).toContain('worker "zero" in project "second"')
   await ui.unmount()
 })
 
@@ -681,12 +695,13 @@ test('a list of the same names in another project takes the highlight anew, and 
   expect(await ui.find({ key: 'confirm' })).toBeUndefined()
   await ui.press({ key: 'ask' })
   expect(state.prompts).toEqual([])
+  expect(state.draft).toBe('')
   expect(state.toasts.at(-1)).toContain('just changed')
   await state.clock.advance(100)
   await state.clock.settle()
   expect(state.focused.at(-1)).toBe('worker:one')
   await ui.press({ key: 'ask' })
-  expect(state.prompts[0]?.text).toContain('worker "one" in project "second"')
+  expect(state.draft).toContain('worker "one" in project "second"')
   await ui.unmount()
 })
 
@@ -703,11 +718,13 @@ test('the keys wait until the highlight is back, and a press tries again', async
   await state.clock.settle()
   await ui.press({ key: 'ask' })
   expect(state.prompts).toEqual([])
+  expect(state.draft).toBe('')
   state.isFocusDenied = false
   await ui.press({ key: 'ask' })
   expect(state.prompts).toEqual([])
+  expect(state.draft).toBe('')
   await ui.press({ key: 'ask' })
-  expect(state.prompts[0]?.text).toContain('worker "two"')
+  expect(state.draft).toContain('worker "two"')
   await ui.unmount()
 })
 
@@ -785,12 +802,12 @@ test('a search shows what fits, and the keys then act on the best one', async ($
   state.focused = []
   await type('fix', 'submit')
   expect(await ui.find({ type: 'Input' })).toBeUndefined()
-  expect(await words(ui)).toContain('/fix · Esc clears')
+  expect(await words(ui)).toContain('/fix · 2 of 3 match · Esc clears')
   await state.clock.advance(100)
   await state.clock.settle()
   expect(state.focused).toEqual(['worker:fix'])
   await ui.press({ key: 'ask' })
-  expect(state.prompts[0]?.text).toContain('worker "fix"')
+  expect(state.draft).toContain('worker "fix"')
   await ui.unmount()
 })
 
@@ -800,7 +817,7 @@ test('a search without a result says so and keeps the field on Enter', async ($,
   const { ui, type } = await search($)
   await type('zzz')
   await type('zzz', 'submit')
-  expect(await words(ui)).toContain('No open worker fits.')
+  expect(await words(ui)).toContain('No open workers match.')
   expect(await ui.find({ type: 'Input' })).toBeDefined()
   await type('')
   expect(await rowsOf(ui)).toHaveLength(1)
@@ -1003,12 +1020,13 @@ test('VS Code: a click on a worker shows its details with the actions that it ha
   await start($, state)
   expect(state.opened).toHaveLength(1)
   const ui = await editorPane($)
-  expect(await labels(ui)).toEqual(['Search', 'one · Review · 30m · #7', 'Open', 'two · Reserved · 30m', 'Show Resolved: 1'])
+  expect(await labels(ui)).toEqual(['Open', 'Details', 'Details', 'Show Resolved: 1'])
+  expect(await words(ui)).toContain('Review · Updated 30m ago · #7')
   expect(await words(ui)).not.toMatch(/Esc|Tab|click to enter/)
   await ui.press({ key: 'worker:one' })
-  expect(await labels(ui)).toEqual(['Back', 'Open', 'Copy', 'PR', 'Ask', 'Resolve'])
+  expect(await labels(ui)).toEqual(['Back', 'Open', 'Copy Command', 'Open PR', 'Ask Coordinator', 'Resolve'])
   await ui.press({ key: 'ask' })
-  expect(state.prompts[0]?.text).toContain('worker "one"')
+  expect(state.draft).toContain('worker "one"')
   await ui.press({ key: 'copy' })
   expect(state.copied).toHaveLength(1)
   await ui.press({ key: 'resolve' })
@@ -1016,7 +1034,7 @@ test('VS Code: a click on a worker shows its details with the actions that it ha
   await ui.press({ key: 'cancel' })
   await ui.press({ key: 'back' })
   await ui.press({ key: 'worker:two' })
-  expect(await labels(ui)).toEqual(['Back', 'Ask', 'Resolve'])
+  expect(await labels(ui)).toEqual(['Back', 'Ask Coordinator', 'Resolve'])
   await ui.unmount()
 })
 
@@ -1127,17 +1145,76 @@ test('VS Code: a background worker is released, then opens in a tab with one cli
   await ui.unmount()
 })
 
-test('VS Code: a row leaves room for its Open button', async ($, on) => {
+test('VS Code: a row shows the whole name and the last checkpoint, with Open as its main button', async ($, on) => {
   const state = background($, on)
-  const long = { address: ID, workspace: '/home/me/tree', updated: '2026-09-01 12:00:00', pr: 'https://github.com/o/r/pull/7' }
-  write(state, { board: board([worker('coordinator-workers-feature-branch', 'Landing', long)]) })
+  const long = { address: ID, workspace: '/home/me/tree', updated: '2026-09-01 12:00:00', pr: 'https://github.com/o/r/pull/7', checkpoint: 'DONE\nAll merged' }
+  write(state, { board: board([worker('coordinator-workers-feature-branch', 'Idle', long)]) })
   await start($, state)
-  for (const columns of [24, 40, 50, 100]) {
+  for (const columns of [20, 40, 100]) {
     const ui = await editorPane($, columns)
-    const row = await ui.find({ key: 'worker:coordinator-workers-feature-branch' })
-    expect(String(row?.props.label).length).toBeLessThanOrEqual(columns - 8)
+    const shown = await words(ui)
+    for (const part of ['coordinator-workers-feature-branch', 'Idle · Updated 112d ago · #7 · Stale', 'DONE All merged']) expect(shown).toContain(part)
+    expect((await ui.find({ key: 'open:coordinator-workers-feature-branch' }))?.props.dimColor).not.toBe(true)
+    expect((await ui.find({ key: 'worker:coordinator-workers-feature-branch' }))?.props.dimColor).toBe(true)
     await ui.unmount()
   }
+})
+
+test('VS Code: a press that replaces the panel asks for the keyboard, since the button is gone', async ($, on) => {
+  const state = background($, on)
+  await start($, state)
+  const ui = await editorPane($)
+  const before = asked(state)
+  await ui.press({ key: 'worker:one' })
+  expect(asked(state)).toBe(before + 1)
+  await ui.press({ key: 'resolve' })
+  expect(asked(state)).toBe(before + 2)
+  await ui.unmount()
+})
+
+test('a question joins what is already in the prompt, and is copied where there is none', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { draft: 'My notes' })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'ask' })
+  expect(state.draft).toMatch(/^My notes\n\nWhat is the state of worker "one"/)
+  state.draft = null
+  await ui.press({ key: 'ask' })
+  expect(state.copied[0]).toMatch(/^What is the state/)
+  expect(state.toasts.at(-1)).toContain('could not be put in the prompt. Copied:')
+  expect(state.prompts).toEqual([])
+  await ui.unmount()
+})
+
+test('a prompt that was not sent leaves no mark, and a question never reaches another session', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) }, { drop: 'Stopped by a hook.' })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'resolve' })
+  await ui.press({ key: 'confirm' })
+  expect(state.toasts.at(-1)).toBe('The coordinator was not asked about one. Stopped by a hook.')
+  expect(await words(ui)).not.toContain('Requested')
+  state.onPromptRead = () => { state.session = OTHER }
+  await ui.press({ key: 'ask' })
+  expect(state.draft).toBe('')
+  await ui.unmount()
+})
+
+test('a worker says that it is asked to be resolved until the coordinator records something', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle'), worker('two', 'Idle')]) })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'worker:one' })
+  await ui.press({ key: 'resolve' })
+  expect(await words(ui)).toContain('you can reopen the worker')
+  await ui.press({ key: 'confirm' })
+  expect(await words(ui)).toContain('Resolve Requested')
+  await ui.press({ key: 'worker:one' })
+  expect(await words(ui)).toContain('Coordinator: Resolve Requested')
+  write(state, { board: board([worker('one', 'Idle', { updated: '2026-12-22 11:59:00' }), worker('two', 'Idle')]) })
+  await state.clock.advance(5000)
+  expect(await words(ui)).not.toContain('Requested')
+  await ui.unmount()
 })
 
 test('VS Code: a background worker that is not released stays with its process', async ($, on) => {
@@ -1247,19 +1324,36 @@ test('VS Code on Linux has Open only for what the extension can open', async ($,
   await ui.unmount()
 })
 
-test('VS Code: a search has a button that clears it', async ($, on) => {
+test('VS Code: the search is always there, counts what it finds, and lasts through the details', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active'), worker('two', 'Active')]) }, { surface: 'vscode' })
   await start($, state)
   const ui = await editorPane($)
-  const type = async (text: string, kind: 'change' | 'submit') => ui.input({ key: (await ui.find({ type: 'Input' }))?.key ?? '', text, kind })
-  await ui.press({ key: 'find' })
+  const field = async () => (await ui.find({ type: 'Input' }))
+  const type = async (text: string, kind: 'change' | 'submit') => ui.input({ key: (await field())?.key ?? '', text, kind })
+  const empty = (await field())?.key
   await type('two', 'change')
-  expect(await labels(ui)).toEqual(['Clear Search', 'two · Active · 30m'])
+  expect((await field())?.key).toBe(empty)
+  expect(await labels(ui)).toEqual(['Clear Search', 'Details'])
+  expect(await words(ui)).toContain('1 of 2 open workers match')
   await type('two', 'submit')
-  expect(await words(ui)).toContain('Found for: two')
-  expect(await labels(ui)).toEqual(['Search', 'Clear Search', 'two · Active · 30m'])
+  expect(await words(ui)).toContain('Role of two')
+  await ui.press({ key: 'back' })
+  expect((await field())?.props.value).toBe('two')
+  expect(await labels(ui)).toEqual(['Clear Search', 'Details'])
+  await type('zzz', 'change')
+  const late = (await field())?.key ?? ''
+  const before = asked(state)
+  await type('zzz', 'submit')
+  expect(await words(ui)).toContain('No open workers match.')
+  expect((await field())?.props.value).toBe('zzz')
+  expect((await field())?.key).not.toBe(late)
+  expect(asked(state)).toBe(before + 1)
+  const typed = (await field())?.key
   await ui.press({ key: 'clear' })
-  expect(await labels(ui)).toEqual(['Search', 'one · Active · 30m', 'two · Active · 30m'])
+  expect((await field())?.key).not.toBe(typed)
+  expect((await field())?.props.value).toBe('')
+  expect(asked(state)).toBe(before + 2)
+  expect(await labels(ui)).toEqual(['Details', 'Details'])
   await ui.unmount()
 })
 
@@ -1287,6 +1381,7 @@ test('VS Code: a button that was drawn for another worker does nothing', async (
   await ui.press({ key: 'ask' })
   expect(state.toasts).toEqual(['The panel has just changed. Press the button again.'])
   expect(state.prompts).toEqual([])
+  expect(state.draft).toBe('')
   await ui.unmount()
 })
 
@@ -1699,6 +1794,7 @@ test('workers of the session just left cannot be acted on while the new one is r
   state.session = '5e551011-aaaa-4bbb-8ccc-000000000002'
   await ui.press({ key: 'ask' })
   expect(state.prompts).toEqual([])
+  expect(state.draft).toBe('')
   state.delay = 3000
   await $.session.load({ source: 'clear' } as never)
   expect(await ui.find({ key: 'ask' })).toBeUndefined()
@@ -1838,8 +1934,8 @@ test('actions open the pull request, copy the session command, and ask in a visi
   await ui.press({ key: 'copy' })
   expect(state.copied).toEqual(['claude attach 0123abcd'])
   await ui.press({ key: 'ask' })
-  expect(state.prompts).toHaveLength(1)
-  expect(state.prompts[0]?.text).toContain('worker "one" in project "demo"')
+  expect(state.prompts).toEqual([])
+  expect(state.draft).toMatch(/^What is the state of worker "one" in project "demo"/)
   expect(state.toasts).toHaveLength(2)
   state.isRemoteAttached = true
   state.openerExit = 1
