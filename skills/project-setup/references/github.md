@@ -11,7 +11,7 @@ Record these project-specific choices in the existing project guidance:
 | Integration branch | Actual default branch; often `main`, never assume the name |
 | Owner identity | Verified configured owner actor; no universal username or blanket administrator bypass |
 | Required CI checks | Exact observed context/job names and expected reporting GitHub App/integration |
-| Security tool and thresholds | Working CodeQL configuration and explicit code/security alert severity thresholds |
+| Security tool and thresholds | Working CodeQL configuration; both alert thresholds `all` unless the user sets others |
 | Release identity | Approved trigger, source revision/tag, registry project, and trusted workflow identity |
 | Automation PR identity | Whether release/bot workflows open PRs, which identity they use (the user's release App, a fine-grained PAT, or `GITHUB_TOKEN`), and that its secret lives in the `main` environment |
 
@@ -25,7 +25,7 @@ Use separate rule boundaries so a CI exception cannot bypass history, review, or
 | --- | --- | --- |
 | Integration/history | Pull request required for everyone, including owner; block force pushes and deletion; require linear history and resolved review conversations | None |
 | CI | Require the verified CI contexts for the candidate revision | None by default; only the configured owner may bypass CI through a PR if explicitly configured and authorized |
-| Security | Require verified CodeQL code-scanning results at the configured thresholds | None, including owner and automation |
+| Security | Require verified CodeQL code-scanning results, blocking on every alert, in a ruleset of its own ([github-security.md](github-security.md)) | None, including owner and automation |
 
 - The profile target is **0** mandatory approving reviews. Preserve an existing explicit approval mandate unless the user authorizes replacing it; report that conflict before claiming the target is met. PRs and resolved threads still apply; voluntary review remains useful. Do not fabricate an approving review to satisfy a gate.
 - Select compatible linear merge methods, such as squash or rebase. Do not enable merge commits that defeat the linear-history requirement.

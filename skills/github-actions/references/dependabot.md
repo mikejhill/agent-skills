@@ -15,11 +15,14 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+        update-types: [minor, patch]
     cooldown:
       default-days: 7
 ```
 
-Add one entry per package ecosystem with `prefix: build` (runtime) and `prefix-development: chore`, grouped by dependency type. Keep `cooldown` on every entry at 7 days unless the user sets another value. `ci` and `build` commits do not release; a security fix that must ship needs a `fix:` commit.
+Add one entry per package ecosystem with `prefix: build` (runtime) and `prefix-development: chore`, grouped by dependency type. Every group takes only minor and patch updates, so each major gets its own PR: in a shared group, one major holds back or breaks all the routine updates. Keep `cooldown` on every entry at 7 days unless the user sets another value. `ci` and `build` commits do not release; a security fix that must ship needs a `fix:` commit.
+
+This file turns on version updates only, although options such as `ignore`, `commit-message`, and groups with `applies-to: security-updates` also shape security PRs. Fix PRs for vulnerable dependencies need the repository settings *Dependabot alerts* and *Dependabot security updates*.
 
 ## Auto-merge
 
@@ -30,9 +33,9 @@ Install this as its own workflow file, exactly as shown. It arms auto-merge as s
 - The repository must allow auto-merge, and the default branch must require the aggregate CI check.
 - Why the check must be required, not only present: auto-merge waits only for required checks, so without one it merges at once, whatever CI says.
 - The [branch cleanup](#branch-cleanup) workflow's first run also deletes branches left by earlier Dependabot merges. If the repository already has such branches, get the user's approval before merging that workflow.
-- Keep the 7-day `cooldown` on every Dependabot entry.
-- When majors are wanted: set the repository variable `DEPENDABOT_MERGE_MAJORS` to `true`.
-- When majors are wanted, also state this risk, not only the advice that follows from it: PR CI does not run actions used only by release or deploy jobs, so a breaking major of one shows only when the next release fails. A dry run on PRs closes the gap only for the actions it runs.
+- Keep the 7-day `cooldown` on every Dependabot entry, and limit every group, existing ones included, to `update-types: [minor, patch]`.
+- The repository settings *Dependabot alerts* and *Dependabot security updates* must be on for vulnerable dependencies to get fix PRs; `dependabot.yml` does not turn them on. Changing them belongs to repository setup.
+- When majors are wanted, all three of these: set the repository variable `DEPENDABOT_MERGE_MAJORS` to `true`; the risk, that a breaking major of an action used only by release or deploy jobs passes PR CI and shows only when the next release fails; and that a dry run of the release path on PRs closes that gap only for the actions it runs. Advice to add a dry run does not replace stating the risk.
 
 ```yaml
 # .github/workflows/dependabot-auto-merge.yml
