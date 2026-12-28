@@ -613,8 +613,11 @@ async function searchInEditor($: EngineInterface, project: string, text: string,
 async function showBest($: EngineInterface, project: string, text: string, field: number): Promise<void> {
   if (!text.trim() || field !== searches) return
   await searchInEditor($, project, text, field)
-  const { selected } = within(await read($, page), project)
-  if (selected !== null) return await show($, project, selected, 'back')
+  const board = (await read($, view))?.board
+  const state = { ...within(await read($, page), project), search: text.trim() }
+  if (field !== searches || board?.project !== project) return // Cleared or left in the meantime.
+  const best = bestOf(board, state)
+  if (best) return await show($, project, best.name, 'back')
   renewField(text)
   $.ui.invalidate('ui.render')
   await moveFocus($, `search:${searches}`)
