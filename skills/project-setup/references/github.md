@@ -65,18 +65,19 @@ Give the CodeQL rule its own ruleset, so that a bypass on CI never covers it. Cr
 ```bash
 gh api "repos/$OWNER/$REPO/code-scanning/analyses?ref=refs/heads/$BRANCH&tool_name=CodeQL&per_page=20" \
   --jq '.[] | [.created_at, .category, .error] | @tsv'   # one recent row per language, with an empty error
-gh api -X POST "repos/$OWNER/$REPO/rulesets" --input codeql-ruleset.json
-gh api "repos/$OWNER/$REPO/rules/branches/$BRANCH" --jq '.[] | select(.type == "code_scanning")'
+id=$(gh api -X POST "repos/$OWNER/$REPO/rulesets" --input codeql-ruleset.json --jq .id)
+gh api "repos/$OWNER/$REPO/rulesets/$id" --jq '{enforcement, bypass_actors, conditions, rules}'   # active, no bypass actors, all/all
 ```
 
 - `all` includes note-level alerts and alerts in test code. An alert blocks a PR only when the PR's diff contains the lines it flags, so older alerts do not block unrelated PRs. Fix a finding, or dismiss a false positive with a reason; do not lower the threshold for it.
-- When an existing ruleset holds the CodeQL rule together with a bypass, create the separate ruleset and read it back first, then remove the rule from the old one. A ruleset update replaces the whole `rules` list, so send every other rule back unchanged.
+- When an existing ruleset holds the CodeQL rule together with a bypass, create the separate ruleset and read it back first. Give it every branch the old rule covers, not only the default branch. Then take only the CodeQL entry out of the old `code_scanning` rule: keep entries for other scanners, and drop the rule only when none is left. A ruleset update replaces the whole `rules` list, so send every other rule back unchanged and compare before and after.
+- GitHub does not apply this gate to merge queue groups, or to Dependabot PRs that default setup analyzed. Where either applies, report the gap. For Dependabot PRs that merge unattended, an advanced CodeQL workflow closes it.
 - Rulesets on a private repository need a paid plan. Without one, record the repository as an exception; paying or making it public is the user's decision.
 - A repository with no language that CodeQL supports and no workflows gets no gate. Record that too.
 
 ## Dependabot alerts and security updates
 
-Turn on both in every repository, private ones included. A `dependabot.yml` file configures version updates only and turns on neither. Alerts come first, because security updates need them:
+Turn on both in every repository, private ones included. A `dependabot.yml` file turns on version updates only; some of its options also shape security update PRs, but it enables neither of these settings. Alerts come first, because security updates need them:
 
 ```bash
 gh api -X PUT "repos/$OWNER/$REPO/vulnerability-alerts" --silent

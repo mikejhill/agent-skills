@@ -21,7 +21,7 @@ gh api "repos/$OWNER/$REPO/rules/branches/$BRANCH" \
 | *Automatically delete head branches* on | Merged PRs should leave no branch behind. Merges made with the workflow token can skip it, so also add the scheduled branch cleanup from the workflow standards |
 | Mandatory approvals at 0 | A required approval leaves every bot PR waiting for a person, which defeats the workflow |
 | Dependabot `cooldown` (default 7 days) on every ecosystem | Version updates age before they merge unattended, so a compromised or broken release is likelier to be pulled first. Security updates skip the cooldown and merge once checks pass |
-| Dependabot alerts and security updates on | `dependabot.yml` covers version updates only; without these, a vulnerable dependency gets no fix PR |
+| Dependabot alerts and security updates on | `dependabot.yml` does not turn these on; without them, a vulnerable dependency gets no fix PR |
 | Merge method, no merge queue | The workflow's merge method must be allowed (squash under this profile). A required merge queue blocks it, because the workflow's token cannot add PRs to the queue |
 
 Read classic branch protection too (`repos/$OWNER/$REPO/branches/$BRANCH/protection`): its required checks, approvals, and `require_code_owner_reviews` apply alongside rulesets. Report a missing prerequisite instead of adding the workflow: without a required check, it would merge untested updates.
