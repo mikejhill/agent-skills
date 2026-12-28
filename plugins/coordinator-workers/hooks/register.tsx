@@ -440,7 +440,7 @@ async function settle($: EngineInterface, session: string, project: string, work
 const DONE = { resolve: 'resolved', reopen: 'reopened' } as const
 
 /** What the user has to know after a press, most of all what is left over. */
-function outcome(worker: Worker, { kept, workspace, branch }: Settled): string {
+function outcome(worker: Worker, { kept, workspace, branch, undelivered = 0 }: Settled): string {
   if (isResolved(worker)) {
     return `${worker.name} is reopened.${branch ? ` It is on a new branch, ${oneLine(branch)}, because its old one is gone.` : ''}`
   }
@@ -448,7 +448,7 @@ function outcome(worker: Worker, { kept, workspace, branch }: Settled): string {
     `${worker.name} is resolved.`,
     kept && `Its worktree stays, because ${oneLine(kept)}. ${oneLine(workspace ?? '')}`,
     (worker.status === 'Review' || worker.status === 'Landing') && 'Its pull request stays as it is.',
-    worker.undelivered && `${worker.undelivered} undelivered message${worker.undelivered > 1 ? 's' : ''} stay with it.`,
+    undelivered > 0 && `${undelivered} undelivered message${undelivered > 1 ? 's stay' : ' stays'} with it.`,
   ].filter(Boolean).join(' ')
 }
 

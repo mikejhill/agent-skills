@@ -542,7 +542,7 @@ test('the band shows only while the pane is not on screen, and names the way to 
 })
 
 test('one press resolves a worker without the coordinator', async ($, on) => {
-  const state = world(on, { board: board([worker('one', 'Idle', { undelivered: 2 }), worker('two', 'Idle')]) })
+  const state = world(on, { board: board([worker('one', 'Idle'), worker('two', 'Idle')]) }, { settled: { undelivered: 2 } as never })
   await start($, state)
   const ui = await pane($)
   await ui.press({ key: 'worker:one' })

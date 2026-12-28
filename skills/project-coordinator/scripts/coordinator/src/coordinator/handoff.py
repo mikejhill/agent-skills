@@ -47,8 +47,11 @@ def release(session):
 
 def processes(session):
     """The processes that hold this session. A closed one stays listed, without a process ID."""
-    return [entry for entry in json.loads(claude("agents", "--json", "--all"))
-            if entry.get("sessionId") == session and entry.get("pid")]
+    return [entry for entry in running() if entry.get("sessionId") == session]
+
+
+def running():
+    return [entry for entry in json.loads(claude("agents", "--json", "--all")) if entry.get("pid")]
 
 
 def claude(*args):

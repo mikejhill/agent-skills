@@ -109,7 +109,7 @@ export async function release($: EngineInterface, session: string): Promise<Rele
 }
 
 /** What is left to tell: why a worktree stayed and where, or the new branch of a reopened worker. */
-export type Settled = { kept?: string; workspace?: string; branch?: string }
+export type Settled = { kept?: string; workspace?: string; branch?: string; undelivered?: number }
 
 /** Resolves or reopens a worker, if it still has the revision that the user saw. */
 export async function press(

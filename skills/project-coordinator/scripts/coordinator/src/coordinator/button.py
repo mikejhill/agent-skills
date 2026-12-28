@@ -4,18 +4,25 @@ The coordinator's own commands leave steps to its judgment. Here nobody judges, 
 left as it is, and the answer says so.
 """
 from contextlib import closing
+import os
 from pathlib import Path, PurePosixPath
+import shutil
+import stat
 import subprocess
+import time
 
 from . import board, handoff, sessions, worktrees
 
 BUSY = "It is still working or waits for an answer."
-# What tools make again by themselves. Git deletes ignored files without a word, so any other one keeps the worktree.
+# Only tools put files in these, and they do so again. Git deletes ignored files without a word, so all others keep the
+# worktree. Build output such as dist is not here: people keep files of their own there too.
 REGENERATED = {"node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".tox", ".nox",
-               ".gradle", ".next", ".turbo", ".cache", ".hypothesis", "htmlcov", "coverage", "dist", "build", "target",
-               ".coverage", ".DS_Store"}
+               ".gradle", ".next", ".turbo", ".hypothesis", ".DS_Store"}
 SUFFIXES = (".pyc", ".egg-info", ".tsbuildinfo")
 FAILURES = (ValueError, OSError, subprocess.SubprocessError)
+MOVE_SECONDS = 5
+RENAME_SECONDS = 2  # Less than the time that other commands wait for the board.
+REMOVED = ".removed-"
 
 
 def expect(db, session, name, revision):
@@ -35,6 +42,7 @@ def home(db, project):
 
 def resolve(project, session, name, revision):
     """End an idle worker's process, record it as resolved, and remove its worktree if that loses nothing."""
+    trash = None
     with closing(board.connect(board.project(project))) as db:
         w = expect(db, session, name, revision)
         if w["status"] == "Resolved":
@@ -43,63 +51,130 @@ def resolve(project, session, name, revision):
             raise ValueError(BUSY)
         if w["status"] == "Reserved":
             raise ValueError("It has not started yet. Ask the coordinator to resolve it.")
-        was_opening = bool(w["address"]) and handoff.is_opening(w["address"])
-        try:
-            is_open = end(w)
-            place = worktrees.locate(w["workspace"], home(db, project))
+        live = processes(w)
+        background = {entry["sessionId"] for entry in live if entry.get("kind") == "background"}
+        if background:
+            handoff.mark(w["address"])  # From here on the coordinator cannot give it work. It ends by itself.
             with db:
-                db.execute("BEGIN IMMEDIATE")
-                w = expect(db, session, name, revision)
-                done = board.resolve(db, w, "Resolved by the user in the workers panel.", place, released=True)
-        finally:
-            if w["address"] and not was_opening:  # The resolved status now keeps the coordinator from waking it.
-                handoff.unmark(handoff.marker(w["address"]))
-    kept = None
-    if place:
-        kept = ("its session is still open" if is_open else "another worker uses it" if "remove" not in done and "keep" not in done
-                else "it is not on a branch" if "keep" in done else remove(place["repository"], w["workspace"]))
-    return {"resolved": name, **({"kept": kept, "workspace": w["workspace"]} if kept else {})}
+                db.execute("BEGIN IMMEDIATE")  # Waits for a command that did not see the mark yet.
+                expect(db, session, name, revision)
+        for current in sorted(background):
+            answer = handoff.release(current)
+            if not answer["released"]:
+                raise ValueError(answer["reason"])
+        place = worktrees.locate(w["workspace"], home(db, project))
+        kept = None
+        if place:
+            kept = ("its session is still open" if len(live) > sum(e.get("kind") == "background" for e in live)
+                    else "it is not on a branch" if "keep" in place else unsaved(w["workspace"]))
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            w = expect(db, session, name, revision)
+            done = board.resolve(db, w, "Resolved by the user in the workers panel.", place, released=True)
+            # Inside the transaction, so that nobody can reopen the worker while its folder is on the way out.
+            if place and not kept:
+                kept, trash = ("another worker uses it", None) if board.shared(db, w) else detach(
+                    place["repository"], Path(w["workspace"]).resolve())
+    if trash:
+        discard(trash.parent)
+    return {"resolved": name, **({"kept": kept, "workspace": w["workspace"]} if kept else {}),
+            **({"undelivered": len(done["undelivered"])} if done.get("undelivered") else {})}
 
 
-def end(w):
-    """End the idle background process of a worker. Returns whether another program still has its session open."""
+def processes(w):
+    """The processes that hold the conversation of a worker, all of them idle, also after a move to another session ID."""
     if (w["harness"] or w["backend"]) != "claude":
         if w["backend"] != "managed":
             raise ValueError("Only the coordinator can end its session. Ask it to resolve the worker.")
-        return False  # Between turns, a managed worker has no process.
+        return []  # Between turns, a managed worker has no process. Other CLIs cannot be asked who has it open.
     if not w["address"]:
-        return False
+        return []
     if not sessions.SESSION_ID.fullmatch(w["address"]):
         raise ValueError("The board does not have its full session ID. Ask the coordinator to resolve it.")
-    live = handoff.processes(w["address"])
-    if any(entry.get("kind") != "background" and entry.get("status") not in (None, "idle") for entry in live):
-        raise ValueError(BUSY)
-    if not any(entry.get("kind") == "background" for entry in live):
-        return bool(live)
-    answer = handoff.release(w["address"])
-    if not answer["released"]:
-        raise ValueError(answer["reason"])
-    return answer["was"] == "open"
+    running = handoff.running()
+    with sessions.within(MOVE_SECONDS) as limit:
+        ids = {w["address"], *sessions.continuing(w["address"], [e["sessionId"] for e in running if e.get("sessionId")])}
+    if limit.incomplete:
+        raise ValueError("Its history is too long to tell where its session runs. Ask the coordinator to resolve it.")
+    live = [entry for entry in running if entry.get("sessionId") in ids]
+    for entry in live:
+        is_background = entry.get("kind") == "background"
+        if entry.get("status") not in (("idle",) if is_background else ("idle", None)) or (
+                is_background and entry.get("state") not in ("done", "blocked")):
+            raise ValueError(BUSY)
+    return live
 
 
-def remove(repository, workspace):
-    """Remove a worktree that holds nothing but commits and what tools make again. Otherwise say why it stays."""
+def unsaved(workspace):
+    """Why removing a worktree could lose something, or None. Nothing in the user's Git settings may hide a file here."""
     try:
-        lines = worktrees.git(workspace, "status", "--porcelain", "--ignored").splitlines()
+        lines = worktrees.git(workspace, "status", "--porcelain", "--untracked-files=normal", "--ignored=traditional",
+                              "--ignore-submodules=none").splitlines()
         if any(line[:2] != "!!" for line in lines):
             return "it has uncommitted changes"
-        own = [line[3:] for line in lines if not is_regenerated(line[3:])]
+        own = [line[3:] for line in lines if not is_regenerated(Path(workspace), line[3:])]
         if own:
             return f"Git ignores files in it that may be yours: {', '.join(own[:3])}{' and more' if len(own) > 3 else ''}"
-        worktrees.git(repository, "worktree", "remove", workspace)
+        # Marks that make Git pass over changes. A sparse checkout marks the files it leaves out in the same way.
+        marked = [line[2:] for line in worktrees.git(workspace, "ls-files", "-v", "-z").split("\0")
+                  if line and (line[0].islower() or line[0] == "S")]
+        if any(os.path.lexists(Path(workspace) / path) for path in marked):
+            return "Git was told to pass over changes to some of its files"
+        if (Path(worktrees.git(workspace, "rev-parse", "--absolute-git-dir")) / "modules").exists():
+            return "it has submodules, whose commits could be lost"
     except FAILURES as error:
-        return f"it could not be removed: {error}"
+        return f"it could not be checked: {error}"
     return None
 
 
-def is_regenerated(path):
-    name = PurePosixPath(path.strip('"')).name
-    return name in REGENERATED or name.endswith(SUFFIXES)
+def is_regenerated(workspace, path):
+    path = path.strip('"')
+    name = PurePosixPath(path).name
+    # Tools such as Cargo mark their folders with this file, by a common standard for caches.
+    return name in REGENERATED or name.endswith(SUFFIXES) or (workspace / path / "CACHEDIR.TAG").is_file()
+
+
+def detach(repository, path):
+    """Take a worktree from its path and from Git at once. Returns why that failed, or where its files wait for deletion.
+
+    Git deletes file by file, so one that a program holds open would leave half a worktree. A rename works whole or not
+    at all.
+    """
+    trash = path.with_name(f".{path.name}{REMOVED}{time.time_ns()}")
+    deadline = time.monotonic() + RENAME_SECONDS
+    while True:
+        try:
+            os.rename(extended(path), extended(trash))
+            break
+        except OSError:
+            if time.monotonic() > deadline:  # A process that just ended can hold it for a moment.
+                return "a program still uses it", None
+            time.sleep(0.2)
+    try:
+        worktrees.git(repository, "worktree", "remove", str(path))
+    except FAILURES as error:
+        os.rename(extended(trash), extended(path))
+        return f"it could not be removed: {error}", None
+    return None, trash
+
+
+def extended(path):
+    """Windows needs this form for paths over 260 characters, which node_modules often has."""
+    return f"\\\\?\\{path}" if os.name == "nt" and not str(path).startswith("\\\\") else str(path)
+
+
+def discard(folder):
+    """Delete what earlier removals left too. What cannot be deleted now is tried again the next time."""
+    for path in folder.glob(f".*{REMOVED}*"):
+        shutil.rmtree(extended(path), onerror=retry)
+
+
+def retry(function, path, _):
+    try:
+        os.chmod(path, stat.S_IWRITE)  # Windows does not delete read-only files.
+        function(path)
+    except OSError:
+        pass
 
 
 def reopen(project, session, name, revision):
@@ -107,14 +182,17 @@ def reopen(project, session, name, revision):
     with closing(board.connect(board.project(project))) as db:
         w = expect(db, session, name, revision)
         board.reopenable(db, w)
+        is_there = Path(w["workspace"]).exists()
+        is_own = not is_there or worktrees.locate(w["workspace"], home(db, project))
 
         def check():
             expect(db, session, name, revision)
-            if board.shared(db, w):
+            if is_own and board.shared(db, w):  # Several workers may read the user's own checkout.
                 raise ValueError("Another open worker uses its folder.")
 
+        check()
         branch = base = None
-        if not Path(w["workspace"]).exists():
+        if not is_there:
             if not w["repository"]:
                 raise ValueError("Its folder is gone, and the board does not know its repository. Ask the coordinator to "
                                  "reopen it.")
@@ -128,7 +206,15 @@ def reopen(project, session, name, revision):
             origin = f", a new branch from {base}, because its old one is gone" if base else ""
             note += (f" Its worktree is back on {restored['branch']}{origin}. Files that were never committed are gone. "
                      "Tell the worker with its next assignment.")
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            board.reopen(db, expect(db, session, name, revision), note, restored)
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                check()
+                board.reopen(db, w, note, restored)
+        except Exception:
+            if restored:  # Nothing has used it yet. Left there, it would stand in the way of the next try.
+                worktrees.git(restored["repository"], "worktree", "remove", restored["workspace"])
+                if base:
+                    worktrees.git(restored["repository"], "branch", "-D", restored["branch"])
+            raise
     return {"reopened": name, **({"branch": restored["branch"]} if restored and base else {})}

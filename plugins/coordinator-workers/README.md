@@ -70,7 +70,7 @@ One press is enough, and it costs no turn: the skill's helper does the work, not
 - **Resolve** ends the idle background process of the worker, takes it off the list, and removes its worktree. The conversation, the report, the branch, and the pull request stay.
 - **Reopen** undoes that: the worker is back in the list, with its conversation, and its worktree is back on its branch. If the branch is gone, it gets a new one from the default branch. To reopen a worker, press `h` to show the resolved ones and `r` on the worker. In VS Code, unfold **Resolved** and press **Reopen**. Then open the session, or tell the coordinator what the worker should do next.
 - **A worker that is working**, or waits for an answer in an open dialog, is not resolved. Wait until it is idle, or ask the coordinator to stop it.
-- **The worktree stays** if it has uncommitted changes, ignored files that tools do not make again by themselves (such as `.env`), or no branch, or if another worker uses it or its session is still open in a tab or terminal. The message says why, and where it is.
+- **The worktree stays** if it has uncommitted changes, ignored files that may be yours (such as `.env` or build output in `dist`), submodules, or no branch, or if another worker, an open tab or terminal, or a program such as a dev server uses it. Folders like `node_modules` and `.venv` do not count. On macOS and Linux, only Claude Code sessions are noticed, so exit other programs first. The message says why, and where it is.
 - **The coordinator has to do it** for a worker that has not started yet, and for the few whose session only the coordinator can end. The message says so.
 
 ### Open a Worker's Session
