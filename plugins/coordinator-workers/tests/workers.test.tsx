@@ -76,8 +76,12 @@ type World = {
   /** Apps attached after the first. */
   others: ('vscode' | 'mobile')[]
   prompts: { text: string; asUser?: boolean; consent?: string }[]
+  /** Why another mod keeps a prompt from being sent. */
+  drop?: string
   /** What the prompt box holds, or null where it cannot be filled. */
   draft: string | null
+  /** What happens while the mod reads the prompt box. */
+  onPromptRead?: () => void
   isOpen: boolean
   /** Whether the panel is without the keyboard. */
   isUnfocused?: boolean
@@ -187,9 +191,12 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   }))
   on('prompt.submit', (_, e) => {
     state.prompts.push(e as World['prompts'][number])
-    return { text: e.text }
+    return state.drop ? { drop: state.drop } : { text: e.text }
   })
-  on('prompt.read', () => ({ value: { text: state.draft ?? '', cursor: 0 } }))
+  on('prompt.read', () => {
+    state.onPromptRead?.()
+    return { value: { text: state.draft ?? '', cursor: 0 } }
+  })
   on('prompt.fill', (_, e) => {
     if (state.draft === null) return { isFilled: false, refusal: 'no_composer' }
     state.draft = e.mode === 'append' ? state.draft + e.text : e.text
@@ -1179,6 +1186,20 @@ test('a question joins what is already in the prompt, and is copied where there 
   await ui.unmount()
 })
 
+test('a prompt that was not sent leaves no mark, and a question never reaches another session', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) }, { drop: 'Stopped by a hook.' })
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'resolve' })
+  await ui.press({ key: 'confirm' })
+  expect(state.toasts.at(-1)).toBe('The coordinator was not asked about one. Stopped by a hook.')
+  expect(await words(ui)).not.toContain('Requested')
+  state.onPromptRead = () => { state.session = OTHER }
+  await ui.press({ key: 'ask' })
+  expect(state.draft).toBe('')
+  await ui.unmount()
+})
+
 test('a worker says that it is asked to be resolved until the coordinator records something', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Idle'), worker('two', 'Idle')]) })
   await start($, state)
@@ -1320,12 +1341,18 @@ test('VS Code: the search is always there, counts what it finds, and lasts throu
   expect((await field())?.props.value).toBe('two')
   expect(await labels(ui)).toEqual(['Clear Search', 'Details'])
   await type('zzz', 'change')
+  const late = (await field())?.key ?? ''
+  const before = asked(state)
   await type('zzz', 'submit')
   expect(await words(ui)).toContain('No open workers match.')
+  expect((await field())?.props.value).toBe('zzz')
+  expect((await field())?.key).not.toBe(late)
+  expect(asked(state)).toBe(before + 1)
   const typed = (await field())?.key
   await ui.press({ key: 'clear' })
   expect((await field())?.key).not.toBe(typed)
   expect((await field())?.props.value).toBe('')
+  expect(asked(state)).toBe(before + 2)
   expect(await labels(ui)).toEqual(['Details', 'Details'])
   await ui.unmount()
 })

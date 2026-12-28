@@ -65,7 +65,7 @@ The panel sits beside the conversation when the chat is at least 800 pixels wide
 
 ### Resolve or Reopen a Worker
 
-The coordinator does the work in an ordinary turn, after the one that is running: it stops the worker, checks for work that is not saved, cleans up the worktree, and records the result. It can come back to you first, for example about an open pull request. The conversation, the report, and the branch stay. Until the coordinator records something for the worker, its row says **Resolve Requested**. The worker leaves the list when the coordinator has resolved it. To undo it, press `h` to show the resolved workers and `r` on the worker. The coordinator reopens it and asks you what it should do next.
+The coordinator does the work in an ordinary turn, after the one that is running: it stops the worker, checks for work that is not saved, cleans up the worktree, and records the result. It can come back to you first, for example about an open pull request. The conversation, the report, and the branch stay. Until the coordinator records something for the worker, or for an hour, its row says **Resolve Requested**. The worker leaves the list when the coordinator has resolved it. To undo it, press `h` to show the resolved workers and `r` on the worker. The coordinator reopens it and asks you what it should do next.
 
 ### Open a Worker's Session
 

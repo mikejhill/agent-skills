@@ -418,7 +418,8 @@ async function askCoordinator(
   await tell($, `Asking the coordinator ${doing} ${worker.name}`)
   // Another conversation cannot answer, and the user can have left since the press.
   if ((await $.session.id()) !== session) return
-  await $.prompt.submit({ text, asUser: true, consent: `Pressed ${button} for ${worker.name}` })
+  const sent = await $.prompt.submit({ text, asUser: true, consent: `Pressed ${button} for ${worker.name}` })
+  if (sent.drop) return await tell($, `The coordinator was not asked about ${worker.name}. ${oneLine(sent.drop)}`)
   const minute = Math.floor((await $.clock.now()) / 60_000)
   const request: Request = { to: isResolved(worker) ? 'Reopen' : 'Resolve', updated: worker.updated, minute }
   await update($, requests, now => ({ ...now, [`${project}/${worker.name}`]: request }))
@@ -432,11 +433,13 @@ function requestOf(asked: Record<string, Request>, project: string, worker: Work
 }
 
 /** Puts a question about a worker in the prompt. The user can change it, and it costs nothing until they send it. */
-async function draftQuestion($: EngineInterface, worker: Worker, project: string, surface: RenderSurface): Promise<void> {
+async function draftQuestion($: EngineInterface, session: string, worker: Worker, project: string, surface: RenderSurface): Promise<void> {
   const text = question(worker, project)
   if (!text) return await tell($, `The coordinator cannot be asked about ${oneLine(worker.name)}: its name has an unexpected form.`)
   const draft = (await $.prompt.read()).text
-  const filled = await $.prompt.fill(draft.trim() ? { text: `\n\n${text}`, mode: 'append' } : { text })
+  if ((await $.session.id()) !== session) return
+  // Never replaces the draft: the user can have typed since it was read.
+  const filled = await $.prompt.fill({ text: draft.trim() ? `\n\n${text}` : text, mode: 'append' })
   if (!filled.isFilled) return await copy($, surface, text, 'The question could not be put in the prompt.')
   await tell($, `The question about ${worker.name} is in the prompt. Send it from there.`)
 }
@@ -476,7 +479,13 @@ async function moveFocus($: EngineInterface, key: string): Promise<void> {
 
 /** Leaves the work to the coordinator, which stops the worker, saves what is left, and cleans up its worktree. */
 async function resolve($: EngineInterface, session: string, worker: Worker, project: string): Promise<void> {
-  if (!isResolving(await read($, page), worker, project)) return
+  // A second press at the same moment must not ask twice.
+  let isFirst = false
+  await update($, page, now => {
+    isFirst = isResolving(now, worker, project)
+    return isFirst ? { ...now, resolving: null } : now
+  })
+  if (!isFirst) return
   await show($, project, null, `worker:${worker.name}`)
   await askCoordinator($, session, worker, project, approval(worker, project), 'to resolve', 'Resolve and Yes')
 }
@@ -590,21 +599,25 @@ async function search($: EngineInterface, project: string, text: string): Promis
 }
 
 /** The same in VS Code, where the field is always there and the user goes on to the list with Tab. */
-async function searchInEditor($: EngineInterface, project: string, text: string): Promise<void> {
+async function searchInEditor($: EngineInterface, project: string, text: string, field: number): Promise<void> {
   const board = (await read($, view))?.board
   await update($, page, now => {
-    if (board?.project !== project || within(now, project).worker !== null) return now
+    // The text of a field that is gone can arrive after the search was cleared.
+    if (board?.project !== project || field !== searches || within(now, project).worker !== null) return now
     const next = { ...within(now, project), search: text.trim(), isTyping: false, resolving: null }
     return { ...next, selected: next.search ? bestOf(board, next)?.name ?? null : null }
   })
 }
 
-/** Shows the details of the best match. */
-async function showBest($: EngineInterface, project: string): Promise<void> {
-  const board = (await read($, view))?.board
-  const state = await read($, page)
-  const best = board?.project === project && state.project === project && state.search ? bestOf(board, state) : undefined
-  if (best) await show($, project, best.name, 'back')
+/** Shows the details of the best match. VS Code empties the field on Enter, so without a match the text comes back. */
+async function showBest($: EngineInterface, project: string, text: string, field: number): Promise<void> {
+  if (!text.trim() || field !== searches) return
+  await searchInEditor($, project, text, field)
+  const { selected } = within(await read($, page), project)
+  if (selected !== null) return await show($, project, selected, 'back')
+  renewField(text)
+  $.ui.invalidate('ui.render')
+  await moveFocus($, `search:${searches}`)
 }
 
 /** Goes from the field to the list, where letters are keys again. The list then takes the highlight, as after any change. */
@@ -845,10 +858,11 @@ export const register: Register = (on, options) => {
     const canOpen = target !== undefined && typeof sessionOf(target) !== 'string'
     const hasOpen = isActing && (isWindows || (isEditor && (await chatLink($, target)) !== null))
     const isAsking = isActing && isResolving(state, target, board.project)
+    const back = name !== null && key('back', 'Back', () => show($, board.project, null, `worker:${name}`))
     const keys = (
       <Box flexWrap="wrap">
-        {name !== null && key('back', 'Back', () => show($, board.project, null, `worker:${name}`))}
-        {target && isAsking && <Text color="warning">Resolve {oneLine(target.name)}?</Text>}
+        {!(isEditor && isAsking) && back}
+        {target && isAsking && !isEditor && <Text color="warning">Resolve {oneLine(target.name)}?</Text>}
         {isAsking && key('confirm', 'Yes', () => run((worker, of) => resolve($, now.session, worker, of)))}
         {target && isAsking && key('cancel', 'No', () => keep($, target))}
         {hasOpen && !isAsking && (
@@ -862,7 +876,7 @@ export const register: Register = (on, options) => {
         )}
         {target && isActing && !isAsking && key('pull', 'PR', () => run(worker => usePull($, worker, e.surface)), pullUrl(target) !== null)}
         {target && isActing && !isAsking && (
-          key('ask', 'Ask', () => run((worker, of) => draftQuestion($, worker, of, e.surface)), question(target, board.project) !== null)
+          key('ask', 'Ask', () => run((worker, of) => draftQuestion($, now.session, worker, of, e.surface)), question(target, board.project) !== null)
         )}
         {target && isActing && !isAsking && (
           key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => run((worker, of) => offerResolve($, now.session, worker, of, isResolved(target))), question(target, board.project) !== null)
@@ -875,8 +889,17 @@ export const register: Register = (on, options) => {
       const choices = e.props.isFocused ? wordings : enterKey ? [`${enterKey} or click to enter`, `${enterKey} to enter`] : ['Click to enter']
       return (
         <Box flexDirection="column">
+          {isEditor && isAsking && target && (
+            <Box flexDirection="column" rowGap={1} paddingBottom={1}>
+              {back}
+              <Box flexDirection="column">
+                <Text bold>Resolve {oneLine(target.name)}?</Text>
+                <Text>{RESOLVING}</Text>
+              </Box>
+            </Box>
+          )}
           {keys}
-          {isAsking && <Text dimColor>{RESOLVING}</Text>}
+          {!isEditor && isAsking && <Text dimColor>{RESOLVING}</Text>}
           {!isEditor && <Text dimColor wrap="truncate-end">{choices.find(words => words.length <= width) ?? choices.at(-1)}</Text>}
           <Text> </Text>
         </Box>
@@ -1006,7 +1029,7 @@ export const register: Register = (on, options) => {
         {!groups.length && <Text dimColor>{state.search ? `No ${kind} match.` : 'No open workers. Ask the coordinator to start one.'}</Text>}
         {groups.map(group => (
           <Box flexDirection="column">
-            <Text bold>{GROUP_LABELS[group.key] ?? oneLine(group.key)} ({group.count})</Text>
+            <Text bold={!isEditor} dimColor={isEditor}>{GROUP_LABELS[group.key] ?? oneLine(group.key)} ({group.count})</Text>
             {isEditor ? <Box flexDirection="column" rowGap={1}>{group.workers.map(editorRow)}</Box> : group.workers.map(row)}
           </Box>
         ))}
@@ -1041,6 +1064,7 @@ export const register: Register = (on, options) => {
       )
     }
     if (isEditor) {
+      const field = searches
       return (
         <Box flexDirection="column" rowGap={1}>
           <Text bold wrap="truncate-end">{oneLine(board.project)}</Text>
@@ -1048,16 +1072,18 @@ export const register: Register = (on, options) => {
             <Input
               key={`search:${searches}`}
               label="Search"
-              placeholder="name, status, branch, role, or note"
+              placeholder="name, status, or note"
               value={fieldStart}
-              submitLabel="details"
-              onInput={text => searchInEditor($, board.project, text)}
-              onSubmit={() => showBest($, board.project)}
+              onInput={text => searchInEditor($, board.project, text, field)}
+              onSubmit={text => showBest($, board.project, text, field)}
             />
             {state.search && (
               <Box columnGap={1}>
                 {found > 0 && <Text dimColor>{found} of {listed} {kind} match</Text>}
-                {key('clear', 'Clear Search', () => clearSearch($))}
+                {key('clear', 'Clear Search', async () => {
+                  await clearSearch($)
+                  await moveFocus($, `search:${searches}`)
+                })}
               </Box>
             )}
           </Box>
