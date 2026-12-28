@@ -385,24 +385,24 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 104764,
-            "uncached": 22919,
-            "runs": 3,
+            "tokens": 81866,
+            "uncached": 22907,
+            "runs": 6,
             "effort": "medium",
-            "delta": 0.857,
-            "tokens_without": 50218
+            "delta": 0.875,
+            "tokens_without": 50375
           }
         },
         "github-actions/dependabot-auto-merge-majors": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 80493,
-            "uncached": 22120,
-            "runs": 3,
+            "tokens": 81258,
+            "uncached": 22512,
+            "runs": 6,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 51252
+            "tokens_without": 50742
           }
         },
         "github-actions/fork-coverage-comment": {
@@ -1143,12 +1143,12 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 74761,
-            "uncached": 19886,
-            "runs": 3,
+            "tokens": 75971,
+            "uncached": 20038,
+            "runs": 6,
             "effort": "medium",
             "delta": 1.0,
-            "tokens_without": 47652
+            "tokens_without": 48983
           }
         },
         "project-setup/regex-no-trigger": {
@@ -1199,12 +1199,12 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 69470,
-            "uncached": 18018,
-            "runs": 3,
+            "tokens": 64790,
+            "uncached": 15616,
+            "runs": 6,
             "effort": "medium",
             "delta": 0.333,
-            "tokens_without": 52270
+            "tokens_without": 52042
           }
         },
         "project-upgrade/bump-one-dependency": {

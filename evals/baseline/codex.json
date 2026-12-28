@@ -1375,14 +1375,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 78051,
-            "uncached": 13994,
-            "runs": 3,
+            "tokens": 79789,
+            "uncached": 14139,
+            "runs": 6,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 0.0,
-            "tokens_without": 13623
+            "tokens_without": 61099
           }
         },
         "project-setup/release-actor-policy": {
@@ -1403,9 +1403,9 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 85855,
-            "uncached": 19164,
-            "runs": 3,
+            "tokens": 102442,
+            "uncached": 19991,
+            "runs": 6,
             "effort": "medium",
             "install": "home",
             "descriptions": true
@@ -1415,14 +1415,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 156700,
-            "uncached": 17178,
-            "runs": 3,
+            "tokens": 122154,
+            "uncached": 14322,
+            "runs": 6,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.667,
-            "tokens_without": 13482
+            "delta": 0.805,
+            "tokens_without": 13506
           }
         },
         "project-upgrade/bump-one-dependency": {
