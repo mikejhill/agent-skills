@@ -140,18 +140,6 @@ export function question(worker: Worker, project: string): string | null {
   return name && `What is the state of ${name}, and does it need anything from me? Check its board entry and its live session.`
 }
 
-/** The visible prompt with the user's OK to resolve a worker, or null. */
-export function approval(worker: Worker, project: string): string | null {
-  const name = isResolved(worker) ? null : mention(worker, project)
-  return name && `Resolve ${name}. You have my OK. If it is still running, stop it first.`
-}
-
-/** The visible prompt that asks the coordinator to take up a resolved worker again, or null. */
-export function reopening(worker: Worker, project: string): string | null {
-  const name = isResolved(worker) ? mention(worker, project) : null
-  return name && `Reopen ${name}. Then ask me what it should do next.`
-}
-
 /** Older boards call it Retired. */
 export function isResolved(worker: Worker): boolean {
   return worker.status === 'Resolved' || worker.status === 'Retired'

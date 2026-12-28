@@ -3,12 +3,12 @@ from pathlib import Path
 import re
 import subprocess
 
-from .adapters import binary
+from .adapters import HIDDEN, binary
 
 
 def git(repo, *args):
     result = subprocess.run([binary("git"), "-C", str(repo), *args], stdin=subprocess.DEVNULL,
-                            capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+                            capture_output=True, encoding="utf-8", errors="replace", timeout=120, **HIDDEN)
     if result.returncode:
         raise ValueError(f"git {args[0]} failed: {result.stderr.strip()[:300]}")
     return result.stdout.strip()

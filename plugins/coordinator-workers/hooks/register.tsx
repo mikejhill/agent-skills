@@ -2,16 +2,16 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface, Timer } from 'claude-code'
 
-import type { Board, Group, Page, Request, View, Worker } from '../types'
+import type { Board, Group, Page, View, Work, Worker } from '../types'
 import { chatLink } from './chat'
 import { COMPACT_FROM, instructions, waitMs } from './compact'
 import { costSource, readCosts } from './costs'
 import {
-  GROUP_LABELS, STATUS_COLORS, age, alert, approval, clean, cut, findWorker, isResolved, isStale, needsUser, oneLine,
-  openWorkers, pullLabel, pullUrl, question, reopening, sessionOf,
+  GROUP_LABELS, STATUS_COLORS, age, alert, clean, cut, findWorker, isResolved, isStale, needsUser, oneLine,
+  openWorkers, pullLabel, pullUrl, question, sessionOf,
 } from './format'
-import { ask, release } from './helper'
-import type { Answer, Options, Released } from './helper'
+import { ask, press, release } from './helper'
+import type { Answer, Options, Released, Settled } from './helper'
 import { panelKey } from './keys'
 import { fit } from './search'
 import { isWindowsTerminal, openSession } from './terminal'
@@ -33,8 +33,10 @@ const AGE_WIDTH = 4
 const SETTLE_MS = 50
 /** Below this, a row in VS Code has its buttons under its text. VS Code counts wide cells: 38 are about 390 pixels. */
 const SIDE_BY_SIDE = 38
-/** How long a row says that the coordinator was asked. It can also decide against it. */
-const REQUEST_MINUTES = 60
+/** How long a row says that its worker is being resolved, should the mod be loaded anew before the end. */
+const WORK_MINUTES = 5
+/** After a change of the list in VS Code, a click can still be meant for the worker that was there before. */
+const SHIFT_MS = 700
 /** VS Code cuts the checkpoint in a row at its width, so this only keeps a long list below the size of a drawing. */
 const CHECKPOINT_LIMIT = 200
 /** The extension does not say whether it could open a session, so this tells only what was asked for. */
@@ -45,10 +47,8 @@ const ASKED: Record<'background' | 'open' | 'closed', string> = {
 }
 /** VS Code has the room, and no list of keys there explains the short names. */
 const EDITOR_LABELS: Record<string, string> = { copy: 'Copy Command', pull: 'Open PR', ask: 'Ask Coordinator' }
-/** The buttons that stand out in VS Code. For a question, that is the answer which changes nothing. */
-const MAIN: readonly string[] = ['session', 'cancel']
-const RESOLVING = 'The coordinator stops the worker if it still runs, and removes its worktree if nothing in it is unsaved. '
-  + 'The conversation and checkpoint stay, and you can reopen the worker.'
+/** The button that stands out in VS Code. */
+const MAIN = 'session'
 /** How long to wait before asking VS Code for the keyboard, which it refuses while a command runs, and for its answer. */
 const FOCUS_MS = 300
 const FOCUS_TRIES = 3
@@ -58,12 +58,12 @@ const NO_BOARD = "This session is not a project's coordinator, so it has no work
 /** From weakest to strongest: the timer, a new session or finished turn, and what the user typed or pressed. */
 const LOOKS = ['timer', 'event', 'user'] as const
 type Look = (typeof LOOKS)[number]
-const LIST: Page = { project: null, worker: null, selected: null, isResolvedShown: false, folded: [], search: '', isTyping: false, resolving: null }
+const LIST: Page = { project: null, worker: null, selected: null, isResolvedShown: false, folded: [], search: '', isTyping: false }
 
 const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null, { shape: 'view-1' })
-const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-6' })
+const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-7' })
 const costs = atom({ plugin: 'coordinator-workers', key: 'costs' } as const, {} as Record<string, string>, { shape: 'costs-1' })
-const requests = atom({ plugin: 'coordinator-workers', key: 'requests' } as const, {} as Record<string, Request>, { shape: 'requests-1' })
+const underWay = atom({ plugin: 'coordinator-workers', key: 'underWay' } as const, {} as Record<string, Work>, { shape: 'underWay-1' })
 const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as const, [] as string[], { shape: 'closed-2' })
 
 let settings: Options = { helper: '', python: '' }
@@ -90,6 +90,9 @@ let isBandCollapsed = false
 let isBandHidden = false
 /** The session, project, and workers of the list as last drawn, in order. */
 let drawn = ''
+/** The same in VS Code, and when it last changed. */
+let drawnInEditor = ''
+let shiftedAt = 0
 /** Counts the changes of the list, and holds the one after which the highlight is not back on its worker yet. */
 let changes = 0
 let unsettled: number | null = null
@@ -406,57 +409,53 @@ async function usePull($: EngineInterface, worker: Worker, surface: RenderSurfac
   await tell($, `${oneLine(worker.name)} has no pull request${worker.pr ? ' address that can be opened' : ''}.`)
 }
 
-/** Whether nothing was recorded for a worker in between. The time alone has only whole seconds. */
-function isSame(one: Worker, other: Worker): boolean {
-  return one.updated === other.updated && one.status === other.status && one.checkpoint === other.checkpoint
-}
-
-/** The workers whose request is on its way. */
-const sending = new Set<string>()
+/** The workers that are being resolved or reopened. */
+const settling = new Set<string>()
 
 /**
- * Sends the coordinator a visible prompt to resolve or reopen a worker, as the user's own words. A press that was meant for
- * an earlier state of the worker sends nothing. With isAgain, the user saw the last request and asks once more.
+ * Resolves or reopens a worker, whichever its button said. The helper does it without the coordinator, and refuses when the
+ * worker is not as it was drawn any more.
  */
-async function askCoordinator(
-  $: EngineInterface,
-  session: string,
-  worker: Worker,
-  project: string,
-  text: string | null,
-  to: Request['to'],
-  isAgain: boolean,
-): Promise<void> {
-  if (!text) return await tell($, `The coordinator cannot be asked about ${oneLine(worker.name)}: its name has an unexpected form.`)
-  const key = `${project}/${worker.name}`
-  if (sending.has(key)) return
-  sending.add(key)
+async function settle($: EngineInterface, session: string, project: string, worker: Worker): Promise<void> {
+  const { name, revision } = worker
+  const to = isResolved(worker) ? 'reopen' : 'resolve'
+  if (!question(worker, project)) return await tell($, `${oneLine(name)} cannot be ${DONE[to]} here: its name has an unexpected form.`)
+  const key = `${project}/${name}`
+  if (settling.has(key)) return
+  settling.add(key)
+  const minute = Math.floor((await $.clock.now()) / 60_000)
   try {
+    await update($, underWay, all => ({ ...all, [key]: { label: to === 'resolve' ? 'Resolving' : 'Reopening', minute } }))
+    const isInDetails = within(await read($, page), project).worker === name
+    if (to === 'resolve' && isInDetails) await show($, project, null, `worker:${name}`)
+    const answer = await press($, to, session, project, name, revision)
+    await tell($, 'reason' in answer ? `${name} was not ${DONE[to]}. ${oneLine(answer.reason)}` : outcome(worker, answer), 'reason' in answer || answer.kept || answer.branch ? 10_000 : undefined)
     await refresh($, 'user')
-    const now = await read($, view)
-    const found = now?.session === session && now.board?.project === project ? findWorker(now.board, worker.name) : undefined
-    if (!found) return await tell($, `${worker.name} is no longer listed.`)
-    if (now?.problem) return await tell($, `Nothing was sent about ${worker.name}. ${oneLine(now.problem)}`)
-    if (!isSame(found, worker)) return await tell($, `${worker.name} has just changed. Nothing was sent.`)
-    const minute = Math.floor((await $.clock.now()) / 60_000)
-    if (!isAgain && requestOf(await read($, requests), project, found, minute)) return await tell($, `The coordinator was already asked about ${worker.name}.`)
-    await tell($, `Asking the coordinator to ${to.toLowerCase()} ${worker.name}`)
-    // Another conversation cannot answer, and the user can have left since the press.
-    if ((await $.session.id()) !== session) return
-    const button = to === 'Resolve' ? 'Resolve and Yes' : 'Reopen'
-    const sent = await $.prompt.submit({ text, asUser: true, consent: `Pressed ${button} for ${worker.name}` })
-    if (sent.drop) return await tell($, `The coordinator was not asked about ${worker.name}. ${oneLine(sent.drop)}`)
-    await update($, requests, all => ({ ...all, [key]: { to, updated: worker.updated, minute } }))
   } finally {
-    sending.delete(key)
+    settling.delete(key)
+    await update($, underWay, ({ [key]: _, ...others }) => others)
   }
 }
 
-/** What the coordinator was asked to do with a worker and has not recorded yet, or nothing. */
-function requestOf(asked: Record<string, Request>, project: string, worker: Worker, nowMinute: number): string {
-  const request = asked[`${project}/${worker.name}`]
-  const isPending = request?.updated === worker.updated && nowMinute - request.minute < REQUEST_MINUTES
-  return isPending && isResolved(worker) === (request.to === 'Reopen') ? `${request.to} Requested` : ''
+const DONE = { resolve: 'resolved', reopen: 'reopened' } as const
+
+/** What the user has to know after a press, most of all what is left over. */
+function outcome(worker: Worker, { kept, workspace, branch, undelivered = 0 }: Settled): string {
+  if (isResolved(worker)) {
+    return `${worker.name} is reopened.${branch ? ` It is on a new branch, ${oneLine(branch)}, because its old one is gone.` : ''}`
+  }
+  return [
+    `${worker.name} is resolved.`,
+    kept && `Its worktree stays, because ${oneLine(kept)}. ${oneLine(workspace ?? '')}`,
+    (worker.status === 'Review' || worker.status === 'Landing') && 'Its pull request stays as it is.',
+    undelivered > 0 && `${undelivered} undelivered message${undelivered > 1 ? 's stay' : ' stays'} with it.`,
+  ].filter(Boolean).join(' ')
+}
+
+/** What is being done with a worker right now, or nothing. */
+function workOn(all: Record<string, Work>, project: string, worker: Worker, nowMinute: number): string {
+  const work = all[`${project}/${worker.name}`]
+  return work && nowMinute - work.minute < WORK_MINUTES ? work.label : ''
 }
 
 /** Puts a question about a worker in the prompt. The user can change it, and it costs nothing until they send it. */
@@ -471,39 +470,6 @@ async function draftQuestion($: EngineInterface, session: string, worker: Worker
   await tell($, `The question about ${worker.name} is in the prompt. Send it from there.`)
 }
 
-/** With isInRow, No has the key of Resolve in a row of VS Code and so keeps the keyboard. Reopens a resolved worker, or asks for a second press to resolve an open one, whichever the button said. */
-async function offerResolve(
-  $: EngineInterface,
-  session: string,
-  worker: Worker,
-  project: string,
-  drawn: Worker,
-  isAgain: boolean,
-  isInRow = false,
-): Promise<void> {
-  const isReopening = isResolved(drawn)
-  if (isResolved(worker) !== isReopening) {
-    return await tell($, `${oneLine(worker.name)} has just been ${isReopening ? 'reopened' : 'resolved'}.`)
-  }
-  if (!isSame(worker, drawn)) return await tell($, `${worker.name} has just changed. Nothing was sent.`)
-  if (isReopening) return await askCoordinator($, session, worker, project, reopening(worker, project), 'Reopen', isAgain)
-  const text = approval(worker, project)
-  if (!text) return await askCoordinator($, session, worker, project, text, 'Resolve', isAgain)
-  await update($, page, now => ({ ...within(now, project), resolving: { project, worker: worker.name, updated: worker.updated } }))
-  if (!isInRow) await focusSafely($, 'cancel', worker.name)
-}
-
-async function keep($: EngineInterface, worker: Worker, isInRow = false): Promise<void> {
-  await update($, page, now => (now.resolving?.worker === worker.name ? { ...now, resolving: null } : now))
-  if (!isInRow) await focusSafely($, 'resolve', worker.name)
-}
-
-/** Keeps Enter off Yes, which can take the place of a highlighted button: on a button in the details, on the worker in the list. */
-async function focusSafely($: EngineInterface, button: string, name: string): Promise<void> {
-  const key = (await read($, page)).worker === null ? `worker:${name}` : button
-  await moveFocus($, key)
-}
-
 /**
  * Keeps the keyboard in the panel after a press. VS Code ignores which element should have it, and takes it away when the
  * pressed button is gone. Asked for the whole panel, it starts at the top, unless Claude is busy or the prompt has text.
@@ -514,35 +480,9 @@ async function moveFocus($: EngineInterface, key: string): Promise<void> {
   if (surfaces.includes('vscode') && !surfaces.includes('terminal')) await open($, true).catch(() => undefined)
 }
 
-/** Leaves the work to the coordinator, which stops the worker, saves what is left, and cleans up its worktree. */
-async function resolve(
-  $: EngineInterface,
-  session: string,
-  worker: Worker,
-  project: string,
-  drawn: Worker,
-  isAgain: boolean,
-): Promise<void> {
-  if (!isSame(worker, drawn)) return await tell($, `${worker.name} has just changed. Nothing was sent.`)
-  // A second press at the same moment must not ask twice.
-  let isFirst = false
-  await update($, page, now => {
-    isFirst = isResolving(now, worker, project)
-    return isFirst ? { ...now, resolving: null } : now
-  })
-  if (!isFirst) return
-  await show($, project, null, `worker:${worker.name}`)
-  await askCoordinator($, session, worker, project, approval(worker, project), 'Resolve', isAgain)
-}
-
-/** The first press was about the worker as it was then, not about one that has changed or been reopened since. */
-function isResolving({ resolving }: Page, worker: Worker, project: string): boolean {
-  return resolving?.project === project && resolving.worker === worker.name && resolving.updated === worker.updated
-}
-
 async function show($: EngineInterface, project: string, name: string | null, focus: string): Promise<void> {
   renewField(within(await read($, page), project).search) // The list still has it when the user comes back.
-  await update($, page, now => ({ ...within(now, project), worker: name, isTyping: false, resolving: null }))
+  await update($, page, now => ({ ...within(now, project), worker: name, isTyping: false }))
   await moveFocus($, focus)
 }
 
@@ -628,19 +568,11 @@ async function toggleResolved($: EngineInterface): Promise<void> {
   await refresh($, 'user')
 }
 
-/** Acts on the worker of a row, as the board has it now. */
-async function actOnRow(
-  $: EngineInterface,
-  session: string,
-  project: string,
-  name: string,
-  action: (worker: Worker) => Promise<void>,
-): Promise<void> {
+/** Resolves or reopens the worker of a row, unless the row has just taken the place of another one. */
+async function settleRow($: EngineInterface, session: string, project: string, worker: Worker): Promise<void> {
   if ((await $.session.id()) !== session) return
-  const board = (await read($, view))?.board
-  const worker = board?.project === project ? findWorker(board, name) : undefined
-  if (worker) await action(worker)
-  else await tell($, `${name} is no longer listed.`)
+  if ((await $.clock.now()) - shiftedAt < SHIFT_MS) return await tell($, 'The list has just changed. Press the button again.')
+  await settle($, session, project, worker)
 }
 
 /** Opens the worker of a row, which the button names, so nothing has to be highlighted. */
@@ -679,7 +611,7 @@ async function step($: EngineInterface, board: Board, state: Page, by: 1 | -1): 
 async function startSearch($: EngineInterface, project: string): Promise<void> {
   searches += 1
   unsettled = null
-  await update($, page, now => ({ ...within(now, project), worker: null, search: '', isTyping: true, resolving: null }))
+  await update($, page, now => ({ ...within(now, project), worker: null, search: '', isTyping: true }))
   await $.ui.focus({ requestId: PANE, key: `search:${searches}` }).catch(() => undefined)
 }
 
@@ -699,7 +631,7 @@ async function searchInEditor($: EngineInterface, project: string, text: string,
   await update($, page, now => {
     // The text of a field that is gone can arrive after the search was cleared.
     if (board?.project !== project || field !== searches || within(now, project).worker !== null) return now
-    const next = { ...within(now, project), search: text.trim(), isTyping: false, resolving: null }
+    const next = { ...within(now, project), search: text.trim(), isTyping: false }
     return { ...next, selected: next.search ? bestOf(board, next)?.name ?? null : null }
   })
 }
@@ -761,11 +693,11 @@ function costOf(spent: Record<string, string>, worker: Worker): string {
 /** What to know first: the state, and what stands in the way of opening the session. */
 function summary(worker: Worker, nowMinute: number, isStale: boolean, request: string): [string, string][] {
   const rows: [string, string][] = [['Board Status', `${oneLine(worker.status)}, updated ${ago(worker.updated, nowMinute)}`]]
-  if (request) rows.push(['Coordinator', request])
+  if (request) rows.push(['In Progress', request])
   if (worker.undelivered) rows.push(['Undelivered', `${worker.undelivered} message${worker.undelivered > 1 ? 's' : ''}`])
   const session = sessionOf(worker)
   if (typeof session === 'string') rows.push(['Session', session])
-  else if (isResolved(worker)) rows.push(['Session', 'Ask the coordinator to reopen it before you give it work.'])
+  else if (isResolved(worker)) rows.push(['Session', 'Reopen it before you give it work.'])
   if (isStale) rows.push(['Note', 'Idle for over 7 days'])
   return rows
 }
@@ -789,6 +721,8 @@ export const register: Register = (on, options) => {
   settings = { helper: String(options.helper ?? ''), python: String(options.python ?? '') }
   side = String(options.side ?? 'Automatic')
   drawn = ''
+  drawnInEditor = ''
+  shiftedAt = 0
   unsettled = null
   heading = null
   compactFrom = Number(options.compactFrom ?? COMPACT_FROM)
@@ -895,7 +829,7 @@ export const register: Register = (on, options) => {
       const selected = e.element.slice('worker:'.length)
       await update($, page, now => {
         if (now.project !== project) return { ...within(now, project), selected }
-        return now.selected === selected && !now.isTyping ? now : { ...now, selected, isTyping: false, resolving: null }
+        return now.selected === selected && !now.isTyping ? now : { ...now, selected, isTyping: false }
       })
     }
     return moved
@@ -927,7 +861,7 @@ export const register: Register = (on, options) => {
     const { Box, Button, Input, Link, Text } = $.ui.resolve(e)
     const now = await read($, view)
     const spent = await read($, costs)
-    const asked = await read($, requests)
+    const doing = await read($, underWay)
     const board = now?.board
     if (!now || !board) return <Text dimColor>{now ? oneLine(now.problem ?? NO_BOARD) : 'Looking for workers'}</Text>
     const state = within(await read($, page), board.project)
@@ -942,7 +876,7 @@ export const register: Register = (on, options) => {
     /** A button that shows its key in brackets: the first letter, or the one given. A dim one says why it cannot do it now. */
     const key = (id: string, label: string, onPress: () => Promise<void>, isUsable = true, at = 0) => (
       // VS Code marks a main action only by drawing the others dim.
-      isEditor ? isUsable && <Button key={id} label={EDITOR_LABELS[id] ?? label} dimColor={!MAIN.includes(id)} onPress={onPress} /> : <Button key={id} label={label} hotkey={label.charAt(at).toLowerCase()} onPress={onPress}>
+      isEditor ? isUsable && <Button key={id} label={EDITOR_LABELS[id] ?? label} dimColor={id !== MAIN} onPress={onPress} /> : <Button key={id} label={label} hotkey={label.charAt(at).toLowerCase()} onPress={onPress}>
         <Box>
           <Text dimColor={!isUsable}>
             {label.slice(0, at)}[<Text color={isUsable ? 'suggestion' : undefined}>{label.charAt(at)}</Text>]{label.slice(at + 1)}
@@ -959,32 +893,27 @@ export const register: Register = (on, options) => {
     const hasOpen = isActing && (isWindows || (isEditor && (await chatLink($, target)) !== null))
     // In the terminal a key can act on another worker than the one it was drawn for.
     const asSeen = (worker: Worker) => (target?.name === worker.name ? target : worker)
-    const isRequested = target !== undefined && requestOf(asked, board.project, target, now.nowMinute) !== ''
-    const isAsking = isActing && isResolving(state, target, board.project)
     const back = name !== null && key('back', 'Back', () => show($, board.project, null, `worker:${name}`))
     const keys = (
       <Box flexWrap="wrap">
-        {!(isEditor && isAsking) && back}
-        {target && isAsking && !isEditor && <Text color="warning">Resolve {oneLine(target.name)}?</Text>}
-        {isAsking && key('confirm', 'Yes', () => run((worker, of) => resolve($, now.session, worker, of, asSeen(worker), isRequested)))}
-        {target && isAsking && key('cancel', 'No', () => keep($, target))}
-        {hasOpen && !isAsking && (
+        {back}
+        {hasOpen && (
           key('session', 'Open', () => run((worker, of) => useSession($, of, worker.name, 'tab', e.surface)), canOpen)
         )}
-        {target && isActing && !isAsking && isSideOffered && (
+        {target && isActing && isSideOffered && (
           key('side', 'Side', () => run((worker, of) => useSession($, of, worker.name, 'side', e.surface)), canOpen)
         )}
-        {target && isActing && !isAsking && (
+        {target && isActing && (
           key('copy', 'Copy', () => run((worker, of) => useSession($, of, worker.name, 'clipboard', e.surface)), canOpen)
         )}
-        {target && isActing && !isAsking && key('pull', 'PR', () => run(worker => usePull($, worker, e.surface)), pullUrl(target) !== null)}
-        {target && isActing && !isAsking && (
+        {target && isActing && key('pull', 'PR', () => run(worker => usePull($, worker, e.surface)), pullUrl(target) !== null)}
+        {target && isActing && (
           key('ask', 'Ask', () => run((worker, of) => draftQuestion($, now.session, worker, of, e.surface)), question(target, board.project) !== null)
         )}
-        {target && isActing && !isAsking && (
-          key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => run((worker, of) => offerResolve($, now.session, worker, of, asSeen(worker), isRequested)), question(target, board.project) !== null)
+        {target && isActing && (
+          key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => run((worker, of) => settle($, now.session, of, asSeen(worker))), question(target, board.project) !== null)
         )}
-        {name === null && !isEditor && !isAsking && key('find', '/ Search', () => startSearch($, board.project))}
+        {name === null && !isEditor && key('find', '/ Search', () => startSearch($, board.project))}
       </Box>
     )
     // The buttons stay without the keyboard too: entering the pane highlights by position, before it draws again.
@@ -992,17 +921,7 @@ export const register: Register = (on, options) => {
       const choices = e.props.isFocused ? wordings : enterKey ? [`${enterKey} or click to enter`, `${enterKey} to enter`] : ['Click to enter']
       return (
         <Box flexDirection="column">
-          {isEditor && isAsking && target && (
-            <Box flexDirection="column" rowGap={1} paddingBottom={1}>
-              {back}
-              <Box flexDirection="column">
-                <Text bold>Resolve {oneLine(target.name)}?</Text>
-                <Text>{RESOLVING}</Text>
-              </Box>
-            </Box>
-          )}
           {keys}
-          {!isEditor && isAsking && <Text dimColor>{RESOLVING}</Text>}
           {!isEditor && <Text dimColor wrap="truncate-end">{choices.find(words => words.length <= width) ?? choices.at(-1)}</Text>}
           <Text> </Text>
         </Box>
@@ -1025,7 +944,7 @@ export const register: Register = (on, options) => {
             {notice}
             <Box flexDirection="column">
               <Text bold>{oneLine(worker.name)}</Text>
-              {summary(worker, now.nowMinute, isStale(board, worker, now.nowMinute), requestOf(asked, board.project, worker, now.nowMinute)).map(line)}
+              {summary(worker, now.nowMinute, isStale(board, worker, now.nowMinute), workOn(doing, board.project, worker, now.nowMinute)).map(line)}
               <Text><Text dimColor>PR: </Text>{url ? <Link href={url} /> : oneLine(worker.pr) || 'None'}</Text>
             </Box>
             <Box flexDirection="column">
@@ -1059,6 +978,10 @@ export const register: Register = (on, options) => {
       $.clock.after(SETTLE_MS, () => void rejoin($, change).catch(() => undefined))
     }
     if (!isEditor) drawn = order
+    else if (order !== drawnInEditor) {
+      if (drawnInEditor) shiftedAt = await $.clock.now()
+      drawnInEditor = order
+    }
     const pullWidth = Math.max(0, ...all.map(worker => pullLabel(worker).length))
     // Two spaces before each column. What does not fit is dropped here, because a wrapped row is hard to read.
     const room = width - (STATUS_WIDTH + 2)
@@ -1074,7 +997,7 @@ export const register: Register = (on, options) => {
     const links = isWindows ? [] : await Promise.all(usable.map(worker => chatLink($, worker)))
     const quick = new Set(usable.filter((_, index) => isWindows || links[index]).map(worker => worker.name))
     const flagsOf = (worker: Worker) => [
-      requestOf(asked, board.project, worker, now.nowMinute), isStale(board, worker, now.nowMinute) && 'Stale',
+      workOn(doing, board.project, worker, now.nowMinute), isStale(board, worker, now.nowMinute) && 'Stale',
       worker.undelivered && `${worker.undelivered} Undelivered`,
     ].filter(Boolean).join(', ')
     const row = (worker: Worker) => {
@@ -1105,10 +1028,8 @@ export const register: Register = (on, options) => {
       const { name: of } = worker
       const flags = flagsOf(worker)
       const facts = [`Updated ${ago(worker.updated, now.nowMinute)}`, costOf(spent, worker), pullLabel(worker)].filter(Boolean)
-      const isAsked = isResolving(state, worker, board.project)
-      const canAsk = question(worker, board.project) !== null && !requestOf(asked, board.project, worker, now.nowMinute)
-      const press = (action: (worker: Worker) => Promise<void>) => () => actOnRow($, now.session, board.project, of, action)
-      const isBeside = width >= SIDE_BY_SIDE && !isAsked
+      const canSettle = question(worker, board.project) !== null
+      const isBeside = width >= SIDE_BY_SIDE
       const status = (
         <Text>
           <Text color={STATUS_COLORS[worker.status]}>{oneLine(worker.status)}</Text>
@@ -1116,9 +1037,7 @@ export const register: Register = (on, options) => {
           {flags && <Text color="warning"> · {flags}</Text>}
         </Text>
       )
-      const checkpoint = worker.checkpoint && !isAsked && <Text dimColor wrap="truncate-end">{cut(oneLine(worker.checkpoint), CHECKPOINT_LIMIT)}</Text>
-      // The question pushes the buttons down, so that the second click of a double click on Resolve meets no button.
-      // They stay in the same place of the tree, or VS Code would take the keyboard from them.
+      const checkpoint = worker.checkpoint && <Text dimColor wrap="truncate-end">{cut(oneLine(worker.checkpoint), CHECKPOINT_LIMIT)}</Text>
       return (
         <Box flexDirection="column">
           <Box flexDirection={isBeside ? 'row' : 'column'} flexWrap="nowrap" columnGap={1}>
@@ -1126,20 +1045,16 @@ export const register: Register = (on, options) => {
               <Text bold>{oneLine(of)}</Text>
               {!isBeside && status}
               {!isBeside && checkpoint}
-              {isAsked && <Text bold>Resolve {oneLine(of)}?</Text>}
-              {isAsked && <Text>{RESOLVING}</Text>}
             </Box>
             <Box columnGap={1} flexShrink={0}>
-              {!isAsked && quick.has(of) && <Button key={`open:${of}`} label="Open" onPress={() => openRow($, now.session, board.project, of)} />}
-              {!isAsked && <Button key={`worker:${of}`} label="Details" dimColor onPress={() => show($, board.project, of, 'back')} />}
-              {!isAsked && canAsk && (
+              {quick.has(of) && <Button key={`open:${of}`} label="Open" onPress={() => openRow($, now.session, board.project, of)} />}
+              <Button key={`worker:${of}`} label="Details" dimColor onPress={() => show($, board.project, of, 'back')} />
+              {canSettle && (
                 <Button
                   key={`resolve:${of}`} label={isResolved(worker) ? 'Reopen' : 'Resolve'} dimColor
-                  onPress={press(found => offerResolve($, now.session, found, board.project, worker, false, true))}
+                  onPress={() => settleRow($, now.session, board.project, worker)}
                 />
               )}
-              {isAsked && <Button key={`resolve:${of}`} label="No" onPress={press(found => keep($, found, true))} />}
-              {isAsked && <Button key={`confirm:${of}`} label="Yes" dimColor onPress={press(found => resolve($, now.session, found, board.project, worker, false))} />}
             </Box>
           </Box>
           {isBeside && status}

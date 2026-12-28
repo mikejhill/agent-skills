@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import adapters, board, briefs, caches, handoff, pulls, server, sessions, skill, view, worktrees
+from . import adapters, board, briefs, button, caches, handoff, pulls, server, sessions, skill, view, worktrees
 
 
 class Parser(argparse.ArgumentParser):
@@ -44,6 +44,12 @@ def parser():
     cmd = sub.add_parser("release", help="End the background process of an idle Claude Code session, so that VS Code can "
                                          "open the conversation")
     cmd.add_argument("session", help="Full session ID")
+    cmd = sub.add_parser("button", help="Resolve or reopen a worker when the user presses that button in a display. A "
+                                        "coordinator runs resolve or reopen instead")
+    cmd.add_argument("press", choices=("resolve", "reopen"))
+    cmd.add_argument("session", help="Coordinator session ID")
+    cmd.add_argument("worker")
+    cmd.add_argument("revision", type=int, help="The worker's revision that the user saw")
     cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
     cmd.add_argument("--max-workers")
     cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
@@ -144,6 +150,9 @@ def execute(a):
         return sessions.locate(owner or a.session)
     if a.project is None:
         a.project = "default"
+    if a.action == "button":
+        press = button.resolve if a.press == "resolve" else button.reopen
+        return press(a.project, a.session, a.worker, a.revision)
     for field in ("assignment", "prompt", "message"):
         if getattr(a, field, None) is not None:
             setattr(a, field, text(getattr(a, field)))

@@ -1,4 +1,4 @@
-/** Runs the project-coordinator skill's read-only `workers` command, never with a window. */
+/** Runs the project-coordinator skill's helper commands, never with a window. */
 import type { EngineInterface } from 'claude-code'
 
 import type { Board } from '../types'
@@ -15,6 +15,9 @@ const NOT_RELEASED = 'Its background process could not be ended.'
 const NO_ANSWER = 'The project-coordinator helper did not answer in time.'
 const TOO_LONG = 'The board is too large to show.'
 const TIMEOUT_MS = 15_000
+/** Removing a large worktree takes a while. */
+const SETTLE_TIMEOUT_MS = 300_000
+const UNKNOWN = 'The project-coordinator helper did not finish. The list shows what the board says now.'
 const OLDEST_MINOR = 10
 const STORE_ALIAS = /[\\/]WindowsApps([\\/]|$)/i
 
@@ -102,6 +105,31 @@ export async function release($: EngineInterface, session: string): Promise<Rele
     return { was: answer.was === 'open' || answer.was === 'closed' ? answer.was : 'background' }
   } catch {
     return { reason: NO_ANSWER }
+  }
+}
+
+/** What is left to tell: why a worktree stayed and where, or the new branch of a reopened worker. */
+export type Settled = { kept?: string; workspace?: string; branch?: string; undelivered?: number }
+
+/** Resolves or reopens a worker, if it still has the revision that the user saw. */
+export async function press(
+  $: EngineInterface,
+  to: 'resolve' | 'reopen',
+  session: string,
+  project: string,
+  worker: string,
+  revision: number | null | undefined,
+): Promise<Settled | { reason: string }> {
+  if (!found) return { reason: NO_ANSWER }
+  if (typeof revision !== 'number') return { reason: OUTDATED }
+  try {
+    const argv = [found.python, '-B', '.', '--project', project, 'button', to, session, worker, String(revision)]
+    const ran = await $.process.run(argv, { cwd: found.helper, timeoutMs: SETTLE_TIMEOUT_MS })
+    if (ran.stderr.includes("invalid choice: 'button'")) return { reason: OUTDATED }
+    if (ran.exitCode !== 0) return { reason: ran.stderr.trim().replace(/^Coordinator error: /, '').slice(0, 400) || UNKNOWN }
+    return JSON.parse(ran.stdout) as Settled
+  } catch {
+    return { reason: UNKNOWN }
   }
 }
 

@@ -14,6 +14,8 @@ export type Worker = {
   /** The folder it works in. Older skills do not send it. */
   workspace?: string | null
   undelivered: number
+  /** Counts the changes of its record. Older skills do not send it. */
+  revision?: number | null
 }
 
 export type Group = { key: string; workers: Worker[] }
@@ -52,12 +54,10 @@ export type Page = {
   isTyping: boolean
   /** The worker last highlighted in the list, which the keys act on, or null before there was one. */
   selected: string | null
-  /** The worker for which the user pressed Resolve once, and when it was last updated then. */
-  resolving: { project: string; worker: string; updated: string } | null
 }
 
-/** What the user asked the coordinator to do with a worker, and when that worker was last updated then. */
-export type Request = { to: 'Resolve' | 'Reopen'; updated: string; minute: number }
+/** What is being done with a worker, and since when. */
+export type Work = { label: string; minute: number }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -66,8 +66,8 @@ declare module 'claude-code' {
       page: Shaped<Page>
       /** What each worker's session has cost, as text by session ID. */
       costs: Shaped<Record<string, string>>
-      /** The last request for each worker, by project and name. */
-      requests: Shaped<Record<string, Request>>
+      /** The workers being resolved or reopened, by project and name. */
+      underWay: Shaped<Record<string, Work>>
       /** The sessions in which the user closed the pane. It opens by itself in any other. */
       closedIn: Shaped<string[]>
     }

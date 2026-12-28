@@ -421,11 +421,14 @@ def shared(db, w):
         "SELECT workspace FROM workers WHERE name!=? AND status!='Resolved'", (w["name"],)))
 
 
-def resolve(db, w, note, place=None):
-    """Hide a finished worker. Its session, report, and messages stay, so reopen can bring it back."""
+def resolve(db, w, note, place=None, released=False):
+    """Hide a finished worker. Its session, report, and messages stay, so reopen can bring it back.
+
+    released tells that its process was looked up and has ended, whatever the recorded status says.
+    """
     if w["status"] == "Resolved":
         raise ValueError(f"{w['name']} is already resolved.")
-    if w["run"] or w["status"] == "Active" or (w["status"] == "Reserved" and w["address"]):
+    if w["run"] or not released and (w["status"] == "Active" or w["status"] == "Reserved" and w["address"]):
         raise ValueError("The worker is still running. Stop it, verify release, and record Stopped before resolving it.")
     place = place or {}
     db.execute("""UPDATE workers SET status='Resolved', checkpoint=?, repository=coalesce(?,repository),

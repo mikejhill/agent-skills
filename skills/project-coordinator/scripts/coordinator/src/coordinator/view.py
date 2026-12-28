@@ -10,7 +10,7 @@ import stat
 from . import board, sessions
 
 FIELDS = ("name", "role", "status", "checkpoint", "updated", "harness", "backend", "model", "pr", "address", "branch",
-          "workspace")
+          "workspace", "revision")
 TEXT_LIMITS = (20_000, 5_000, 1_000, 200)  # Per role or checkpoint. One long report cannot flood a display.
 # Claude Code gives a mod the first 4 MiB of an answer, and JSON takes up to 12 bytes for a character.
 TEXT_BUDGET = 300_000

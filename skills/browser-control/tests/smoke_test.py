@@ -220,8 +220,9 @@ def main():
         # settling: third-party noise doesn't block, first-party chains do, --for-* returns fast
         code, o, e = r.cli("nav", base + "beacon", "-t", tid)
         res = json.loads(o) if code == 0 else {}
+        # Noise that blocked it would end at the 5 s cap, which reports "busy". Slow machines alone have taken 3 s.
         r.check("nav settles despite endless third-party beacons and lazy images",
-                res.get("waited", 99) < 1.5 and "busy" not in res and "timeout" not in res, o + e)
+                res.get("waited", 99) < 5 and "settle" not in res and "busy" not in res and "timeout" not in res, o + e)
         code, o, e = r.cli("nav", base + "beacon", "-t", tid, "--strict-settle", "--timeout", "3")
         res = json.loads(o) if code == 0 else {}
         r.check("--strict-settle keeps the old rules (never quiet here)",
