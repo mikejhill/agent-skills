@@ -7,6 +7,9 @@ import sys
 
 from . import skill
 
+# Without a console of its own, a display's helper would make Windows open one for every program it starts.
+HIDDEN = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+
 
 def binary(name):
     exe = shutil.which(name)

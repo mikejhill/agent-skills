@@ -1,13 +1,10 @@
 """Hand a Claude Code background session to the VS Code extension, which can only start a process of its own."""
 import json
-import os
 import subprocess
 import time
 
 from . import adapters, board, sessions
 
-# Without a console of its own, this process would make Windows open one for every program it starts.
-HIDDEN = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 STOP_LIMIT = 5
 OPENING_LIMIT = 60
 
@@ -56,7 +53,7 @@ def processes(session):
 
 def claude(*args):
     result = subprocess.run([adapters.binary("claude"), *args], stdin=subprocess.DEVNULL, capture_output=True,
-                            timeout=10, encoding="utf-8", errors="replace", **HIDDEN)
+                            timeout=10, encoding="utf-8", errors="replace", **adapters.HIDDEN)
     if result.returncode:
         raise ValueError(f"claude {args[0]} failed: {' '.join((result.stderr or result.stdout).split())[:200]}")
     return result.stdout

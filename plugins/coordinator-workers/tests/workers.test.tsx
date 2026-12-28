@@ -25,7 +25,7 @@ const STATUSES = GROUPS.flatMap(([, statuses]) => statuses)
 function worker(name: string, status: string, more: Partial<Worker> = {}): Worker {
   return {
     name, status, role: `Role of ${name}`, checkpoint: `Note of ${name}`, updated: '2026-12-22 11:30:00',
-    harness: 'claude', backend: 'claude', model: 'opus', pr: null, address: null, branch: null, undelivered: 0, ...more,
+    harness: 'claude', backend: 'claude', model: 'opus', pr: null, address: null, branch: null, undelivered: 0, revision: 3, ...more,
   }
 }
 
@@ -76,8 +76,6 @@ type World = {
   /** Apps attached after the first. */
   others: ('vscode' | 'mobile')[]
   prompts: { text: string; asUser?: boolean; consent?: string }[]
-  /** Why another mod keeps a prompt from being sent. */
-  drop?: string
   /** What the prompt box holds, or null where it cannot be filled. */
   draft: string | null
   /** What happens while the mod reads the prompt box. */
@@ -96,6 +94,9 @@ type World = {
   /** What the helper says about a background session that VS Code is to open. */
   release: { released?: boolean; was?: string; reason?: string; error?: string }
   openerError: string
+  /** What the helper answers to Resolve and Reopen, or its error, and what happens while it works. */
+  settled: Record<string, string> | string
+  onSettle?: () => Promise<void> | void
   /** Why no program but the helper can start. */
   openerDenied: string
   isCopyRefused: boolean
@@ -107,7 +108,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', texts: {}, cwd: '/home/me/repo', reads: [], files: [`${HELPER}/__main__.py`], mark: 1,
     boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
-    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], draft: '', isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, release: { released: true, was: 'background' }, openerError: '', openerDenied: '', isCopyRefused: false,
+    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], draft: '', isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, release: { released: true, was: 'background' }, settled: {}, openerError: '', openerDenied: '', isCopyRefused: false,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
   mock.env(on, state.env)
@@ -149,6 +150,10 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     state.runs.push(argv)
     state.folders.push(e.init?.cwd ?? '')
     if (argv.includes('release')) return { value: result(state.release.error === undefined ? 0 : 1, JSON.stringify(state.release), state.release.error) }
+    if (argv.includes('button')) {
+      await state.onSettle?.()
+      return { value: typeof state.settled === 'string' ? result(1, '', state.settled) : result(0, JSON.stringify(state.settled)) }
+    }
     if (!argv.includes('workers') && state.openerDenied) return { deny: state.openerDenied }
     if (!argv.includes('workers')) return { value: result(state.openerExit, '', state.openerError) }
     if (state.isHung) {
@@ -191,7 +196,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   }))
   on('prompt.submit', (_, e) => {
     state.prompts.push(e as World['prompts'][number])
-    return state.drop ? { drop: state.drop } : { text: e.text }
+    return { text: e.text }
   })
   on('prompt.read', () => {
     state.onPromptRead?.()
@@ -250,6 +255,8 @@ function result(exitCode: number, stdout = '', stderr = '') {
   return { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false }
 }
 
+/** What was resolved and reopened: the arguments after the project. */
+const presses = (state: World) => state.runs.filter(argv => argv.includes('button')).map(argv => argv.slice(argv.indexOf('button') + 1).join(' '))
 const helperRuns = (state: World) => state.runs.filter(argv => argv.includes('workers')).length
 
 async function start($: Engine, state: World) {
@@ -534,60 +541,56 @@ test('the band shows only while the pane is not on screen, and names the way to 
   await wide.unmount()
 })
 
-test('a worker is resolved by the coordinator, after a second press', async ($, on) => {
-  const state = world(on, { board: board([worker('one', 'Idle')]) })
+test('one press resolves a worker without the coordinator', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle', { undelivered: 2 }), worker('two', 'Idle')]) })
   await start($, state)
   const ui = await pane($)
   await ui.press({ key: 'worker:one' })
+  state.onSettle = async () => {
+    // The list says what is under way, and a second press does nothing.
+    expect(await words(ui)).toContain('Resolving')
+    await highlight($, 'one')
+    await ui.press({ key: 'resolve' })
+    write(state, { board: board([worker('two', 'Idle')], { resolved: 1 }) })
+  }
   await ui.press({ key: 'resolve' })
+  expect(state.runs.filter(argv => argv.includes('button'))).toEqual([
+    ['python3', '-B', '.', '--project', 'demo', 'button', 'resolve', SESSION, 'one', '3'],
+  ])
   expect(state.prompts).toEqual([])
-  await ui.press({ key: 'cancel' })
-  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
-  await ui.press({ key: 'resolve' })
-  await ui.press({ key: 'back' })
-  await ui.press({ key: 'worker:one' })
-  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
-  await ui.press({ key: 'resolve' })
-  await ui.press({ key: 'confirm' })
-  expect(state.prompts).toHaveLength(1)
-  expect(state.prompts[0]).toMatchObject({
-    text: 'Resolve worker "one" in project "demo". You have my OK. If it is still running, stop it first.',
-    origin: { asUser: true },
-  })
-  expect(await ui.find({ key: 'worker:one' })).toBeDefined()
+  expect(state.toasts).toEqual(['one is resolved. 2 undelivered messages stay with it.'])
+  expect(await ui.find({ key: 'worker:one' })).toBeUndefined()
+  expect(await words(ui)).not.toContain('Resolving')
   await ui.unmount()
 })
 
-test('a first press does not outlast a change of the worker, such as a reopen: it takes two again', async ($, on) => {
-  const state = world(on, { board: board([worker('one', 'Idle')]) })
+test('a press says why nothing was done, or what is left over', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Review')]) })
   await start($, state)
   const ui = await pane($)
-  await ui.press({ key: 'worker:one' })
-  await ui.press({ key: 'resolve' })
-  expect(await ui.find({ key: 'confirm' })).toBeDefined()
-  write(state, { board: board([worker('one', 'Idle', { updated: '2026-12-22 12:00:01' })]) })
-  await state.clock.advance(5000)
+  const said = async (settled: World['settled']) => {
+    state.settled = settled
+    await ui.press({ key: 'resolve' })
+    return state.toasts.at(-1)
+  }
+  expect(await said('Coordinator error: It is still working or waits for an answer.\n')).toBe('one was not resolved. It is still working or waits for an answer.')
+  expect(await said("argument action: invalid choice: 'button' (choose from doctor)")).toContain('too old')
+  expect(await said({ kept: 'it has uncommitted changes', workspace: '/trees/one' })).toBe(
+    'one is resolved. Its worktree stays, because it has uncommitted changes. /trees/one Its pull request stays as it is.')
+  write(state, { board: board([worker('one', 'Idle', { revision: undefined })]) })
+  await turn($, state)
+  await words(ui)
+  await state.clock.advance(100)
   await state.clock.settle()
-  expect(await ui.find({ key: 'resolve' })).toBeDefined()
-  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
+  const before = presses(state).length
+  expect(await said({})).toContain('too old')
+  expect(presses(state)).toHaveLength(before)
   await ui.unmount()
 })
 
-test('another conversation is not asked to resolve a worker', async ($, on) => {
-  const state = world(on, { board: board([worker('one', 'Idle')]) })
-  await start($, state)
-  const ui = await pane($)
-  await ui.press({ key: 'worker:one' })
-  await ui.press({ key: 'resolve' })
-  state.session = 'other'
-  await ui.press({ key: 'confirm' })
-  expect(state.prompts).toEqual([])
-  await ui.unmount()
-})
-
-test('a resolved worker is reopened by the coordinator, and an unusable name is never sent', async ($, on) => {
+test('a resolved worker is reopened with one press, and an unusable name never reaches the helper', async ($, on) => {
   const listed = { ...board([worker('Bad "name"', 'Idle')]), resolved: 1, resolved_workers: [worker('done', 'Resolved')] }
-  const state = world(on, { board: listed })
+  const state = world(on, { board: listed }, { settled: { branch: 'demo/done-2' } })
   await start($, state)
   const ui = await pane($)
   await ui.press({ key: 'resolved' })
@@ -597,12 +600,13 @@ test('a resolved worker is reopened by the coordinator, and an unusable name is 
     await ui.press({ key })
     expect(state.toasts.at(-1)).toContain('unexpected form')
   }
-  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
-  expect(state.prompts).toEqual([])
+  expect(presses(state)).toEqual([])
   await highlight($, 'done')
   expect((await ui.find({ key: 'resolve' }))?.props.label).toBe('Reopen')
   await ui.press({ key: 'resolve' })
-  expect(state.prompts.map(prompt => prompt.text)).toEqual(['Reopen worker "done" in project "demo". Then ask me what it should do next.'])
+  expect(presses(state)).toEqual([`reopen ${SESSION} done 3`])
+  expect(state.toasts.at(-1)).toContain('It is on a new branch, demo/done-2')
+  expect(state.prompts).toEqual([])
   await ui.unmount()
 })
 
@@ -618,14 +622,9 @@ test('the keys act on the highlighted worker without opening it', async ($, on) 
   expect(state.toasts.at(-1)).toBe('two has no pull request.')
   await ui.press({ key: 'copy' })
   expect(state.copied).toEqual(['claude attach 0123abcd'])
-  await ui.press({ key: 'resolve' })
-  expect(await words(ui)).toContain('Resolve two?')
   await highlight($, 'three')
-  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
   await ui.press({ key: 'resolve' })
-  await ui.press({ key: 'confirm' })
-  expect(state.prompts).toHaveLength(1)
-  expect(state.prompts[0]?.text).toContain('Resolve worker "three"')
+  expect(presses(state)).toEqual([`resolve ${SESSION} three 3`])
   expect(await ui.find({ key: 'back' })).toBeUndefined()
   await ui.unmount()
 })
@@ -668,7 +667,7 @@ async function strike(key: string, selected: string | null, more: { worker?: str
   }) as never, {} as never)
   const held: Record<string, unknown> = {
     view: { shape: 'view-1', value: { board: board([worker('one', 'Review'), worker('two', 'Active'), worker('three', 'Idle')]) } },
-    page: { shape: 'page-6', value: { project: 'demo', worker: more.worker ?? null, selected, isResolvedShown: false, folded: [], search: more.search ?? '', isTyping: more.isTyping ?? false, resolving: null } },
+    page: { shape: 'page-7', value: { project: 'demo', worker: more.worker ?? null, selected, isResolvedShown: false, folded: [], search: more.search ?? '', isTyping: more.isTyping ?? false } },
   }
   let done = 'nothing'
   const engine = {
@@ -685,14 +684,10 @@ test('a list of the same names in another project takes the highlight anew, and 
   await start($, state)
   const ui = await pane($)
   await highlight($, 'one')
-  await ui.press({ key: 'resolve' })
-  expect(await ui.find({ key: 'confirm' })).toBeDefined()
   state.focused = []
   write(state, { board: { ...board(names()), project: 'second' }, other_projects: ['demo'] })
   await turn($, state)
-  // Same name and same time, but not the worker that the first press was about.
   expect(await words(ui)).toContain('second')
-  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
   await ui.press({ key: 'ask' })
   expect(state.prompts).toEqual([])
   expect(state.draft).toBe('')
@@ -725,33 +720,6 @@ test('the keys wait until the highlight is back, and a press tries again', async
   expect(state.draft).toBe('')
   await ui.press({ key: 'ask' })
   expect(state.draft).toContain('worker "two"')
-  await ui.unmount()
-})
-
-test('the first press in the list puts the highlight on the worker, so that Enter does not press Yes', async ($, on) => {
-  const state = world(on, { board: board([worker('one', 'Active')]) })
-  await start($, state)
-  const ui = await pane($)
-  await ui.press({ key: 'resolve' })
-  expect(state.focused).toEqual(['worker:one'])
-  expect(await ui.find({ key: 'confirm' })).toBeDefined()
-  await ui.unmount()
-})
-
-test('a conversation that the user moves to right after Yes is not asked', async ($, on) => {
-  const state = world(on, { board: board([worker('one', 'Idle')]) })
-  await start($, state)
-  const ui = await pane($)
-  await ui.press({ key: 'resolve' })
-  // The other session coordinates too, and its view is there before the prompt goes out.
-  state.onToast = async () => {
-    state.session = OTHER
-    await $.session.load({ id: OTHER })
-    await state.clock.settle()
-  }
-  await ui.press({ key: 'confirm' })
-  expect(state.session).toBe(OTHER)
-  expect(state.prompts).toEqual([])
   await ui.unmount()
 })
 
@@ -1031,9 +999,6 @@ test('VS Code: a click on a worker shows its details with the actions that it ha
   expect(state.draft).toContain('worker "one"')
   await ui.press({ key: 'copy' })
   expect(state.copied).toHaveLength(1)
-  await ui.press({ key: 'resolve' })
-  expect(await labels(ui)).toEqual(['Back', 'Yes', 'No'])
-  await ui.press({ key: 'cancel' })
   await ui.press({ key: 'back' })
   await ui.press({ key: 'worker:two' })
   expect(await labels(ui)).toEqual(['Back', 'Ask Coordinator', 'Resolve'])
@@ -1171,6 +1136,7 @@ test('VS Code: a press that replaces the panel asks for the keyboard, since the 
   expect(asked(state)).toBe(before + 1)
   await ui.press({ key: 'resolve' })
   expect(asked(state)).toBe(before + 2)
+  expect(await ui.find({ key: 'back' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -1188,26 +1154,35 @@ test('a question joins what is already in the prompt, and is copied where there 
   await ui.unmount()
 })
 
-test('VS Code: a row resolves and reopens its worker, and No takes the place of Resolve', async ($, on) => {
+test('VS Code: a row resolves and reopens its worker with one press', async ($, on) => {
   const open = [worker('one', 'Idle'), worker('two', 'Idle')]
   const state = world(on, { board: board(open, { resolved: 1, resolved_workers: [worker('done', 'Resolved')] }) }, { surface: 'vscode' })
   await start($, state)
   const ui = await editorPane($)
-  const before = asked(state)
   await ui.press({ key: 'resolve:two' })
-  expect(await words(ui)).toContain('Resolve two?')
-  expect((await ui.find({ key: 'resolve:two' }))?.props.label).toBe('No')
-  expect(asked(state)).toBe(before)
-  await ui.press({ key: 'resolve:two' })
-  expect(await words(ui)).not.toContain('Resolve two?')
-  await ui.press({ key: 'resolve:two' })
-  await ui.press({ key: 'confirm:two' })
-  expect(state.prompts.map(prompt => prompt.text)).toEqual([expect.stringContaining('Resolve worker "two"')])
-  expect(await words(ui)).toContain('Resolve Requested')
-  expect(await ui.find({ key: 'resolve:two' })).toBeUndefined()
+  expect(presses(state)).toEqual([`resolve ${SESSION} two 3`])
   await ui.press({ key: 'group:resolved' })
-  await ui.press({ key: 'resolve:done' })
-  expect(state.prompts.at(-1)?.text).toContain('Reopen worker "done"')
+  await words(ui)
+  await state.clock.advance(1000)
+  await Promise.all([ui.press({ key: 'resolve:done' }), ui.press({ key: 'resolve:done' })])
+  expect(presses(state).slice(1)).toEqual([`reopen ${SESSION} done 3`])
+  expect(state.prompts).toEqual([])
+  await ui.unmount()
+})
+
+test('VS Code: a click right after the rows moved does not reach the worker that is there now', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle'), worker('two', 'Idle')]) }, { surface: 'vscode' })
+  await start($, state)
+  const ui = await editorPane($)
+  state.onSettle = () => write(state, { board: board([worker('two', 'Idle')], { resolved: 1 }) })
+  await ui.press({ key: 'resolve:one' })
+  expect(await ui.find({ key: 'worker:one' })).toBeUndefined()
+  await ui.press({ key: 'resolve:two' })
+  expect(presses(state)).toHaveLength(1)
+  expect(state.toasts.at(-1)).toBe('The list has just changed. Press the button again.')
+  await state.clock.advance(1000)
+  await ui.press({ key: 'resolve:two' })
+  expect(presses(state)).toHaveLength(2)
   await ui.unmount()
 })
 
@@ -1234,38 +1209,6 @@ for (const mount of [pane, editorPane]) {
     await ui.unmount()
   })
 }
-
-test('VS Code: a request is not sent for a worker that has changed, nor twice', async ($, on) => {
-  const old = worker('one', 'Idle')
-  const state = world(on, { board: board([old], { resolved: 1, resolved_workers: [worker('done', 'Resolved')] }) }, { surface: 'vscode' })
-  await start($, state)
-  const ui = await editorPane($)
-  await ui.press({ key: 'resolve:one' })
-  // The timer has not seen the change yet.
-  write(state, { board: board([{ ...old, updated: '2026-12-22 11:59:00' }], { resolved: 1, resolved_workers: [worker('done', 'Resolved')] }) })
-  await ui.press({ key: 'confirm:one' })
-  expect(state.prompts).toEqual([])
-  expect(state.toasts.at(-1)).toBe('one has just changed. Nothing was sent.')
-  // Within the same second, only the status tells.
-  await ui.press({ key: 'resolve:one' })
-  write(state, { board: board([{ ...old, status: 'Active', updated: '2026-12-22 11:59:00' }], { resolved: 1, resolved_workers: [worker('done', 'Resolved')] }) })
-  await ui.press({ key: 'confirm:one' })
-  expect(state.toasts.at(-1)).toBe('one has just changed. Nothing was sent.')
-  const { answer } = state
-  await ui.press({ key: 'resolve:one' })
-  write(state, 'database is locked')
-  await ui.press({ key: 'confirm:one' })
-  expect(state.toasts.at(-1)).toContain('Nothing was sent about one.')
-  expect(state.prompts).toEqual([])
-  write(state, answer)
-  await ui.press({ key: 'group:resolved' })
-  await Promise.all([ui.press({ key: 'resolve:done' }), ui.press({ key: 'resolve:done' })])
-  expect(state.prompts).toHaveLength(1)
-  await ui.press({ key: 'worker:done' })
-  await ui.press({ key: 'resolve' })
-  expect(state.prompts).toHaveLength(2)
-  await ui.unmount()
-})
 
 test('VS Code: Resolved keeps its heading in a search and after it was folded in a terminal', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Idle')], { resolved: 1, resolved_workers: [worker('done', 'Resolved')] }) }, { others: ['vscode'] })
@@ -1294,11 +1237,11 @@ test('no key acts after a fold until the highlight is on the heading', async ($,
   await ui.press({ key: 'group:idle' })
   await ui.press({ key: 'resolve' })
   expect(state.toasts.at(-1)).toBe('The list has just changed. Press the key again.')
-  expect(await ui.find({ key: 'confirm' })).toBeUndefined()
+  expect(presses(state)).toEqual([])
   state.isFocusDenied = false
   await ui.press({ key: 'resolve' })
   await ui.press({ key: 'resolve' })
-  expect(await ui.find({ key: 'confirm' })).toBeDefined()
+  expect(presses(state)).toHaveLength(1)
   await ui.unmount()
 })
 
@@ -1332,34 +1275,13 @@ test('a new group puts the highlight back on its worker', async ($, on) => {
   await ui.unmount()
 })
 
-test('a prompt that was not sent leaves no mark, and a question never reaches another session', async ($, on) => {
-  const state = world(on, { board: board([worker('one', 'Idle')]) }, { drop: 'Stopped by a hook.' })
+test('a question never reaches another session', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) })
   await start($, state)
   const ui = await pane($)
-  await ui.press({ key: 'resolve' })
-  await ui.press({ key: 'confirm' })
-  expect(state.toasts.at(-1)).toBe('The coordinator was not asked about one. Stopped by a hook.')
-  expect(await words(ui)).not.toContain('Requested')
   state.onPromptRead = () => { state.session = OTHER }
   await ui.press({ key: 'ask' })
   expect(state.draft).toBe('')
-  await ui.unmount()
-})
-
-test('a worker says that it is asked to be resolved until the coordinator records something', async ($, on) => {
-  const state = world(on, { board: board([worker('one', 'Idle'), worker('two', 'Idle')]) })
-  await start($, state)
-  const ui = await pane($)
-  await ui.press({ key: 'worker:one' })
-  await ui.press({ key: 'resolve' })
-  expect(await words(ui)).toContain('you can reopen the worker')
-  await ui.press({ key: 'confirm' })
-  expect(await words(ui)).toContain('Resolve Requested')
-  await ui.press({ key: 'worker:one' })
-  expect(await words(ui)).toContain('Coordinator: Resolve Requested')
-  write(state, { board: board([worker('one', 'Idle', { updated: '2026-12-22 11:59:00' }), worker('two', 'Idle')]) })
-  await state.clock.advance(5000)
-  expect(await words(ui)).not.toContain('Requested')
   await ui.unmount()
 })
 
@@ -1544,8 +1466,8 @@ test('a Resolve button does not reopen a worker that was resolved just before th
     await turn($, state)
   }
   await ui.press({ key: 'resolve' })
-  expect(state.toasts.at(-1)).toBe('one has just been resolved.')
-  expect(state.prompts).toEqual([])
+  // The helper refuses it, because the worker has another revision by now.
+  expect(presses(state)).toEqual([`resolve ${SESSION} one 3`])
   await ui.unmount()
 })
 
@@ -1559,17 +1481,6 @@ test('nothing is read while only apps without the panel are attached', async ($,
   state.others = ['vscode']
   await state.clock.advance(5000)
   expect(helperRuns(state)).toBe(2)
-})
-
-test('VS Code: Yes resolves the worker of the details', async ($, on) => {
-  const state = world(on, { board: board([worker('one', 'Active'), worker('two', 'Active')]) }, { surface: 'vscode' })
-  await start($, state)
-  const ui = await editorPane($)
-  await ui.press({ key: 'worker:two' })
-  await ui.press({ key: 'resolve' })
-  await ui.press({ key: 'confirm' })
-  expect(state.prompts[0]?.text).toContain('Resolve worker "two"')
-  await ui.unmount()
 })
 
 test('VS Code after another app: the panel opens, and a press is answered', async ($, on) => {

@@ -26,8 +26,7 @@ The panel opens by itself, without taking the keyboard, when the session coordin
 | `c` | Copies the command that opens the session |
 | `p` | Opens the pull request in the browser |
 | `a` | Puts a question about the worker in the prompt, after anything you typed there. Change it if you like, and send it to the coordinator |
-| `r`, then `y` | Sends the coordinator a visible prompt to resolve the worker. `n` keeps it |
-| `r` on a resolved worker | Sends the coordinator a visible prompt to reopen it |
+| `r` | Resolves the worker, or reopens a resolved one, at once |
 | `h` | Shows or hides resolved workers |
 | Enter on a heading, or a click | Folds or unfolds that group. A search looks into folded groups too |
 | `b` | Goes from the details back to the list |
@@ -56,7 +55,7 @@ A name fits when it has your letters in that order, so `lgfx` finds `login-fix`.
 
 ### In the VS Code Extension
 
-The panel sits beside the conversation when the chat is at least 800 pixels wide, and above the prompt otherwise. The keys above do not exist there, because VS Code gives a mod's buttons none. Each worker shows its full name, its status and when that was last updated, its cost and pull request, and the start of its last checkpoint. **Open** goes to its session, **Resolve** or **Reopen** hands it to the coordinator, and **Details** shows the rest and the other actions. The arrow in front of a heading folds that group. The search field is always at the top; Enter there shows the best match. A button that cannot do anything for the worker is left out. **Side** shows only when you set **Side Key** to Always. In the terminal inside VS Code, everything works as in any terminal.
+The panel sits beside the conversation when the chat is at least 800 pixels wide, and above the prompt otherwise. The keys above do not exist there, because VS Code gives a mod's buttons none. Each worker shows its full name, its status and when that was last updated, its cost and pull request, and the start of its last checkpoint. **Open** goes to its session, **Resolve** or **Reopen** [does that at once](#resolve-or-reopen-a-worker), and **Details** shows the rest and the other actions. The arrow in front of a heading folds that group. The search field is always at the top; Enter there shows the best match. A button that cannot do anything for the worker is left out. **Side** shows only when you set **Side Key** to Always. In the terminal inside VS Code, everything works as in any terminal.
 
 - **Keyboard**: VS Code has no shortcut that leads to a mod's panel. Type `/workers` and press Enter while Claude is idle: the panel takes the keyboard. Then Tab moves on, Enter presses, and Esc goes back. After a button that changes the panel, such as **Details**, the keyboard starts again at the top of the panel. If Claude is busy or the prompt has text, VS Code gives it to the prompt instead.
 - **Open a session**: press **Open** in a worker's row or its details. The conversation opens in a chat tab if the extension can show it, and in Windows Terminal otherwise. The tab needs a worker in the same repository as the coordinator, its worktrees included. VS Code can ask whether the extension may open the link. If the window shows another folder, you get an empty chat with a note. The coordinator stays open in its own tab, which is the way back to the panel.
@@ -66,7 +65,13 @@ The panel sits beside the conversation when the chat is at least 800 pixels wide
 
 ### Resolve or Reopen a Worker
 
-The coordinator does the work in an ordinary turn, after the one that is running: it stops the worker, checks for work that is not saved, cleans up the worktree, and records the result. It can come back to you first, for example about an open pull request. The conversation, the report, and the branch stay. Until the coordinator records something for the worker, or for an hour, its row says **Resolve Requested**. The worker leaves the list when the coordinator has resolved it. To undo it, press `h` to show the resolved workers and `r` on the worker. In VS Code, unfold **Resolved** and press **Reopen**. The coordinator reopens it and asks you what it should do next.
+One press is enough, and it costs no turn: the skill's helper does the work, not the coordinator, which sees the result when it next reads its board.
+
+- **Resolve** ends the idle background process of the worker, takes it off the list, and removes its worktree. The conversation, the report, the branch, and the pull request stay.
+- **Reopen** undoes that: the worker is back in the list, with its conversation, and its worktree is back on its branch. If the branch is gone, it gets a new one from the default branch. To reopen a worker, press `h` to show the resolved ones and `r` on the worker. In VS Code, unfold **Resolved** and press **Reopen**. Then open the session, or tell the coordinator what the worker should do next.
+- **A worker that is working**, or waits for an answer in an open dialog, is not resolved. Wait until it is idle, or ask the coordinator to stop it.
+- **The worktree stays** if it has uncommitted changes, ignored files that tools do not make again by themselves (such as `.env`), or no branch, or if another worker uses it or its session is still open in a tab or terminal. The message says why, and where it is.
+- **The coordinator has to do it** for a worker that has not started yet, and for the few whose session only the coordinator can end. The message says so.
 
 ### Open a Worker's Session
 
@@ -76,7 +81,7 @@ A split pane takes half the width. If fewer than 110 columns are left for the co
 
 - **Claude background worker**: opens at any time, also in the middle of a turn. A stopped one starts again from its saved conversation. Press `←` on an empty prompt or run `/exit` to leave it running.
 - **Managed worker** (Claude Code, Codex, or Copilot): opens between turns, in the worker's folder. Exit it before the coordinator gives it more work. While a Claude Code worker is open, the coordinator's turn is refused, because it would split the conversation. A Codex worker's turn fails and the worker becomes Lost. The details say so while a turn is running.
-- **Resolved worker**: opens to read, as long as its folder exists. Ask the coordinator to reopen it before you give it work.
+- **Resolved worker**: opens to read, as long as its folder exists. Reopen it before you give it work.
 
 The CLI can ask something first: Claude Code whether to trust a folder that is new to it, and Codex whether to update, with Update Now already selected. A tab that closes at once had an error. Copy the command and run it in an open terminal to read it.
 
@@ -114,10 +119,10 @@ Options in `/config`: **Compact Idle Coordinator From** is the size for [idle co
 - The agents view (`←`, or `claude agents`) shows nothing of this mod. Claude Code runs no mods there.
 - A session shows a board when its session ID is the board's owner. The ID stays the same after a resume. `/clear` starts a new session, so the workers disappear until you resume the coordinator.
 - Moving a session to the background gives it a new ID. The moved session still shows the board, because the helper follows the move. If you resume the earlier session too, both show it. A fork never does. If following a move takes over 5 seconds, the mod says that it could not tell and tries again after the next turn.
-- The mod looks for a board when a session starts or changes and after each turn. With a board it checks the times of the board files every 5 seconds while the summary or the pane shows. It starts the helper only after one of them changed, when you run `/workers`, when you show the resolved workers, when you press Open, Side, or Copy, when you confirm Resolve or press Reopen, or after a turn or when VS Code connects if the last read failed. It also starts it once before an idle compaction, to make sure that the session is still the coordinator.
+- The mod looks for a board when a session starts or changes and after each turn. With a board it checks the times of the board files every 5 seconds while the summary or the pane shows. It starts the helper only after one of them changed, when you run `/workers`, when you show the resolved workers, when you press Open, Side, Copy, Resolve, or Reopen, or after a turn or when VS Code connects if the last read failed. It also starts it once before an idle compaction, to make sure that the session is still the coordinator.
 - On Windows it starts the helper with `pythonw.exe`, which has no console window. It looks for one in `PATH` and in `%LOCALAPPDATA%\Programs\Python`, and never uses `python.exe`, `py`, or a Microsoft Store alias.
 - When a board cannot be read, the last data stays and is marked Not Updating.
-- It only reads the board. It never changes it, and never messages, resolves, or reopens a worker. It stops one thing only: in VS Code, **Open** ends the background process of an idle worker. If the tab then does not open, for example because you decline the link, the conversation is kept, and the coordinator can wake the worker after a minute. It reads costs from the workers' session files in `~/.claude/projects` and `~/.codex/sessions`, only while the panel shows. It sends nothing over the network itself. An idle compaction is a request of Claude Code, which uses your account. Open starts the worker's own CLI. Resolve and Reopen start an ordinary turn, which uses your account, and so does the question from Ask once you send it. After a long pause, the first turn can cost far more than the next ones, because the whole conversation is read anew.
+- It changes the board only when you press Resolve or Reopen, and never messages a worker. It stops only the background process of an idle worker: when you press Resolve, or Open in VS Code. If the tab does not open after that, for example because you decline the link, the conversation is kept, and the coordinator can wake the worker after a minute. It reads costs from the workers' session files in `~/.claude/projects` and `~/.codex/sessions`, only while the panel shows. It sends nothing over the network itself. An idle compaction is a request of Claude Code, which uses your account. Open starts the worker's own CLI. The question from Ask starts an ordinary turn, which uses your account, once you send it. After a long pause, the first turn can cost far more than the next ones, because the whole conversation is read anew.
 
 ## Development
 
