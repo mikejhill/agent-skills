@@ -112,6 +112,8 @@ def next_ids(session):
         projects = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
         if expired():
             return
+        with os.scandir(projects):  # glob passes over a folder that cannot be opened as if nothing were there.
+            pass
         for transcript in projects.glob(f"*/{session}.jsonl"):
             for line in records(transcript):
                 try:
@@ -121,6 +123,8 @@ def next_ids(session):
                         yield record["continuedInSessionId"]
                 except (ValueError, LookupError, TypeError, RecursionError):
                     continue  # The same words inside a message, or half a line.
+    except FileNotFoundError:
+        return
     except (OSError, RuntimeError):  # RuntimeError: no home.
         if limit := LIMIT.get():
             limit.incomplete = True  # The move can be in what could not be read.

@@ -307,10 +307,46 @@ def test_the_cleanup_touches_only_its_own_folder(call, tree, claude):  # noqa: F
     mine = tree.parent / ".other.removed-backup"
     mine.mkdir()
     (mine / "notes").write_text("mine", encoding="utf-8")
-    left = tree.parent.parent / button.REMOVED / "earlier-1"
+    left = tree.parent.parent / button.REMOVED / f"earlier-1{button.DELETABLE}"
     left.mkdir(parents=True)
+    unfinished = left.with_name("other-2")
+    unfinished.mkdir()
     assert press(call, "resolve") == {"resolved": "fix"}
-    assert (mine / "notes").exists() and not left.parent.exists()
+    assert (mine / "notes").exists() and [path.name for path in left.parent.iterdir()] == ["other-2"]
+
+
+def test_a_folder_that_cannot_go_back_is_kept_and_named(call, tree, claude, monkeypatch):  # noqa: F811
+    real = os.rename
+
+    def held(old, new):
+        if button.REMOVED in str(old):
+            raise PermissionError("in use")
+        (Path(old) / "late.txt").write_text("mine", encoding="utf-8")
+        real(old, new)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(button.os, "rename", held)
+        patch.setattr(button, "RENAME_SECONDS", 0)
+        kept = press(call, "resolve")["kept"]
+    stranded = Path(kept.partition("Its files are now in ")[2])
+    assert (stranded / "late.txt").exists()
+    press(call, "reopen")
+    assert press(call, "resolve") == {"resolved": "fix"} and (stranded / "late.txt").exists()
+
+
+def test_a_refused_reopen_spares_a_folder_that_another_worker_reserved(call, tree, claude, monkeypatch):  # noqa: F811
+    press(call, "resolve")
+
+    def overtaken(db, *args):
+        db.rollback()
+        call("reserve", "next", "codex", "Follow-up", "Pending", "--workspace", str(tree))
+        raise ValueError("It has just changed.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(button.board, "reopen", overtaken)
+        with pytest.raises(ValueError, match="just changed"):
+            press(call, "reopen")
+    assert tree.exists()
 
 
 def test_a_session_that_opens_during_the_stop_keeps_the_worktree(call, tree, claude, monkeypatch):  # noqa: F811
@@ -333,6 +369,14 @@ def test_a_history_that_cannot_be_read_is_not_taken_for_closed(call, tree, claud
     claude.live = [{**IDLE, "sessionId": "0123abcd-1111-4222-8333-555555555555"}]
     with pytest.raises(ValueError, match="could not be told"):
         press(call, "resolve")
+
+    def denied(path):
+        raise PermissionError(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(button.sessions.os, "scandir", denied)
+        with pytest.raises(ValueError, match="could not be told"):
+            press(call, "resolve")
     assert tree.exists()
 
 
@@ -358,7 +402,8 @@ def test_the_mark_for_opening_is_respected_and_only_its_own_is_cleared(call, tre
     real = cli.worktrees.locate
 
     def opened(*args):
-        os.utime(handoff.marker(HANDED))
+        later = handoff.marker(HANDED).stat().st_mtime + 1
+        os.utime(handoff.marker(HANDED), (later, later))
         return real(*args)
 
     monkeypatch.setattr(cli.worktrees, "locate", opened)

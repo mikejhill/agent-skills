@@ -23,6 +23,7 @@ FAILURES = (ValueError, OSError, subprocess.SubprocessError)
 MOVE_SECONDS = 5
 RENAME_SECONDS = 2  # Less than the time that other commands wait for the board.
 REMOVED = ".removed-worktrees"
+DELETABLE = ".deletable"  # No worker or repository folder there has this ending: slugs cannot contain a dot.
 CACHE_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
 
 
@@ -84,7 +85,7 @@ def resolve(project, session, name, revision):
             if stamp and stamp == stamped(w["address"]):  # Otherwise the user pressed Open in the meantime.
                 handoff.unmark(handoff.marker(w["address"]))
     if trash:
-        discard(trash.parent)
+        discard(trash)
     return {"resolved": name, **({"kept": kept, "workspace": w["workspace"]} if kept else {}),
             **({"undelivered": len(done["undelivered"])} if done.get("undelivered") else {})}
 
@@ -163,15 +164,8 @@ def detach(repository, path, folder):
     """
     folder.mkdir(exist_ok=True)
     trash = folder / f"{path.name}-{time.time_ns()}"
-    deadline = time.monotonic() + RENAME_SECONDS
-    while True:
-        try:
-            os.rename(extended(path), extended(trash))
-            break
-        except OSError:
-            if time.monotonic() > deadline:  # A process that just ended can hold it for a moment.
-                return "a program still uses it", None
-            time.sleep(0.2)
+    if not move(path, trash):
+        return "a program still uses it", None
     kept = unsaved(trash)  # Again, because nothing can be saved under the old path any more.
     if not kept:
         try:
@@ -179,9 +173,23 @@ def detach(repository, path, folder):
         except FAILURES as error:
             kept = f"it could not be removed: {error}"
     if kept:
-        os.rename(extended(trash), extended(path))
+        if not move(trash, path):
+            kept += f", and a program kept its folder from going back. Its files are now in {trash}"
         return kept, None
     return None, trash
+
+
+def move(old, new):
+    """Rename a folder. A process that just ended can hold it for a moment."""
+    deadline = time.monotonic() + RENAME_SECONDS
+    while True:
+        try:
+            os.rename(extended(old), extended(new))
+            return True
+        except OSError:
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.2)
 
 
 def extended(path):
@@ -189,9 +197,14 @@ def extended(path):
     return f"\\\\?\\{path}" if os.name == "nt" and not str(path).startswith("\\\\") else str(path)
 
 
-def discard(folder):
-    """Delete what earlier removals left too. What cannot be deleted now is tried again the next time."""
-    for path in list(folder.iterdir()):
+def discard(trash):
+    """Delete a folder that Git has let go of, and what is left of earlier ones. The rest is tried again the next time.
+
+    Only the ending tells that a folder may go. One without it is still being checked, or could not go back.
+    """
+    folder = trash.parent
+    ready = trash.with_name(trash.name + DELETABLE)
+    for path in {*folder.glob(f"*{DELETABLE}"), ready if move(trash, ready) else trash}:
         shutil.rmtree(extended(path), onerror=retry)
     try:
         folder.rmdir()
@@ -243,10 +256,12 @@ def reopen(project, session, name, revision):
                 board.reopen(db, w, note, restored)
         except Exception:
             if restored:  # Left there, it would stand in the way of the next try.
+                db.execute("PRAGMA busy_timeout=60000")
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     now = board.worker(db, name)
-                    if (now["status"], now["revision"]) == ("Resolved", revision):  # Otherwise someone uses it by now.
+                    # Otherwise someone uses it by now.
+                    if (now["status"], now["revision"]) == ("Resolved", revision) and not board.shared(db, w):
                         worktrees.git(restored["repository"], "worktree", "remove", restored["workspace"])
                         if base:
                             worktrees.git(restored["repository"], "branch", "-D", restored["branch"])
