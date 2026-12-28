@@ -2,9 +2,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface, Timer } from 'claude-code'
 
-import type { Board, Group, Page, View, Work, Worker } from '../types'
+import type { Board, Context, Group, Page, View, Work, Worker } from '../types'
 import { chatLink } from './chat'
-import { COMPACT_FROM, instructions, waitMs } from './compact'
+import { COMPACT_FROM, contextLines, instructions, waitMs } from './compact'
 import { costSource, readCosts } from './costs'
 import {
   GROUP_LABELS, STATUS_COLORS, age, alert, clean, cut, findWorker, isResolved, isStale, needsUser, oneLine,
@@ -63,6 +63,7 @@ const LIST: Page = { project: null, worker: null, selected: null, isResolvedShow
 const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null, { shape: 'view-1' })
 const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-7' })
 const costs = atom({ plugin: 'coordinator-workers', key: 'costs' } as const, {} as Record<string, string>, { shape: 'costs-1' })
+const contextNow = atom({ plugin: 'coordinator-workers', key: 'context' } as const, null, { shape: 'context-1' })
 const underWay = atom({ plugin: 'coordinator-workers', key: 'underWay' } as const, {} as Record<string, Work>, { shape: 'underWay-1' })
 const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as const, [] as string[], { shape: 'closed-2' })
 
@@ -105,6 +106,8 @@ let isCounting = false
 /** The size from which an idle coordinator is compacted, or 0 for never, and the timer for it. */
 let compactFrom = COMPACT_FROM
 let compactTimer: Timer | undefined
+/** When Claude Code compacts by itself, and the session and window that this was read for. */
+let automatic: { of: string; limit: number | null; isOn: boolean | null } | undefined
 
 /** Looks now, or once more after the look under way. Two never overlap. */
 async function refresh($: EngineInterface, look: Look): Promise<void> {
@@ -226,6 +229,24 @@ async function countCosts($: EngineInterface): Promise<void> {
   }
 }
 
+/** Brings the coordinator's own context up to date. When Claude Code compacts takes an estimate, so that is read once a turn. */
+async function measureContext($: EngineInterface, isNewTurn: boolean): Promise<void> {
+  const session = await $.session.id()
+  const { context, promptCache } = await $.session.usage()
+  const of = `${session} ${context.window}`
+  if (isNewTurn || automatic?.of !== of) {
+    // Counted on this machine, without a request.
+    const breakdown = await $.session.usage({ breakdown: 'summary' }).then(usage => usage.context.breakdown, () => undefined)
+    automatic = { of, limit: breakdown?.autoCompactThreshold ?? null, isOn: breakdown?.isAutoCompactEnabled ?? null }
+  }
+  if ((await $.session.id()) !== session) return
+  const found: Context = {
+    session, tokens: context.tokens ?? null, window: context.window, limit: automatic.limit, isAutomatic: automatic.isOn,
+    expiresAt: promptCache?.expiresAt ?? null, ttl: promptCache?.ttl ?? '',
+  }
+  if (JSON.stringify(found) !== JSON.stringify(await read($, contextNow))) await update($, contextNow, () => found)
+}
+
 /** Opens the pane without the keyboard, or closes one that another session left open if the user closed it in this one. */
 async function keepOpen($: EngineInterface, session: string): Promise<void> {
   const isOpen = await isPaneOpen($)
@@ -322,7 +343,13 @@ async function tick($: EngineInterface): Promise<void> {
   await matchBand($)
   const isPaneShown = await isPaneSeen($)
   if (isPaneShown || !isBandCollapsed) await refresh($, 'timer')
-  if (isPaneShown) await countCosts($)
+  if (!isPaneShown) return
+  await measureContext($, false).catch(() => undefined)
+  await countCosts($)
+}
+
+async function measureOpen($: EngineInterface): Promise<void> {
+  if ((await read($, view))?.board && (await isPaneOpen($))) await measureContext($, true)
 }
 
 /** Looks for a board without holding up what the user did. */
@@ -336,7 +363,7 @@ async function lookAgain($: EngineInterface): Promise<void> {
     await update($, view, () => null)
     await clearPage($)
   }
-  $.clock.after(0, () => void refresh($, 'event'))
+  $.clock.after(0, () => void refresh($, 'event').then(() => measureOpen($)).catch(() => undefined))
 }
 
 async function openPull($: EngineInterface, url: string, surface: RenderSurface): Promise<void> {
@@ -726,6 +753,7 @@ export const register: Register = (on, options) => {
   unsettled = null
   heading = null
   compactFrom = Number(options.compactFrom ?? COMPACT_FROM)
+  automatic = undefined
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -780,6 +808,7 @@ export const register: Register = (on, options) => {
     }
     await update($, closedIn, sessions => sessions.filter(session => session !== now.session), { lasts: 'transcript' })
     await open($, true)
+    void measureOpen($).catch(() => undefined)
     const ask = ++asks
     $.clock.after(FOCUS_MS, () => void takeKeyboard($, now.session, ask, FOCUS_TRIES).catch(() => undefined))
     return { text: `Showing the workers of ${oneLine(now.board.project)}.` }
@@ -1090,6 +1119,15 @@ export const register: Register = (on, options) => {
       if (state.search || state.isTyping) return <Text bold>{words}</Text>
       return <Button key={`group:${id}`} plain onPress={toggle}><Text bold>{isFolded ? '▸' : '▾'} {words}</Text></Button>
     }
+    const measured = await read($, contextNow)
+    const own = measured?.session === now.session ? contextLines(measured, compactFrom, await $.clock.now()) : null
+    const top = (
+      <Box flexDirection="column">
+        <Text wrap="truncate-end"><Text dimColor>Project: </Text><Text bold>{oneLine(board.project)}</Text></Text>
+        {own && <Text wrap="truncate-end"><Text dimColor>Context: </Text>{own.size}{own.isExpired && <Text color="warning"> · Cache Expired</Text>}</Text>}
+        {own?.next && <Text wrap="truncate-end"><Text dimColor>Compacts: </Text>{own.next}</Text>}
+      </Box>
+    )
     const list = (
       <Box flexDirection="column" overflowY="scroll" rowGap={1}>
         {notice}
@@ -1110,7 +1148,7 @@ export const register: Register = (on, options) => {
       return (
         <Box flexDirection="column">
           <Box flexDirection="column" flexShrink={0}>
-            <Text wrap="truncate-end"><Text dimColor>Project: </Text><Text bold>{oneLine(board.project)}</Text></Text>
+            {top}
             <Input
               key={`search:${searches}`}
               label="/"
@@ -1130,7 +1168,7 @@ export const register: Register = (on, options) => {
       const field = searches
       return (
         <Box flexDirection="column" rowGap={1}>
-          <Text wrap="truncate-end"><Text dimColor>Project: </Text><Text bold>{oneLine(board.project)}</Text></Text>
+          {top}
           <Box flexDirection="column">
             <Input
               key={`search:${searches}`}
@@ -1157,7 +1195,7 @@ export const register: Register = (on, options) => {
     // Drawn from the bottom up, so that the workers are the first stops of the highlight, whatever keys are above them.
     const header = (
       <Box flexDirection="column" flexShrink={0}>
-        <Text wrap="truncate-end"><Text dimColor>Project: </Text><Text bold>{oneLine(board.project)}</Text></Text>
+        {top}
         {state.search ? legend(`/${oneLine(state.search)} · ${found} of ${listed} match · Esc clears`, `/${oneLine(state.search)} · Esc clears`) : legend(
           [all.length && '↑↓ move · Enter details', board.resolved && 'h resolved', 'Esc to prompt'].filter(Boolean).join(' · '),
           [all.length && '↑↓ · Enter', board.resolved && 'h', 'Esc'].filter(Boolean).join(' · '),

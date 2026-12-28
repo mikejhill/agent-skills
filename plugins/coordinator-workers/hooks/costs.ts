@@ -200,9 +200,12 @@ export function dollars(usd: number): string {
 }
 
 export function amount(tokens: number): string {
-  if (!tokens) return ''
-  if (tokens < 1000) return `${tokens} tok`
-  return tokens < 999_500 ? `${Math.round(tokens / 1000)}k tok` : `${(tokens / 1e6).toFixed(1)}M tok`
+  return tokens ? `${short(tokens)} tok` : ''
+}
+
+export function short(tokens: number): string {
+  if (tokens < 1000) return String(tokens)
+  return tokens < 999_500 ? `${Math.round(tokens / 1000)}k` : `${(tokens / 1e6).toFixed(1)}M`
 }
 
 /** The CLI whose files tell what a worker used, or null when none can. */

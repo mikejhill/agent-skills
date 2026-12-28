@@ -56,6 +56,23 @@ export type Page = {
   selected: string | null
 }
 
+/** The context window and the prompt cache of the coordinator's own conversation. */
+export type Context = {
+  session: string
+  /** The size as of the last response, or null before one, such as right after a compaction. */
+  tokens: number | null
+  /** What the model can hold. */
+  window: number
+  /** The size at which Claude Code compacts by itself, or null when it does not or did not say. */
+  limit: number | null
+  /** Whether it does so at all, or null when it did not say. */
+  isAutomatic: boolean | null
+  /** When the prompt cache expires, in milliseconds, or null when there is none. */
+  expiresAt: number | null
+  /** The lifetime of that cache, such as 1h. */
+  ttl: string
+}
+
 /** What is being done with a worker, and since when. */
 export type Work = { label: string; minute: number }
 
@@ -66,6 +83,7 @@ declare module 'claude-code' {
       page: Shaped<Page>
       /** What each worker's session has cost, as text by session ID. */
       costs: Shaped<Record<string, string>>
+      context: Shaped<Context | null>
       /** The workers being resolved or reopened, by project and name. */
       underWay: Shaped<Record<string, Work>>
       /** The sessions in which the user closed the pane. It opens by itself in any other. */
