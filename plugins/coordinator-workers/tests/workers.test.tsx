@@ -2618,21 +2618,59 @@ test('every state of the context has its words', () => {
 
 test('an idle compaction that did not happen is no longer announced, and unreadable figures go away', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) }, { isOpen: true })
-  const { state: session, request } = measured(on, 142_000)
+  const { state: session, request } = measured(on, 142_000, '5m')
   await start($, state)
   await request($, state.clock)
   await state.clock.advance(MINUTE)
   const ui = await pane($, 54)
   expect(await words(ui)).toContain('if idle')
   state.answer = 'Coordinator error: locked'
-  await state.clock.advance(50 * MINUTE)
+  await state.clock.advance(3.5 * MINUTE)
   expect(session.compactions).toEqual([])
   expect(await words(ui)).toContain('at 367k')
   expect(await words(ui)).not.toContain('if idle')
-  await state.clock.advance(9 * MINUTE + 6000)
+  await state.clock.advance(MINUTE)
   expect(await words(ui)).toContain('Cache Expired')
   session.isDenied = true
   await state.clock.advance(6000)
   expect(await words(ui)).not.toContain('Context:')
+  await ui.unmount()
+})
+
+test('the time of an idle compaction does not carry over to another session', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { isOpen: true })
+  const { state: session, request } = measured(on, 142_000, '5m')
+  await start($, state)
+  await request($, state.clock)
+  await state.clock.advance(6000)
+  const ui = await pane($, 54)
+  expect(await words(ui)).toContain('if idle')
+  state.session = OTHER
+  await $.session.load({} as never)
+  await state.clock.advance(6000)
+  expect(await words(ui)).toContain('at 367k')
+  expect(await words(ui)).not.toContain('if idle')
+  await state.clock.advance(5 * MINUTE)
+  expect(session.compactions).toEqual([])
+  await ui.unmount()
+})
+
+test('VS Code: a click right after the context lines appeared resolves nobody', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) }, { surface: 'vscode', isOpen: true })
+  const { state: session } = measured(on, 142_000)
+  session.isDenied = true
+  await start($, state)
+  const ui = await editorPane($)
+  expect(await words(ui)).not.toContain('Context:')
+  await state.clock.advance(6000)
+  session.isDenied = false
+  await state.clock.advance(4100) // The look comes every 5 seconds.
+  expect(await words(ui)).toContain('Context:')
+  const before = state.runs.length
+  await ui.press({ key: 'resolve:one' })
+  expect(state.runs.length).toBe(before)
+  await state.clock.advance(1000)
+  await ui.press({ key: 'resolve:one' })
+  expect(state.runs.length).toBeGreaterThan(before)
   await ui.unmount()
 })

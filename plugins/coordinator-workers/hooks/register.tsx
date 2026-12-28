@@ -108,6 +108,8 @@ let compactFrom = COMPACT_FROM
 let compactTimer: Timer | undefined
 /** When that timer runs out, or null without one. It stays until the attempt has ended. */
 let compactAt: number | null = null
+/** Counts the settings of that timer, so that only the last one stands. */
+let arms = 0
 let isMeasuring = false
 
 /** Looks now, or once more after the look under way. Two never overlap. */
@@ -298,17 +300,22 @@ async function ownProjects($: EngineInterface): Promise<string[]> {
   return answer.board && (await $.session.id()) === session ? [answer.board.project, ...(answer.other_projects ?? [])] : []
 }
 
-/** Every request moves the expiry of the prompt cache, and so the timer. */
-async function armCompaction($: EngineInterface): Promise<void> {
-  const wait = await waitMs($, compactFrom)
+function disarmCompaction(): number {
   compactTimer?.cancel()
   compactTimer = undefined
   compactAt = null
-  if (wait === null) return
-  const at = (await $.clock.now()) + wait
-  compactAt = at
+  return ++arms
+}
+
+/** Every request moves the expiry of the prompt cache, and so the timer. */
+async function armCompaction($: EngineInterface): Promise<void> {
+  const own = disarmCompaction()
+  const wait = await waitMs($, compactFrom)
+  const now = await $.clock.now()
+  if (wait === null || own !== arms) return // A later request sets its own, and a session just left needs none.
+  compactAt = now + wait
   compactTimer = $.clock.after(wait, () => void compactIdle($).catch(() => undefined).then(() => {
-    if (compactAt === at) compactAt = null // Not tried again before the next request, so the panel must not promise it.
+    if (own === arms) compactAt = null // Not tried again before the next request, so the panel must not promise it.
   }))
 }
 
@@ -774,6 +781,7 @@ export const register: Register = (on, options) => {
 
   // Resume and /clear change the session without another session.start.
   on('session.load', async ($, e, next) => {
+    disarmCompaction()
     const loaded = await next(e)
     await lookAgain($)
     return loaded
@@ -1000,6 +1008,8 @@ export const register: Register = (on, options) => {
       )
     }
 
+    const measured = await read($, contextNow)
+    const own = measured?.session === now.session ? measured : null
     const groups = listGroups(board, state)
     const all = groups.flatMap(group => group.workers)
     const first = target ?? all[0]
@@ -1014,9 +1024,11 @@ export const register: Register = (on, options) => {
       $.clock.after(SETTLE_MS, () => void rejoin($, change).catch(() => undefined))
     }
     if (!isEditor) drawn = order
-    else if (order !== drawnInEditor) {
-      if (drawnInEditor) shiftedAt = await $.clock.now()
-      drawnInEditor = order
+    else {
+      // The lines about the context move the rows too when they come or go.
+      const shape = `${order} ${Boolean(own)} ${Boolean(own?.next)}`
+      if (drawnInEditor && shape !== drawnInEditor) shiftedAt = await $.clock.now()
+      drawnInEditor = shape
     }
     const pullWidth = Math.max(0, ...all.map(worker => pullLabel(worker).length))
     // Two spaces before each column. What does not fit is dropped here, because a wrapped row is hard to read.
@@ -1126,13 +1138,11 @@ export const register: Register = (on, options) => {
       if (state.search || state.isTyping) return <Text bold>{words}</Text>
       return <Button key={`group:${id}`} plain onPress={toggle}><Text bold>{isFolded ? '▸' : '▾'} {words}</Text></Button>
     }
-    const measured = await read($, contextNow)
-    const own = measured?.session === now.session ? measured : null
     const top = (
       <Box flexDirection="column">
         <Text wrap="truncate-end"><Text dimColor>Project: </Text><Text bold>{oneLine(board.project)}</Text></Text>
         {own && <Text wrap="truncate-end"><Text dimColor>Context: </Text>{own.size}{own.isExpired && <Text color="warning"> · Cache Expired</Text>}</Text>}
-        {own?.next && <Text><Text dimColor>Compacts: </Text>{own.next}</Text>}
+        {own?.next && <Text wrap={isEditor ? 'truncate-end' : 'wrap'}><Text dimColor>Compacts: </Text>{own.next}</Text>}
       </Box>
     )
     const list = (
