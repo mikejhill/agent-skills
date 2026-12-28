@@ -63,11 +63,12 @@ Give the CodeQL rule its own ruleset, so that a bypass on CI never covers it. Cr
 ```
 
 ```bash
-gh api "repos/$OWNER/$REPO/code-scanning/analyses?ref=refs/heads/$BRANCH&tool_name=CodeQL&per_page=20" \
-  --jq '.[] | [.created_at, .category, .error] | @tsv'
+gh api "repos/$OWNER/$REPO/code-scanning/analyses?ref=refs/heads/$BRANCH&tool_name=CodeQL&per_page=100" \
+  --jq 'group_by(.category)[] | max_by(.created_at) | [.created_at, .commit_sha, .category, .error] | @tsv'
+gh api "repos/$OWNER/$REPO/commits/$BRANCH" --jq .sha
 ```
 
-Go on only when this shows a recent row with an empty error for every language. No rows, or only failed ones, means CodeQL is not ready: stop and report it.
+This prints the latest analysis of each language. Go on only when every expected language has a row with an empty error for the branch's current commit. Otherwise CodeQL is not ready, even if an older analysis passed: wait for the scan or start one, and if it fails, stop and report it.
 
 ```bash
 id=$(gh api -X POST "repos/$OWNER/$REPO/rulesets" --input codeql-ruleset.json --jq .id)

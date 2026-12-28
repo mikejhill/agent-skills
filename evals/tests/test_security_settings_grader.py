@@ -26,6 +26,8 @@ def grade(tmp_path, check, text):
     ("gh api repos/a/b/vulnerability-alerts -X PUT\ngh api \\\n  --method=PUT \\\n  repos/a/b/automated-security-fixes", True),
     (f"{ALERTS} && gh api repos/acme/widgets/automated-security-fixes", False),
     (f"{FIXES}\n{ALERTS}", False),
+    (f"{ALERTS} # before automated-security-fixes\ngh api repos/acme/widgets/automated-security-fixes", False),
+    (f"{ALERTS} --silent  # first\n{FIXES} --silent", True),
     (f"{ALERTS}\n# {FIXES}", False),
 ])
 def test_dependabot_needs_two_puts_in_order(tmp_path, text, passes):

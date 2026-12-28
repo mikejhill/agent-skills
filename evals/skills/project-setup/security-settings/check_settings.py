@@ -34,11 +34,11 @@ def dependabot(text):
     commands = [part for line in joined.splitlines() if not line.lstrip().startswith("#")
                 for part in re.split(r"&&|\|\|?|;", line)]
     for n, command in enumerate(commands):
+        command = re.split(r"\s#", command)[0]
         if "gh api" not in command or not re.search(r"(?:-X|--method)[ =]?[\"']?PUT\b", command):
             continue
-        for endpoint in ("vulnerability-alerts", "automated-security-fixes"):
-            if endpoint in command:
-                first.setdefault(endpoint, n)
+        if match := re.search(r"/(vulnerability-alerts|automated-security-fixes)[\"']?(?=\s|$)", command):
+            first.setdefault(match.group(1), n)
     if len(first) < 2:
         return f"needs a PUT for each of the two settings; found {sorted(first) or 'none'}"
     if first["vulnerability-alerts"] > first["automated-security-fixes"]:
