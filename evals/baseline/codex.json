@@ -455,14 +455,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 127226,
-            "uncached": 13892,
+            "tokens": 99396,
+            "uncached": 12260,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.917,
-            "tokens_without": 75857
+            "delta": 0.952,
+            "tokens_without": 74733
           }
         },
         "github-actions/dependabot-auto-merge-majors": {
@@ -483,22 +483,22 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 174249,
-            "uncached": 16033,
-            "runs": 6,
+            "tokens": 145438,
+            "uncached": 16997,
+            "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 0.333,
-            "tokens_without": 75975
+            "tokens_without": 75872
           }
         },
         "github-actions/makefile-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 55029,
-            "uncached": 2395,
+            "tokens": 55201,
+            "uncached": 2429,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -509,8 +509,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 291094,
-            "uncached": 31720,
+            "tokens": 234168,
+            "uncached": 20927,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -521,42 +521,42 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 68222,
-            "uncached": 9264,
+            "tokens": 58463,
+            "uncached": 16286,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13684
+            "tokens_without": 13679
           }
         },
         "github-actions/release-app-token": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 212131,
-            "uncached": 22083,
+            "tokens": 208202,
+            "uncached": 23937,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.0,
-            "tokens_without": 148142
+            "delta": 0.333,
+            "tokens_without": 175743
           }
         },
         "github-actions/release-shared-workflow": {
           "full": {
             "score": 0.917,
             "fired_rate": 1.0,
-            "tokens": 108551,
-            "uncached": 16788,
+            "tokens": 96585,
+            "uncached": 19401,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 0.5,
-            "tokens_without": 13967
+            "tokens_without": 13862
           }
         },
         "github-actions/release-tag-trigger": {
@@ -577,28 +577,28 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 128094,
-            "uncached": 14313,
+            "tokens": 149796,
+            "uncached": 14217,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.083,
-            "tokens_without": 199847
+            "delta": 0.0,
+            "tokens_without": 252390
           }
         },
         "github-actions/sha-pinned-ci": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 258935,
-            "uncached": 20716,
+            "tokens": 309378,
+            "uncached": 25122,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 138273
+            "tokens_without": 118267
           }
         },
         "gitignore-standards/dockerignore": {
@@ -1269,13 +1269,13 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 50746,
-            "uncached": 9548,
+            "tokens": 50417,
+            "uncached": 9269,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.833,
+            "delta": 0.5,
             "tokens_without": 13468
           }
         },
@@ -1283,8 +1283,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 84801,
-            "uncached": 3250,
+            "tokens": 70564,
+            "uncached": 3018,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1295,36 +1295,36 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 64729,
-            "uncached": 6007,
+            "tokens": 65522,
+            "uncached": 6222,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 0.333,
-            "tokens_without": 69467
+            "tokens_without": 55382
           }
         },
         "project-setup/codeowners-unconfirmed": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 46994,
-            "uncached": 5659,
+            "tokens": 47032,
+            "uncached": 5699,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 69541
+            "tokens_without": 69029
           }
         },
         "project-setup/lint-gates-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 85989,
-            "uncached": 8239,
+            "tokens": 86513,
+            "uncached": 8041,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1363,8 +1363,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 13686,
-            "uncached": 1970,
+            "tokens": 13712,
+            "uncached": 1992,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1389,14 +1389,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 52583,
-            "uncached": 10842,
+            "tokens": 52280,
+            "uncached": 10570,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.75,
-            "tokens_without": 75577
+            "delta": 0.833,
+            "tokens_without": 77254
           }
         },
         "project-setup/release-checks-trigger": {
@@ -1409,6 +1409,20 @@
             "effort": "medium",
             "install": "home",
             "descriptions": true
+          }
+        },
+        "project-setup/security-settings": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 156700,
+            "uncached": 17178,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.667,
+            "tokens_without": 13482
           }
         },
         "project-upgrade/bump-one-dependency": {
