@@ -54,6 +54,9 @@ export type Page = {
   resolving: { project: string; worker: string; updated: string } | null
 }
 
+/** What the user asked the coordinator to do with a worker, and when that worker was last updated then. */
+export type Request = { to: 'Resolve' | 'Reopen'; updated: string; minute: number }
+
 declare module 'claude-code' {
   interface PluginState {
     'coordinator-workers': {
@@ -61,6 +64,8 @@ declare module 'claude-code' {
       page: Shaped<Page>
       /** What each worker's session has cost, as text by session ID. */
       costs: Shaped<Record<string, string>>
+      /** The last request for each worker, by project and name. */
+      requests: Shaped<Record<string, Request>>
       /** The sessions in which the user closed the pane. It opens by itself in any other. */
       closedIn: Shaped<string[]>
     }

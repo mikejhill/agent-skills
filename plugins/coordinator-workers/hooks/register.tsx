@@ -2,7 +2,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface, Timer } from 'claude-code'
 
-import type { Board, Group, Page, View, Worker } from '../types'
+import type { Board, Group, Page, Request, View, Worker } from '../types'
 import { chatLink } from './chat'
 import { COMPACT_FROM, instructions, waitMs } from './compact'
 import { costSource, readCosts } from './costs'
@@ -31,14 +31,24 @@ const STATUS_WIDTH = 8
 const AGE_WIDTH = 4
 /** Long enough for a drawing to reach the screen. */
 const SETTLE_MS = 50
-/** What the Open button of a row takes in VS Code. */
-const OPEN_WIDTH = 8
+/** Below this, a row in VS Code has its buttons under its text. VS Code counts wide cells: 30 are about 300 pixels. */
+const SIDE_BY_SIDE = 30
+/** How long a row says that the coordinator was asked. It can also decide against it. */
+const REQUEST_MINUTES = 60
+/** VS Code cuts the checkpoint in a row at its width, so this only keeps a long list below the size of a drawing. */
+const CHECKPOINT_LIMIT = 200
 /** The extension does not say whether it could open a session, so this tells only what was asked for. */
 const ASKED: Record<'background' | 'open' | 'closed', string> = {
   background: 'moves from the background to a tab.',
   open: 'is open already. VS Code shows its tab, or a notice if it is in another window or a terminal.',
   closed: 'opens in a tab.',
 }
+/** VS Code has the room, and no list of keys there explains the short names. */
+const EDITOR_LABELS: Record<string, string> = { copy: 'Copy Command', pull: 'Open PR', ask: 'Ask Coordinator' }
+/** The buttons that stand out in VS Code. For a question, that is the answer which changes nothing. */
+const MAIN: readonly string[] = ['session', 'cancel']
+const RESOLVING = 'The coordinator stops the worker if it still runs, and removes its worktree if nothing in it is unsaved. '
+  + 'The conversation and checkpoint stay, and you can reopen the worker.'
 /** How long to wait before asking VS Code for the keyboard, which it refuses while a command runs, and for its answer. */
 const FOCUS_MS = 300
 const FOCUS_TRIES = 3
@@ -53,6 +63,7 @@ const LIST: Page = { project: null, worker: null, selected: null, isResolvedShow
 const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null, { shape: 'view-1' })
 const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-5' })
 const costs = atom({ plugin: 'coordinator-workers', key: 'costs' } as const, {} as Record<string, string>, { shape: 'costs-1' })
+const requests = atom({ plugin: 'coordinator-workers', key: 'requests' } as const, {} as Record<string, Request>, { shape: 'requests-1' })
 const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as const, [] as string[], { shape: 'closed-2' })
 
 let settings: Options = { helper: '', python: '' }
@@ -60,6 +71,8 @@ let side = 'Automatic'
 let enterKey: string | null = null
 /** Counts the searches, for a field of its own each time: Claude Code keeps the text of one with a known key. */
 let searches = 0
+/** The text that the field in VS Code starts with. It has to stay the same while the user types. */
+let fieldStart = ''
 /** The most workers a list draws. A drawing of over 100,000 characters is refused whole. */
 const LIST_LIMIT = 75
 
@@ -176,7 +189,10 @@ async function poll($: EngineInterface, look: Look): Promise<void> {
   if (JSON.stringify(next) !== JSON.stringify(held)) await update($, view, () => next)
   const shown = next.board?.project
   // What was open in the last project must not come back with it.
-  if (shown !== undefined && (await read($, page)).project !== shown) await update($, page, now => within(now, shown))
+  if (shown !== undefined && (await read($, page)).project !== shown) {
+    renewField('')
+    await update($, page, now => within(now, shown))
+  }
   if (lastBoards?.session !== session) {
     lastBoards = { session, boards: new Map(last?.board ? [[last.board.project, last.board]] : []) }
   }
@@ -313,7 +329,7 @@ async function lookAgain($: EngineInterface): Promise<void> {
   if (held && held.session !== session) {
     // The workers of the session the user just left must not be acted on from this one.
     await update($, view, () => null)
-    await update($, page, () => LIST)
+    await clearPage($)
   }
   $.clock.after(0, () => void refresh($, 'event'))
 }
@@ -388,11 +404,12 @@ async function usePull($: EngineInterface, worker: Worker, surface: RenderSurfac
   await tell($, `${oneLine(worker.name)} has no pull request${worker.pr ? ' address that can be opened' : ''}.`)
 }
 
-/** Sends the coordinator a visible prompt about a worker, as the user's own words. */
+/** Sends the coordinator a visible prompt to resolve or reopen a worker, as the user's own words. */
 async function askCoordinator(
   $: EngineInterface,
   session: string,
   worker: Worker,
+  project: string,
   text: string | null,
   doing: string,
   button: string,
@@ -402,6 +419,26 @@ async function askCoordinator(
   // Another conversation cannot answer, and the user can have left since the press.
   if ((await $.session.id()) !== session) return
   await $.prompt.submit({ text, asUser: true, consent: `Pressed ${button} for ${worker.name}` })
+  const minute = Math.floor((await $.clock.now()) / 60_000)
+  const request: Request = { to: isResolved(worker) ? 'Reopen' : 'Resolve', updated: worker.updated, minute }
+  await update($, requests, now => ({ ...now, [`${project}/${worker.name}`]: request }))
+}
+
+/** What the coordinator was asked to do with a worker and has not recorded yet, or nothing. */
+function requestOf(asked: Record<string, Request>, project: string, worker: Worker, nowMinute: number): string {
+  const request = asked[`${project}/${worker.name}`]
+  const isPending = request?.updated === worker.updated && nowMinute - request.minute < REQUEST_MINUTES
+  return isPending && isResolved(worker) === (request.to === 'Reopen') ? `${request.to} Requested` : ''
+}
+
+/** Puts a question about a worker in the prompt. The user can change it, and it costs nothing until they send it. */
+async function draftQuestion($: EngineInterface, worker: Worker, project: string, surface: RenderSurface): Promise<void> {
+  const text = question(worker, project)
+  if (!text) return await tell($, `The coordinator cannot be asked about ${oneLine(worker.name)}: its name has an unexpected form.`)
+  const draft = (await $.prompt.read()).text
+  const filled = await $.prompt.fill(draft.trim() ? { text: `\n\n${text}`, mode: 'append' } : { text })
+  if (!filled.isFilled) return await copy($, surface, text, 'The question could not be put in the prompt.')
+  await tell($, `The question about ${worker.name} is in the prompt. Send it from there.`)
 }
 
 /** Reopens a resolved worker, or asks for a second press to resolve an open one, whichever the button said. */
@@ -409,9 +446,9 @@ async function offerResolve($: EngineInterface, session: string, worker: Worker,
   if (isResolved(worker) !== isReopening) {
     return await tell($, `${oneLine(worker.name)} has just been ${isReopening ? 'reopened' : 'resolved'}.`)
   }
-  if (isResolved(worker)) return await askCoordinator($, session, worker, reopening(worker, project), 'to reopen', 'Reopen')
+  if (isResolved(worker)) return await askCoordinator($, session, worker, project, reopening(worker, project), 'to reopen', 'Reopen')
   const text = approval(worker, project)
-  if (!text) return await askCoordinator($, session, worker, text, 'to resolve', 'Resolve')
+  if (!text) return await askCoordinator($, session, worker, project, text, 'to resolve', 'Resolve')
   await update($, page, now => ({ ...within(now, project), resolving: { project, worker: worker.name, updated: worker.updated } }))
   await focusSafely($, 'cancel', worker.name)
 }
@@ -424,14 +461,24 @@ async function keep($: EngineInterface, worker: Worker): Promise<void> {
 /** Keeps Enter off Yes, which can take the place of a highlighted button: on a button in the details, on the worker in the list. */
 async function focusSafely($: EngineInterface, button: string, name: string): Promise<void> {
   const key = (await read($, page)).worker === null ? `worker:${name}` : button
+  await moveFocus($, key)
+}
+
+/**
+ * Keeps the keyboard in the panel after a press. VS Code ignores which element should have it, and takes it away when the
+ * pressed button is gone. Asked for the whole panel, it starts at the top, unless Claude is busy or the prompt has text.
+ */
+async function moveFocus($: EngineInterface, key: string): Promise<void> {
   await $.ui.focus({ requestId: PANE, key }).catch(() => undefined)
+  const surfaces = await $.session.surfaces()
+  if (surfaces.includes('vscode') && !surfaces.includes('terminal')) await open($, true).catch(() => undefined)
 }
 
 /** Leaves the work to the coordinator, which stops the worker, saves what is left, and cleans up its worktree. */
 async function resolve($: EngineInterface, session: string, worker: Worker, project: string): Promise<void> {
   if (!isResolving(await read($, page), worker, project)) return
   await show($, project, null, `worker:${worker.name}`)
-  await askCoordinator($, session, worker, approval(worker, project), 'to resolve', 'Resolve and Yes')
+  await askCoordinator($, session, worker, project, approval(worker, project), 'to resolve', 'Resolve and Yes')
 }
 
 /** The first press was about the worker as it was then, not about one that has changed or been reopened since. */
@@ -440,8 +487,9 @@ function isResolving({ resolving }: Page, worker: Worker, project: string): bool
 }
 
 async function show($: EngineInterface, project: string, name: string | null, focus: string): Promise<void> {
+  renewField(within(await read($, page), project).search) // The list still has it when the user comes back.
   await update($, page, now => ({ ...within(now, project), worker: name, isTyping: false, resolving: null }))
-  await $.ui.focus({ requestId: PANE, key: focus }).catch(() => undefined)
+  await moveFocus($, focus)
 }
 
 /** What the page holds for this project. The highlight, details, and search of another one mean nothing here. */
@@ -541,6 +589,24 @@ async function search($: EngineInterface, project: string, text: string): Promis
   })
 }
 
+/** The same in VS Code, where the field is always there and the user goes on to the list with Tab. */
+async function searchInEditor($: EngineInterface, project: string, text: string): Promise<void> {
+  const board = (await read($, view))?.board
+  await update($, page, now => {
+    if (board?.project !== project || within(now, project).worker !== null) return now
+    const next = { ...within(now, project), search: text.trim(), isTyping: false, resolving: null }
+    return { ...next, selected: next.search ? bestOf(board, next)?.name ?? null : null }
+  })
+}
+
+/** Shows the details of the best match. */
+async function showBest($: EngineInterface, project: string): Promise<void> {
+  const board = (await read($, view))?.board
+  const state = await read($, page)
+  const best = board?.project === project && state.project === project && state.search ? bestOf(board, state) : undefined
+  if (best) await show($, project, best.name, 'back')
+}
+
 /** Goes from the field to the list, where letters are keys again. The list then takes the highlight, as after any change. */
 async function enterList($: EngineInterface): Promise<void> {
   const board = (await read($, view))?.board
@@ -558,7 +624,20 @@ function bestOf(board: Board, state: Page): Worker | undefined {
   return state.search ? byFit(listed, state.search)[0] : listed[0]
 }
 
+/** Back to the list as it is at first, with an empty field. */
+async function clearPage($: EngineInterface): Promise<void> {
+  renewField('')
+  await update($, page, () => LIST)
+}
+
+/** A field keeps what was typed in it for as long as its key is the same. */
+function renewField(text: string): void {
+  searches += 1
+  fieldStart = text
+}
+
 async function clearSearch($: EngineInterface): Promise<void> {
+  renewField('')
   await update($, page, now => ({ ...now, isTyping: false, search: '' }))
 }
 
@@ -568,21 +647,26 @@ function costOf(spent: Record<string, string>, worker: Worker): string {
   return Object.hasOwn(spent, id) ? spent[id] ?? '' : ''
 }
 
-function details(worker: Worker, cost: string, nowMinute: number, isStale: boolean): [string, string][] {
-  // The first boards had no harness. The coordinator runs their managed workers with Codex.
-  const cli = [oneLine(worker.harness ?? (worker.backend === 'managed' ? 'codex' : worker.backend)), worker.backend === 'managed' ? 'managed' : 'native']
-  const rows: [string, string][] = [
-    ['Status', `${oneLine(worker.status)}, updated ${ago(worker.updated, nowMinute)}`],
-    ['Model', `${oneLine(worker.model) || 'CLI default'} (${cli.filter(Boolean).join(', ')})`],
-    ['Cost', cost ? `${cost}${cost.includes('$') ? ', estimated' : ''}` : costSource(worker) ? 'None found' : 'Not available'],
-    ['Branch', oneLine(worker.branch) || 'None'],
-    ['Undelivered', worker.undelivered ? `${worker.undelivered} message${worker.undelivered > 1 ? 's' : ''}` : 'None'],
-  ]
+/** What to know first: the state, and what stands in the way of opening the session. */
+function summary(worker: Worker, nowMinute: number, isStale: boolean, request: string): [string, string][] {
+  const rows: [string, string][] = [['Board Status', `${oneLine(worker.status)}, updated ${ago(worker.updated, nowMinute)}`]]
+  if (request) rows.push(['Coordinator', request])
+  if (worker.undelivered) rows.push(['Undelivered', `${worker.undelivered} message${worker.undelivered > 1 ? 's' : ''}`])
   const session = sessionOf(worker)
   if (typeof session === 'string') rows.push(['Session', session])
   else if (isResolved(worker)) rows.push(['Session', 'Ask the coordinator to reopen it before you give it work.'])
   if (isStale) rows.push(['Note', 'Idle for over 7 days'])
   return rows
+}
+
+function details(worker: Worker, cost: string): [string, string][] {
+  // The first boards had no harness. The coordinator runs their managed workers with Codex.
+  const cli = [oneLine(worker.harness ?? (worker.backend === 'managed' ? 'codex' : worker.backend)), worker.backend === 'managed' ? 'managed' : 'native']
+  return [
+    ['Model', `${oneLine(worker.model) || 'CLI default'} (${cli.filter(Boolean).join(', ')})`],
+    ['Cost', cost ? `${cost}${cost.includes('$') ? ', estimated' : ''}` : costSource(worker) ? 'None found' : 'Not available'],
+    ['Branch', oneLine(worker.branch) || 'None'],
+  ]
 }
 
 function ago(updated: string, nowMinute: number): string {
@@ -642,7 +726,7 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'workers' }, async $ => {
     if (!(await isWatched($))) return { text: 'The workers show only in a terminal and in the VS Code extension.' }
-    await update($, page, () => LIST)
+    await clearPage($)
     await refresh($, 'user')
     const now = await read($, view)
     if (!now?.board) {
@@ -730,6 +814,7 @@ export const register: Register = (on, options) => {
     const { Box, Button, Input, Link, Text } = $.ui.resolve(e)
     const now = await read($, view)
     const spent = await read($, costs)
+    const asked = await read($, requests)
     const board = now?.board
     if (!now || !board) return <Text dimColor>{now ? oneLine(now.problem ?? NO_BOARD) : 'Looking for workers'}</Text>
     const state = within(await read($, page), board.project)
@@ -743,7 +828,8 @@ export const register: Register = (on, options) => {
     const isSideOffered = isWindows && side !== 'Never' && (side === 'Always' || (!isEditor && (await isWindowsTerminal($))))
     /** A button that shows its key in brackets: the first letter, or the one given. A dim one says why it cannot do it now. */
     const key = (id: string, label: string, onPress: () => Promise<void>, isUsable = true, at = 0) => (
-      isEditor ? isUsable && <Button key={id} label={label} onPress={onPress} /> : <Button key={id} label={label} hotkey={label.charAt(at).toLowerCase()} onPress={onPress}>
+      // VS Code marks a main action only by drawing the others dim.
+      isEditor ? isUsable && <Button key={id} label={EDITOR_LABELS[id] ?? label} dimColor={!MAIN.includes(id)} onPress={onPress} /> : <Button key={id} label={label} hotkey={label.charAt(at).toLowerCase()} onPress={onPress}>
         <Box>
           <Text dimColor={!isUsable}>
             {label.slice(0, at)}[<Text color={isUsable ? 'suggestion' : undefined}>{label.charAt(at)}</Text>]{label.slice(at + 1)}
@@ -776,13 +862,12 @@ export const register: Register = (on, options) => {
         )}
         {target && isActing && !isAsking && key('pull', 'PR', () => run(worker => usePull($, worker, e.surface)), pullUrl(target) !== null)}
         {target && isActing && !isAsking && (
-          key('ask', 'Ask', () => run((worker, of) => askCoordinator($, now.session, worker, question(worker, of), 'about', 'Ask')), question(target, board.project) !== null)
+          key('ask', 'Ask', () => run((worker, of) => draftQuestion($, worker, of, e.surface)), question(target, board.project) !== null)
         )}
         {target && isActing && !isAsking && (
           key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => run((worker, of) => offerResolve($, now.session, worker, of, isResolved(target))), question(target, board.project) !== null)
         )}
-        {name === null && !isAsking && key('find', isEditor ? 'Search' : '/ Search', () => startSearch($, board.project))}
-        {name === null && isEditor && state.search && key('clear', 'Clear Search', () => clearSearch($))}
+        {name === null && !isEditor && !isAsking && key('find', '/ Search', () => startSearch($, board.project))}
       </Box>
     )
     // The buttons stay without the keyboard too: entering the pane highlights by position, before it draws again.
@@ -791,6 +876,7 @@ export const register: Register = (on, options) => {
       return (
         <Box flexDirection="column">
           {keys}
+          {isAsking && <Text dimColor>{RESOLVING}</Text>}
           {!isEditor && <Text dimColor wrap="truncate-end">{choices.find(words => words.length <= width) ?? choices.at(-1)}</Text>}
           <Text> </Text>
         </Box>
@@ -805,6 +891,7 @@ export const register: Register = (on, options) => {
       const hints = legend('↑↓ scroll · Esc to prompt')
       if (!worker) return <Box flexDirection="column">{hints}<Text>{oneLine(name)} is no longer listed.</Text></Box>
       const url = pullUrl(worker)
+      const line = ([label, value]: [string, string]) => <Text><Text dimColor>{label}: </Text>{value}</Text>
       return (
         <Box flexDirection="column">
           {hints}
@@ -812,18 +899,20 @@ export const register: Register = (on, options) => {
             {notice}
             <Box flexDirection="column">
               <Text bold>{oneLine(worker.name)}</Text>
-              {details(worker, costOf(spent, worker), now.nowMinute, isStale(board, worker, now.nowMinute)).map(([label, value]) => (
-                <Text><Text dimColor>{label}: </Text>{value}</Text>
-              ))}
+              {summary(worker, now.nowMinute, isStale(board, worker, now.nowMinute), requestOf(asked, board.project, worker, now.nowMinute)).map(line)}
               <Text><Text dimColor>PR: </Text>{url ? <Link href={url} /> : oneLine(worker.pr) || 'None'}</Text>
+            </Box>
+            <Box flexDirection="column">
+              <Text bold>{isResolved(worker) ? 'Final Checkpoint' : 'Last Checkpoint'}</Text>
+              <Text>{clean(worker.checkpoint) || 'None'}</Text>
             </Box>
             <Box flexDirection="column">
               <Text bold>Role</Text>
               <Text>{clean(worker.role) || 'None'}</Text>
             </Box>
             <Box flexDirection="column">
-              <Text bold>Checkpoint</Text>
-              <Text>{clean(worker.checkpoint) || 'None'}</Text>
+              <Text bold>Details</Text>
+              {details(worker, costOf(spent, worker)).map(line)}
             </Box>
           </Box>
         </Box>
@@ -843,45 +932,39 @@ export const register: Register = (on, options) => {
     }
     if (!isEditor) drawn = order
     const pullWidth = Math.max(0, ...all.map(worker => pullLabel(worker).length))
-    // The space before each column: two spaces, or ' · ' in VS Code. What does not fit is dropped here, because a wrapped row is hard to read.
-    const gap = isEditor ? 3 : 2
-    const room = width - (STATUS_WIDTH + gap) - (isEditor ? OPEN_WIDTH : 0)
-    const isAgeShown = room - (AGE_WIDTH + gap) >= NAME_MINIMUM
+    // Two spaces before each column. What does not fit is dropped here, because a wrapped row is hard to read.
+    const room = width - (STATUS_WIDTH + 2)
+    const isAgeShown = room - (AGE_WIDTH + 2) >= NAME_MINIMUM
     const costWidth = Math.max(0, ...all.map(worker => costOf(spent, worker).length))
-    const costRoom = costWidth && costWidth + gap
-    const isCostShown = costWidth > 0 && room - (AGE_WIDTH + gap) - costRoom >= NAME_MINIMUM
-    const isPullShown = pullWidth > 0 && room - (AGE_WIDTH + gap) - costRoom - (pullWidth + gap) >= NAME_MINIMUM
-    const nameRoom = Math.max(1, room - (isAgeShown ? AGE_WIDTH + gap : 0) - (isCostShown ? costRoom : 0) - (isPullShown ? pullWidth + gap : 0))
+    const costRoom = costWidth && costWidth + 2
+    const isCostShown = costWidth > 0 && room - (AGE_WIDTH + 2) - costRoom >= NAME_MINIMUM
+    const isPullShown = pullWidth > 0 && room - (AGE_WIDTH + 2) - costRoom - (pullWidth + 2) >= NAME_MINIMUM
+    const nameRoom = Math.max(1, room - (isAgeShown ? AGE_WIDTH + 2 : 0) - (isCostShown ? costRoom : 0) - (isPullShown ? pullWidth + 2 : 0))
     const nameWidth = Math.min(nameRoom, Math.max(0, ...all.map(worker => oneLine(worker.name).length)))
     // In VS Code a click on a row shows the details, so opening has a button of its own there.
     const usable = !isEditor ? [] : all.filter(worker => typeof sessionOf(worker) !== 'string')
     const links = isWindows ? [] : await Promise.all(usable.map(worker => chatLink($, worker)))
     const quick = new Set(usable.filter((_, index) => isWindows || links[index]).map(worker => worker.name))
+    const flagsOf = (worker: Worker) => [
+      requestOf(asked, board.project, worker, now.nowMinute), isStale(board, worker, now.nowMinute) && 'Stale',
+      worker.undelivered && `${worker.undelivered} Undelivered`,
+    ].filter(Boolean).join(', ')
     const row = (worker: Worker) => {
-      const flags = [isStale(board, worker, now.nowMinute) && 'Stale', worker.undelivered && `${worker.undelivered} Undelivered`].filter(Boolean)
-      // VS Code draws this text and wraps nothing, so it has to leave room for the button beside it.
-      const texts = [
-        cut(oneLine(worker.name), nameRoom), worker.status, isAgeShown && age(worker.updated, now.nowMinute),
-        isCostShown && costOf(spent, worker), isPullShown && pullLabel(worker),
-      ]
+      const flags = flagsOf(worker)
       const note = needsUser(worker) ? cut(oneLine(worker.checkpoint), width) : ''
-      const button = (
-      <Button key={`worker:${worker.name}`} label={texts.filter(text => typeof text === 'string').map(oneLine).filter(Boolean).join(' · ')} plain autoFocus={worker === first || undefined} onPress={() => show($, board.project, worker.name, 'back')}>
-        <Text bold={worker === target}>{cut(oneLine(worker.name), nameWidth).padEnd(nameWidth)}</Text>{'  '}
-        <Text color={STATUS_COLORS[worker.status]}>{cut(oneLine(worker.status), STATUS_WIDTH).padEnd(STATUS_WIDTH)}</Text>
-        {isAgeShown && `  ${age(worker.updated, now.nowMinute).padStart(AGE_WIDTH)}`}
-        {isCostShown && `  ${costOf(spent, worker).padStart(costWidth)}`}
-        {isPullShown && `  ${pullLabel(worker).padEnd(pullWidth)}`}
-      </Button>
-      )
-      const open = quick.has(worker.name) && <Button key={`open:${worker.name}`} label="Open" onPress={() => openRow($, now.session, board.project, worker.name)} />
       return (
         <Box flexDirection="column">
-          {isEditor ? <Box flexWrap="wrap" columnGap={1}>{button}{open}</Box> : button}
-          {(flags.length > 0 || note) && (
+          <Button key={`worker:${worker.name}`} plain autoFocus={worker === first || undefined} onPress={() => show($, board.project, worker.name, 'back')}>
+            <Text bold={worker === target}>{cut(oneLine(worker.name), nameWidth).padEnd(nameWidth)}</Text>{'  '}
+            <Text color={STATUS_COLORS[worker.status]}>{cut(oneLine(worker.status), STATUS_WIDTH).padEnd(STATUS_WIDTH)}</Text>
+            {isAgeShown && `  ${age(worker.updated, now.nowMinute).padStart(AGE_WIDTH)}`}
+            {isCostShown && `  ${costOf(spent, worker).padStart(costWidth)}`}
+            {isPullShown && `  ${pullLabel(worker).padEnd(pullWidth)}`}
+          </Button>
+          {(flags || note) && (
             <Box paddingLeft={2}>
               <Text wrap="truncate-end">
-                {flags.length > 0 && <Text color="warning">{flags.join(', ')}{note && '  '}</Text>}
+                {flags && <Text color="warning">{flags}{note && '  '}</Text>}
                 <Text dimColor>{note}</Text>
               </Text>
             </Box>
@@ -889,18 +972,42 @@ export const register: Register = (on, options) => {
         </Box>
       )
     }
+    // VS Code never wraps or cuts a button, and its letters are narrower than a cell. So the worker is text, which wraps.
+    const editorRow = (worker: Worker) => {
+      const flags = flagsOf(worker)
+      const facts = [`Updated ${ago(worker.updated, now.nowMinute)}`, costOf(spent, worker), pullLabel(worker)].filter(Boolean)
+      return (
+        <Box flexDirection={width >= SIDE_BY_SIDE ? 'row' : 'column'} flexWrap="nowrap" columnGap={1}>
+          <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+            <Text bold>{oneLine(worker.name)}</Text>
+            <Text>
+              <Text color={STATUS_COLORS[worker.status]}>{oneLine(worker.status)}</Text>
+              <Text dimColor> · {facts.join(' · ')}</Text>
+              {flags && <Text color="warning"> · {flags}</Text>}
+            </Text>
+            {worker.checkpoint && <Text dimColor wrap="truncate-end">{cut(oneLine(worker.checkpoint), CHECKPOINT_LIMIT)}</Text>}
+          </Box>
+          <Box columnGap={1} flexShrink={0}>
+            {quick.has(worker.name) && <Button key={`open:${worker.name}`} label="Open" onPress={() => openRow($, now.session, board.project, worker.name)} />}
+            <Button key={`worker:${worker.name}`} label="Details" dimColor onPress={() => show($, board.project, worker.name, 'back')} />
+          </Box>
+        </Box>
+      )
+    }
     // The helper sends only the newest resolved workers.
     const found = fitting(board, state).reduce((sum, group) => sum + group.workers.length, 0)
     const unsent = isResolvedShown && board.resolved_workers ? board.resolved - board.resolved_workers.length : 0
+    const listed = fitting(board, { ...state, search: '' }).reduce((sum, group) => sum + group.workers.length, 0)
+    const kind = isResolvedShown ? 'workers' : 'open workers'
     const left = found - all.length + (state.search ? 0 : Math.max(0, unsent))
     const list = (
       <Box flexDirection="column" overflowY="scroll" rowGap={1}>
         {notice}
-        {!groups.length && <Text dimColor>{state.search ? `No ${isResolvedShown ? '' : 'open '}worker fits.` : 'No open workers.'}</Text>}
+        {!groups.length && <Text dimColor>{state.search ? `No ${kind} match.` : 'No open workers. Ask the coordinator to start one.'}</Text>}
         {groups.map(group => (
           <Box flexDirection="column">
             <Text bold>{GROUP_LABELS[group.key] ?? oneLine(group.key)} ({group.count})</Text>
-            {group.workers.map(row)}
+            {isEditor ? <Box flexDirection="column" rowGap={1}>{group.workers.map(editorRow)}</Box> : group.workers.map(row)}
           </Box>
         ))}
         {left > 0 && <Text dimColor>{left} more not shown. Ask the coordinator about them.</Text>}
@@ -912,7 +1019,7 @@ export const register: Register = (on, options) => {
         )}
       </Box>
     )
-    if (state.isTyping) {
+    if (state.isTyping && !isEditor) {
       // The field is the first stop, so that it keeps the keyboard while the list below it changes.
       return (
         <Box flexDirection="column">
@@ -920,14 +1027,39 @@ export const register: Register = (on, options) => {
             <Text bold wrap="truncate-end">{oneLine(board.project)}</Text>
             <Input
               key={`search:${searches}`}
-              label={isEditor ? 'Search' : '/'}
+              label="/"
               placeholder="name, status, branch, role, or note"
               submitLabel="done"
               onInput={text => search($, board.project, text)}
               onSubmit={() => enterList($)}
             />
-            {isEditor ? key('clear', 'Clear Search', () => clearSearch($)) : <Text dimColor wrap="truncate-end">Enter to the list · Esc clears</Text>}
+            <Text dimColor wrap="truncate-end">Enter to the list · Esc clears</Text>
             <Text> </Text>
+          </Box>
+          {list}
+        </Box>
+      )
+    }
+    if (isEditor) {
+      return (
+        <Box flexDirection="column" rowGap={1}>
+          <Text bold wrap="truncate-end">{oneLine(board.project)}</Text>
+          <Box flexDirection="column">
+            <Input
+              key={`search:${searches}`}
+              label="Search"
+              placeholder="name, status, branch, role, or note"
+              value={fieldStart}
+              submitLabel="details"
+              onInput={text => searchInEditor($, board.project, text)}
+              onSubmit={() => showBest($, board.project)}
+            />
+            {state.search && (
+              <Box columnGap={1}>
+                {found > 0 && <Text dimColor>{found} of {listed} {kind} match</Text>}
+                {key('clear', 'Clear Search', () => clearSearch($))}
+              </Box>
+            )}
           </Box>
           {list}
         </Box>
@@ -937,14 +1069,12 @@ export const register: Register = (on, options) => {
     const header = (
       <Box flexDirection="column" flexShrink={0}>
         <Text bold wrap="truncate-end">{oneLine(board.project)}</Text>
-        {state.search ? legend(`/${oneLine(state.search)} · Esc clears`) : legend(
+        {state.search ? legend(`/${oneLine(state.search)} · ${found} of ${listed} match · Esc clears`, `/${oneLine(state.search)} · Esc clears`) : legend(
           [all.length && '↑↓ move · Enter details', board.resolved && 'h resolved', 'Esc to prompt'].filter(Boolean).join(' · '),
           [all.length && '↑↓ · Enter', board.resolved && 'h', 'Esc'].filter(Boolean).join(' · '),
         )}
       </Box>
     )
-    return isEditor
-      ? <Box flexDirection="column">{header}{state.search && <Text dimColor>Found for: {oneLine(state.search)}</Text>}{list}</Box>
-      : <Box flexDirection="column-reverse" justifyContent="flex-end">{list}{header}</Box>
+    return <Box flexDirection="column-reverse" justifyContent="flex-end">{list}{header}</Box>
   })
 }
