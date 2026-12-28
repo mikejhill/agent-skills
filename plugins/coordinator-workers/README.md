@@ -103,11 +103,11 @@ Compacts: in 33m if idle · at 367k
 
 - **Context**: its size in tokens as of the last response, and what the model can hold. After a compaction the size is not known until the next response.
 - **Cache Expired**: the next message sends the whole conversation again at the full price. Shown behind the size.
-- **in 33m if idle**: when [idle compaction](#idle-compaction) starts. Every request moves it. `now if idle` means that it is due, but a turn is still running.
+- **in 33m if idle**: when [idle compaction](#idle-compaction) starts. Every request moves it. It is left out when none is set, such as after an attempt that failed or came during a turn. The next request sets it again.
 - **when idle from 100k**: the conversation is still too small for idle compaction, which starts at that size.
 - **at 367k**: the size at which Claude Code compacts by itself, idle or not. There is no time for it, because it depends on how fast the conversation grows. `automatic is off` means that you turned it off in Claude Code.
 
-The figures are at most 5 seconds old and the minutes at most one. The panel takes them from Claude Code, which costs no tokens.
+While the panel shows, it reads these figures from Claude Code every 5 seconds, which costs no tokens. Until the first response of a session that just started or resumed, `at` is left out, because Claude Code does not know it yet.
 
 ### Idle Compaction
 

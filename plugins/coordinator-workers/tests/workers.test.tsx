@@ -2464,14 +2464,14 @@ const MINUTE = 60_000
 
 /** A session whose main conversation has this many tokens, and what was asked of its compaction. */
 function measured(on: On, tokens: number, ttl: '5m' | '1h' = '1h') {
-  const state = { tokens, ttl, limit: 367_000, estimates: 0, expiresAt: 0, compactions: [] as string[] }
+  const state = { tokens, ttl, limit: 367_000, isDenied: false, expiresAt: 0, compactions: [] as string[] }
   const figures = () => ({
     context: { tokens: state.tokens, window: 1_000_000 }, rateLimits: [],
     promptCache: { isWarm: true, ttl: state.ttl, expiresAt: state.expiresAt },
   })
   on('session.usage', (_, e) => {
     const { context, ...others } = figures()
-    if (e.breakdown) state.estimates++
+    if (state.isDenied) return { deny: 'no figures' } as never
     const breakdown = e.breakdown && { autoCompactThreshold: state.limit, isAutoCompactEnabled: true }
     return { value: { startedAt: NOW, ...others, context: { ...context, ...(breakdown ? { breakdown } : {}) } } } as never
   })
@@ -2580,17 +2580,15 @@ for (const surface of ['terminal', 'vscode'] as const) {
     expect(await words(ui)).toContain('in 49m if idle · at 367k')
     await state.clock.advance(5 * MINUTE)
     expect(await words(ui)).toContain('in 44m if idle')
-    // The estimate of the limit is not made again while nothing happens.
-    expect(session.estimates).toBeLessThanOrEqual(2)
     await request($, state.clock)
     await state.clock.advance(6000)
     expect(await words(ui)).toContain('in 49m if idle')
     session.tokens = 20_000
+    await request($, state.clock)
     await state.clock.advance(6000)
     expect(await words(ui)).toContain('at 367k · when idle from 100k')
-    // The limit is read again after a turn, because the user can change it.
+    // The user can change the limit without a turn.
     session.limit = 180_000
-    await $.turn.complete({ reason: 'answer', answer: '', text: '', durationMs: 1 } as never)
     await state.clock.advance(6000)
     expect(await words(ui)).toContain('at 180k · when idle from 100k')
     await ui.unmount()
@@ -2598,17 +2596,43 @@ for (const surface of ['terminal', 'vscode'] as const) {
 }
 
 test('every state of the context has its words', () => {
-  const context = { session: SESSION, tokens: 142_000, window: 200_000, limit: 167_000, isAutomatic: true, expiresAt: NOW + 30 * MINUTE, ttl: '1h' }
-  const say = (more: object, from = 100_000) => {
-    const { size, isExpired, next } = contextLines({ ...context, ...more }, from, NOW)
-    return `${size}|${isExpired ? 'expired' : ''}|${next}`
+  const say = (more: { tokens?: number; limit?: number; isOff?: boolean; left?: number | null; idle?: number }, from = 100_000) => {
+    const { tokens, limit, isOff, left, idle } = { tokens: 142_000, limit: 167_000, left: 30, ...more }
+    const context = { tokens, window: 200_000, breakdown: { autoCompactThreshold: limit, isAutoCompactEnabled: !isOff } }
+    const promptCache = left === null ? undefined : { isWarm: left > 0, ttl: '1h', expiresAt: NOW + left * MINUTE }
+    const found = contextLines({ context, promptCache } as never, from, idle === undefined ? null : NOW + idle * MINUTE, NOW)
+    return `${found.size}|${found.isExpired ? 'expired' : ''}|${found.next}`
   }
-  expect(say({})).toBe('142k of 200k (71%)||in 20m if idle · at 167k')
-  expect(say({ expiresAt: NOW + 10.5 * MINUTE })).toBe('142k of 200k (71%)||in under 1m if idle · at 167k')
-  expect(say({ expiresAt: NOW + 5 * MINUTE })).toBe('142k of 200k (71%)||now if idle · at 167k')
-  expect(say({ expiresAt: NOW - 1 })).toBe('142k of 200k (71%)|expired|at 167k')
+  expect(say({ idle: 20 })).toBe('142k of 200k (71%)||in 20m if idle · at 167k')
+  expect(say({ idle: 0.5 })).toBe('142k of 200k (71%)||in under 1m if idle · at 167k')
+  expect(say({ idle: 0 })).toBe('142k of 200k (71%)||now if idle · at 167k')
+  expect(say({})).toBe('142k of 200k (71%)||at 167k')
+  expect(say({ left: 0.1 })).toBe('142k of 200k (71%)||at 167k')
+  expect(say({ left: 0 })).toBe('142k of 200k (71%)|expired|at 167k')
   expect(say({ tokens: 50_000 })).toBe('50k of 200k (25%)||at 167k · when idle from 100k')
-  expect(say({ tokens: null, expiresAt: NOW - 1 })).toBe('known after the next response||at 167k · when idle from 100k')
-  expect(say({ limit: null, isAutomatic: false }, 0)).toBe('142k of 200k (71%)||automatic is off')
-  expect(say({ limit: null, isAutomatic: null, expiresAt: null })).toBe('142k of 200k (71%)||')
+  expect(say({ tokens: undefined, left: 0 })).toBe('known after the next response||at 167k · when idle from 100k')
+  expect(say({ limit: undefined, isOff: true }, 0)).toBe('142k of 200k (71%)||automatic is off')
+  // Before the first response, Claude Code names a limit that does not hold.
+  expect(say({ tokens: undefined, left: null, limit: 967_000 })).toBe('known after the next response||when idle from 100k')
+})
+
+test('an idle compaction that did not happen is no longer announced, and unreadable figures go away', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { isOpen: true })
+  const { state: session, request } = measured(on, 142_000)
+  await start($, state)
+  await request($, state.clock)
+  await state.clock.advance(MINUTE)
+  const ui = await pane($, 54)
+  expect(await words(ui)).toContain('if idle')
+  state.answer = 'Coordinator error: locked'
+  await state.clock.advance(50 * MINUTE)
+  expect(session.compactions).toEqual([])
+  expect(await words(ui)).toContain('at 367k')
+  expect(await words(ui)).not.toContain('if idle')
+  await state.clock.advance(9 * MINUTE + 6000)
+  expect(await words(ui)).toContain('Cache Expired')
+  session.isDenied = true
+  await state.clock.advance(6000)
+  expect(await words(ui)).not.toContain('Context:')
+  await ui.unmount()
 })

@@ -7,6 +7,8 @@ import type { EngineInterface } from 'claude-code'
 import type { Context } from '../types'
 import { short } from './costs'
 
+type Usage = Pick<Awaited<ReturnType<EngineInterface['session']['usage']>>, 'context' | 'promptCache'>
+
 export const COMPACT_FROM = 100_000
 /** The part of the cache's lifetime that is left when the compaction starts, and the least that it needs. */
 const LEAD = 1 / 6
@@ -33,28 +35,26 @@ come before any new work. If the user has ended the coordination, say only that,
 /** How long to wait before compacting a conversation of at least `from` tokens, or null when there is nothing to gain. */
 export async function waitMs($: EngineInterface, from: number): Promise<number | null> {
   const { context, promptCache } = await $.session.usage()
-  return idleWait({ tokens: context.tokens ?? null, expiresAt: promptCache?.expiresAt ?? null, ttl: promptCache?.ttl ?? '' }, from, await $.clock.now())
-}
-
-function idleWait({ tokens, expiresAt, ttl }: Pick<Context, 'tokens' | 'expiresAt' | 'ttl'>, from: number, now: number): number | null {
-  if (expiresAt === null || (tokens ?? 0) < from) return null
-  const left = expiresAt - now
+  if (promptCache?.expiresAt === undefined || (context.tokens ?? 0) < from) return null
+  const left = promptCache.expiresAt - (await $.clock.now())
   if (left < TOO_LATE_MS) return null // Such as after the computer slept. Compacting would cost as much as the next message.
-  return Math.max(0, left - leadMs(ttl))
+  return Math.max(0, left - leadMs(promptCache.ttl))
 }
 
-/** What fills the coordinator's context, and what will compact it next, as the panel shows them. */
-export function contextLines(context: Context, from: number, now: number): { size: string; isExpired: boolean; next: string } {
-  const { tokens, window, limit, isAutomatic, expiresAt } = context
-  const wait = from > 0 ? idleWait(context, from, now) : null
+/** What fills the coordinator's context, and what compacts it next. `idleAt` is when an idle compaction is set to start, or null. */
+export function contextLines({ context, promptCache }: Usage, from: number, idleAt: number | null, now: number): Omit<Context, 'session'> {
+  const { tokens, window, breakdown } = context
+  const wait = idleAt !== null && (tokens ?? 0) >= from ? idleAt - now : null
   const minutes = Math.floor((wait ?? 0) / 60_000)
   const idle = wait !== null
-    ? `${wait === 0 ? 'now' : minutes ? `in ${minutes}m` : 'in under 1m'} if idle`
+    ? `${wait <= 0 ? 'now' : minutes ? `in ${minutes}m` : 'in under 1m'} if idle`
     : from > 0 && (tokens ?? 0) < from ? `when idle from ${short(from)}` : ''
-  const full = limit !== null ? `at ${short(limit)}` : isAutomatic === false ? 'automatic is off' : ''
+  // Before the first response there is no cache yet, and Claude Code names a limit that it then replaces.
+  const limit = promptCache && breakdown?.autoCompactThreshold
+  const full = limit ? `at ${short(limit)}` : breakdown?.isAutoCompactEnabled === false ? 'automatic is off' : ''
   return {
-    size: tokens === null ? 'known after the next response' : `${short(tokens)} of ${short(window)} (${Math.round((tokens / window) * 100)}%)`,
-    isExpired: tokens !== null && expiresAt !== null && expiresAt - now < TOO_LATE_MS,
+    size: tokens === undefined ? 'known after the next response' : `${short(tokens)} of ${short(window)} (${Math.round((tokens / window) * 100)}%)`,
+    isExpired: tokens !== undefined && promptCache?.expiresAt !== undefined && promptCache.expiresAt <= now,
     // What comes at a known time goes first.
     next: (wait !== null ? [idle, full] : [full, idle]).filter(Boolean).join(' · '),
   }

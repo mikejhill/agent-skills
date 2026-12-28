@@ -56,21 +56,14 @@ export type Page = {
   selected: string | null
 }
 
-/** The context window and the prompt cache of the coordinator's own conversation. */
+/** What the panel says about the coordinator's own conversation, as text, so that it draws again only when that changes. */
 export type Context = {
   session: string
-  /** The size as of the last response, or null before one, such as right after a compaction. */
-  tokens: number | null
-  /** What the model can hold. */
-  window: number
-  /** The size at which Claude Code compacts by itself, or null when it does not or did not say. */
-  limit: number | null
-  /** Whether it does so at all, or null when it did not say. */
-  isAutomatic: boolean | null
-  /** When the prompt cache expires, in milliseconds, or null when there is none. */
-  expiresAt: number | null
-  /** The lifetime of that cache, such as 1h. */
-  ttl: string
+  size: string
+  /** Whether the prompt cache is gone, so that the next message sends everything anew. */
+  isExpired: boolean
+  /** What compacts the conversation next, or nothing. */
+  next: string
 }
 
 /** What is being done with a worker, and since when. */

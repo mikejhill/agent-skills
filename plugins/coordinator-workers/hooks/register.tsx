@@ -106,8 +106,9 @@ let isCounting = false
 /** The size from which an idle coordinator is compacted, or 0 for never, and the timer for it. */
 let compactFrom = COMPACT_FROM
 let compactTimer: Timer | undefined
-/** When Claude Code compacts by itself, and the session and window that this was read for. */
-let automatic: { of: string; limit: number | null; isOn: boolean | null } | undefined
+/** When that timer runs out, or null without one. It stays until the attempt has ended. */
+let compactAt: number | null = null
+let isMeasuring = false
 
 /** Looks now, or once more after the look under way. Two never overlap. */
 async function refresh($: EngineInterface, look: Look): Promise<void> {
@@ -229,22 +230,20 @@ async function countCosts($: EngineInterface): Promise<void> {
   }
 }
 
-/** Brings the coordinator's own context up to date. When Claude Code compacts takes an estimate, so that is read once a turn. */
-async function measureContext($: EngineInterface, isNewTurn: boolean): Promise<void> {
-  const session = await $.session.id()
-  const { context, promptCache } = await $.session.usage()
-  const of = `${session} ${context.window}`
-  if (isNewTurn || automatic?.of !== of) {
-    // Counted on this machine, without a request.
-    const breakdown = await $.session.usage({ breakdown: 'summary' }).then(usage => usage.context.breakdown, () => undefined)
-    automatic = { of, limit: breakdown?.autoCompactThreshold ?? null, isOn: breakdown?.isAutoCompactEnabled ?? null }
+/** Brings the lines about the coordinator's own context up to date. */
+async function measureContext($: EngineInterface): Promise<void> {
+  if (isMeasuring) return
+  isMeasuring = true
+  try {
+    const session = await $.session.id()
+    // A summary is estimated on this machine in a few milliseconds, without a request. Old figures would look current.
+    const usage = await $.session.usage({ breakdown: 'summary' }).catch(() => null)
+    const found = usage && { session, ...contextLines(usage, compactFrom, compactAt, await $.clock.now()) }
+    if ((await $.session.id()) !== session) return
+    if (JSON.stringify(found) !== JSON.stringify(await read($, contextNow))) await update($, contextNow, () => found)
+  } finally {
+    isMeasuring = false
   }
-  if ((await $.session.id()) !== session) return
-  const found: Context = {
-    session, tokens: context.tokens ?? null, window: context.window, limit: automatic.limit, isAutomatic: automatic.isOn,
-    expiresAt: promptCache?.expiresAt ?? null, ttl: promptCache?.ttl ?? '',
-  }
-  if (JSON.stringify(found) !== JSON.stringify(await read($, contextNow))) await update($, contextNow, () => found)
 }
 
 /** Opens the pane without the keyboard, or closes one that another session left open if the user closed it in this one. */
@@ -303,7 +302,14 @@ async function ownProjects($: EngineInterface): Promise<string[]> {
 async function armCompaction($: EngineInterface): Promise<void> {
   const wait = await waitMs($, compactFrom)
   compactTimer?.cancel()
-  compactTimer = wait === null ? undefined : $.clock.after(wait, () => void compactIdle($).catch(() => undefined))
+  compactTimer = undefined
+  compactAt = null
+  if (wait === null) return
+  const at = (await $.clock.now()) + wait
+  compactAt = at
+  compactTimer = $.clock.after(wait, () => void compactIdle($).catch(() => undefined).then(() => {
+    if (compactAt === at) compactAt = null // Not tried again before the next request, so the panel must not promise it.
+  }))
 }
 
 async function compactIdle($: EngineInterface): Promise<void> {
@@ -344,12 +350,12 @@ async function tick($: EngineInterface): Promise<void> {
   const isPaneShown = await isPaneSeen($)
   if (isPaneShown || !isBandCollapsed) await refresh($, 'timer')
   if (!isPaneShown) return
-  await measureContext($, false).catch(() => undefined)
+  await measureContext($).catch(() => undefined)
   await countCosts($)
 }
 
 async function measureOpen($: EngineInterface): Promise<void> {
-  if ((await read($, view))?.board && (await isPaneOpen($))) await measureContext($, true)
+  if ((await read($, view))?.board && (await isPaneOpen($))) await measureContext($)
 }
 
 /** Looks for a board without holding up what the user did. */
@@ -753,7 +759,8 @@ export const register: Register = (on, options) => {
   unsettled = null
   heading = null
   compactFrom = Number(options.compactFrom ?? COMPACT_FROM)
-  automatic = undefined
+  compactAt = null
+  isMeasuring = false
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -1120,12 +1127,12 @@ export const register: Register = (on, options) => {
       return <Button key={`group:${id}`} plain onPress={toggle}><Text bold>{isFolded ? '▸' : '▾'} {words}</Text></Button>
     }
     const measured = await read($, contextNow)
-    const own = measured?.session === now.session ? contextLines(measured, compactFrom, await $.clock.now()) : null
+    const own = measured?.session === now.session ? measured : null
     const top = (
       <Box flexDirection="column">
         <Text wrap="truncate-end"><Text dimColor>Project: </Text><Text bold>{oneLine(board.project)}</Text></Text>
         {own && <Text wrap="truncate-end"><Text dimColor>Context: </Text>{own.size}{own.isExpired && <Text color="warning"> · Cache Expired</Text>}</Text>}
-        {own?.next && <Text wrap="truncate-end"><Text dimColor>Compacts: </Text>{own.next}</Text>}
+        {own?.next && <Text><Text dimColor>Compacts: </Text>{own.next}</Text>}
       </Box>
     )
     const list = (
