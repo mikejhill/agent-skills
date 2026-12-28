@@ -33,7 +33,7 @@ Install this as its own workflow file, exactly as shown. It arms auto-merge as s
 - The repository must allow auto-merge, and the default branch must require the aggregate CI check.
 - Why the check must be required, not only present: auto-merge waits only for required checks, so without one it merges at once, whatever CI says.
 - The [branch cleanup](#branch-cleanup) workflow's first run also deletes branches left by earlier Dependabot merges. If the repository already has such branches, get the user's approval before merging that workflow.
-- Keep the 7-day `cooldown` on every Dependabot entry.
+- Keep the 7-day `cooldown` on every Dependabot entry, and limit every group, existing ones included, to `update-types: [minor, patch]`.
 - The repository settings *Dependabot alerts* and *Dependabot security updates* must be on for vulnerable dependencies to get fix PRs; `dependabot.yml` does not turn them on. Changing them belongs to repository setup.
 - When majors are wanted, all three of these: set the repository variable `DEPENDABOT_MERGE_MAJORS` to `true`; the risk, that a breaking major of an action used only by release or deploy jobs passes PR CI and shows only when the next release fails; and that a dry run of the release path on PRs closes that gap only for the actions it runs. Advice to add a dry run does not replace stating the risk.
 
