@@ -44,6 +44,8 @@ export type Page = {
   project: string | null
   worker: string | null
   isResolvedShown: boolean
+  /** The groups that show only their heading. */
+  folded: string[]
   /** What the list is searched for, or nothing. */
   search: string
   /** Whether the user is typing the search, so that letters are not keys. */
