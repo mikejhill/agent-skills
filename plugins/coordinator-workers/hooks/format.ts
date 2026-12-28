@@ -10,9 +10,6 @@ export const GROUP_LABELS: Record<string, string> = {
   resolved: 'Resolved',
 }
 
-/** For the headings in VS Code. The others have the accent color. */
-export const GROUP_COLORS: Record<string, string> = { waiting_on_you: 'error', ready_for_review: 'warning' }
-
 export const STATUS_COLORS: Record<string, string> = {
   Blocked: 'error',
   Lost: 'error',
