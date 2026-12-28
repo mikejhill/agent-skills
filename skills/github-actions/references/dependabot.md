@@ -21,6 +21,8 @@ updates:
 
 Add one entry per package ecosystem with `prefix: build` (runtime) and `prefix-development: chore`, grouped by dependency type. Keep `cooldown` on every entry at 7 days unless the user sets another value. `ci` and `build` commits do not release; a security fix that must ship needs a `fix:` commit.
 
+This file configures version updates only. Fix PRs for vulnerable dependencies also need the repository settings *Dependabot alerts* and *Dependabot security updates*; report them when they are off.
+
 ## Auto-merge
 
 Dependabot PRs merge on their own once required checks pass. Semver-major updates wait for a person unless the repository variable `DEPENDABOT_MERGE_MAJORS` is `true`.

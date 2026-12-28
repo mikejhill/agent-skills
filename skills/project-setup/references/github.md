@@ -11,7 +11,7 @@ Record these project-specific choices in the existing project guidance:
 | Integration branch | Actual default branch; often `main`, never assume the name |
 | Owner identity | Verified configured owner actor; no universal username or blanket administrator bypass |
 | Required CI checks | Exact observed context/job names and expected reporting GitHub App/integration |
-| Security tool and thresholds | Working CodeQL configuration and explicit code/security alert severity thresholds |
+| Security tool and thresholds | Working CodeQL configuration; both alert thresholds `all` unless the user sets others |
 | Release identity | Approved trigger, source revision/tag, registry project, and trusted workflow identity |
 | Automation PR identity | Whether release/bot workflows open PRs, which identity they use (the user's release App, a fine-grained PAT, or `GITHUB_TOKEN`), and that its secret lives in the `main` environment |
 
@@ -25,7 +25,7 @@ Use separate rule boundaries so a CI exception cannot bypass history, review, or
 | --- | --- | --- |
 | Integration/history | Pull request required for everyone, including owner; block force pushes and deletion; require linear history and resolved review conversations | None |
 | CI | Require the verified CI contexts for the candidate revision | None by default; only the configured owner may bypass CI through a PR if explicitly configured and authorized |
-| Security | Require verified CodeQL code-scanning results at the configured thresholds | None, including owner and automation |
+| Security | Require verified CodeQL code-scanning results, blocking on every alert (both thresholds `all`), in a ruleset of its own | None, including owner and automation |
 
 - The profile target is **0** mandatory approving reviews. Preserve an existing explicit approval mandate unless the user authorizes replacing it; report that conflict before claiming the target is met. PRs and resolved threads still apply; voluntary review remains useful. Do not fabricate an approving review to satisfy a gate.
 - Select compatible linear merge methods, such as squash or rebase. Do not enable merge commits that defeat the linear-history requirement.
@@ -41,6 +41,51 @@ Use separate rule boundaries so a CI exception cannot bypass history, review, or
 - Leave *Require branches to be up to date before merging* (strict status checks) off unless the repository uses a merge queue. Strict mode makes every open PR update and rerun CI after each merge. Without it, CI on the default-branch push still catches a semantic conflict between two PRs, right after the merge.
 - Keep owner CI bypass in a CI-only ruleset with GitHub's **For pull requests only** mode when supported. Never add the actor to the structural or security boundary. An owner exception is not permission to push directly, force-push, delete the branch, or bypass CodeQL.
 - Read back active rules, inherited controls, bypass actors/modes, and check bindings. Verify their combined behavior; a saved ruleset is not proof that the intended checks run.
+
+## CodeQL gate
+
+Give the CodeQL rule its own ruleset, so that a bypass on CI never covers it. Create it only after CodeQL has uploaded a successful analysis for the default branch: a repository where CodeQL is not configured blocks every PR.
+
+```json
+{
+  "name": "CodeQL merge protection - all alerts",
+  "target": "branch",
+  "enforcement": "active",
+  "bypass_actors": [],
+  "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+  "rules": [{
+    "type": "code_scanning",
+    "parameters": {"code_scanning_tools": [
+      {"tool": "CodeQL", "alerts_threshold": "all", "security_alerts_threshold": "all"}
+    ]}
+  }]
+}
+```
+
+```bash
+gh api "repos/$OWNER/$REPO/code-scanning/analyses?ref=refs/heads/$BRANCH&tool_name=CodeQL&per_page=20" \
+  --jq '.[] | [.created_at, .category, .error] | @tsv'   # one recent row per language, with an empty error
+gh api -X POST "repos/$OWNER/$REPO/rulesets" --input codeql-ruleset.json
+gh api "repos/$OWNER/$REPO/rules/branches/$BRANCH" --jq '.[] | select(.type == "code_scanning")'
+```
+
+- `all` includes note-level alerts and alerts in test code. An alert blocks a PR only when the PR's diff contains the lines it flags, so older alerts do not block unrelated PRs. Fix a finding, or dismiss a false positive with a reason; do not lower the threshold for it.
+- When an existing ruleset holds the CodeQL rule together with a bypass, create the separate ruleset and read it back first, then remove the rule from the old one. A ruleset update replaces the whole `rules` list, so send every other rule back unchanged.
+- Rulesets on a private repository need a paid plan. Without one, record the repository as an exception; paying or making it public is the user's decision.
+- A repository with no language that CodeQL supports and no workflows gets no gate. Record that too.
+
+## Dependabot alerts and security updates
+
+Turn on both in every repository, private ones included. A `dependabot.yml` file configures version updates only and turns on neither. Alerts come first, because security updates need them:
+
+```bash
+gh api -X PUT "repos/$OWNER/$REPO/vulnerability-alerts" --silent
+gh api -X PUT "repos/$OWNER/$REPO/automated-security-fixes" --silent
+gh api -i "repos/$OWNER/$REPO/vulnerability-alerts" | head -n 1        # 204 is on; 404 is off
+gh api "repos/$OWNER/$REPO/automated-security-fixes" --jq '{enabled, paused}'   # must be true and false
+```
+
+Turning them on can open several PRs at once. Where Dependabot PRs merge on their own, first confirm that the default branch requires the aggregate CI check.
 
 ## Checks must be ready first
 
