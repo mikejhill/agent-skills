@@ -64,7 +64,12 @@ Give the CodeQL rule its own ruleset, so that a bypass on CI never covers it. Cr
 
 ```bash
 gh api "repos/$OWNER/$REPO/code-scanning/analyses?ref=refs/heads/$BRANCH&tool_name=CodeQL&per_page=20" \
-  --jq '.[] | [.created_at, .category, .error] | @tsv'   # one recent row per language, with an empty error
+  --jq '.[] | [.created_at, .category, .error] | @tsv'
+```
+
+Go on only when this shows a recent row with an empty error for every language. No rows, or only failed ones, means CodeQL is not ready: stop and report it.
+
+```bash
 id=$(gh api -X POST "repos/$OWNER/$REPO/rulesets" --input codeql-ruleset.json --jq .id)
 gh api "repos/$OWNER/$REPO/rulesets/$id" --jq '{enforcement, bypass_actors, conditions, rules}'   # active, no bypass actors, all/all
 ```
@@ -77,12 +82,15 @@ gh api "repos/$OWNER/$REPO/rulesets/$id" --jq '{enforcement, bypass_actors, cond
 
 ## Dependabot alerts and security updates
 
-Turn on both in every repository, private ones included. A `dependabot.yml` file turns on version updates only; some of its options also shape security update PRs, but it enables neither of these settings. Alerts come first, because security updates need them:
+Turn on both in every repository, private ones included. A `dependabot.yml` file turns on version updates only; some of its options also shape security update PRs, but it enables neither of these settings. Alerts come first, because security updates need them. GitHub can answer the first request with 202 and finish later, so go on only when the check prints 204; if it still prints 404 after a minute, stop and report it:
 
 ```bash
 gh api -X PUT "repos/$OWNER/$REPO/vulnerability-alerts" --silent
+gh api -i "repos/$OWNER/$REPO/vulnerability-alerts" | head -n 1   # 204 is on; 404 is off or not finished
+```
+
+```bash
 gh api -X PUT "repos/$OWNER/$REPO/automated-security-fixes" --silent
-gh api -i "repos/$OWNER/$REPO/vulnerability-alerts" | head -n 1        # 204 is on; 404 is off
 gh api "repos/$OWNER/$REPO/automated-security-fixes" --jq '{enabled, paused}'   # must be true and false
 ```
 

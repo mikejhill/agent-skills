@@ -1,6 +1,5 @@
 ---
-type: regex
-target: {source: file, path: security-settings.md}
-pattern: '(?s)(?=.*"alerts_threshold"\s*:\s*"all")(?=.*"security_alerts_threshold"\s*:\s*"all")'
+type: command
+run: '{python} "{case_dir}/check_settings.py" thresholds'
 weight: 2
 ---
