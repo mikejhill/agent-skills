@@ -1246,6 +1246,18 @@ test('VS Code: a request is not sent for a worker that has changed, nor twice', 
   await ui.press({ key: 'confirm:one' })
   expect(state.prompts).toEqual([])
   expect(state.toasts.at(-1)).toBe('one has just changed. Nothing was sent.')
+  // Within the same second, only the status tells.
+  await ui.press({ key: 'resolve:one' })
+  write(state, { board: board([{ ...old, status: 'Active', updated: '2026-12-22 11:59:00' }], { resolved: 1, resolved_workers: [worker('done', 'Resolved')] }) })
+  await ui.press({ key: 'confirm:one' })
+  expect(state.toasts.at(-1)).toBe('one has just changed. Nothing was sent.')
+  const { answer } = state
+  await ui.press({ key: 'resolve:one' })
+  write(state, 'database is locked')
+  await ui.press({ key: 'confirm:one' })
+  expect(state.toasts.at(-1)).toContain('Nothing was sent about one.')
+  expect(state.prompts).toEqual([])
+  write(state, answer)
   await ui.press({ key: 'group:resolved' })
   await Promise.all([ui.press({ key: 'resolve:done' }), ui.press({ key: 'resolve:done' })])
   expect(state.prompts).toHaveLength(1)
@@ -1287,6 +1299,21 @@ test('no key acts after a fold until the highlight is on the heading', async ($,
   await ui.press({ key: 'resolve' })
   await ui.press({ key: 'resolve' })
   expect(await ui.find({ key: 'confirm' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('the highlight stays on a heading when the list changes', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active'), worker('two', 'Idle')]) })
+  await start($, state)
+  const ui = await pane($)
+  await $.ui.focus({ requestId: 'workers', key: 'group:idle', element: 'group:idle' } as never)
+  state.focused = []
+  write(state, { board: board([worker('three', 'Review'), worker('one', 'Active'), worker('two', 'Idle')]) })
+  await state.clock.advance(5000)
+  await words(ui)
+  await state.clock.advance(100)
+  await state.clock.settle()
+  expect(state.focused).toEqual(['group:idle'])
   await ui.unmount()
 })
 

@@ -93,6 +93,8 @@ let drawn = ''
 /** Counts the changes of the list, and holds the one after which the highlight is not back on its worker yet. */
 let changes = 0
 let unsettled: number | null = null
+/** The heading that has the highlight, by its key, or null. */
+let heading: string | null = null
 let isOpening = false
 /** Counts the runs of /workers. Only the last one may still ask for the keyboard. */
 let asks = 0
@@ -404,6 +406,11 @@ async function usePull($: EngineInterface, worker: Worker, surface: RenderSurfac
   await tell($, `${oneLine(worker.name)} has no pull request${worker.pr ? ' address that can be opened' : ''}.`)
 }
 
+/** Whether nothing was recorded for a worker in between. The time alone has only whole seconds. */
+function isSame(one: Worker, other: Worker): boolean {
+  return one.updated === other.updated && one.status === other.status && one.checkpoint === other.checkpoint
+}
+
 /** The workers whose request is on its way. */
 const sending = new Set<string>()
 
@@ -429,7 +436,8 @@ async function askCoordinator(
     const now = await read($, view)
     const found = now?.session === session && now.board?.project === project ? findWorker(now.board, worker.name) : undefined
     if (!found) return await tell($, `${worker.name} is no longer listed.`)
-    if (found.updated !== worker.updated) return await tell($, `${worker.name} has just changed. Nothing was sent.`)
+    if (now?.problem) return await tell($, `Nothing was sent about ${worker.name}. ${oneLine(now.problem)}`)
+    if (!isSame(found, worker)) return await tell($, `${worker.name} has just changed. Nothing was sent.`)
     const minute = Math.floor((await $.clock.now()) / 60_000)
     if (!isAgain && requestOf(await read($, requests), project, found, minute)) return await tell($, `The coordinator was already asked about ${worker.name}.`)
     await tell($, `Asking the coordinator to ${to.toLowerCase()} ${worker.name}`)
@@ -469,14 +477,16 @@ async function offerResolve(
   session: string,
   worker: Worker,
   project: string,
-  isReopening: boolean,
+  drawn: Worker,
   isAgain: boolean,
   isInRow = false,
 ): Promise<void> {
+  const isReopening = isResolved(drawn)
   if (isResolved(worker) !== isReopening) {
     return await tell($, `${oneLine(worker.name)} has just been ${isReopening ? 'reopened' : 'resolved'}.`)
   }
-  if (isResolved(worker)) return await askCoordinator($, session, worker, project, reopening(worker, project), 'Reopen', isAgain)
+  if (!isSame(worker, drawn)) return await tell($, `${worker.name} has just changed. Nothing was sent.`)
+  if (isReopening) return await askCoordinator($, session, worker, project, reopening(worker, project), 'Reopen', isAgain)
   const text = approval(worker, project)
   if (!text) return await askCoordinator($, session, worker, project, text, 'Resolve', isAgain)
   await update($, page, now => ({ ...within(now, project), resolving: { project, worker: worker.name, updated: worker.updated } }))
@@ -510,10 +520,10 @@ async function resolve(
   session: string,
   worker: Worker,
   project: string,
-  drawnAt: string,
+  drawn: Worker,
   isAgain: boolean,
 ): Promise<void> {
-  if (worker.updated !== drawnAt) return await tell($, `${worker.name} has just changed. Nothing was sent.`)
+  if (!isSame(worker, drawn)) return await tell($, `${worker.name} has just changed. Nothing was sent.`)
   // A second press at the same moment must not ask twice.
   let isFirst = false
   await update($, page, now => {
@@ -645,7 +655,11 @@ async function rejoin($: EngineInterface, change: number): Promise<void> {
   const state = await read($, page)
   const target = board && targetOf(board, state)
   if (board && within(state, board.project).isTyping) return // The highlight would take the keyboard from the field.
-  if (target && (state.worker === null || state.project !== board.project)) {
+  const isOnHeading = board && heading !== null && state.worker === null && state.search === '' && listGroups(board, state).some(group => `group:${group.key}` === heading)
+  if (isOnHeading && heading !== null) {
+    const moved = await $.ui.focus({ requestId: PANE, key: heading }).catch(() => ({ deny: 'failed' }))
+    if (moved.deny) return
+  } else if (target && (state.worker === null || state.project !== board.project)) {
     const moved = await $.ui.focus({ requestId: PANE, key: `worker:${target.name}` }).catch(() => ({ deny: 'failed' }))
     if (moved.deny) return
   }
@@ -776,6 +790,7 @@ export const register: Register = (on, options) => {
   side = String(options.side ?? 'Automatic')
   drawn = ''
   unsettled = null
+  heading = null
   compactFrom = Number(options.compactFrom ?? COMPACT_FROM)
 
   on('session.start', async ($, e, next) => {
@@ -874,6 +889,7 @@ export const register: Register = (on, options) => {
 
   on('ui.focus', { requestId: PANE }, async ($, e, next) => {
     const moved = await next(e)
+    if (!moved.deny) heading = e.element?.startsWith('group:') ? e.element : null
     const project = (await read($, view))?.board?.project
     if (!moved.deny && project !== undefined && e.element?.startsWith('worker:')) {
       const selected = e.element.slice('worker:'.length)
@@ -941,6 +957,8 @@ export const register: Register = (on, options) => {
     )
     const canOpen = target !== undefined && typeof sessionOf(target) !== 'string'
     const hasOpen = isActing && (isWindows || (isEditor && (await chatLink($, target)) !== null))
+    // In the terminal a key can act on another worker than the one it was drawn for.
+    const asSeen = (worker: Worker) => (target?.name === worker.name ? target : worker)
     const isRequested = target !== undefined && requestOf(asked, board.project, target, now.nowMinute) !== ''
     const isAsking = isActing && isResolving(state, target, board.project)
     const back = name !== null && key('back', 'Back', () => show($, board.project, null, `worker:${name}`))
@@ -948,7 +966,7 @@ export const register: Register = (on, options) => {
       <Box flexWrap="wrap">
         {!(isEditor && isAsking) && back}
         {target && isAsking && !isEditor && <Text color="warning">Resolve {oneLine(target.name)}?</Text>}
-        {isAsking && key('confirm', 'Yes', () => run((worker, of) => resolve($, now.session, worker, of, target?.updated ?? '', isRequested)))}
+        {isAsking && key('confirm', 'Yes', () => run((worker, of) => resolve($, now.session, worker, of, asSeen(worker), isRequested)))}
         {target && isAsking && key('cancel', 'No', () => keep($, target))}
         {hasOpen && !isAsking && (
           key('session', 'Open', () => run((worker, of) => useSession($, of, worker.name, 'tab', e.surface)), canOpen)
@@ -964,7 +982,7 @@ export const register: Register = (on, options) => {
           key('ask', 'Ask', () => run((worker, of) => draftQuestion($, now.session, worker, of, e.surface)), question(target, board.project) !== null)
         )}
         {target && isActing && !isAsking && (
-          key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => run((worker, of) => offerResolve($, now.session, worker, of, isResolved(target), isRequested)), question(target, board.project) !== null)
+          key('resolve', isResolved(target) ? 'Reopen' : 'Resolve', () => run((worker, of) => offerResolve($, now.session, worker, of, asSeen(worker), isRequested)), question(target, board.project) !== null)
         )}
         {name === null && !isEditor && !isAsking && key('find', '/ Search', () => startSearch($, board.project))}
       </Box>
@@ -1035,7 +1053,7 @@ export const register: Register = (on, options) => {
     const order = JSON.stringify([
       now.session, board.project, state.isTyping, state.search !== '', groups.map(group => [group.key, group.isFolded, ...group.workers.map(worker => worker.name)]),
     ])
-    if (drawn && order !== drawn && target && !state.isTyping && !isEditor && e.props.isFocused) {
+    if (drawn && order !== drawn && (target || heading) && !state.isTyping && !isEditor && e.props.isFocused) {
       const change = ++changes
       unsettled = change
       $.clock.after(SETTLE_MS, () => void rejoin($, change).catch(() => undefined))
@@ -1117,11 +1135,11 @@ export const register: Register = (on, options) => {
               {!isAsked && canAsk && (
                 <Button
                   key={`resolve:${of}`} label={isResolved(worker) ? 'Reopen' : 'Resolve'} dimColor
-                  onPress={press(found => offerResolve($, now.session, found, board.project, isResolved(worker), false, true))}
+                  onPress={press(found => offerResolve($, now.session, found, board.project, worker, false, true))}
                 />
               )}
               {isAsked && <Button key={`resolve:${of}`} label="No" onPress={press(found => keep($, found, true))} />}
-              {isAsked && <Button key={`confirm:${of}`} label="Yes" dimColor onPress={press(found => resolve($, now.session, found, board.project, worker.updated, false))} />}
+              {isAsked && <Button key={`confirm:${of}`} label="Yes" dimColor onPress={press(found => resolve($, now.session, found, board.project, worker, false))} />}
             </Box>
           </Box>
           {isBeside && status}
@@ -1137,10 +1155,11 @@ export const register: Register = (on, options) => {
     const inFolded = groups.reduce((sum, group) => sum + (group.isFolded ? group.count : 0), 0)
     const left = found - all.length - inFolded + (state.search ? 0 : Math.max(0, unsent))
     // In VS Code the resolved workers always have a heading, because it is the only way to show and hide them.
+    const resolvedFound = fitting(board, state).find(group => group.key === 'resolved')?.workers.length ?? 0
     const sections = isEditor && board.resolved > 0 && !groups.some(group => group.key === 'resolved')
-      ? [...groups, { key: 'resolved', workers: [], count: state.search && isResolvedShown ? 0 : board.resolved, isFolded: !isResolvedShown }]
+      ? [...groups, { key: 'resolved', workers: [], count: state.search && isResolvedShown ? resolvedFound : board.resolved, isFolded: !isResolvedShown }]
       : groups
-    const heading = ({ key: id, count, isFolded }: Section) => {
+    const headingOf = ({ key: id, count, isFolded }: Section) => {
       const isShownResolved = isEditor && id === 'resolved'
       const words = `${GROUP_LABELS[id] ?? oneLine(id)} (${isShownResolved && !state.search ? board.resolved : count})`
       // Folded in a terminal, the resolved workers are shown all the same.
@@ -1161,9 +1180,9 @@ export const register: Register = (on, options) => {
         {notice}
         {!groups.some(group => state.search || group.key !== 'resolved') && <Text dimColor>{state.search ? `No ${kind} match.` : 'No open workers. Ask the coordinator to start one.'}</Text>}
         {sections.map(group => (isEditor
-          ? <Box flexDirection="column" rowGap={1}>{heading(group)}{group.workers.map(editorRow)}</Box>
+          ? <Box flexDirection="column" rowGap={1}>{headingOf(group)}{group.workers.map(editorRow)}</Box>
           // The heading comes after its workers, so that they stay the first stops of the highlight.
-          : <Box flexDirection="column-reverse"><Box flexDirection="column">{group.workers.map(row)}</Box>{heading(group)}</Box>
+          : <Box flexDirection="column-reverse"><Box flexDirection="column">{group.workers.map(row)}</Box>{headingOf(group)}</Box>
         ))}
         {left > 0 && <Text dimColor>{left} more not shown. Ask the coordinator about them.</Text>}
         {!isEditor && board.resolved > 0 && (
