@@ -288,7 +288,7 @@ const highlight = ($: Engine, name: string) => {
 
 /** The buttons that are not workers. */
 type Buttons = { findAll: (query: { type: 'Button' }) => Promise<{ key?: string; text: string; props: Record<string, unknown> }[]> }
-const keysOf = async (ui: Buttons) => (await ui.findAll({ type: 'Button' })).filter(button => !button.key?.startsWith('worker:'))
+const keysOf = async (ui: Buttons) => (await ui.findAll({ type: 'Button' })).filter(button => !/^(?:worker|group):/.test(button.key ?? ''))
 /** Whether the button with this label is drawn as one that cannot do anything now. */
 const isDim = async (ui: { findAll: (query: { type: 'Text' }) => Promise<{ text: string; props: Record<string, unknown> }[]> }, label: string) => {
   const found = (await ui.findAll({ type: 'Text' })).find(({ text }) => text === label)
@@ -668,7 +668,7 @@ async function strike(key: string, selected: string | null, more: { worker?: str
   }) as never, {} as never)
   const held: Record<string, unknown> = {
     view: { shape: 'view-1', value: { board: board([worker('one', 'Review'), worker('two', 'Active'), worker('three', 'Idle')]) } },
-    page: { shape: 'page-5', value: { project: 'demo', worker: more.worker ?? null, selected, isResolvedShown: false, search: more.search ?? '', isTyping: more.isTyping ?? false, resolving: null } },
+    page: { shape: 'page-6', value: { project: 'demo', worker: more.worker ?? null, selected, isResolvedShown: false, folded: [], search: more.search ?? '', isTyping: more.isTyping ?? false, resolving: null } },
   }
   let done = 'nothing'
   const engine = {
@@ -1020,7 +1020,9 @@ test('VS Code: a click on a worker shows its details with the actions that it ha
   await start($, state)
   expect(state.opened).toHaveLength(1)
   const ui = await editorPane($)
-  expect(await labels(ui)).toEqual(['Open', 'Details', 'Details', 'Show Resolved: 1'])
+  expect(await labels(ui)).toEqual(['▾', 'Open', 'Details', 'Resolve', '▾', 'Details', 'Resolve', '▸'])
+  expect(await words(ui)).toContain('Project: demo')
+  expect(await words(ui)).toContain('Resolved (1)')
   expect(await words(ui)).toContain('Review · Updated 30m ago · #7')
   expect(await words(ui)).not.toMatch(/Esc|Tab|click to enter/)
   await ui.press({ key: 'worker:one' })
@@ -1186,6 +1188,53 @@ test('a question joins what is already in the prompt, and is copied where there 
   await ui.unmount()
 })
 
+test('VS Code: a row resolves and reopens its worker, and No takes the place of Resolve', async ($, on) => {
+  const open = [worker('one', 'Idle'), worker('two', 'Idle')]
+  const state = world(on, { board: board(open, { resolved: 1, resolved_workers: [worker('done', 'Resolved')] }) }, { surface: 'vscode' })
+  await start($, state)
+  const ui = await editorPane($)
+  const before = asked(state)
+  await ui.press({ key: 'resolve:two' })
+  expect(await words(ui)).toContain('Resolve two?')
+  expect((await ui.find({ key: 'resolve:two' }))?.props.label).toBe('No')
+  expect(asked(state)).toBe(before)
+  await ui.press({ key: 'resolve:two' })
+  expect(await words(ui)).not.toContain('Resolve two?')
+  await ui.press({ key: 'resolve:two' })
+  await ui.press({ key: 'confirm:two' })
+  expect(state.prompts.map(prompt => prompt.text)).toEqual([expect.stringContaining('Resolve worker "two"')])
+  expect(await words(ui)).toContain('Resolve Requested')
+  expect(await ui.find({ key: 'resolve:two' })).toBeUndefined()
+  await ui.press({ key: 'group:resolved' })
+  await ui.press({ key: 'resolve:done' })
+  expect(state.prompts.at(-1)?.text).toContain('Reopen worker "done"')
+  await ui.unmount()
+})
+
+for (const mount of [pane, editorPane]) {
+  test(`${mount.name}: a group folds, stays folded after /workers, and a search looks into it`, async ($, on) => {
+    const state = world(on, { board: board([worker('one', 'Active'), worker('two', 'Idle')]) }, { surface: mount === pane ? 'terminal' : 'vscode' })
+    await start($, state)
+    const ui = await mount($)
+    await ui.press({ key: 'group:idle' })
+    expect(await ui.find({ key: 'worker:two' })).toBeUndefined()
+    expect(await words(ui)).toMatch(/Idle \(1\)/)
+    expect(await words(ui)).not.toContain('more not shown')
+    expect(state.focused.at(-1)).toBe('group:idle')
+    await typeWorkers($)
+    expect(await ui.find({ key: 'worker:two' })).toBeUndefined()
+    expect(await ui.find({ key: 'worker:one' })).toBeDefined()
+    if (mount === editorPane) {
+      await ui.input({ key: (await ui.find({ type: 'Input' }))?.key ?? '', text: 'two', kind: 'change' })
+      expect(await ui.find({ key: 'worker:two' })).toBeDefined()
+      await ui.press({ key: 'clear' })
+    }
+    await ui.press({ key: 'group:idle' })
+    expect(await ui.find({ key: 'worker:two' })).toBeDefined()
+    await ui.unmount()
+  })
+}
+
 test('a prompt that was not sent leaves no mark, and a question never reaches another session', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Idle')]) }, { drop: 'Stopped by a hook.' })
   await start($, state)
@@ -1333,13 +1382,13 @@ test('VS Code: the search is always there, counts what it finds, and lasts throu
   const empty = (await field())?.key
   await type('two', 'change')
   expect((await field())?.key).toBe(empty)
-  expect(await labels(ui)).toEqual(['Clear Search', 'Details'])
+  expect(await labels(ui)).toEqual(['Clear Search', 'Details', 'Resolve'])
   expect(await words(ui)).toContain('1 of 2 open workers match')
   await type('two', 'submit')
   expect(await words(ui)).toContain('Role of two')
   await ui.press({ key: 'back' })
   expect((await field())?.props.value).toBe('two')
-  expect(await labels(ui)).toEqual(['Clear Search', 'Details'])
+  expect(await labels(ui)).toEqual(['Clear Search', 'Details', 'Resolve'])
   await type('zzz', 'change')
   const late = (await field())?.key ?? ''
   const before = asked(state)
@@ -1353,7 +1402,7 @@ test('VS Code: the search is always there, counts what it finds, and lasts throu
   expect((await field())?.key).not.toBe(typed)
   expect((await field())?.props.value).toBe('')
   expect(asked(state)).toBe(before + 2)
-  expect(await labels(ui)).toEqual(['Details', 'Details'])
+  expect(await labels(ui)).toEqual(['▾', 'Details', 'Resolve', 'Details', 'Resolve'])
   await ui.unmount()
 })
 
@@ -1390,7 +1439,7 @@ test('a Resolve button does not reopen a worker that was resolved just before th
   const state = world(on, { board: board([one], { resolved: 1, resolved_workers: [worker('two', 'Resolved')] }) }, { surface: 'vscode' })
   await start($, state)
   const ui = await editorPane($)
-  await ui.press({ key: 'resolved' })
+  await ui.press({ key: 'group:resolved' })
   await ui.press({ key: 'worker:one' })
   state.onSession = async () => {
     state.onSession = undefined
