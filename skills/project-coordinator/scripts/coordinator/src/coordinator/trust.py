@@ -125,8 +125,6 @@ def grant(workspace, allowed, current=lambda: True):
         return False
     target = record().resolve()
     with locked(target):
-        if not current():
-            return False
         config = json.loads(target.read_text(encoding="utf-8"))
         projects = config.setdefault("projects", {})
         key = next((name for name in projects if same(name) == same(path)), path.as_posix())
@@ -135,6 +133,8 @@ def grant(workspace, allowed, current=lambda: True):
         try:
             shutil.copy2(target, fresh)  # Keeps the permissions, since the file can hold credentials.
             fresh.write_text(json.dumps(config, indent=2), encoding="utf-8")
+            if not current():
+                return False
             os.replace(fresh, target)
         finally:
             fresh.unlink(missing_ok=True)
