@@ -24,6 +24,7 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 | CI | `ci.yml` | `push` to default branch, `pull_request`, `merge_group` | Validate. Never publishes. |
 | Release | `release.yml` | Default-branch `push`; `workflow_dispatch` from a release tag for recovery only | Release PR; on its merge, build from the tag, attest, publish |
 | CodeQL | `codeql.yml` | `pull_request`, default-branch `push`, weekly | Security gate |
+| Security | `security.yml` | `pull_request`, `merge_group`, default-branch `push` | Block new vulnerable dependencies and unsafe workflow code ([verification-workflows.md](references/verification-workflows.md#pull-request-security-scan)) |
 | Mutation | `mutation.yml`; `mutation-pr.yml` | Weekly `schedule`, `workflow_dispatch`; `pull_request` for the diff run, never required | Score against `.mutation-floor`; open `agent-ready` issues; raise the floor by PR; annotate PR survivors |
 | Dependabot auto-merge | `dependabot-auto-merge.yml` | `pull_request` from Dependabot, no checkout | Arm auto-merge for semver patch/minor updates; majors only with `DEPENDABOT_MERGE_MAJORS=true` ([dependabot.md](references/dependabot.md#auto-merge)) |
 | Dependabot branch cleanup | `dependabot-branch-cleanup.yml` | Daily `schedule`, `workflow_dispatch` | Delete the branches those merges leave behind; install it with the auto-merge workflow ([dependabot.md](references/dependabot.md#branch-cleanup)) |
@@ -81,7 +82,7 @@ Manual tags or releases, hand-edited released changelog entries, release pushes 
 - [release-automation.md](references/release-automation.md): read when writing a release or deploy workflow, Release Please config, attestation, or recovery steps. To change one job, read its sections, not the whole file.
 - [release-ecosystems.md](references/release-ecosystems.md): read when writing or changing the release workflow's build and publish jobs, or checking what they publish (PyPI's sdist rules included): Python, Node.js, Gradle, Go, Rust, .NET, Docker.
 - [dependabot.md](references/dependabot.md): read when configuring Dependabot or merging its PRs automatically.
-- [verification-workflows.md](references/verification-workflows.md): read when adding CodeQL, dependency audits, or performance and UX evidence.
+- [verification-workflows.md](references/verification-workflows.md): read when adding CodeQL, dependency review, a workflow or container scan, dependency audits, or performance and UX evidence.
 - [mutation-testing.md](references/mutation-testing.md): read when adding mutation testing: the weekly run, the pull request diff run, and the floor guard.
 - [advanced-patterns.md](references/advanced-patterns.md): read for reusable workflows, composite actions, the `ci-pass` job, fork PRs, dynamic matrices, monorepos, and debugging.
 - [security.md](references/security.md): read when setting permissions, tokens, publishing auth, or action pinning.
