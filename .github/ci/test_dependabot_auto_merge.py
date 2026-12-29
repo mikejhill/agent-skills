@@ -55,6 +55,9 @@ def test_the_skill_ships_this_workflow():
     # One listed copy cannot vouch for another that reached the same version by a major step.
     (message("Updates `a` from 1.0.0 to 2.1.0\n\nUpdates `a` from 2.0.0 to 2.1.0\n\nUpdates `b` from 1.0.0 to 1.0.1",
              ("a", "2.1.0", "indirect", MINOR), ("b", "1.0.1", "indirect")), [MINOR, UNKNOWN]),
+    # Two copies, and only one says where it came from.
+    (message("Updates `a` from 2.0.0 to 2.1.0\n\nUpdates `a` to 2.1.0",
+             ("a", "2.1.0", "indirect"), ("a", "2.1.0", "indirect")), [UNKNOWN, UNKNOWN]),
     # YAML quotes a version that looks like a number.
     (message("Bumps [a](https://x/y) from 1.1 to 1.2.", ("a", "'1.2'", "indirect")), [MINOR]),
     # Two copies of one package that move differently to the same version.
