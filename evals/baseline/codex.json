@@ -591,14 +591,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 307564,
-            "uncached": 22353,
+            "tokens": 278299,
+            "uncached": 22912,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 115851
+            "tokens_without": 100337
           }
         },
         "gitignore-standards/dockerignore": {
@@ -1269,22 +1269,22 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 50871,
-            "uncached": 9611,
+            "tokens": 50593,
+            "uncached": 9350,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.5,
-            "tokens_without": 13470
+            "delta": 1.0,
+            "tokens_without": 13461
           }
         },
         "project-setup/code-change-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 70615,
-            "uncached": 3046,
+            "tokens": 70735,
+            "uncached": 3156,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1295,14 +1295,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 64786,
-            "uncached": 5968,
+            "tokens": 65597,
+            "uncached": 6259,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.222,
-            "tokens_without": 69955
+            "delta": 0.333,
+            "tokens_without": 69323
           }
         },
         "project-setup/codeowners-unconfirmed": {
@@ -1323,8 +1323,8 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 86102,
-            "uncached": 8088,
+            "tokens": 85674,
+            "uncached": 8063,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1349,22 +1349,22 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 154962,
-            "uncached": 19352,
+            "tokens": 154666,
+            "uncached": 14622,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13468
+            "tokens_without": 13470
           }
         },
         "project-setup/regex-no-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 0.0,
-            "tokens": 13699,
-            "uncached": 1981,
+            "tokens": 13691,
+            "uncached": 1970,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -1389,26 +1389,40 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 52657,
-            "uncached": 10855,
+            "tokens": 52409,
+            "uncached": 10591,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 0.75,
-            "tokens_without": 56859
+            "tokens_without": 98875
           }
         },
         "project-setup/release-checks-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 116531,
-            "uncached": 20719,
+            "tokens": 116473,
+            "uncached": 20620,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true
+          }
+        },
+        "project-setup/security-scan-ruleset": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 190179,
+            "uncached": 25709,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.889,
+            "tokens_without": 168982
           }
         },
         "project-setup/security-settings": {
