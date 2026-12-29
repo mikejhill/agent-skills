@@ -1,0 +1,76 @@
+"""Check which folder Claude Code wants trusted before a worker can start in a worktree."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from coordinator import trust
+
+
+def git(*args):
+    subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "protocol.file.allow=always",
+                    *map(str, args)], check=True, capture_output=True)
+
+
+@pytest.fixture
+def places(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+    (tmp_path / "config").mkdir()
+    repo, tree = tmp_path / "projects" / "repo", tmp_path / "trees" / "one"
+    git("init", "-q", repo)
+    git("-C", repo, "commit", "-q", "--allow-empty", "-m", "x")
+    git("-C", repo, "worktree", "add", "-q", tree)
+    return repo.resolve(), tree.resolve()
+
+
+def save(tmp_path, *folders, accepted=True):
+    projects = {Path(f).as_posix(): {"hasTrustDialogAccepted": accepted} for f in folders}
+    (tmp_path / "config" / ".claude.json").write_text(json.dumps({"projects": projects}), encoding="utf-8")
+
+
+def test_trust_of_the_main_checkout_covers_its_worktrees(places, tmp_path):
+    repo, tree = places
+    save(tmp_path, repo)
+    assert trust.missing(tree) is None and trust.missing(repo) is None and trust.first(tree) == {}
+
+
+def test_trust_of_a_parent_folder_does_not_reach_a_repository(places, tmp_path):
+    repo, tree = places
+    save(tmp_path, repo.parent, tree.parent)
+    assert trust.missing(tree) == str(repo) and str(repo) in trust.first(tree)["trust_first"]
+    save(tmp_path, repo, accepted=False)
+    assert trust.missing(tree) == str(repo)
+
+
+def test_trust_outside_a_repository_includes_parent_folders(places, tmp_path):
+    plain = tmp_path / "plain" / "sub"
+    plain.mkdir(parents=True)
+    save(tmp_path)
+    assert trust.missing(plain) == str(plain.resolve())
+    save(tmp_path, plain.parent.resolve())
+    assert trust.missing(plain) is None
+
+
+def test_a_submodule_needs_its_own_trust(places, tmp_path):
+    repo, _ = places
+    outer = tmp_path / "outer"
+    git("init", "-q", outer)
+    git("-C", outer, "submodule", "add", "-q", repo, "sub")
+    save(tmp_path, outer.resolve())
+    assert trust.missing(outer / "sub") == str((outer / "sub").resolve())
+
+
+def test_an_uncertain_answer_never_blocks_a_worker(places, tmp_path):
+    repo, tree = places
+    assert trust.missing(tree) is None  # No record to read.
+    (tmp_path / "config" / ".claude.json").write_text("{", encoding="utf-8")
+    assert trust.missing(tree) is None
+    (tmp_path / "config" / ".claude.json").write_text("{}", encoding="utf-8")
+    assert trust.missing(tree) == str(repo)
+    bare, branch = tmp_path / "bare.git", tmp_path / "trees" / "two"
+    git("clone", "-q", "--bare", repo, bare)
+    git("-C", bare, "worktree", "add", "-q", "-b", "two", branch)
+    assert trust.missing(branch) is None

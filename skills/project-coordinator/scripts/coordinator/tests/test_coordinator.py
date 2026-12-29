@@ -10,7 +10,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from coordinator import adapters, board, briefs, cli, handoff, pulls, server
+from coordinator import adapters, board, briefs, cli, handoff, pulls, server, trust
 
 
 @pytest.fixture
@@ -21,6 +21,7 @@ def call(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "contain", lambda proc: None)
     monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: None)
     monkeypatch.setattr(server.sessions, "running", list)
+    monkeypatch.setattr(trust, "accepted", lambda: None)  # Never the developer's own record.
     root = tmp_path / "with spaces"
     root.mkdir()
 
@@ -294,6 +295,19 @@ def test_native_claude_worker_starts_in_auto_mode(call):
     brief = call("brief", "one", "Fix it", project="web")
     assert brief["create"] == ("claude --bg --name web-one --permission-mode auto --model opus --effort high "
                                f"'{brief['message']}'")
+
+
+def test_brief_asks_for_trust_before_a_native_claude_worker_starts(call, monkeypatch):
+    monkeypatch.setattr(trust, "accepted", set)
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", project="web")
+    brief = call("brief", "one", "Fix it", project="web")
+    assert next(iter(brief)) == "trust_first" and str(call.root) in brief["trust_first"]
+    monkeypatch.setattr(trust, "accepted", lambda: {trust.same(call.root)})
+    assert "trust_first" not in call("brief", "one", "Fix it", project="web")
+    monkeypatch.setattr(trust, "accepted", set)
+    call("reserve", "two", "codex", "Fix", "Pending")
+    assert "trust_first" not in call("brief", "two", "Fix it")
 
 
 def test_claude_worker_finds_the_coordinator_by_session_id(call, monkeypatch):

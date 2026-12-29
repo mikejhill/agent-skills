@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import adapters, board, briefs, button, caches, handoff, pulls, server, sessions, skill, view, worktrees
+from . import adapters, board, briefs, button, caches, handoff, pulls, server, sessions, skill, trust, view, worktrees
 
 
 class Parser(argparse.ArgumentParser):
@@ -197,7 +197,8 @@ def execute(a):
             w = board.worker(db, a.worker)
             saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
                                                              adapters.route(w, a.project, a.reply), a.memory))
-            return {**saved, **adapters.create(w, a.project, saved["message"])}
+            ask = trust.first(w["workspace"]) if w["backend"] == "claude" else {}
+            return {**ask, **saved, **adapters.create(w, a.project, saved["message"])}
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
             "resolve", "reopen") else None

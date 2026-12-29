@@ -97,8 +97,9 @@ def doctor(name, project=None):
             verify="Check /list-agents or /status for a working peer address. Check inbound delivery both ways.",
             create=("From the worker's workspace, run the create command returned by brief as it is. It is claude --bg "
                     "with auto mode and the reserved model. Use another --permission-mode only when the user asks for "
-                    "it. A folder the user never trusted is refused: use a managed "
-                    "worker there, or ask the user to run claude in it once and accept the trust prompt."),
+                    "it. If brief returns trust_first, settle that with the user before you run the command. If the "
+                    "command still says Workspace not trusted, ask the user to run claude once in the main checkout "
+                    "of that repository and accept the trust prompt, which covers all its worktrees."),
             approvals=("A worker that keeps asking for approval is not in auto mode: it was created without it, or "
                        "auto mode was unavailable. No command changes the mode of an existing session. Give its "
                        "work to a successor, or ask the user to attach and press Shift+Tab until it shows auto."),
