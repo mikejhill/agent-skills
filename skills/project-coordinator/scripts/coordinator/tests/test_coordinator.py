@@ -308,7 +308,7 @@ def test_brief_asks_for_trust_before_a_native_claude_worker_starts(call, monkeyp
     # A waiting worker is the user's turn and leaves room for others.
     assert [w["name"] for w in call("status", "--digest", project="web")["digest"]["waiting_on_you"]] == ["one"]
     call("config", "--max-workers", "1", project="web")
-    call("reserve", "other", "codex", "Fix", "Pending", project="web")
+    call("reserve", "other", "claude", "Fix", "Pending", project="web")
     monkeypatch.setattr(trust, "accepted", lambda: {trust.same(call.root)})
     with pytest.raises(ValueError, match="capped"):
         call("brief", "one", "Fix it", project="web")
