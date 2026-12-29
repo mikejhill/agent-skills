@@ -1,4 +1,4 @@
-# CodeQL gate and Dependabot settings on GitHub
+# Security settings on GitHub
 
 The target settings, not permission to change them: apply a change only within the user's authorization.
 
@@ -56,3 +56,24 @@ gh api "repos/$OWNER/$REPO/automated-security-fixes" --jq '{enabled, paused}'   
 ```
 
 Turning them on can open several PRs at once. Where Dependabot PRs merge on their own, first confirm that the default branch requires the aggregate CI check.
+
+## Secrets, vulnerability reports, and the workflow token
+
+All of these are free in public repositories. Turn them on in every one:
+
+```bash
+gh api -X PATCH "repos/$OWNER/$REPO" --silent --input - <<'JSON'
+{"security_and_analysis": {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}}
+JSON
+gh api "repos/$OWNER/$REPO" --jq '.security_and_analysis | {secret_scanning, secret_scanning_push_protection}'   # both enabled
+
+gh api -X PUT "repos/$OWNER/$REPO/private-vulnerability-reporting" --silent
+gh api "repos/$OWNER/$REPO/private-vulnerability-reporting" --jq .enabled   # true
+
+gh api -X PUT "repos/$OWNER/$REPO/actions/permissions/workflow" -f default_workflow_permissions=read --silent
+gh api "repos/$OWNER/$REPO/actions/permissions/workflow"   # default_workflow_permissions is read; the other value is unchanged
+```
+
+- Before making the default token read-only, check that every job that writes declares its own `permissions`; a job that relies on the default fails afterwards.
+- An open secret alert means the secret is exposed, even if the file is gone from the default branch. The owner revokes it at the provider first; only then is the alert closed. Never print the secret.
+- In a private repository, secret scanning and push protection need a paid plan. Record the gap instead of changing the plan or the visibility.
