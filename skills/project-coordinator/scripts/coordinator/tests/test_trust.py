@@ -109,6 +109,16 @@ def test_other_folders_are_never_trusted(places, tmp_path):
     assert entries(tmp_path) == before
 
 
+def test_only_linked_worktrees_below_a_named_folder_are_trusted(places, tmp_path):
+    repo, _ = places
+    plain = repo.parent / "plain"
+    plain.mkdir()
+    save(tmp_path)
+    for other in (repo, plain):
+        assert "trust_first" in trust.first(other, [str(repo.parent)])
+    assert not entries(tmp_path)
+
+
 def test_a_link_out_of_a_named_folder_is_not_trusted(places, tmp_path):
     repo, tree = places
     save(tmp_path)

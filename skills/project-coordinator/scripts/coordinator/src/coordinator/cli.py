@@ -61,7 +61,8 @@ def parser():
     cmd.add_argument("--worktree-root")
     cmd.add_argument("--trust-folder", metavar="PATH", action="append",
                      help="Only after the user agreed: trust each native Claude Code worker's workspace below this "
-                          "folder, so its trust prompt never appears. Replaces the saved folders; repeat it for several")
+                          "folder if it is a linked Git worktree, so its trust prompt never appears. Needs --user, "
+                          "adds to the saved folders, and an empty value clears them")
     cmd.add_argument("--show-in-vscode", metavar="on|off",
                      help="Let the VS Code extension open managed Claude Code workers that start from now on. While "
                           "it is on, turns of all of them, older ones too, name another client to Anthropic; the "
@@ -200,21 +201,25 @@ def execute(a):
             w = board.worker(db, a.worker)
             saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
                                                              adapters.route(w, a.project, a.reply), a.memory))
-            chosen = board.settings(db)
-            ask = trust.first(w["workspace"], json.loads(chosen.get("trust_folders") or "[]"),
-                              chosen.get("worktree_root") or board.worktree_home()) if w["backend"] == "claude" else {}
+            ask = {}
             if w["backend"] == "claude" and not w["address"]:
-                # Waiting for the user is not running: it must neither look like work nor use up the limit.
+                ask = trust.first(w["workspace"], trust.named(board.user_settings()),
+                                  board.settings(db).get("worktree_root") or board.worktree_home())
                 with db:
                     db.execute("BEGIN IMMEDIATE")
-                    now = board.worker(db, a.worker)
-                    if ask and now["status"] == "Reserved" and not now["address"]:
-                        board.update(db, now, "Blocked", trust.WAITING)
-                    elif not ask and now["status"] == "Blocked" and now["checkpoint"] == trust.WAITING:
-                        board.update(db, now, "Reserved", "No trust prompt expected. Ready to create.")
-                now = board.worker(db, a.worker)
-                saved.update(status=now["status"], revision=now["revision"])
-            return {**ask, **saved, **adapters.create(w, a.project, saved["message"])}
+                    now = db.execute("SELECT session FROM owner").fetchone()
+                    if not now or now["session"] != a.owner:
+                        raise ValueError("Coordinator ID mismatch. Check status.")
+                    board.await_user(db, board.worker(db, a.worker), trust.WAITING, bool(ask))
+                w = board.worker(db, a.worker)
+                saved.update(status=w["status"], revision=w["revision"])
+                if ask:
+                    return {**ask, **saved}
+                try:
+                    board.capacity(db, w["name"], started=True)
+                except ValueError as exc:
+                    return {"wait_first": f"{exc} Do not create the worker yet. Run brief again then.", **saved}
+            return {**saved, **adapters.create(w, a.project, saved["message"])}
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
             "resolve", "reopen") else None
@@ -242,7 +247,10 @@ def execute(a):
                 changes = {"max_workers": a.max_workers, "worktree_root": a.worktree_root,
                            "show_in_vscode": a.show_in_vscode}
                 if a.trust_folder is not None:
-                    changes["trust_folders"] = trust.folders(a.trust_folder) if any(a.trust_folder) else ""
+                    if not a.user:
+                        raise ValueError("Trust is per computer. Pass --user with --trust-folder.")
+                    changes["trust_folders"] = trust.folders(
+                        [*trust.named(board.user_settings()), *a.trust_folder]) if any(a.trust_folder) else ""
                 changes.update(board.cli_setting(kind, value, owner["harness"])
                                for kind in ("worker_model", "worker_effort") for value in getattr(a, kind))
                 return board.configure(db, changes, a.user)

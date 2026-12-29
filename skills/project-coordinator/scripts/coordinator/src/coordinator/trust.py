@@ -71,7 +71,11 @@ def folders(value):
         path = Path(folder)
         if not path.is_absolute() or worktrees.inside(home, path.resolve()):
             raise ValueError("Name absolute folders below the home directory, not the home directory or one above it.")
-    return json.dumps([str(Path(folder)) for folder in value])
+    return json.dumps(list(dict.fromkeys(str(Path(folder)) for folder in value)))
+
+
+def named(settings):
+    return json.loads(settings.get("trust_folders") or "[]")
 
 
 @contextmanager
@@ -93,10 +97,15 @@ def locked(path):
 
 
 def grant(workspace, allowed):
-    """Trust this one workspace if it lies below a folder the user named. False leaves the question to the user."""
+    """Trust this one linked worktree if it lies below a folder the user named. False leaves the question to the user.
+
+    A main checkout or a plain folder there is never trusted: that would reach further than the workers' own copies.
+    """
     path = Path(workspace).resolve()
-    if worktrees.common_dir(path):
-        path = Path(worktrees.git(path, "rev-parse", "--show-toplevel")).resolve()
+    own, shared = worktrees.git(path, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").splitlines()
+    if Path(own).resolve() == Path(shared).resolve():
+        return False
+    path = Path(worktrees.git(path, "rev-parse", "--show-toplevel")).resolve()
     if not any(path != Path(f).resolve() and worktrees.inside(path, Path(f).resolve()) for f in allowed):
         return False
     target = record().resolve()
@@ -136,11 +145,11 @@ def first(workspace, allowed=(), root=None):
               "worktrees share, so it is normally needed only once per repository")
     whole = root and worktrees.inside(Path(workspace).resolve(), Path(root).resolve()) and not any(
         same(Path(f).resolve()) == same(Path(root).resolve()) for f in allowed)
-    choice = (f"Ask the user to choose. Either you trust every worktree you create under {root} from now on, once for "
-              f"this computer: only after they say yes, run config --user --trust-folder \"{root}\". Or they decide "
+    choice = (f"Ask the user to choose. Either you trust every Git worktree under {root} that you start a worker in, "
+              f"from now on and once for this computer: only after they say yes, run config --user --trust-folder \"{root}\". Or they decide "
               f"for this repository alone: they {accept}." if whole else f"Ask the user to {accept}.")
     return {"trust_first": (
-        f"Claude Code has no saved trust for {folder}, so the create command would stop at its trust prompt. Do not run "
+        f"Claude Code has no saved trust for {folder}, so a worker there would stop at its trust prompt. Do not create "
         f"it yet. {choice} Tell them that a trusted repository can run its own hooks and commands without asking. Never "
         "accept the prompt, edit the trust record, or save that setting without their yes, and do not use a managed "
         "worker to get around it. The board shows the worker as Blocked until then. When they answered, run brief "

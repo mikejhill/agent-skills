@@ -397,9 +397,7 @@ def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
         capacity(db, w["name"])
     elif status in RUNNING and w["status"] == "Reserved" and not w["run"]:
         capacity(db, w["name"], started=True)  # The limit may have dropped since the reservation.
-    # A native Claude Code worker can wait for the user before its session exists.
-    unstarted = ("Reserved", "Lost", "Blocked") if w["backend"] == "claude" else ("Reserved", "Lost")
-    if not (address or w["address"]) and status not in unstarted:
+    if not (address or w["address"]) and status not in ("Reserved", "Lost"):
         raise ValueError("Supply a verified session address.")
     # An empty pr detaches a finished one, so new work can get its own.
     owned_pr = w["pr"] if pr is None else pr or None
@@ -415,6 +413,24 @@ def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
                         (status, note, address, run, owned_pr, cursor, w["name"], w["revision"]))
     if not result.rowcount:
         raise ValueError("Worker changed. Read status again.")
+
+
+def await_user(db, w, reason, waiting):
+    """Show a reservation as Blocked while the user has to act, then restore it with its original note.
+
+    It has no session yet, so it must neither look like work nor use up the limit. Coming back never fails for a full
+    limit, or the board would go on asking the user for something already done.
+    """
+    prefix = f"{reason} Reserved for: "
+    held_back = w["status"] == "Blocked" and w["checkpoint"].startswith(prefix)
+    if waiting and w["status"] == "Reserved":
+        status, note = "Blocked", prefix + w["checkpoint"]
+    elif not waiting and held_back:
+        status, note = "Reserved", w["checkpoint"][len(prefix):]
+    else:
+        return
+    db.execute("UPDATE workers SET status=?, checkpoint=?, updated=CURRENT_TIMESTAMP, revision=revision+1 WHERE name=?",
+               (status, note, w["name"]))
 
 
 def shared(db, w):
