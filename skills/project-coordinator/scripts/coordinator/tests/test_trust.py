@@ -54,6 +54,21 @@ def test_trust_outside_a_repository_includes_parent_folders(places, tmp_path):
     assert trust.missing(plain) is None
 
 
+def test_an_entry_for_one_worktree_counts_only_there(places, tmp_path):
+    repo, tree = places
+    save(tmp_path, tree)  # Claude Code 2.1.358 starts a worker with such an entry.
+    assert trust.missing(tree) is None and trust.missing(repo) == str(repo)
+
+
+def test_the_request_names_a_separate_configuration(places, tmp_path, monkeypatch):
+    _, tree = places
+    save(tmp_path)
+    assert str(tmp_path / "config") in trust.first(tree)["trust_first"]
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR")
+    monkeypatch.setattr(trust, "accepted", set)
+    assert "CLAUDE_CONFIG_DIR" not in trust.first(tree)["trust_first"]
+
+
 def test_a_submodule_needs_its_own_trust(places, tmp_path):
     repo, _ = places
     outer = tmp_path / "outer"
@@ -70,7 +85,8 @@ def test_an_uncertain_answer_never_blocks_a_worker(places, tmp_path):
     assert trust.missing(tree) is None
     (tmp_path / "config" / ".claude.json").write_text("{}", encoding="utf-8")
     assert trust.missing(tree) == str(repo)
-    bare, branch = tmp_path / "bare.git", tmp_path / "trees" / "two"
-    git("clone", "-q", "--bare", repo, bare)
-    git("-C", bare, "worktree", "add", "-q", "-b", "two", branch)
-    assert trust.missing(branch) is None
+    for name, bare in (("two", tmp_path / "bare.git"), ("three", tmp_path / "hub" / ".git")):
+        branch = tmp_path / "trees" / name
+        git("clone", "-q", "--bare", repo, bare)
+        git("-C", bare, "worktree", "add", "-q", "-b", name, branch)
+        assert trust.missing(branch) is None
