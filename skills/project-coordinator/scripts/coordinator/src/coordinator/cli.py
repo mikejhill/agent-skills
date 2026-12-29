@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import adapters, board, briefs, button, caches, handoff, pulls, server, sessions, skill, view, worktrees
+from . import adapters, board, briefs, button, caches, handoff, pulls, server, sessions, skill, trust, view, worktrees
 
 
 class Parser(argparse.ArgumentParser):
@@ -59,6 +59,10 @@ def parser():
     cmd.add_argument("--worker-effort", metavar="[CLI=]LEVEL", action="append", default=[],
                      help="Default effort, scoped and repeated like --worker-model")
     cmd.add_argument("--worktree-root")
+    cmd.add_argument("--trust-folder", metavar="PATH", action="append",
+                     help="Only after the user agreed: trust each native Claude Code worker's workspace below this "
+                          "folder if it is a linked Git worktree, so its trust prompt never appears. Needs --user, "
+                          "adds to the saved folders, and an empty value clears them")
     cmd.add_argument("--show-in-vscode", metavar="on|off",
                      help="Let the VS Code extension open managed Claude Code workers that start from now on. While "
                           "it is on, turns of all of them, older ones too, name another client to Anthropic; the "
@@ -195,8 +199,23 @@ def execute(a):
                                     known)
         if a.action == "brief":
             w = board.worker(db, a.worker)
+            if w["status"] == "Resolved":
+                raise ValueError(f"{w['name']} is resolved. Run reopen {w['name']} first.")
             saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
                                                              adapters.route(w, a.project, a.reply), a.memory))
+            if w["backend"] == "claude" and not w["address"]:
+                def current():
+                    now = db.execute("SELECT session FROM owner").fetchone()
+                    return now and now["session"] == a.owner and board.worker(db, a.worker)["revision"] == w["revision"]
+
+                allowed = trust.named(board.user_settings())
+                ask = trust.first(w["workspace"], allowed, board.settings(db).get("worktree_root") or board.worktree_home(),
+                                  lambda: current() and trust.named(board.user_settings()) == allowed)
+                # The check can take a while, and the user can resolve a worker from a panel meanwhile.
+                if not current():
+                    raise ValueError("The worker or its coordinator changed. Read status again.")
+                if ask:
+                    return {**ask, **saved}
             return {**saved, **adapters.create(w, a.project, saved["message"])}
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
@@ -224,6 +243,12 @@ def execute(a):
             if a.action == "config":
                 changes = {"max_workers": a.max_workers, "worktree_root": a.worktree_root,
                            "show_in_vscode": a.show_in_vscode}
+                if a.trust_folder is not None:
+                    if not a.user:
+                        raise ValueError("Trust is per computer. Pass --user with --trust-folder.")
+                    trust.folders(a.trust_folder if any(a.trust_folder) else [])
+                    changes["trust_folders"] = (lambda old: trust.folders([*trust.named(old), *a.trust_folder])) if any(
+                        a.trust_folder) else ""
                 changes.update(board.cli_setting(kind, value, owner["harness"])
                                for kind in ("worker_model", "worker_effort") for value in getattr(a, kind))
                 return board.configure(db, changes, a.user)

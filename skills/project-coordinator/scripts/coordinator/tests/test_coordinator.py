@@ -10,7 +10,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from coordinator import adapters, board, briefs, cli, handoff, pulls, server
+from coordinator import adapters, board, briefs, cli, handoff, pulls, server, trust
 
 
 @pytest.fixture
@@ -21,6 +21,7 @@ def call(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "contain", lambda proc: None)
     monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: None)
     monkeypatch.setattr(server.sessions, "running", list)
+    monkeypatch.setattr(trust, "accepted", lambda: None)  # Never the developer's own record.
     root = tmp_path / "with spaces"
     root.mkdir()
 
@@ -294,6 +295,89 @@ def test_native_claude_worker_starts_in_auto_mode(call):
     brief = call("brief", "one", "Fix it", project="web")
     assert brief["create"] == ("claude --bg --name web-one --permission-mode auto --model opus --effort high "
                                f"'{brief['message']}'")
+
+
+def test_brief_asks_for_trust_before_a_native_claude_worker_starts(call, monkeypatch):
+    monkeypatch.setattr(trust, "accepted", set)
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", project="web")
+    brief = call("brief", "one", "Fix it", project="web")
+    assert next(iter(brief)) == "trust_first" and "create" not in brief and str(call.root) in brief["trust_first"]
+    monkeypatch.setattr(trust, "accepted", lambda: {trust.same(call.root)})
+    brief = call("brief", "one", "Fix it", project="web")
+    assert "create" in brief and "trust_first" not in brief
+    monkeypatch.setattr(trust, "accepted", set)
+    call("reserve", "two", "codex", "Fix", "Pending")
+    assert "trust_first" not in call("brief", "two", "Fix it")
+
+
+def test_brief_trusts_workspaces_below_folders_the_user_named(call, monkeypatch):
+    seen = []
+    monkeypatch.setattr(trust, "accepted", set)
+    monkeypatch.setattr(trust, "grant", lambda workspace, allowed, current: seen.append(allowed))
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", project="web")
+    call("brief", "one", "Fix it", project="web")
+    more = str(call.root.parent / "more")
+    call("config", "--user", "--trust-folder", str(call.root), project="web")
+    call("config", "--user", "--trust-folder", more, "--trust-folder", str(call.root), project="web")
+    with pytest.raises(ValueError, match="--user"):
+        call("config", "--trust-folder", more, project="web")
+    call("brief", "one", "Fix it", project="web")
+    call("config", "--user", "--trust-folder", "", project="web")
+    call("brief", "one", "Fix it", project="web")
+    assert seen == [[], [str(call.root.resolve()), str(Path(more).resolve())], []]
+
+
+def test_brief_refuses_a_resolved_worker(call):
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", project="web")
+    call("resolve", "one", "Dropped", project="web")
+    with pytest.raises(ValueError, match="reopen one first"):
+        call("brief", "one", "Fix it", project="web")
+
+
+def test_trust_withdrawn_during_the_wait_is_not_used(call, monkeypatch):
+    answers = []
+
+    def grant(workspace, allowed, current):
+        answers.append(current())
+        call("config", "--user", "--trust-folder", "", project="web")
+        answers.append(current())
+
+    monkeypatch.setattr(trust, "accepted", set)
+    monkeypatch.setattr(trust, "grant", grant)
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", project="web")
+    call("config", "--user", "--trust-folder", str(call.root), project="web")
+    call("brief", "one", "Fix it", project="web")
+    assert answers == [True, False]
+
+
+def test_settings_can_be_read_while_another_project_saves(call, monkeypatch):
+    call("config", "--user", "--max-workers", "3")
+    writer = sqlite3.connect(board.user_file(), isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+    try:
+        assert board.user_settings()["max_workers"] == "3"
+    finally:
+        writer.close()
+
+
+@pytest.mark.parametrize("change", ["owner", "worker"])
+def test_brief_never_starts_a_worker_that_changed_during_the_check(call, monkeypatch, change):
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", project="web")
+
+    def meanwhile():
+        if change == "owner":
+            call("init", "claude", "--replace", "primary", owner="next", project="web")
+        else:
+            call("resolve", "one", "Dropped", project="web")
+
+    monkeypatch.setattr(trust, "accepted", meanwhile)
+    with pytest.raises(ValueError, match="changed"):
+        call("brief", "one", "Fix it", project="web")
 
 
 def test_claude_worker_finds_the_coordinator_by_session_id(call, monkeypatch):
