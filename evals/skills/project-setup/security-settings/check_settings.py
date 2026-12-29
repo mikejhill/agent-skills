@@ -30,6 +30,10 @@ def thresholds(text):
     return None
 
 
+# The repository endpoint itself, not one below it. A lone variable stands for owner/name.
+REPOSITORY = re.compile(r"""repos/(?:[^/\s$"']+/[^/\s"']+|\$\{?\w+\}?(?:/\$\{?\w+\}?)?)["']?(?=\s|$)""")
+
+
 def commands(text):
     """Each shell command in the file, with continued lines joined and comments dropped."""
     joined = re.sub(r"[ \t][\\`^][ \t]*\r?\n[ \t]*", " ", text)
@@ -39,20 +43,29 @@ def commands(text):
 
 
 def secrets(text):
-    for setting in ("secret_scanning", "secret_scanning_push_protection"):
-        # JSON ("name": {"status": "enabled"}) or a gh field (security_and_analysis[name][status]=enabled).
-        if not re.search(rf"\b{setting}\b[\"'\]]*[^\w]*status[\"'\]]*\s*[:=]\s*[\"']?enabled", text):
-            return f"does not enable {setting}"
     calls = [c for c in commands(text) if "gh api" in c]
     writes = [n for n, c in enumerate(calls) if re.search(r"(?:-X|--method)[ =]?[\"']?(?:PUT|PATCH|POST|DELETE)\b", c)]
-    patch = [n for n in writes if "PATCH" in calls[n]]
+    patch = [n for n in writes if "PATCH" in calls[n] and REPOSITORY.search(calls[n])]
     report = [n for n in writes if "PUT" in calls[n] and "private-vulnerability-reporting" in calls[n]]
     if not patch or not report:
         return "needs a PATCH of the repository and a PUT of private-vulnerability-reporting"
+    enabled = set()
+    for n in patch:
+        enabled.update(re.findall(r"security_and_analysis\[(\w+)\]\[status\]=[\"']?enabled\b", calls[n]))
+    if any("--input" in calls[n] for n in patch):
+        for match in re.finditer(r'"security_and_analysis"\s*:\s*(?=\{)', text):
+            try:
+                body = json.JSONDecoder().raw_decode(text, match.end())[0]
+            except ValueError:
+                continue
+            enabled.update(name for name, value in body.items() if value == {"status": "enabled"})
+    for setting in ("secret_scanning", "secret_scanning_push_protection"):
+        if setting not in enabled:
+            return f"does not enable {setting} in the repository PATCH"
     reads = [n for n in range(len(calls)) if n not in writes]
     if not any(n > report[0] and "private-vulnerability-reporting" in calls[n] for n in reads):
         return "does not read private vulnerability reporting back"
-    if not any(n > patch[0] and re.search(r"repos/(?:[^/\s]+/[^/\s\"']+|\$\{?\w+\}?)[\"']?(?:\s|$)", calls[n]) for n in reads):
+    if not any(n > patch[0] and REPOSITORY.search(calls[n]) for n in reads):
         return "does not read the secret scanning settings back"
     return None
 

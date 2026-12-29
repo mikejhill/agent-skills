@@ -65,6 +65,11 @@ def test_thresholds_are_on_the_codeql_entry(tmp_path, text, passes):
     (f"{ENABLE}{REPORT}\n{READ_REPORT}".replace("repos/acme/widgets", "repos/$REPO"), True),
     (f"{ENABLE.replace('gh api repos/acme/widgets --jq .security_and_analysis', '')}{REPORT}\n"
      f"{READ_REPORT.replace('repos/', '/repos/')}", False),
+    (f"{ENABLE.replace('gh api repos/acme/widgets --jq .security_and_analysis', '')}{REPORT}\n{READ_REPORT}"
+     .replace("repos/acme/widgets", "repos/$REPO"), False),
+    (f"{ENABLE.replace(chr(34) + 'security_and_analysis' + chr(34) + ': ', '').replace('{{', '{').replace('}}}', '}}')}"
+     f"{REPORT}\n{READ_REPORT}", False),
+    (f"gh api -X PATCH repos/acme/widgets -F has_wiki=false\n{ENABLE.split(chr(10), 1)[1]}{REPORT}\n{READ_REPORT}", False),
     (f"{ENABLE}{REPORT}", False),
     (f"{ENABLE.replace('gh api repos/acme/widgets --jq .security_and_analysis', '')}{REPORT}\n{READ_REPORT}", False),
 ])

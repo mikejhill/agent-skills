@@ -90,8 +90,8 @@ jobs:
           # updated-dependencies; print nothing when there is none, which disarms.
           # Indirect and security updates often carry no update-type. Then compare the
           # versions in this dependency's own "from X to Y" lines: same first number is
-          # minor, else major. Anything but plain numbers, or a line the list does not
-          # account for, stays "null", for a person.
+          # minor, else major. Anything but plain numbers stays "null", for a person, and
+          # so does every such entry when a line names an update missing from the list.
           types=$(jq -r '.[0].commit.message' <<< "$commits" | awk '
             function plain(v) { return v ~ /^[0-9]+(\.[0-9]+)+$/ }
             function first(v) { sub(/\..*/, "", v); return v }
@@ -120,9 +120,9 @@ jobs:
             END {
               if (!done) exit
               for (i = 1; i <= n; i++) listed[dep[i], ver[i]] = 1
-              for (key in kinds) if (!(key in listed)) { split(key, part, SUBSEP); extra[part[1]] = 1 }
+              for (key in kinds) if (!(key in listed)) extra = 1
               for (i = 1; i <= n; i++) {
-                if (t[i] == "null" && (dep[i], ver[i]) in kinds && !(dep[i] in extra)) t[i] = kinds[dep[i], ver[i]]
+                if (t[i] == "null" && !extra && (dep[i], ver[i]) in kinds) t[i] = kinds[dep[i], ver[i]]
                 print t[i]
               }
             }')
