@@ -27,6 +27,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 SKILLS = REPO / "skills"
 EVAL_SYNC_PANEL_APP = REPO / "evals/skills/user-facing-design/sync-panel-messages/workspace/app.js"
+EVAL_RELAY_APP = REPO / "evals/skills/github-actions/pr-security-scan/workspace/src/index.js"
 PY = sys.executable
 IN_CI = os.environ.get("CI") == "true"
 
@@ -252,8 +253,9 @@ def test_mermaid_export(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js not installed")
-def test_eval_sync_panel_fixture_parses() -> None:
-    assert_ok(run("node", "--check", EVAL_SYNC_PANEL_APP))
+@pytest.mark.parametrize("fixture", [EVAL_SYNC_PANEL_APP, EVAL_RELAY_APP], ids=lambda path: path.name)
+def test_eval_js_fixture_parses(fixture: Path) -> None:
+    assert_ok(run("node", "--check", fixture))
 
 
 def test_tracked_json_parses() -> None:
@@ -278,7 +280,8 @@ COVERED_SHEBANG = re.compile(r"^#!.*\b(ba|da|k)?sh\b")
 # Single files covered by a dedicated check instead of a language-wide job.
 COVERED_FILES = {
     "skills/mermaid-diagrams/scripts/mermaid-export.mjs": "test_mermaid_export",
-    "evals/skills/user-facing-design/sync-panel-messages/workspace/app.js": "test_eval_sync_panel_fixture_parses",
+    "evals/skills/user-facing-design/sync-panel-messages/workspace/app.js": "test_eval_js_fixture_parses",
+    "evals/skills/github-actions/pr-security-scan/workspace/src/index.js": "test_eval_js_fixture_parses",
     # Database dumps that these tests load and upgrade.
     "skills/project-coordinator/scripts/coordinator/tests/boards/1-first.sql": "test_upgrade",
     "skills/project-coordinator/scripts/coordinator/tests/boards/2-durable-state.sql": "test_upgrade",
