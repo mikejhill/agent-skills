@@ -314,7 +314,8 @@ def user_settings(changes=None):
     with closing(sqlite3.connect(path, timeout=5, isolation_level="IMMEDIATE")) as db:
         db.row_factory = sqlite3.Row
         with db:
-            db.execute("BEGIN IMMEDIATE")
+            if changes:  # Reads must not wait for another project's write.
+                db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
             # A value can depend on the saved one, as when another project adds to the same list.
             store(db, {key: value(saved(db)) if callable(value) else value for key, value in (changes or {}).items()})

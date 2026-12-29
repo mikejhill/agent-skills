@@ -329,6 +329,41 @@ def test_brief_trusts_workspaces_below_folders_the_user_named(call, monkeypatch)
     assert seen == [[], [str(call.root.resolve()), str(Path(more).resolve())], []]
 
 
+def test_brief_refuses_a_resolved_worker(call):
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", project="web")
+    call("resolve", "one", "Dropped", project="web")
+    with pytest.raises(ValueError, match="reopen one first"):
+        call("brief", "one", "Fix it", project="web")
+
+
+def test_trust_withdrawn_during_the_wait_is_not_used(call, monkeypatch):
+    answers = []
+
+    def grant(workspace, allowed, current):
+        answers.append(current())
+        call("config", "--user", "--trust-folder", "", project="web")
+        answers.append(current())
+
+    monkeypatch.setattr(trust, "accepted", set)
+    monkeypatch.setattr(trust, "grant", grant)
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", project="web")
+    call("config", "--user", "--trust-folder", str(call.root), project="web")
+    call("brief", "one", "Fix it", project="web")
+    assert answers == [True, False]
+
+
+def test_settings_can_be_read_while_another_project_saves(call, monkeypatch):
+    call("config", "--user", "--max-workers", "3")
+    writer = sqlite3.connect(board.user_file(), isolation_level=None)
+    writer.execute("BEGIN IMMEDIATE")
+    try:
+        assert board.user_settings()["max_workers"] == "3"
+    finally:
+        writer.close()
+
+
 @pytest.mark.parametrize("change", ["owner", "worker"])
 def test_brief_never_starts_a_worker_that_changed_during_the_check(call, monkeypatch, change):
     call("init", "claude", project="web")

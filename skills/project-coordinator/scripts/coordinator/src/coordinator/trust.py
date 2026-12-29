@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import time
 
-from . import worktrees
+from . import adapters, worktrees
 
 
 def same(path):
@@ -155,7 +155,7 @@ def first(workspace, allowed=(), root=None, current=lambda: True):
             return {}
         if root and linked(workspace, [root]) and not linked(workspace, allowed):
             folders([root])  # Never offer what config would refuse.
-            offer = True
+            offer = f"config --user --trust-folder {adapters.quoted(str(root))}"
     except (ValueError, OSError, TypeError, AttributeError, subprocess.TimeoutExpired):
         pass  # The user can still accept the prompt.
     profile = os.environ.get("CLAUDE_CONFIG_DIR")
@@ -165,8 +165,8 @@ def first(workspace, allowed=(), root=None, current=lambda: True):
               f"there{profile}, and accept the prompt. Claude Code saves this for {folder}, which the repository's "
               "worktrees share, so it is normally needed only once per repository")
     choice = (f"Ask the user to choose. Either you trust every Git worktree under {root} that you start a worker in, "
-              "from now on and once for this computer: only after they say yes, run config --user --trust-folder "
-              f"\"{root}\". Or they decide for this repository alone: they {accept}." if offer else f"Ask the user to {accept}.")
+              f"from now on and once for this computer: only after they say yes, run {offer}. "
+              f"Or they decide for this repository alone: they {accept}." if offer else f"Ask the user to {accept}.")
     return {"trust_first": (
         f"Claude Code has no saved trust for {folder}, so a worker there would stop at its trust prompt. Do not create "
         f"it yet. {choice} Tell them that a trusted repository can run its own hooks and commands without asking. Never "

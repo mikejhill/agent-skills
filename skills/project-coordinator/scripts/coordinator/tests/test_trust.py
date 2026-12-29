@@ -146,6 +146,14 @@ def test_the_offer_covers_only_the_coordinators_worktrees(places, tmp_path):
         assert "--trust-folder" not in trust.first(workspace, root=root)["trust_first"]
 
 
+def test_the_offered_command_keeps_the_path_literal(places, tmp_path):
+    repo, _ = places
+    save(tmp_path)
+    tree = tmp_path / "$team trees" / "one"
+    git("-C", repo, "worktree", "add", "-q", "-b", "literal", tree)
+    assert f"--trust-folder '{tree.parent}'" in trust.first(tree, root=tree.parent)["trust_first"]
+
+
 def test_no_offer_for_a_folder_that_would_be_refused(places, tmp_path, monkeypatch):
     _, tree = places
     save(tmp_path)
