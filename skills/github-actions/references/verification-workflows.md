@@ -28,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  group: codeql-${{ github.event.pull_request.number || github.run_id }}
   # Default-branch runs keep a result per commit; only PR pushes supersede.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -86,7 +86,8 @@ concurrency:
 jobs:
   dependencies:
     name: Dependency review
-    # Needs a PR or merge group to compare, and a paid plan in a private repository.
+    # Needs a PR or merge group to compare. Drop the private condition, here and in
+    # REVIEWED, where the repository has GitHub Code Security.
     if: contains(fromJSON('["pull_request", "merge_group"]'), github.event_name) && !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -136,6 +137,7 @@ jobs:
 - Neither job takes a secret or writes anything, so PRs from forks and from Dependabot run both in full.
 - Report new advisories in unchanged dependencies from a schedule or Dependabot alerts, not from this check: they would block unrelated PRs.
 - An owner with several repositories moves the jobs into one shared reusable workflow, pinned by SHA like an action. The required check is then named `<caller job> / <called job>`.
+- A dispatched run has nothing to compare, so it passes without a dependency review. A release PR whose checks are only dispatched (the `github-token` release identity) is therefore not reviewed; its dependencies were, on the PRs that changed them.
 - Exceptions for one advisory go in `allow-ghsas`, with the reason and an expiry date in a comment.
 
 ## Container Scan

@@ -46,8 +46,26 @@ gh api "repos/$OWNER/$REPO/rulesets/$id" --jq '{enforcement, bypass_actors, cond
 CodeQL reads neither dependencies nor container images, and Dependabot reports a vulnerable dependency only after it is merged. Every public repository with workflows or dependencies therefore also runs a security workflow on PRs: dependency review and a workflow scan (zizmor), behind one aggregate check. One that publishes a container image scans the image in CI.
 
 1. Fix the findings that the workflow scan already has on the default branch, and merge the workflow.
-2. Add its aggregate check to the ruleset that requires CI, next to the existing checks. Copy the exact name from a finished PR run: a check from a shared workflow is named `<caller job> / <called job>`. A ruleset update replaces the whole `rules` list, so send every other rule back unchanged.
-3. Read the ruleset back, and confirm that an open PR shows the check as required and passing.
+2. Require its aggregate check in a ruleset of its own with no bypass. Do not add it to the ruleset that requires CI, whose bypass would then cover it. Copy the exact name from a finished PR run: a check from a shared workflow is named `<caller job> / <called job>`. Integration 15368 is GitHub Actions:
+
+   ```json
+   {
+     "name": "Security scan - no bypass",
+     "target": "branch",
+     "enforcement": "active",
+     "bypass_actors": [],
+     "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+     "rules": [{
+       "type": "required_status_checks",
+       "parameters": {
+         "strict_required_status_checks_policy": false,
+         "required_status_checks": [{"context": "security / pass", "integration_id": 15368}]
+       }
+     }]
+   }
+   ```
+
+3. Read the ruleset back like the CodeQL gate, bypass actors included, and confirm that an open PR shows the check as required and passing.
 
 Dependency review does not run in private repositories without a paid plan. Record that gap.
 

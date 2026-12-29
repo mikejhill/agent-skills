@@ -25,7 +25,7 @@ Use separate rule boundaries so a CI exception cannot bypass history, review, or
 | --- | --- | --- |
 | Integration/history | Pull request required for everyone, including owner; block force pushes and deletion; require linear history and resolved review conversations | None |
 | CI | Require the verified CI contexts for the candidate revision | None by default; only the configured owner may bypass CI through a PR if explicitly configured and authorized |
-| Security | Require verified CodeQL code-scanning results, blocking on every alert, in a ruleset of its own ([github-security.md](github-security.md)) | None, including owner and automation |
+| Security | Require verified CodeQL code-scanning results, blocking on every alert, in a ruleset of its own, and the security scan's aggregate check in another ([github-security.md](github-security.md)) | None, including owner and automation |
 
 - The profile target is **0** mandatory approving reviews. Preserve an existing explicit approval mandate unless the user authorizes replacing it; report that conflict before claiming the target is met. PRs and resolved threads still apply; voluntary review remains useful. Do not fabricate an approving review to satisfy a gate.
 - Select compatible linear merge methods, such as squash or rebase. Do not enable merge commits that defeat the linear-history requirement.
