@@ -4,6 +4,7 @@ A Claude Code mod that shows the workers of a [`project-coordinator`](../../skil
 
 - **Summary above the prompt**: how many workers wait on you or are in review, landing, working, or idle. It shows only while the panel is not on screen, and names the command that opens it.
 - **Workers panel**: every open worker with its status, time since the coordinator last recorded it, cost, and pull request. Blocked, Lost, and Review workers also show the first line of their checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are hidden until you ask for them. The project's name is at the top. The coordinator chose it when it started the project; its board, memory, and files are kept under that name.
+- **Context and compaction**: how full the coordinator's own conversation is, and [what will compact it next](#context-and-compaction).
 - **Cost**: an estimate in dollars at list price for Claude Code workers, which your plan may already cover, and the tokens for Codex workers. `+` means that a model without a known price is left out, and `…` that the history is not read to its end, because it is long or could not be read. Requests that Claude Code does not log are missing until the session exits. Copilot workers have none.
 - **Details**: a worker's state, pull request, and undelivered messages first, then its last checkpoint, role, model, cost, and branch.
 - **Other mods**: the summary comes before the lines that other mods draw above the prompt.
@@ -90,6 +91,23 @@ The CLI can be a program or a script, such as the `claude.cmd` that npm installs
 You can talk to a worker directly. It reports to the coordinator when you change its task. Do not use `/clear` in a worker: that starts a new session, which the board does not know.
 
 After you close the panel, it stays closed in that session until you run `/workers`. A resume keeps this. A session moved to the background opens the panel again. The panel sits beside the conversation in a wide terminal and above the prompt in a narrow one.
+
+### Context and Compaction
+
+The lines below the project's name are about the coordinator's own conversation, not the workers':
+
+```text
+Context: 142k of 1.0M (14%)
+Compacts: in 33m if idle · at 367k
+```
+
+- **Context**: its size in tokens as of the last response, and what the model can hold. After a compaction the size is not known until the next response.
+- **Cache Expired**: the next message sends the whole conversation again at the full price. Shown behind the size.
+- **in 33m if idle**: when [idle compaction](#idle-compaction) starts. Every request moves it. It is left out when none is set, such as after an attempt that failed or came during a turn. The next request sets it again.
+- **when idle from 100k**: the conversation is still too small for idle compaction, which starts at that size.
+- **at 367k**: the size at which Claude Code compacts by itself, idle or not. There is no time for it, because it depends on how fast the conversation grows. `automatic is off` means that you turned it off in Claude Code.
+
+While the panel shows, it reads these figures from Claude Code every 5 seconds, which costs no tokens. Until the first response of a session that just started or resumed, `at` is left out, because Claude Code does not know it yet.
 
 ### Idle Compaction
 

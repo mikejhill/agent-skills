@@ -56,6 +56,16 @@ export type Page = {
   selected: string | null
 }
 
+/** What the panel says about the coordinator's own conversation, as text, so that it draws again only when that changes. */
+export type Context = {
+  session: string
+  size: string
+  /** Whether the prompt cache is gone, so that the next message sends everything anew. */
+  isExpired: boolean
+  /** What compacts the conversation next, or nothing. */
+  next: string
+}
+
 /** What is being done with a worker, and since when. */
 export type Work = { label: string; minute: number }
 
@@ -66,6 +76,7 @@ declare module 'claude-code' {
       page: Shaped<Page>
       /** What each worker's session has cost, as text by session ID. */
       costs: Shaped<Record<string, string>>
+      context: Shaped<Context | null>
       /** The workers being resolved or reopened, by project and name. */
       underWay: Shaped<Record<string, Work>>
       /** The sessions in which the user closed the pane. It opens by itself in any other. */

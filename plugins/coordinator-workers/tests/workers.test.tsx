@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Engine, MockClock } from 'claude-code/testing'
 import type { CommandRunInput, On, PaneOpenArgs } from 'claude-code'
 
-import { leadMs } from '../hooks/compact'
+import { contextLines, leadMs } from '../hooks/compact'
 import { amount, dollars, price } from '../hooks/costs'
 import { keyIn } from '../hooks/keys'
 import { register } from '../hooks/register'
@@ -2464,12 +2464,17 @@ const MINUTE = 60_000
 
 /** A session whose main conversation has this many tokens, and what was asked of its compaction. */
 function measured(on: On, tokens: number, ttl: '5m' | '1h' = '1h') {
-  const state = { tokens, ttl, expiresAt: 0, compactions: [] as string[] }
+  const state = { tokens, ttl, limit: 367_000, isDenied: false, expiresAt: 0, compactions: [] as string[] }
   const figures = () => ({
     context: { tokens: state.tokens, window: 1_000_000 }, rateLimits: [],
     promptCache: { isWarm: true, ttl: state.ttl, expiresAt: state.expiresAt },
   })
-  on('session.usage', () => ({ value: { startedAt: NOW, ...figures() } }) as never)
+  on('session.usage', (_, e) => {
+    const { context, ...others } = figures()
+    if (state.isDenied) return { deny: 'no figures' } as never
+    const breakdown = e.breakdown && { autoCompactThreshold: state.limit, isAutoCompactEnabled: true }
+    return { value: { startedAt: NOW, ...others, context: { ...context, ...(breakdown ? { breakdown } : {}) } } } as never
+  })
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('session.compact', (_, e) => {
     state.compactions.push(e.instructions ?? '')
@@ -2561,4 +2566,111 @@ test('0 turns the compaction off', { options: { compactFrom: 0 } }, async ($, on
   await request($, state.clock)
   await state.clock.advance(61 * MINUTE)
   expect(session.compactions).toEqual([])
+})
+
+for (const surface of ['terminal', 'vscode'] as const) {
+  test(`${surface}: the panel shows how full the coordinator is and when it is compacted next`, async ($, on) => {
+    const state = world(on, { board: board([worker('one', 'Active')]) }, { surface, isOpen: true })
+    const { state: session, request } = measured(on, 142_000)
+    await start($, state)
+    await request($, state.clock)
+    await state.clock.advance(MINUTE)
+    const ui = surface === 'vscode' ? await editorPane($) : await pane($, 54)
+    expect(await words(ui)).toContain('142k of 1.0M (14%)')
+    expect(await words(ui)).toContain('in 49m if idle · at 367k')
+    await state.clock.advance(5 * MINUTE)
+    expect(await words(ui)).toContain('in 44m if idle')
+    await request($, state.clock)
+    await state.clock.advance(6000)
+    expect(await words(ui)).toContain('in 49m if idle')
+    session.tokens = 20_000
+    await request($, state.clock)
+    await state.clock.advance(6000)
+    expect(await words(ui)).toContain('at 367k · when idle from 100k')
+    // The user can change the limit without a turn.
+    session.limit = 180_000
+    await state.clock.advance(6000)
+    expect(await words(ui)).toContain('at 180k · when idle from 100k')
+    await ui.unmount()
+  })
+}
+
+test('every state of the context has its words', () => {
+  const say = (more: { tokens?: number; limit?: number; isOff?: boolean; left?: number | null; idle?: number }, from = 100_000) => {
+    const { tokens, limit, isOff, left, idle } = { tokens: 142_000, limit: 167_000, left: 30, ...more }
+    const context = { tokens, window: 200_000, breakdown: { autoCompactThreshold: limit, isAutoCompactEnabled: !isOff } }
+    const promptCache = left === null ? undefined : { isWarm: left > 0, ttl: '1h', expiresAt: NOW + left * MINUTE }
+    const found = contextLines({ context, promptCache } as never, from, idle === undefined ? null : NOW + idle * MINUTE, NOW)
+    return `${found.size}|${found.isExpired ? 'expired' : ''}|${found.next}`
+  }
+  expect(say({ idle: 20 })).toBe('142k of 200k (71%)||in 20m if idle · at 167k')
+  expect(say({ idle: 0.5 })).toBe('142k of 200k (71%)||in under 1m if idle · at 167k')
+  expect(say({ idle: 0 })).toBe('142k of 200k (71%)||now if idle · at 167k')
+  expect(say({})).toBe('142k of 200k (71%)||at 167k')
+  expect(say({ left: 0.1 })).toBe('142k of 200k (71%)||at 167k')
+  expect(say({ left: 0 })).toBe('142k of 200k (71%)|expired|at 167k')
+  expect(say({ tokens: 50_000 })).toBe('50k of 200k (25%)||at 167k · when idle from 100k')
+  expect(say({ tokens: undefined, left: 0 })).toBe('known after the next response||at 167k · when idle from 100k')
+  expect(say({ limit: undefined, isOff: true }, 0)).toBe('142k of 200k (71%)||automatic is off')
+  // Before the first response, Claude Code names a limit that does not hold.
+  expect(say({ tokens: undefined, left: null, limit: 967_000 })).toBe('known after the next response||when idle from 100k')
+})
+
+test('an idle compaction that did not happen is no longer announced, and unreadable figures go away', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { isOpen: true })
+  const { state: session, request } = measured(on, 142_000, '5m')
+  await start($, state)
+  await request($, state.clock)
+  await state.clock.advance(MINUTE)
+  const ui = await pane($, 54)
+  expect(await words(ui)).toContain('if idle')
+  state.answer = 'Coordinator error: locked'
+  await state.clock.advance(3.5 * MINUTE)
+  expect(session.compactions).toEqual([])
+  expect(await words(ui)).toContain('at 367k')
+  expect(await words(ui)).not.toContain('if idle')
+  await state.clock.advance(MINUTE)
+  expect(await words(ui)).toContain('Cache Expired')
+  session.isDenied = true
+  await state.clock.advance(6000)
+  expect(await words(ui)).not.toContain('Context:')
+  await ui.unmount()
+})
+
+test('the time of an idle compaction does not carry over to another session', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { isOpen: true })
+  const { state: session, request } = measured(on, 142_000, '5m')
+  await start($, state)
+  await request($, state.clock)
+  await state.clock.advance(6000)
+  const ui = await pane($, 54)
+  expect(await words(ui)).toContain('if idle')
+  state.session = OTHER
+  await $.session.load({} as never)
+  await state.clock.advance(6000)
+  expect(await words(ui)).toContain('at 367k')
+  expect(await words(ui)).not.toContain('if idle')
+  await state.clock.advance(5 * MINUTE)
+  expect(session.compactions).toEqual([])
+  await ui.unmount()
+})
+
+test('VS Code: a click right after the context lines appeared resolves nobody', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) }, { surface: 'vscode', isOpen: true })
+  const { state: session } = measured(on, 142_000)
+  session.isDenied = true
+  await start($, state)
+  const ui = await editorPane($)
+  expect(await words(ui)).not.toContain('Context:')
+  await state.clock.advance(6000)
+  session.isDenied = false
+  await state.clock.advance(4100) // The look comes every 5 seconds.
+  expect(await words(ui)).toContain('Context:')
+  const before = state.runs.length
+  await ui.press({ key: 'resolve:one' })
+  expect(state.runs.length).toBe(before)
+  await state.clock.advance(1000)
+  await ui.press({ key: 'resolve:one' })
+  expect(state.runs.length).toBeGreaterThan(before)
+  await ui.unmount()
 })
