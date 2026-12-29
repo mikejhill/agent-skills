@@ -133,7 +133,7 @@ jobs:
           [ "$DEPENDENCIES" = success ] || { [ "$REVIEWED" = false ] && [ "$DEPENDENCIES" = skipped ]; }
 ```
 
-- Dependency review sees only what the PR changes, so existing alerts never block it. zizmor scans every workflow, so fix its findings before requiring the check. Accept one only with `# zizmor: ignore[rule]` and the reason on the same line.
+- Dependency review sees only what the PR changes, so existing alerts never block it. zizmor scans every workflow, so a finding that already exists blocks every PR. In the answer, always tell the user both parts: the scan covers existing workflows, and their findings must be fixed or accepted before the check is required. Accept one only with `# zizmor: ignore[rule]` and the reason on the same line.
 - Neither job takes a secret or writes anything, so PRs from forks and from Dependabot run both in full.
 - Report new advisories in unchanged dependencies from a schedule or Dependabot alerts, not from this check: they would block unrelated PRs.
 - An owner with several repositories moves the jobs into one shared reusable workflow, pinned by SHA like an action. The required check is then named `<caller job> / <called job>`.
