@@ -90,11 +90,12 @@ jobs:
           # updated-dependencies; print nothing when there is none, which disarms.
           # Indirect and security updates often carry no update-type. Then compare the
           # versions in this dependency's own "from X to Y" lines: same first number is
-          # minor, else major. Anything but plain numbers stays "null", for a person.
+          # minor, else major. Anything but plain numbers, or a line the list does not
+          # account for, stays "null", for a person.
           types=$(jq -r '.[0].commit.message' <<< "$commits" | awk '
             function plain(v) { return v ~ /^[0-9]+(\.[0-9]+)+$/ }
             function first(v) { sub(/\..*/, "", v); return v }
-            function value(s) { sub(/^[- ] *[a-z-]+: */, "", s); gsub(/"/, "", s); return s }
+            function value(s) { sub(/^[- ] *[a-z-]+: */, "", s); gsub(/["\047]/, "", s); return s }
             /^---$/ { on = 1; hdr = 0; n = 0; done = 0; next }
             !on && (/^Bumps \[/ || /^Updates `/) && / from [^ ]+ to [^ ]+$/ {
               name = $0
@@ -104,8 +105,8 @@ jobs:
               kind = "null"
               if (plain(from) && plain(to))
                 kind = "version-update:semver-" (first(from) == first(to) ? "minor" : "major")
-              if (name in kinds && kinds[name] != kind) kind = "null"
-              kinds[name] = kind; target[name] = to
+              if ((name, to) in kinds && kinds[name, to] != kind) kind = "null"
+              kinds[name, to] = kind
               next
             }
             !on { next }
@@ -118,8 +119,10 @@ jobs:
             n && /^[- ] *update-type:/ { v = value($0); if (v != "") t[n] = v }
             END {
               if (!done) exit
+              for (i = 1; i <= n; i++) listed[dep[i], ver[i]] = 1
+              for (key in kinds) if (!(key in listed)) { split(key, part, SUBSEP); extra[part[1]] = 1 }
               for (i = 1; i <= n; i++) {
-                if (t[i] == "null" && dep[i] in kinds && target[dep[i]] == ver[i]) t[i] = kinds[dep[i]]
+                if (t[i] == "null" && (dep[i], ver[i]) in kinds && !(dep[i] in extra)) t[i] = kinds[dep[i], ver[i]]
                 print t[i]
               }
             }')

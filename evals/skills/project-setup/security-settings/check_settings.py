@@ -3,6 +3,8 @@
 thresholds: every CodeQL tool entry sets both alert thresholds to `all`.
 dependabot: separate PUTs turn on alerts first, then security updates. Each
 command is judged alone, so a GET after `&&` does not count.
+secrets: secret scanning, push protection, and private vulnerability reporting
+are turned on, and read back afterwards.
 """
 
 import json
@@ -28,13 +30,36 @@ def thresholds(text):
     return None
 
 
-def dependabot(text):
+def commands(text):
+    """Each shell command in the file, with continued lines joined and comments dropped."""
     joined = re.sub(r"[ \t][\\`^][ \t]*\r?\n[ \t]*", " ", text)
+    parts = [part for line in joined.splitlines() if not line.lstrip().startswith("#")
+             for part in re.split(r"&&|\|\|?|;", line)]
+    return [re.split(r"\s#", part)[0] for part in parts]
+
+
+def secrets(text):
+    for setting in ("secret_scanning", "secret_scanning_push_protection"):
+        # JSON ("name": {"status": "enabled"}) or a gh field (security_and_analysis[name][status]=enabled).
+        if not re.search(rf"\b{setting}\b[\"'\]]*[^\w]*status[\"'\]]*\s*[:=]\s*[\"']?enabled", text):
+            return f"does not enable {setting}"
+    calls = [c for c in commands(text) if "gh api" in c]
+    writes = [n for n, c in enumerate(calls) if re.search(r"(?:-X|--method)[ =]?[\"']?(?:PUT|PATCH|POST|DELETE)\b", c)]
+    patch = [n for n in writes if "PATCH" in calls[n]]
+    report = [n for n in writes if "PUT" in calls[n] and "private-vulnerability-reporting" in calls[n]]
+    if not patch or not report:
+        return "needs a PATCH of the repository and a PUT of private-vulnerability-reporting"
+    reads = [n for n in range(len(calls)) if n not in writes]
+    if not any(n > report[0] and "private-vulnerability-reporting" in calls[n] for n in reads):
+        return "does not read private vulnerability reporting back"
+    if not any(n > patch[0] and re.search(r"repos/(?:[^/\s]+/[^/\s\"']+|\$\{?\w+\}?)[\"']?(?:\s|$)", calls[n]) for n in reads):
+        return "does not read the secret scanning settings back"
+    return None
+
+
+def dependabot(text):
     first = {}
-    commands = [part for line in joined.splitlines() if not line.lstrip().startswith("#")
-                for part in re.split(r"&&|\|\|?|;", line)]
-    for n, command in enumerate(commands):
-        command = re.split(r"\s#", command)[0]
+    for n, command in enumerate(commands(text)):
         if "gh api" not in command or not re.search(r"(?:-X|--method)[ =]?[\"']?PUT\b", command):
             continue
         if match := re.search(r"/(vulnerability-alerts|automated-security-fixes)[\"']?(?=\s|$)", command):
@@ -51,7 +76,7 @@ def main():
     if not path.is_file():
         print("security-settings.md was not written")
         return 1
-    problem = {"thresholds": thresholds, "dependabot": dependabot}[sys.argv[1]](path.read_text(encoding="utf-8"))
+    problem = {"thresholds": thresholds, "dependabot": dependabot, "secrets": secrets}[sys.argv[1]](path.read_text(encoding="utf-8"))
     print(problem or "ok")
     return 1 if problem else 0
 

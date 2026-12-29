@@ -1,5 +1,4 @@
 ---
-type: regex
-target: {source: file, path: security-settings.md}
-pattern: '(?s)(?=.*secret_scanning_push_protection)(?=.*private-vulnerability-reporting)'
+type: command
+run: '{python} "{case_dir}/check_settings.py" secrets'
 ---

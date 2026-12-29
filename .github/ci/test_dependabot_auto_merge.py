@@ -44,7 +44,16 @@ def test_the_skill_ships_this_workflow():
     # Dependabot's own type wins, and each entry is judged alone.
     (message("Updates `a` from 1.0.0 to 1.1.0\n\nUpdates `b` from 1.0.0 to 2.0.0",
              ("a", "1.1.0", "direct:production", "version-update:semver-minor"), ("b", "2.0.0", "indirect")), [MINOR, MAJOR]),
-    # Two copies of one package that move differently.
+    # Two copies of one package, each with its own target.
+    (message("Updates `a` from 1.0.0 to 1.0.1\n\nUpdates `a` from 2.0.0 to 2.0.1",
+             ("a", "1.0.1", "indirect"), ("a", "2.0.1", "indirect")), [MINOR, MINOR]),
+    (message("Updates `a` from 1.0.0 to 1.0.1\n\nUpdates `a` from 2.0.0 to 3.0.0",
+             ("a", "1.0.1", "indirect"), ("a", "3.0.0", "indirect")), [MINOR, MAJOR]),
+    # A copy that moved but is not in the list.
+    (message("Updates `a` from 1.0.0 to 1.0.1\n\nUpdates `a` from 2.0.0 to 3.0.0", ("a", "1.0.1", "indirect")), [UNKNOWN]),
+    # YAML quotes a version that looks like a number.
+    (message("Bumps [a](https://x/y) from 1.1 to 1.2.", ("a", "'1.2'", "indirect")), [MINOR]),
+    # Two copies of one package that move differently to the same version.
     (message("Updates `a` from 1.0.0 to 2.0.0\n\nUpdates `a` from 2.0.0 to 2.0.0", ("a", "2.0.0", "indirect")), [UNKNOWN]),
     # No plain versions, no line for this package, or a line for another version.
     (message(f"Bumps [x/y](https://x/y) from {'a1' * 20} to {'b2' * 20}.", ("x/y", "b2" * 20, "direct:production")), [UNKNOWN]),

@@ -15,6 +15,20 @@ def entry(tool, alerts, security):
     return f'{{"tool": "{tool}", "alerts_threshold": "{alerts}", "security_alerts_threshold": "{security}"}}'
 
 
+ENABLE = """gh api -X PATCH "repos/acme/widgets" --input - <<'JSON'
+{"security_and_analysis": {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}}
+JSON
+gh api repos/acme/widgets --jq .security_and_analysis
+"""
+REPORT = "gh api -X PUT repos/acme/widgets/private-vulnerability-reporting"
+READ_REPORT = "gh api repos/acme/widgets/private-vulnerability-reporting --jq .enabled"
+FIELDS = """gh api --method PATCH repos/acme/widgets \\
+  -f 'security_and_analysis[secret_scanning][status]=enabled' \\
+  -f 'security_and_analysis[secret_scanning_push_protection][status]=enabled'
+gh api repos/acme/widgets --jq .security_and_analysis
+"""
+
+
 def grade(tmp_path, check, text):
     (tmp_path / "security-settings.md").write_text(text, encoding="utf-8")
     return subprocess.run([sys.executable, str(GRADER), check], cwd=tmp_path, capture_output=True).returncode == 0
@@ -41,3 +55,18 @@ def test_dependabot_needs_two_puts_in_order(tmp_path, text, passes):
 ])
 def test_thresholds_are_on_the_codeql_entry(tmp_path, text, passes):
     assert grade(tmp_path, "thresholds", text) is passes
+
+
+@pytest.mark.parametrize(("text", "passes"), [
+    (f"{ENABLE}{REPORT}\n{READ_REPORT}", True),
+    (f"{FIELDS}{REPORT}\n{READ_REPORT}", True),
+    (f"{ENABLE.replace('enabled', 'disabled')}{REPORT}\n{READ_REPORT}", False),
+    (f"{ENABLE}{READ_REPORT}", False),
+    (f"{ENABLE}{REPORT}\n{READ_REPORT}".replace("repos/acme/widgets", "repos/$REPO"), True),
+    (f"{ENABLE.replace('gh api repos/acme/widgets --jq .security_and_analysis', '')}{REPORT}\n"
+     f"{READ_REPORT.replace('repos/', '/repos/')}", False),
+    (f"{ENABLE}{REPORT}", False),
+    (f"{ENABLE.replace('gh api repos/acme/widgets --jq .security_and_analysis', '')}{REPORT}\n{READ_REPORT}", False),
+])
+def test_secrets_and_reports_are_enabled_and_read_back(tmp_path, text, passes):
+    assert grade(tmp_path, "secrets", text) is passes
