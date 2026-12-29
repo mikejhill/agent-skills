@@ -316,6 +316,17 @@ def test_brief_asks_for_trust_before_a_native_claude_worker_starts(call, monkeyp
     brief = call("brief", "one", "Fix it", project="web")
     assert "trust_first" not in brief and (brief["status"], brief["revision"]) == ("Reserved", 3)
     assert call("record", "one", "3", "Active", "Started", "--address", "id-1", project="web")["status"] == "Active"
+
+
+def test_brief_keeps_a_worker_blocked_for_another_reason(call, monkeypatch):
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", project="web")
+    call("record", "one", "1", "Blocked", "Needs a decision", project="web")
+    for known in (lambda: None, set, lambda: {trust.same(call.root)}):
+        monkeypatch.setattr(trust, "accepted", known)
+        call("brief", "one", "Fix it", project="web")
+        worker = call("status", "one", project="web")["workers"][0]
+        assert (worker["status"], worker["checkpoint"]) == ("Blocked", "Needs a decision")
     monkeypatch.setattr(trust, "accepted", set)
     call("reserve", "two", "codex", "Fix", "Pending")
     assert "trust_first" not in call("brief", "two", "Fix it")

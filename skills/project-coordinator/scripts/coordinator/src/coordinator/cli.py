@@ -201,10 +201,12 @@ def execute(a):
             if w["backend"] == "claude" and not w["address"]:
                 # Waiting for the user is not running: it must neither look like work nor use up the limit.
                 with db:
-                    if ask and w["status"] == "Reserved":
-                        board.update(db, w, "Blocked", "Waits for the user to accept Claude Code's trust prompt.")
-                    elif not ask and w["status"] == "Blocked":
-                        board.update(db, w, "Reserved", "Trusted. Ready to create.")
+                    db.execute("BEGIN IMMEDIATE")
+                    now = board.worker(db, a.worker)
+                    if ask and now["status"] == "Reserved" and not now["address"]:
+                        board.update(db, now, "Blocked", trust.WAITING)
+                    elif not ask and now["status"] == "Blocked" and now["checkpoint"] == trust.WAITING:
+                        board.update(db, now, "Reserved", "No trust prompt expected. Ready to create.")
                 now = board.worker(db, a.worker)
                 saved.update(status=now["status"], revision=now["revision"])
             return {**ask, **saved, **adapters.create(w, a.project, saved["message"])}

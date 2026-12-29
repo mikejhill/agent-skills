@@ -6,6 +6,8 @@ import subprocess
 
 from . import worktrees
 
+WAITING = "Waits for the user to accept Claude Code's trust prompt."
+
 
 def same(path):
     return os.path.normcase(os.path.normpath(str(path)))
