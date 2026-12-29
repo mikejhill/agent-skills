@@ -1,0 +1,8 @@
+{
+  "name": "relay",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --check src/index.js" },
+  "dependencies": { "ws": "8.23.4" }
+}

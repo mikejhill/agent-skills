@@ -46,6 +46,9 @@ Use an action only when all of these hold:
 | Dependabot PR metadata | `dependabot/fetch-metadata@v3`           |
 | Provenance       | `actions/attest-build-provenance@v4`            |
 | CodeQL           | `github/codeql-action/init@v4`, `/analyze@v4`   |
+| Dependency review | `actions/dependency-review-action@v5.0.1` (exact; no major tag) |
+| Workflow scan    | `zizmorcore/zizmor-action@v0.9.2` (exact; no major tag) |
+| Container scan   | `anchore/scan-action@v7`                        |
 | Markdown lint    | `DavidAnson/markdownlint-cli2-action@v25`       |
 
 ### Commit pins in examples

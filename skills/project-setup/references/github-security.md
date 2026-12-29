@@ -37,9 +37,41 @@ gh api "repos/$OWNER/$REPO/rulesets/$id" --jq '{enforcement, bypass_actors, cond
 
 - `all` includes note-level alerts and alerts in test code. An alert blocks a PR only when the PR's diff contains the lines it flags, so older alerts do not block unrelated PRs. Fix a finding, or dismiss a false positive with a reason; do not lower the threshold for it.
 - When an existing ruleset holds the CodeQL rule together with a bypass, create the separate ruleset and read it back first. Give it every branch the old rule covers, not only the default branch. Then take only the CodeQL entry out of the old `code_scanning` rule: keep entries for other scanners, and drop the rule only when none is left. A ruleset update replaces the whole `rules` list, so send every other rule back unchanged and compare before and after.
-- GitHub does not apply this gate to merge queue groups, or to Dependabot PRs that default setup analyzed. Where either applies, report the gap. For Dependabot PRs that merge unattended, an advanced CodeQL workflow closes it.
+- GitHub does not apply this gate to merge queue groups, or to Dependabot PRs that default setup analyzed. Where either applies, report the gap. A repository whose Dependabot PRs merge unattended therefore uses an advanced CodeQL workflow, not default setup.
 - Rulesets on a private repository need a paid plan. Without one, record the repository as an exception; paying or making it public is the user's decision.
 - A repository with no language that CodeQL supports and no workflows gets no gate. Record that too.
+
+## Security scan on pull requests
+
+CodeQL reads neither dependencies nor container images, and Dependabot reports a vulnerable dependency only after it is merged. Every public repository with workflows or dependencies therefore also runs a security workflow on PRs: dependency review and a workflow scan (zizmor), behind one aggregate check. One that publishes a container image scans the image in CI.
+
+1. Fix the findings that the workflow scan already has on the default branch, and merge the workflow.
+2. Require its aggregate check in a ruleset of its own with no bypass. Do not add it to the ruleset that requires CI, whose bypass would then cover it. Copy the exact name from a finished PR run: a check from a shared workflow is named `<caller job> / <called job>`. Integration 15368 is GitHub Actions:
+
+   ```json
+   {
+     "name": "Security scan - no bypass",
+     "target": "branch",
+     "enforcement": "active",
+     "bypass_actors": [],
+     "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+     "rules": [{
+       "type": "required_status_checks",
+       "parameters": {
+         "strict_required_status_checks_policy": false,
+         "required_status_checks": [{"context": "security / pass", "integration_id": 15368}]
+       }
+     }]
+   }
+   ```
+
+3. Read the ruleset back like the CodeQL gate, bypass actors included, and confirm that an open PR shows the check as required and passing.
+
+Dependency review does not run in private repositories without a paid plan. Record that gap.
+
+## What no check catches
+
+New advisories in unchanged code, fixes that Dependabot never opened, and alerts on the default branch block no PR, so somebody has to look. Where the owner's agents can run on a schedule, propose one weekly sweep over all repositories: read every open Dependabot, CodeQL, and secret alert, fix what a PR can fix, and report only what needs a decision. The user decides whether to create it.
 
 ## Dependabot alerts and security updates
 

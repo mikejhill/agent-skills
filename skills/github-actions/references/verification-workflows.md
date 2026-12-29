@@ -5,6 +5,7 @@ Security analysis and slow quality signals that sit beside CI. The mutation test
 | Workflow | File | Trigger | Gate |
 | --- | --- | --- | --- |
 | CodeQL | `codeql.yml` | `pull_request`, `merge_group`, default-branch `push`, weekly `schedule`, `workflow_dispatch` | Code-scanning merge protection |
+| Security scan | `security.yml` | `pull_request`, `merge_group`, default-branch `push`, `workflow_dispatch` | Required check |
 | Mutation testing | `mutation.yml`, `mutation-pr.yml` | Weekly `schedule` and `workflow_dispatch`; `pull_request` for the diff run | None. Issues, floor PRs, PR annotations |
 | Mutation floor guard | `mutation-floor.yml` | `pull_request` (including label changes), `merge_group` | Required check |
 | Dependency audit | Job in `ci.yml` | With CI | `ci-pass` |
@@ -27,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  group: codeql-${{ github.event.pull_request.number || github.run_id }}
   # Default-branch runs keep a result per commit; only PR pushes supersede.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -59,7 +60,104 @@ jobs:
 
 - Include `actions` in every matrix: it scans the workflows themselves.
 - Compiled languages need `build-mode` (`none` where supported, else `autobuild` or manual build steps).
-- Use an advanced workflow like this one, not default setup, when the release PR pattern dispatches CodeQL: default setup cannot be dispatched.
+- Use an advanced workflow like this one, not default setup, when the release PR pattern dispatches CodeQL (default setup cannot be dispatched), or when Dependabot PRs merge unattended (GitHub does not hold them to the code-scanning gate when default setup analyzed them).
+- GitHub rejects this workflow's results while default setup is on, so moving over leaves a gap. Keep it to minutes: get the PR reviewed and its other checks green, turn default setup off, rerun CodeQL, merge, and confirm an analysis of each language on the default branch. If the PR cannot merge, turn default setup back on. Keep the languages, query suite, and `/language:<language>` category that default setup used, so existing alerts carry over.
+
+## Pull Request Security Scan
+
+Dependency review blocks a PR that adds a known vulnerability. zizmor blocks unsafe workflow code, such as template injection or a token with too many permissions. Keep them out of `ci.yml`, in their own `security.yml` with one required check:
+
+```yaml
+name: Security
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dependencies:
+    name: Dependency review
+    # Needs a PR or merge group to compare. Drop the private condition, here and in
+    # REVIEWED, where the repository has GitHub Code Security.
+    if: contains(fromJSON('["pull_request", "merge_group"]'), github.event_name) && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/dependency-review-action@v5.0.1
+        with:
+          fail-on-severity: moderate
+          fail-on-scopes: runtime, development, unknown
+
+  workflows:
+    name: Workflow scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: zizmorcore/zizmor-action@v0.9.2
+        with:
+          advanced-security: false   # fail the job instead of uploading alerts
+          annotations: true
+          collect: all               # also a committed workflow that .gitignore matches
+          strict-collection: true    # a file it cannot parse fails the scan
+          min-severity: medium
+
+  security-pass:
+    if: always()
+    needs: [dependencies, workflows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          DEPENDENCIES: ${{ needs.dependencies.result }}
+          WORKFLOWS: ${{ needs.workflows.result }}
+          REVIEWED: ${{ contains(fromJSON('["pull_request", "merge_group"]'), github.event_name) && !github.event.repository.private }}
+        run: |
+          [ "$WORKFLOWS" = success ]
+          # Dependency review may be skipped only where it cannot run.
+          [ "$DEPENDENCIES" = success ] || { [ "$REVIEWED" = false ] && [ "$DEPENDENCIES" = skipped ]; }
+```
+
+- Dependency review sees only what the PR changes, so existing alerts never block it. zizmor scans every workflow, so a finding that already exists blocks every PR. In the answer, always tell the user both parts: the scan covers existing workflows, and their findings must be fixed or accepted before the check is required. Accept one only with `# zizmor: ignore[rule]` and the reason on the same line.
+- Neither job takes a secret or writes anything, so PRs from forks and from Dependabot run both in full.
+- Report new advisories in unchanged dependencies from a schedule or Dependabot alerts, not from this check: they would block unrelated PRs.
+- An owner with several repositories moves the jobs into one shared reusable workflow, pinned by SHA like an action. The required check is then named `<caller job> / <called job>`.
+- A dispatched run has nothing to compare, so it passes without a dependency review. A release PR whose checks are only dispatched (the `github-token` release identity) is therefore not reviewed; its dependencies were, on the PRs that changed them.
+- Exceptions for one advisory go in `allow-ghsas`, with the reason and an expiry date in a comment.
+
+## Container Scan
+
+A repository that publishes an image scans it in the CI job that builds it, before anything is pushed, and `ci-pass` counts that job:
+
+```yaml
+      - uses: docker/build-push-action@v7
+        with:
+          load: true
+          tags: app:scan
+      - uses: anchore/scan-action@v7
+        with:
+          image: app:scan
+          severity-cutoff: high
+          only-fixed: true       # an unfixed base image CVE must not block every PR
+          output-format: table
+```
+
+Rebuild and scan on a weekly schedule too: base images gain CVEs without a commit.
 
 ## Dependency Audit
 
