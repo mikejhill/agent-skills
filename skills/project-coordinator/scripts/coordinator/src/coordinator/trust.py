@@ -14,6 +14,8 @@ def same(path):
 def accepted():
     """Folders the user trusted, or None when the record cannot be read."""
     folder = os.environ.get("CLAUDE_CONFIG_DIR")
+    if folder and not os.path.isabs(folder):
+        return None  # It would mean another folder in the worker's workspace.
     try:
         config = json.loads(Path(folder or Path.home(), ".claude.json").read_text(encoding="utf-8"))
         projects = config.get("projects") or {}
@@ -62,6 +64,7 @@ def first(workspace):
         f"Claude Code has no saved trust for {folder}, so the create command would stop at its trust prompt. Do not run "
         f"it yet. Ask the user to run claude in {workspace} in their own terminal, or open that folder in VS Code and "
         f"start Claude Code there{profile}, and accept the prompt if they trust its content. Claude Code saves this for "
-        f"{folder}, so it is needed once and covers every worktree of that repository. Trusted repositories can run "
+        f"{folder}, which the repository's worktrees share, so it is normally needed only once. Trusted repositories can run "
         "their own hooks and commands without asking. Never accept the prompt or write the trust record yourself, and "
-        "do not use a managed worker to get around it. When the user is done, run brief again.")}
+        "do not use a managed worker to get around it. The board shows the worker as Blocked until then. When "
+        "the user is done, run brief again, and create the worker once it returns no trust_first.")}

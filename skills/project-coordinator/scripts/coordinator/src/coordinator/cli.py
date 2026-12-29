@@ -198,6 +198,15 @@ def execute(a):
             saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
                                                              adapters.route(w, a.project, a.reply), a.memory))
             ask = trust.first(w["workspace"]) if w["backend"] == "claude" else {}
+            if w["backend"] == "claude" and not w["address"]:
+                # Waiting for the user is not running: it must neither look like work nor use up the limit.
+                with db:
+                    if ask and w["status"] == "Reserved":
+                        board.update(db, w, "Blocked", "Waits for the user to accept Claude Code's trust prompt.")
+                    elif not ask and w["status"] == "Blocked":
+                        board.update(db, w, "Reserved", "Trusted. Ready to create.")
+                now = board.worker(db, a.worker)
+                saved.update(status=now["status"], revision=now["revision"])
             return {**ask, **saved, **adapters.create(w, a.project, saved["message"])}
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (

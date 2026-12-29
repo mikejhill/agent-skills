@@ -303,8 +303,19 @@ def test_brief_asks_for_trust_before_a_native_claude_worker_starts(call, monkeyp
     call("reserve", "one", "claude", "Fix", "Pending", project="web")
     brief = call("brief", "one", "Fix it", project="web")
     assert next(iter(brief)) == "trust_first" and str(call.root) in brief["trust_first"]
+    assert (brief["status"], brief["revision"]) == ("Blocked", 2)
+    assert call("brief", "one", "Fix it", project="web")["revision"] == 2  # Asking again changes nothing.
+    # A waiting worker is the user's turn and leaves room for others.
+    assert [w["name"] for w in call("status", "--digest", project="web")["digest"]["waiting_on_you"]] == ["one"]
+    call("config", "--max-workers", "1", project="web")
+    call("reserve", "other", "codex", "Fix", "Pending", project="web")
     monkeypatch.setattr(trust, "accepted", lambda: {trust.same(call.root)})
-    assert "trust_first" not in call("brief", "one", "Fix it", project="web")
+    with pytest.raises(ValueError, match="capped"):
+        call("brief", "one", "Fix it", project="web")
+    call("resolve", "other", "Dropped", project="web")
+    brief = call("brief", "one", "Fix it", project="web")
+    assert "trust_first" not in brief and (brief["status"], brief["revision"]) == ("Reserved", 3)
+    assert call("record", "one", "3", "Active", "Started", "--address", "id-1", project="web")["status"] == "Active"
     monkeypatch.setattr(trust, "accepted", set)
     call("reserve", "two", "codex", "Fix", "Pending")
     assert "trust_first" not in call("brief", "two", "Fix it")

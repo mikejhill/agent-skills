@@ -87,6 +87,13 @@ def test_an_uncertain_answer_never_blocks_a_worker(places, tmp_path):
     assert trust.missing(tree) == str(repo)
 
 
+def test_a_relative_configuration_folder_is_uncertain(places, tmp_path, monkeypatch):
+    save(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "config")
+    assert trust.missing(places[1]) is None
+
+
 def test_a_stalled_git_never_blocks_a_worker(places, tmp_path, monkeypatch):
     def stall(*args):
         raise subprocess.TimeoutExpired("git", 120)

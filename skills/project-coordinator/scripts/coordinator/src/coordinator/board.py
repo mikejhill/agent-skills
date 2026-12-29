@@ -396,7 +396,9 @@ def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
         capacity(db, w["name"])
     elif status in RUNNING and w["status"] == "Reserved" and not w["run"]:
         capacity(db, w["name"], started=True)  # The limit may have dropped since the reservation.
-    if not (address or w["address"]) and status not in ("Reserved", "Lost"):
+    # A native Claude Code worker can wait for the user before its session exists.
+    unstarted = ("Reserved", "Lost", "Blocked") if w["backend"] == "claude" else ("Reserved", "Lost")
+    if not (address or w["address"]) and status not in unstarted:
         raise ValueError("Supply a verified session address.")
     # An empty pr detaches a finished one, so new work can get its own.
     owned_pr = w["pr"] if pr is None else pr or None
