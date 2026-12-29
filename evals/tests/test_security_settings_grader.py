@@ -62,6 +62,8 @@ def test_thresholds_are_on_the_codeql_entry(tmp_path, text, passes):
     (f"{FIELDS}{REPORT}\n{READ_REPORT}", True),
     (f"{ENABLE.replace('enabled', 'disabled')}{REPORT}\n{READ_REPORT}", False),
     (f"{ENABLE}{READ_REPORT}", False),
+    (f"{ENABLE.replace('.security_and_analysis', '.default_branch')}{REPORT}\n{READ_REPORT}", False),
+    (f"{ENABLE.replace('gh api repos/acme/widgets --jq .security_and_analysis', 'settings=$(gh api repos/$REPO)')}{REPORT}\n{READ_REPORT}", True),
     (f"{ENABLE}{REPORT}\n{READ_REPORT}".replace("repos/acme/widgets", "repos/$REPO"), True),
     (f"{ENABLE.replace('gh api repos/acme/widgets --jq .security_and_analysis', '')}{REPORT}\n"
      f"{READ_REPORT.replace('repos/', '/repos/')}", False),

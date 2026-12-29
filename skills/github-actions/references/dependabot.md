@@ -91,7 +91,7 @@ jobs:
           # Indirect and security updates often carry no update-type. Then compare the
           # versions in this dependency's own "from X to Y" lines: same first number is
           # minor, else major. Anything but plain numbers stays "null", for a person, and
-          # so does every such entry when a line names an update missing from the list.
+          # so does every such entry when a line is missing from the list or ambiguous.
           types=$(jq -r '.[0].commit.message' <<< "$commits" | awk '
             function plain(v) { return v ~ /^[0-9]+(\.[0-9]+)+$/ }
             function first(v) { sub(/\..*/, "", v); return v }
@@ -105,7 +105,7 @@ jobs:
               kind = "null"
               if (plain(from) && plain(to))
                 kind = "version-update:semver-" (first(from) == first(to) ? "minor" : "major")
-              if ((name, to) in kinds && kinds[name, to] != kind) kind = "null"
+              if ((name, to) in kinds && kinds[name, to] != kind) extra = 1
               kinds[name, to] = kind
               next
             }

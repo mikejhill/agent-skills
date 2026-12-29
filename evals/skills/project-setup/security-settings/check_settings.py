@@ -31,7 +31,12 @@ def thresholds(text):
 
 
 # The repository endpoint itself, not one below it. A lone variable stands for owner/name.
-REPOSITORY = re.compile(r"""repos/(?:[^/\s$"']+/[^/\s"']+|\$\{?\w+\}?(?:/\$\{?\w+\}?)?)["']?(?=\s|$)""")
+REPOSITORY = re.compile(r"""repos/(?:[^/\s$"']+/[^/\s"']+|\$\{?\w+\}?(?:/\$\{?\w+\}?)?)["']?(?=[\s)]|$)""")
+
+
+def shows_settings(call):
+    """An unfiltered response, or a filter that keeps the secret scanning settings."""
+    return not re.search(r"\s(?:--jq|-q|--template|-t)\b", call) or re.search("security_and_analysis|secret_scanning", call)
 
 
 def commands(text):
@@ -65,7 +70,7 @@ def secrets(text):
     reads = [n for n in range(len(calls)) if n not in writes]
     if not any(n > report[0] and "private-vulnerability-reporting" in calls[n] for n in reads):
         return "does not read private vulnerability reporting back"
-    if not any(n > patch[0] and REPOSITORY.search(calls[n]) for n in reads):
+    if not any(n > patch[0] and REPOSITORY.search(calls[n]) and shows_settings(calls[n]) for n in reads):
         return "does not read the secret scanning settings back"
     return None
 
