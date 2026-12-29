@@ -62,18 +62,23 @@ def missing(workspace):
     return None if known & {same(main), same(top)} else str(main)
 
 
+def above_home(path):
+    return worktrees.inside(Path.home().resolve(), path)
+
+
 def folders(value):
     """Check the folders a user names. Home or anything above it would trust every download and clone."""
-    home = Path.home().resolve()
     for folder in value:
-        path = Path(folder)
-        if not path.is_absolute() or worktrees.inside(home, path.resolve()):
+        if not Path(folder).is_absolute() or above_home(Path(folder).resolve()):
             raise ValueError("Name absolute folders below the home directory, not the home directory or one above it.")
-    return json.dumps(list(dict.fromkeys(str(Path(folder)) for folder in value)))
+    # Links are followed now, so the user's yes stays with the folder it was given for.
+    return json.dumps(list(dict.fromkeys(str(Path(folder).resolve()) for folder in value)))
 
 
 def named(settings):
-    return json.loads(settings.get("trust_folders") or "[]")
+    """The saved folders, without any that a link has since moved elsewhere."""
+    return [folder for folder in json.loads(settings.get("trust_folders") or "[]")
+            if same(Path(folder).resolve()) == same(folder) and not above_home(Path(folder).resolve())]
 
 
 @contextmanager
@@ -110,13 +115,18 @@ def linked(workspace, allowed):
     return path if below else None
 
 
-def grant(workspace, allowed):
-    """Trust this one linked worktree if it lies below a folder the user named. False leaves the question to the user."""
+def grant(workspace, allowed, current=lambda: True):
+    """Trust this one linked worktree if it lies below a folder the user named. False leaves the question to the user.
+
+    current is asked last, after any wait for the lock, and tells whether the worker is still to be started.
+    """
     path = linked(workspace, allowed)
     if not path:
         return False
     target = record().resolve()
     with locked(target):
+        if not current():
+            return False
         config = json.loads(target.read_text(encoding="utf-8"))
         projects = config.setdefault("projects", {})
         key = next((name for name in projects if same(name) == same(path)), path.as_posix())
@@ -131,7 +141,7 @@ def grant(workspace, allowed):
     return True
 
 
-def first(workspace, allowed=(), root=None):
+def first(workspace, allowed=(), root=None, current=lambda: True):
     """What the coordinator must settle before it creates a native Claude Code worker, or nothing.
 
     root is the folder that holds the coordinator's worktrees, which it offers to trust as a whole.
@@ -141,9 +151,11 @@ def first(workspace, allowed=(), root=None):
         return {}
     offer = False
     try:
-        if grant(workspace, allowed) and not missing(workspace):
+        if grant(workspace, allowed, current) and not missing(workspace):
             return {}
-        offer = bool(root and linked(workspace, [root]) and not linked(workspace, allowed))
+        if root and linked(workspace, [root]) and not linked(workspace, allowed):
+            folders([root])  # Never offer what config would refuse.
+            offer = True
     except (ValueError, OSError, TypeError, AttributeError, subprocess.TimeoutExpired):
         pass  # The user can still accept the prompt.
     profile = os.environ.get("CLAUDE_CONFIG_DIR")

@@ -202,11 +202,14 @@ def execute(a):
             saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
                                                              adapters.route(w, a.project, a.reply), a.memory))
             if w["backend"] == "claude" and not w["address"]:
+                def current():
+                    now = db.execute("SELECT session FROM owner").fetchone()
+                    return now and now["session"] == a.owner and board.worker(db, a.worker)["revision"] == w["revision"]
+
                 ask = trust.first(w["workspace"], trust.named(board.user_settings()),
-                                  board.settings(db).get("worktree_root") or board.worktree_home())
+                                  board.settings(db).get("worktree_root") or board.worktree_home(), current)
                 # The check can take a while, and the user can resolve a worker from a panel meanwhile.
-                now = db.execute("SELECT session FROM owner").fetchone()
-                if not now or now["session"] != a.owner or board.worker(db, a.worker)["revision"] != w["revision"]:
+                if not current():
                     raise ValueError("The worker or its coordinator changed. Read status again.")
                 if ask:
                     return {**ask, **saved}

@@ -146,11 +146,40 @@ def test_the_offer_covers_only_the_coordinators_worktrees(places, tmp_path):
         assert "--trust-folder" not in trust.first(workspace, root=root)["trust_first"]
 
 
+def test_no_offer_for_a_folder_that_would_be_refused(places, tmp_path, monkeypatch):
+    _, tree = places
+    save(tmp_path)
+    monkeypatch.setattr(trust.Path, "home", lambda: tree.parent)
+    assert "--trust-folder" not in trust.first(tree, root=tree.parent)["trust_first"]
+
+
+def test_nothing_is_trusted_for_a_worker_that_changed(places, tmp_path):
+    _, tree = places
+    save(tmp_path)
+    assert "trust_first" in trust.first(tree, [str(tree.parent)], current=lambda: False)
+    assert not entries(tmp_path)
+
+
+def test_a_yes_stays_with_the_folder_it_was_given_for(tmp_path):
+    first, other, link = tmp_path / "first", tmp_path / "other", tmp_path / "link"
+    first.mkdir()
+    other.mkdir()
+    try:
+        link.symlink_to(first, target_is_directory=True)
+    except OSError:
+        pytest.skip("Links need a privilege here.")
+    saved = {"trust_folders": trust.folders([str(link)])}
+    assert trust.named(saved) == [str(first.resolve())]
+    first.rmdir()
+    first.symlink_to(other, target_is_directory=True)
+    assert trust.named(saved) == []
+
+
 def test_home_and_relative_folders_are_refused(tmp_path):
     for folder in (Path.home(), Path.home().parent, Path.home().anchor, "trees"):
         with pytest.raises(ValueError, match="below the home"):
             trust.folders([str(folder)])
-    assert json.loads(trust.folders([str(tmp_path)])) == [str(tmp_path)]
+    assert json.loads(trust.folders([str(tmp_path)])) == [str(tmp_path.resolve())]
 
 
 def test_a_relative_configuration_folder_is_uncertain(places, tmp_path, monkeypatch):

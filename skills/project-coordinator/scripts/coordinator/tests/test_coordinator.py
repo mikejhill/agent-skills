@@ -314,7 +314,7 @@ def test_brief_asks_for_trust_before_a_native_claude_worker_starts(call, monkeyp
 def test_brief_trusts_workspaces_below_folders_the_user_named(call, monkeypatch):
     seen = []
     monkeypatch.setattr(trust, "accepted", set)
-    monkeypatch.setattr(trust, "grant", lambda workspace, allowed: seen.append(allowed))
+    monkeypatch.setattr(trust, "grant", lambda workspace, allowed, current: seen.append(allowed))
     call("init", "claude", project="web")
     call("reserve", "one", "claude", "Fix", "Pending", project="web")
     call("brief", "one", "Fix it", project="web")
@@ -326,7 +326,7 @@ def test_brief_trusts_workspaces_below_folders_the_user_named(call, monkeypatch)
     call("brief", "one", "Fix it", project="web")
     call("config", "--user", "--trust-folder", "", project="web")
     call("brief", "one", "Fix it", project="web")
-    assert seen == [[], [str(call.root), more], []]
+    assert seen == [[], [str(call.root.resolve()), str(Path(more).resolve())], []]
 
 
 @pytest.mark.parametrize("change", ["owner", "worker"])
