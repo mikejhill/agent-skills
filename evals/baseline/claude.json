@@ -1211,12 +1211,12 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 86673,
-            "uncached": 26169,
+            "tokens": 85930,
+            "uncached": 25824,
             "runs": 3,
             "effort": "medium",
-            "delta": 1.0,
-            "tokens_without": 45590
+            "delta": 0.555,
+            "tokens_without": 45280
           }
         },
         "project-setup/security-settings": {

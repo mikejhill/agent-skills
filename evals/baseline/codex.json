@@ -505,6 +505,20 @@
             "descriptions": true
           }
         },
+        "github-actions/pr-security-scan": {
+          "full": {
+            "score": 0.833,
+            "fired_rate": 1.0,
+            "tokens": 129048,
+            "uncached": 14786,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.333,
+            "tokens_without": 93223
+          }
+        },
         "github-actions/pytest-workflow-trigger": {
           "full": {
             "score": 1.0,
@@ -1415,14 +1429,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 190179,
-            "uncached": 25709,
+            "tokens": 186624,
+            "uncached": 24951,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.889,
-            "tokens_without": 168982
+            "delta": 1.0,
+            "tokens_without": 13543
           }
         },
         "project-setup/security-settings": {
