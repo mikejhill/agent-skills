@@ -88,18 +88,44 @@ jobs:
           # Dependabot ends that commit message with the update list as YAML between
           # "---" and "...". Read the last complete block that starts with
           # updated-dependencies; print nothing when there is none, which disarms.
+          # Indirect and security updates often carry no update-type. Then compare the
+          # versions in this dependency's own "from X to Y" lines: same first number is
+          # minor, else major. Anything but plain numbers stays "null", for a person.
           types=$(jq -r '.[0].commit.message' <<< "$commits" | awk '
+            function plain(v) { return v ~ /^[0-9]+(\.[0-9]+)+$/ }
+            function first(v) { sub(/\..*/, "", v); return v }
+            function value(s) { sub(/^[- ] *[a-z-]+: */, "", s); gsub(/"/, "", s); return s }
             /^---$/ { on = 1; hdr = 0; n = 0; done = 0; next }
+            !on && (/^Bumps \[/ || /^Updates `/) && / from [^ ]+ to [^ ]+$/ {
+              name = $0
+              if (/^Bumps/) { sub(/^Bumps \[/, "", name); sub(/\].*/, "", name) }
+              else { sub(/^Updates `/, "", name); sub(/`.*/, "", name) }
+              from = $(NF - 2); to = $NF; sub(/\.$/, "", to)
+              kind = "null"
+              if (plain(from) && plain(to))
+                kind = "version-update:semver-" (first(from) == first(to) ? "minor" : "major")
+              if (name in kinds && kinds[name] != kind) kind = "null"
+              kinds[name] = kind; target[name] = to
+              next
+            }
             !on { next }
             /^\.\.\.$/ { on = 0; done = hdr && n > 0; next }
             /^updated-dependencies:$/ { hdr = 1; next }
             !hdr { next }
-            /^- / { t[++n] = "null" }
-            n && /^[- ] *update-type:/ { v = $0; sub(/^[- ] *update-type: */, "", v); if (v != "") t[n] = v }
-            END { if (done) for (i = 1; i <= n; i++) print t[i] }')
+            /^- / { t[++n] = "null"; dep[n] = ver[n] = "" }
+            n && /^[- ] *dependency-name:/ { dep[n] = value($0) }
+            n && /^[- ] *dependency-version:/ { ver[n] = value($0) }
+            n && /^[- ] *update-type:/ { v = value($0); if (v != "") t[n] = v }
+            END {
+              if (!done) exit
+              for (i = 1; i <= n; i++) {
+                if (t[i] == "null" && dep[i] in kinds && target[dep[i]] == ver[i]) t[i] = kinds[dep[i]]
+                print t[i]
+              }
+            }')
           # Every dependency must qualify: patch and minor always, majors only where
-          # the repository opts in. A dependency without a semver type (a commit-SHA
-          # bump) keeps the PR for a person.
+          # the repository opts in. A dependency whose type is unknown (a commit-SHA
+          # bump, a changed version range) keeps the PR for a person.
           eligible=$(jq -R -s --arg majors "$MERGE_MAJORS" '
             split("\n") | map(select(. != "")) | length > 0 and all(.[];
               . == "version-update:semver-patch" or . == "version-update:semver-minor"
@@ -127,7 +153,7 @@ jobs:
 
 - Trigger on `pull_request`. GitHub blocks `pull_request_target` by default in public repositories that have no Actions event policy allowing it (enforced since 2026-12-02); such a run fails at startup on every PR, not only Dependabot's. Do not add an event policy to re-allow it: it is a per-repository security setting GitHub advises against. A Dependabot-triggered `pull_request` run gets a read-only token by default; the job's `permissions` raise it to what the merge needs.
 - Under `pull_request` the PR's own copy of the workflow runs, so the job that holds the write token runs no action and checks out nothing: a Dependabot PR that bumps an action cannot run that new code with the token. The decision reads only the PR's commits through the API. Do not use `dependabot/fetch-metadata` here; the `Decide` step parses the same metadata from the commit message.
-- Only PRs that Dependabot opened against the default branch qualify. The `Decide` step requires exactly one verified Dependabot commit that is the PR head, and judges every dependency in the `updated-dependencies` list Dependabot writes at the end of that commit message, not an aggregate. A dependency without an `update-type` (a commit-SHA bump) keeps the PR for a person, and so does a missing or incomplete list. `--match-head-commit` arms auto-merge only for the commit that was judged.
+- Only PRs that Dependabot opened against the default branch qualify. The `Decide` step requires exactly one verified Dependabot commit that is the PR head, and judges every dependency in the `updated-dependencies` list Dependabot writes at the end of that commit message, not an aggregate. Dependabot leaves out `update-type` for indirect dependencies and many security fixes. The step then works it out from that dependency's `from X to Y` line, so these fixes merge like any other update. Without two plain version numbers (a commit-SHA bump, a changed version range), or with a missing or incomplete list, the PR waits for a person. `--match-head-commit` arms auto-merge only for the commit that was judged.
 - GitHub starts no `pull_request` run while a PR has a merge conflict. Dependabot rebases a conflicted PR itself, which pushes a new head and starts a run. If a PR stays open after its checks pass, comment `@dependabot rebase` on it.
 - Runs for the same head commit replace each other. A run whose commit is no longer the live head does nothing, checked again just before it disarms, so an older run or a rerun never undoes the decision for the current head. The last step disarms auto-merge whenever the current head does not qualify, including when the check itself fails.
 - Auto-merge is not re-checked at merge time. If someone pushes to an armed Dependabot PR, the run for that push disarms it within seconds, but a required check that finishes first could still merge the push. Avoid pushing to Dependabot PRs; close and recreate them instead.
