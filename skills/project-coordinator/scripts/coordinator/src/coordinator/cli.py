@@ -201,24 +201,15 @@ def execute(a):
             w = board.worker(db, a.worker)
             saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
                                                              adapters.route(w, a.project, a.reply), a.memory))
-            ask = {}
             if w["backend"] == "claude" and not w["address"]:
                 ask = trust.first(w["workspace"], trust.named(board.user_settings()),
                                   board.settings(db).get("worktree_root") or board.worktree_home())
-                with db:
-                    db.execute("BEGIN IMMEDIATE")
-                    now = db.execute("SELECT session FROM owner").fetchone()
-                    if not now or now["session"] != a.owner:
-                        raise ValueError("Coordinator ID mismatch. Check status.")
-                    board.await_user(db, board.worker(db, a.worker), trust.WAITING, bool(ask))
-                w = board.worker(db, a.worker)
-                saved.update(status=w["status"], revision=w["revision"])
+                # The check can take a while, and the user can resolve a worker from a panel meanwhile.
+                now = db.execute("SELECT session FROM owner").fetchone()
+                if not now or now["session"] != a.owner or board.worker(db, a.worker)["revision"] != w["revision"]:
+                    raise ValueError("The worker or its coordinator changed. Read status again.")
                 if ask:
                     return {**ask, **saved}
-                try:
-                    board.capacity(db, w["name"], started=True)
-                except ValueError as exc:
-                    return {"wait_first": f"{exc} Do not create the worker yet. Run brief again then.", **saved}
             return {**saved, **adapters.create(w, a.project, saved["message"])}
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
@@ -249,8 +240,9 @@ def execute(a):
                 if a.trust_folder is not None:
                     if not a.user:
                         raise ValueError("Trust is per computer. Pass --user with --trust-folder.")
-                    changes["trust_folders"] = trust.folders(
-                        [*trust.named(board.user_settings()), *a.trust_folder]) if any(a.trust_folder) else ""
+                    trust.folders(a.trust_folder if any(a.trust_folder) else [])
+                    changes["trust_folders"] = (lambda old: trust.folders([*trust.named(old), *a.trust_folder])) if any(
+                        a.trust_folder) else ""
                 changes.update(board.cli_setting(kind, value, owner["harness"])
                                for kind in ("worker_model", "worker_effort") for value in getattr(a, kind))
                 return board.configure(db, changes, a.user)

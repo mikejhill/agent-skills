@@ -142,7 +142,8 @@ def test_the_offer_covers_only_the_coordinators_worktrees(places, tmp_path):
     repo, tree = places
     save(tmp_path)
     assert "--trust-folder" in trust.first(tree, root=tree.parent)["trust_first"]
-    assert "--trust-folder" not in trust.first(repo, root=tree.parent)["trust_first"]
+    for workspace, root in ((repo, tree.parent), (repo, repo.parent), (tree, tree)):  # Accepting would not help.
+        assert "--trust-folder" not in trust.first(workspace, root=root)["trust_first"]
 
 
 def test_home_and_relative_folders_are_refused(tmp_path):

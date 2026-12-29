@@ -314,8 +314,10 @@ def user_settings(changes=None):
     with closing(sqlite3.connect(path, timeout=5, isolation_level="IMMEDIATE")) as db:
         db.row_factory = sqlite3.Row
         with db:
+            db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
-            store(db, changes or {})
+            # A value can depend on the saved one, as when another project adds to the same list.
+            store(db, {key: value(saved(db)) if callable(value) else value for key, value in (changes or {}).items()})
         return saved(db)
 
 
@@ -340,7 +342,7 @@ def configure(db, changes, user=False):
     """Save settings for this project, or for every project of this user. An empty value clears one."""
     changes = {key: value for key, value in changes.items() if value is not None}
     for key, value in changes.items():
-        if value:
+        if value and not callable(value):
             valid(key, value)
     if user:
         return {"all_projects": user_settings(changes), "in_effect_here": settings(db)}
@@ -413,24 +415,6 @@ def update(db, w, status, note, address=None, run=None, pr=None, feedback=None):
                         (status, note, address, run, owned_pr, cursor, w["name"], w["revision"]))
     if not result.rowcount:
         raise ValueError("Worker changed. Read status again.")
-
-
-def await_user(db, w, reason, waiting):
-    """Show a reservation as Blocked while the user has to act, then restore it with its original note.
-
-    It has no session yet, so it must neither look like work nor use up the limit. Coming back never fails for a full
-    limit, or the board would go on asking the user for something already done.
-    """
-    prefix = f"{reason} Reserved for: "
-    held_back = w["status"] == "Blocked" and w["checkpoint"].startswith(prefix)
-    if waiting and w["status"] == "Reserved":
-        status, note = "Blocked", prefix + w["checkpoint"]
-    elif not waiting and held_back:
-        status, note = "Reserved", w["checkpoint"][len(prefix):]
-    else:
-        return
-    db.execute("UPDATE workers SET status=?, checkpoint=?, updated=CURRENT_TIMESTAMP, revision=revision+1 WHERE name=?",
-               (status, note, w["name"]))
 
 
 def shared(db, w):

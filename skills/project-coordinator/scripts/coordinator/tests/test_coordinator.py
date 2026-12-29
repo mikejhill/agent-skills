@@ -303,23 +303,12 @@ def test_brief_asks_for_trust_before_a_native_claude_worker_starts(call, monkeyp
     call("reserve", "one", "claude", "Fix", "Pending", project="web")
     brief = call("brief", "one", "Fix it", project="web")
     assert next(iter(brief)) == "trust_first" and "create" not in brief and str(call.root) in brief["trust_first"]
-    assert (brief["status"], brief["revision"]) == ("Blocked", 2)
-    assert call("brief", "one", "Fix it", project="web")["revision"] == 2  # Asking again changes nothing.
-    # A waiting worker is the user's turn and leaves room for others.
-    assert [w["name"] for w in call("status", "--digest", project="web")["digest"]["waiting_on_you"]] == ["one"]
-    call("config", "--max-workers", "1", project="web")
-    call("reserve", "other", "claude", "Fix", "Pending", project="web")
     monkeypatch.setattr(trust, "accepted", lambda: {trust.same(call.root)})
-    call("record", "other", "1", "Active", "Started", "--address", "id-0", project="web")
-    brief = call("brief", "one", "Fix it", project="web")  # The user is done, but no slot is free.
-    assert "capped" in brief["wait_first"] and "create" not in brief
-    digest = call("status", "--digest", project="web")["digest"]
-    assert not digest["waiting_on_you"] and {w["name"] for w in digest["working"]} == {"one", "other"}
-    call("record", "other", "2", "Idle", "Done", project="web")
     brief = call("brief", "one", "Fix it", project="web")
-    assert "create" in brief and "trust_first" not in brief and (brief["status"], brief["revision"]) == ("Reserved", 3)
-    assert call("status", "one", project="web")["workers"][0]["checkpoint"] == "Pending"
-    assert call("record", "one", "3", "Active", "Started", "--address", "id-1", project="web")["status"] == "Active"
+    assert "create" in brief and "trust_first" not in brief
+    monkeypatch.setattr(trust, "accepted", set)
+    call("reserve", "two", "codex", "Fix", "Pending")
+    assert "trust_first" not in call("brief", "two", "Fix it")
 
 
 def test_brief_trusts_workspaces_below_folders_the_user_named(call, monkeypatch):
@@ -340,18 +329,20 @@ def test_brief_trusts_workspaces_below_folders_the_user_named(call, monkeypatch)
     assert seen == [[], [str(call.root), more], []]
 
 
-def test_a_displaced_coordinator_cannot_change_a_waiting_worker(call, monkeypatch):
+@pytest.mark.parametrize("change", ["owner", "worker"])
+def test_brief_never_starts_a_worker_that_changed_during_the_check(call, monkeypatch, change):
     call("init", "claude", project="web")
     call("reserve", "one", "claude", "Fix", "Pending", project="web")
 
-    def displaced():
-        call("init", "claude", "--replace", "primary", owner="next", project="web")
-        return set()
+    def meanwhile():
+        if change == "owner":
+            call("init", "claude", "--replace", "primary", owner="next", project="web")
+        else:
+            call("resolve", "one", "Dropped", project="web")
 
-    monkeypatch.setattr(trust, "accepted", displaced)
-    with pytest.raises(ValueError, match="mismatch"):
+    monkeypatch.setattr(trust, "accepted", meanwhile)
+    with pytest.raises(ValueError, match="changed"):
         call("brief", "one", "Fix it", project="web")
-    assert call("status", "one", project="web")["workers"][0]["status"] == "Reserved"
 
 
 def test_claude_worker_finds_the_coordinator_by_session_id(call, monkeypatch):

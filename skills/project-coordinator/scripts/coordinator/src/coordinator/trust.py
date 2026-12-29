@@ -12,8 +12,6 @@ import time
 
 from . import worktrees
 
-WAITING = "Waits for the user to accept Claude Code's trust prompt."
-
 
 def same(path):
     return os.path.normcase(os.path.normpath(str(path)))
@@ -96,17 +94,26 @@ def locked(path):
         lock.rmdir()
 
 
-def grant(workspace, allowed):
-    """Trust this one linked worktree if it lies below a folder the user named. False leaves the question to the user.
+def linked(workspace, allowed):
+    """The top of a linked worktree strictly below one of the folders, or None.
 
-    A main checkout or a plain folder there is never trusted: that would reach further than the workers' own copies.
+    A main checkout or a plain folder there never counts: that would reach further than the workers' own copies.
     """
     path = Path(workspace).resolve()
+    if not worktrees.common_dir(path):
+        return None
     own, shared = worktrees.git(path, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").splitlines()
     if Path(own).resolve() == Path(shared).resolve():
-        return False
+        return None
     path = Path(worktrees.git(path, "rev-parse", "--show-toplevel")).resolve()
-    if not any(path != Path(f).resolve() and worktrees.inside(path, Path(f).resolve()) for f in allowed):
+    below = any(path != Path(f).resolve() and worktrees.inside(path, Path(f).resolve()) for f in allowed)
+    return path if below else None
+
+
+def grant(workspace, allowed):
+    """Trust this one linked worktree if it lies below a folder the user named. False leaves the question to the user."""
+    path = linked(workspace, allowed)
+    if not path:
         return False
     target = record().resolve()
     with locked(target):
@@ -132,9 +139,11 @@ def first(workspace, allowed=(), root=None):
     folder = missing(workspace)
     if not folder:
         return {}
+    offer = False
     try:
         if grant(workspace, allowed) and not missing(workspace):
             return {}
+        offer = bool(root and linked(workspace, [root]) and not linked(workspace, allowed))
     except (ValueError, OSError, TypeError, AttributeError, subprocess.TimeoutExpired):
         pass  # The user can still accept the prompt.
     profile = os.environ.get("CLAUDE_CONFIG_DIR")
@@ -143,14 +152,12 @@ def first(workspace, allowed=(), root=None):
     accept = (f"run claude in {workspace} in their own terminal, or open that folder in VS Code and start Claude Code "
               f"there{profile}, and accept the prompt. Claude Code saves this for {folder}, which the repository's "
               "worktrees share, so it is normally needed only once per repository")
-    whole = root and worktrees.inside(Path(workspace).resolve(), Path(root).resolve()) and not any(
-        same(Path(f).resolve()) == same(Path(root).resolve()) for f in allowed)
     choice = (f"Ask the user to choose. Either you trust every Git worktree under {root} that you start a worker in, "
-              f"from now on and once for this computer: only after they say yes, run config --user --trust-folder \"{root}\". Or they decide "
-              f"for this repository alone: they {accept}." if whole else f"Ask the user to {accept}.")
+              "from now on and once for this computer: only after they say yes, run config --user --trust-folder "
+              f"\"{root}\". Or they decide for this repository alone: they {accept}." if offer else f"Ask the user to {accept}.")
     return {"trust_first": (
         f"Claude Code has no saved trust for {folder}, so a worker there would stop at its trust prompt. Do not create "
         f"it yet. {choice} Tell them that a trusted repository can run its own hooks and commands without asking. Never "
         "accept the prompt, edit the trust record, or save that setting without their yes, and do not use a managed "
-        "worker to get around it. The board shows the worker as Blocked until then. When they answered, run brief "
-        "again, and create the worker once it returns no trust_first.")}
+        "worker to get around it. The worker stays Reserved until then, so name it when you report what waits on the "
+        "user. When they answered, run brief again, and create the worker with the command it then returns.")}
