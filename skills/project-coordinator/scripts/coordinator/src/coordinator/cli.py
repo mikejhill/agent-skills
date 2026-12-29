@@ -59,6 +59,9 @@ def parser():
     cmd.add_argument("--worker-effort", metavar="[CLI=]LEVEL", action="append", default=[],
                      help="Default effort, scoped and repeated like --worker-model")
     cmd.add_argument("--worktree-root")
+    cmd.add_argument("--trust-folder", metavar="PATH", action="append",
+                     help="Only after the user agreed: trust each native Claude Code worker's workspace below this "
+                          "folder, so its trust prompt never appears. Replaces the saved folders; repeat it for several")
     cmd.add_argument("--show-in-vscode", metavar="on|off",
                      help="Let the VS Code extension open managed Claude Code workers that start from now on. While "
                           "it is on, turns of all of them, older ones too, name another client to Anthropic; the "
@@ -197,7 +200,9 @@ def execute(a):
             w = board.worker(db, a.worker)
             saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
                                                              adapters.route(w, a.project, a.reply), a.memory))
-            ask = trust.first(w["workspace"]) if w["backend"] == "claude" else {}
+            chosen = board.settings(db)
+            ask = trust.first(w["workspace"], json.loads(chosen.get("trust_folders") or "[]"),
+                              chosen.get("worktree_root") or board.worktree_home()) if w["backend"] == "claude" else {}
             if w["backend"] == "claude" and not w["address"]:
                 # Waiting for the user is not running: it must neither look like work nor use up the limit.
                 with db:
@@ -236,6 +241,8 @@ def execute(a):
             if a.action == "config":
                 changes = {"max_workers": a.max_workers, "worktree_root": a.worktree_root,
                            "show_in_vscode": a.show_in_vscode}
+                if a.trust_folder is not None:
+                    changes["trust_folders"] = trust.folders(a.trust_folder) if any(a.trust_folder) else ""
                 changes.update(board.cli_setting(kind, value, owner["harness"])
                                for kind in ("worker_model", "worker_effort") for value in getattr(a, kind))
                 return board.configure(db, changes, a.user)

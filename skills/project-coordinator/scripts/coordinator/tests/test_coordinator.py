@@ -318,6 +318,20 @@ def test_brief_asks_for_trust_before_a_native_claude_worker_starts(call, monkeyp
     assert call("record", "one", "3", "Active", "Started", "--address", "id-1", project="web")["status"] == "Active"
 
 
+def test_brief_trusts_workspaces_below_folders_the_user_named(call, monkeypatch):
+    seen = []
+    monkeypatch.setattr(trust, "accepted", set)
+    monkeypatch.setattr(trust, "grant", lambda workspace, allowed: seen.append(allowed))
+    call("init", "claude", project="web")
+    call("reserve", "one", "claude", "Fix", "Pending", project="web")
+    call("brief", "one", "Fix it", project="web")
+    call("config", "--user", "--trust-folder", str(call.root), project="web")
+    call("brief", "one", "Fix it", project="web")
+    call("config", "--user", "--trust-folder", "", project="web")
+    call("brief", "one", "Fix it", project="web")
+    assert seen == [[], [str(call.root)], []]
+
+
 def test_brief_keeps_a_worker_blocked_for_another_reason(call, monkeypatch):
     call("init", "claude", project="web")
     call("reserve", "one", "claude", "Fix", "Pending", project="web")

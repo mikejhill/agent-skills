@@ -1,8 +1,14 @@
-"""Tell whether Claude Code would stop a new worker to ask about workspace trust. Only the user grants trust."""
+"""Tell whether Claude Code would stop a new worker to ask about workspace trust, and settle it where the user said so.
+
+Only the user decides what is trusted: by accepting the prompt, or by naming folders whose workspaces are trusted.
+"""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import time
 
 from . import worktrees
 
@@ -13,14 +19,18 @@ def same(path):
     return os.path.normcase(os.path.normpath(str(path)))
 
 
-def accepted():
-    """Folders the user trusted, or None when the record cannot be read."""
+def record():
+    """Claude Code's own file, or None when its place is uncertain."""
     folder = os.environ.get("CLAUDE_CONFIG_DIR")
     if folder and not os.path.isabs(folder):
         return None  # It would mean another folder in the worker's workspace.
+    return Path(folder or Path.home(), ".claude.json")
+
+
+def accepted():
+    """Folders the user trusted, or None when the record cannot be read."""
     try:
-        config = json.loads(Path(folder or Path.home(), ".claude.json").read_text(encoding="utf-8"))
-        projects = config.get("projects") or {}
+        projects = json.loads(record().read_text(encoding="utf-8")).get("projects") or {}
         return {same(path) for path, entry in projects.items() if entry.get("hasTrustDialogAccepted") is True}
     except (OSError, ValueError, TypeError, AttributeError):
         return None
@@ -54,19 +64,84 @@ def missing(workspace):
     return None if known & {same(main), same(top)} else str(main)
 
 
-def first(workspace):
-    """What the coordinator must settle before it creates a native Claude Code worker, or nothing."""
+def folders(value):
+    """Check the folders a user names. Home or anything above it would trust every download and clone."""
+    home = Path.home().resolve()
+    for folder in value:
+        path = Path(folder)
+        if not path.is_absolute() or worktrees.inside(home, path.resolve()):
+            raise ValueError("Name absolute folders below the home directory, not the home directory or one above it.")
+    return json.dumps([str(Path(folder)) for folder in value])
+
+
+@contextmanager
+def locked(path):
+    """Hold the lock that Claude Code itself takes to write this file: a folder of that name."""
+    lock = path.with_name(path.name + ".lock")
+    for _ in range(50):
+        try:
+            lock.mkdir()
+            break
+        except FileExistsError:
+            time.sleep(0.1)
+    else:
+        raise OSError("Claude Code's configuration stayed locked.")
+    try:
+        yield
+    finally:
+        lock.rmdir()
+
+
+def grant(workspace, allowed):
+    """Trust this one workspace if it lies below a folder the user named. False leaves the question to the user."""
+    path = Path(workspace).resolve()
+    if worktrees.common_dir(path):
+        path = Path(worktrees.git(path, "rev-parse", "--show-toplevel")).resolve()
+    if not any(path != Path(f).resolve() and worktrees.inside(path, Path(f).resolve()) for f in allowed):
+        return False
+    target = record().resolve()
+    with locked(target):
+        config = json.loads(target.read_text(encoding="utf-8"))
+        projects = config.setdefault("projects", {})
+        key = next((name for name in projects if same(name) == same(path)), path.as_posix())
+        projects.setdefault(key, {})["hasTrustDialogAccepted"] = True
+        fresh = target.with_name(f"{target.name}.tmp.{os.getpid()}.coordinator")
+        try:
+            shutil.copy2(target, fresh)  # Keeps the permissions, since the file can hold credentials.
+            fresh.write_text(json.dumps(config, indent=2), encoding="utf-8")
+            os.replace(fresh, target)
+        finally:
+            fresh.unlink(missing_ok=True)
+    return True
+
+
+def first(workspace, allowed=(), root=None):
+    """What the coordinator must settle before it creates a native Claude Code worker, or nothing.
+
+    root is the folder that holds the coordinator's worktrees, which it offers to trust as a whole.
+    """
     folder = missing(workspace)
     if not folder:
         return {}
+    try:
+        if grant(workspace, allowed) and not missing(workspace):
+            return {}
+    except (ValueError, OSError, TypeError, AttributeError, subprocess.TimeoutExpired):
+        pass  # The user can still accept the prompt.
     profile = os.environ.get("CLAUDE_CONFIG_DIR")
     profile = f" with CLAUDE_CONFIG_DIR set to {profile}, as in this session" if profile else ""
     # Accepting in the workspace itself saves the trust where Claude Code looks for it, whatever the layout.
+    accept = (f"run claude in {workspace} in their own terminal, or open that folder in VS Code and start Claude Code "
+              f"there{profile}, and accept the prompt. Claude Code saves this for {folder}, which the repository's "
+              "worktrees share, so it is normally needed only once per repository")
+    whole = root and worktrees.inside(Path(workspace).resolve(), Path(root).resolve()) and not any(
+        same(Path(f).resolve()) == same(Path(root).resolve()) for f in allowed)
+    choice = (f"Ask the user to choose. Either you trust every worktree you create under {root} from now on, once for "
+              f"this computer: only after they say yes, run config --user --trust-folder \"{root}\". Or they decide "
+              f"for this repository alone: they {accept}." if whole else f"Ask the user to {accept}.")
     return {"trust_first": (
         f"Claude Code has no saved trust for {folder}, so the create command would stop at its trust prompt. Do not run "
-        f"it yet. Ask the user to run claude in {workspace} in their own terminal, or open that folder in VS Code and "
-        f"start Claude Code there{profile}, and accept the prompt if they trust its content. Claude Code saves this for "
-        f"{folder}, which the repository's worktrees share, so it is normally needed only once. Trusted repositories can run "
-        "their own hooks and commands without asking. Never accept the prompt or write the trust record yourself, and "
-        "do not use a managed worker to get around it. The board shows the worker as Blocked until then. When "
-        "the user is done, run brief again, and create the worker once it returns no trust_first.")}
+        f"it yet. {choice} Tell them that a trusted repository can run its own hooks and commands without asking. Never "
+        "accept the prompt, edit the trust record, or save that setting without their yes, and do not use a managed "
+        "worker to get around it. The board shows the worker as Blocked until then. When they answered, run brief "
+        "again, and create the worker once it returns no trust_first.")}
