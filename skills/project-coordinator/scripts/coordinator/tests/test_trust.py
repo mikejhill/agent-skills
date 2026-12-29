@@ -85,8 +85,31 @@ def test_an_uncertain_answer_never_blocks_a_worker(places, tmp_path):
     assert trust.missing(tree) is None
     (tmp_path / "config" / ".claude.json").write_text("{}", encoding="utf-8")
     assert trust.missing(tree) == str(repo)
+
+
+def test_a_stalled_git_never_blocks_a_worker(places, tmp_path, monkeypatch):
+    def stall(*args):
+        raise subprocess.TimeoutExpired("git", 120)
+
+    save(tmp_path)
+    monkeypatch.setattr(trust.worktrees, "git", stall)
+    assert trust.missing(places[1]) is None
+
+
+def test_unusual_layouts_match_the_folder_claude_code_names(places, tmp_path):
+    """The expected folders are those that the prompt of Claude Code 2.1.358 showed for each layout."""
+    repo, _ = places
+    save(tmp_path)
     for name, bare in (("two", tmp_path / "bare.git"), ("three", tmp_path / "hub" / ".git")):
         branch = tmp_path / "trees" / name
         git("clone", "-q", "--bare", repo, bare)
         git("-C", bare, "worktree", "add", "-q", "-b", name, branch)
-        assert trust.missing(branch) is None
+        assert trust.missing(branch) == str((bare.parent if bare.name == ".git" else bare).resolve())
+        assert str(branch) in trust.first(branch)["trust_first"]
+    apart, data = tmp_path / "apart", tmp_path / "data" / ".git"
+    data.parent.mkdir()
+    git("init", "-q", f"--separate-git-dir={data}", apart)
+    git("-C", apart, "commit", "-q", "--allow-empty", "-m", "x")
+    git("-C", apart, "worktree", "add", "-q", tmp_path / "trees" / "four")
+    assert trust.missing(apart) == str(apart.resolve())
+    assert trust.missing(tmp_path / "trees" / "four") == str(data.parent.resolve())

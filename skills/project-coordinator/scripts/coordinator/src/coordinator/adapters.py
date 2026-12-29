@@ -98,8 +98,8 @@ def doctor(name, project=None):
             create=("From the worker's workspace, run the create command returned by brief as it is. It is claude --bg "
                     "with auto mode and the reserved model. Use another --permission-mode only when the user asks for "
                     "it. If brief returns trust_first, settle that with the user before you run the command. If the "
-                    "command still says Workspace not trusted, ask the user to run claude once in the main checkout "
-                    "of that repository and accept the trust prompt, which covers all its worktrees."),
+                    "command still says Workspace not trusted, ask the user to run claude once in the worker's "
+                    "workspace and accept the trust prompt, which covers every worktree of that repository."),
             approvals=("A worker that keeps asking for approval is not in auto mode: it was created without it, or "
                        "auto mode was unavailable. No command changes the mode of an existing session. Give its "
                        "work to a successor, or ask the user to attach and press Shift+Tab until it shows auto."),
