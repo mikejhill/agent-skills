@@ -1663,6 +1663,30 @@ def test_a_reopened_worker_does_not_share_its_folder(call, trees):
         call("reopen", "notes", "More")
 
 
+def test_a_folder_taken_while_it_is_restored_is_not_shared(call, trees, monkeypatch):
+    made = call("start", "notes", "codex", "Look", "Report", "Look around")
+    call("resolve", "notes", "Done")
+    monkeypatch.setattr(cli.worktrees, "restore", lambda *args: call(
+        "reserve", "other", "codex", "R", "N", "--workspace", made["workspace"]) and None)
+    with pytest.raises(ValueError, match="Another open worker"):
+        call("reopen", "notes", "More")
+    assert call("status", "notes")["workers"][0]["status"] == "Resolved"
+
+
+def test_a_folder_worker_does_not_turn_into_a_repository_worker(call, cloned):
+    call("start", "notes", "codex", "Look", "Report", "Look around")
+    call("resolve", "notes", "Done")
+    with pytest.raises(ValueError, match="without a repository"):
+        call("reopen", "notes", "More", "--repository", str(cloned[1]), "--base", "HEAD")
+
+
+def test_a_detached_worktree_reopens_in_place(call, cloned):
+    made = call("start", "docs", "codex", "R", "N", "A", "--repository", str(cloned[1]))
+    server.subprocess.run(["git", "-C", made["workspace"], "switch", "-q", "--detach"], check=True)
+    assert "not on a branch" in call("resolve", "docs", "Done")["keep"]
+    assert call("reopen", "docs", "More")["status"] == "Reserved"
+
+
 @pytest.mark.parametrize("args", [("config", "--worktree-root", "\\\\?\\C:\\x"),
                                   ("reserve", "one", "codex", "R", "N", "--workspace", "\\\\?\\C:\\x")])
 def test_the_other_spelling_of_windows_paths_is_refused(call, args):

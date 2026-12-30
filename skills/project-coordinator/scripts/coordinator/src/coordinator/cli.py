@@ -350,6 +350,8 @@ def execute(a):
                 return board.resolve(db, w, a.note, worktrees.locate(w["workspace"], home)
                                      or worktrees.left(w))
             if a.action == "reopen":
+                if w["made"]:
+                    check()  # Again, because another command can have taken the folder since.
                 result = board.reopen(db, w, a.note, restored)
                 route = adapters.route(w, a.project) if w["address"] else None
                 if route:  # Its brief may name a coordinator that a takeover has replaced since.

@@ -328,7 +328,7 @@ def user_settings(changes=None):
 
 
 def literal(path):
-    if str(path).startswith("\\\\?\\"):  # Python takes this Windows spelling of a folder for another folder.
+    if str(Path(path)).startswith("\\\\?\\"):  # Python takes this Windows spelling of a folder for another folder.
         raise ValueError("Give the path without the \\\\?\\ prefix.")
 
 
@@ -466,8 +466,9 @@ def resolve(db, w, note, place=None, released=False):
         raise ValueError("The worker is still running. Stop it, verify release, and record Stopped before resolving it.")
     place = place or {}
     db.execute("""UPDATE workers SET status='Resolved', checkpoint=?, repository=coalesce(?,repository),
-               branch=coalesce(?,branch), updated=CURRENT_TIMESTAMP, revision=revision+1 WHERE name=?""",
-               (f"{note}\nLast report:\n{w['checkpoint']}", place.get("repository"), place.get("branch"), w["name"]))
+               branch=?, updated=CURRENT_TIMESTAMP, revision=revision+1 WHERE name=?""",
+               (f"{note}\nLast report:\n{w['checkpoint']}", place.get("repository"),
+                place["branch"] if "repository" in place else w["branch"], w["name"]))
     result = worker(db, w["name"])
     if place and not shared(db, w):
         result.update({key: place[key] for key in ("remove", "keep", "ignored") if key in place})

@@ -153,9 +153,11 @@ def restore(w, project, home, repo=None, branch=None, base=None, cached=False, r
     path = Path(w["workspace"])
     if path.resolve() != path:
         raise ValueError(f"A link now leads {path} elsewhere. Reserve a successor instead.")
+    if w["made"] == "folder" and (repo or branch or base):
+        raise ValueError(f"{w['name']} worked in a folder without a repository. Start a new worker for one.")
     if path.exists():
         return reuse(w, project, home, repo, branch, base, cached, check)
-    if w["made"] == "folder" and not (branch or base):
+    if w["made"] == "folder":
         check_location(path, None, roots)
         check()
         path.mkdir(parents=True)
