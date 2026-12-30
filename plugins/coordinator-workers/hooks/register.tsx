@@ -39,6 +39,10 @@ const WORK_MINUTES = 5
 const SHIFT_MS = 700
 /** VS Code cuts the checkpoint in a row at its width, so this only keeps a long list below the size of a drawing. */
 const CHECKPOINT_LIMIT = 200
+/** Why an idle compaction did not happen can be an error of any length. */
+const REASON_LIMIT = 200
+const EXPIRED = 'The prompt cache had expired, or was about to.'
+const SUPERSEDED = 'A message or another compaction came first.'
 /** The extension does not say whether it could open a session, so this tells only what was asked for. */
 const ASKED: Record<'background' | 'open' | 'closed', string> = {
   background: 'moves from the background to a tab.',
@@ -63,7 +67,9 @@ const LIST: Page = { project: null, worker: null, selected: null, isResolvedShow
 const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null, { shape: 'view-1' })
 const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-7' })
 const costs = atom({ plugin: 'coordinator-workers', key: 'costs' } as const, {} as Record<string, string>, { shape: 'costs-1' })
-const contextNow = atom({ plugin: 'coordinator-workers', key: 'context' } as const, null, { shape: 'context-1' })
+const contextNow = atom({ plugin: 'coordinator-workers', key: 'context' } as const, null, { shape: 'context-2' })
+/** The last idle compaction that did not happen, until the conversation is compacted. */
+const missed = atom({ plugin: 'coordinator-workers', key: 'missed' } as const, null, { shape: 'missed-1' })
 const underWay = atom({ plugin: 'coordinator-workers', key: 'underWay' } as const, {} as Record<string, Work>, { shape: 'underWay-1' })
 const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as const, [] as string[], { shape: 'closed-2' })
 
@@ -110,6 +116,10 @@ let compactTimer: Timer | undefined
 let compactAt: number | null = null
 /** Counts the settings of that timer, so that only the last one stands. */
 let arms = 0
+/** The instructions of the idle compaction under way, and the timer that it follows from. */
+let compacting: { text: string; own: number } | null = null
+/** Whether Claude Code runs in a terminal of its own. In VS Code it does not. */
+let isInteractive = true
 let isMeasuring = false
 
 /** Looks now, or once more after the look under way. Two never overlap. */
@@ -240,7 +250,12 @@ async function measureContext($: EngineInterface): Promise<void> {
     const session = await $.session.id()
     // A summary is estimated on this machine in a few milliseconds, without a request. Old figures would look current.
     const usage = await $.session.usage({ breakdown: 'summary' }).catch(() => null)
-    const found = usage && { session, ...contextLines(usage, compactFrom, compactAt, await $.clock.now()) }
+    const now = await $.clock.now()
+    const miss = await read($, missed)
+    const found = usage && {
+      session, ...contextLines(usage, compactFrom, compactAt, now),
+      missed: miss?.session === session ? `${age(new Date(miss.at).toISOString().slice(0, 19), Math.floor(now / 60_000))} · ${miss.reason}` : '',
+    }
     if ((await $.session.id()) !== session) return
     if (JSON.stringify(found) !== JSON.stringify(await read($, contextNow))) await update($, contextNow, () => found)
   } finally {
@@ -297,6 +312,8 @@ async function ownProjects($: EngineInterface): Promise<string[]> {
   const session = await $.session.id()
   if (!Object.keys(await boardMarks($)).length) return []
   const answer = await ask($, settings, session, false)
+  if (!answer.board && answer.unreadable?.length) throw new Error('The board could not be read.')
+  if (!answer.board && answer.undecided) throw new Error('It could not be told whether this session still coordinates.')
   return answer.board && (await $.session.id()) === session ? [answer.board.project, ...(answer.other_projects ?? [])] : []
 }
 
@@ -312,19 +329,69 @@ async function armCompaction($: EngineInterface): Promise<void> {
   const own = disarmCompaction()
   const wait = await waitMs($, compactFrom)
   const now = await $.clock.now()
-  if (wait === null || own !== arms) return // A later request sets its own, and a session just left needs none.
+  if (typeof wait !== 'number' || own !== arms) return // A later request sets its own, and a session just left needs none.
   compactAt = now + wait
-  compactTimer = $.clock.after(wait, () => void compactIdle($).catch(() => undefined).then(() => {
+  compactTimer = $.clock.after(wait, () => void compactIdle($, own).catch(() => undefined).then(() => {
     if (own === arms) compactAt = null // Not tried again before the next request, so the panel must not promise it.
   }))
 }
 
-async function compactIdle($: EngineInterface): Promise<void> {
-  if ((await waitMs($, compactFrom)) !== 0) return // A later request moved the expiry, and set a timer of its own.
-  const projects = await ownProjects($)
-  // Asking takes a while, and the user can have sent a message or changed the session since.
-  if (!projects.length || (await waitMs($, compactFrom)) !== 0) return
-  await $.session.compact({ instructions: instructions(projects) }) // Claude Code refuses while a turn runs.
+/** Compacts, or keeps why not. `own` is the timer that this follows from. */
+async function compactIdle($: EngineInterface, own: number): Promise<void> {
+  const session = await $.session.id()
+  let reason: string | null = null
+  try {
+    if (!(await isTimeToCompact($, own))) return
+    const projects = await ownProjects($)
+    // Asking takes a while, and the user can have sent a message or changed the session since.
+    if (!projects.length || !(await isTimeToCompact($, own))) return
+    const text = instructions(projects)
+    compacting = { text, own }
+    reason = await compact($, text)
+  } catch (error) {
+    reason = error instanceof Error ? error.message : String(error) // Such as from Claude Code, while a turn runs.
+  } finally {
+    if (compacting?.own === own) compacting = null
+  }
+  if (reason?.includes(SUPERSEDED)) return
+  // A later request set a timer of its own, so this attempt does not count, whatever became of it.
+  if (reason !== null && (own !== arms || (await $.session.id()) !== session)) return
+  const at = await $.clock.now()
+  const miss = reason === null ? null : { session, at, reason: cut(oneLine(reason), REASON_LIMIT) }
+  if (miss) $.ui.log(`Idle compaction did not happen: ${miss.reason}`, { to: 'debug' })
+  await update($, missed, () => miss, { lasts: 'transcript' })
+}
+
+/**
+ * Compacts and gives null, or why it was refused. Without a terminal, Claude Code refuses `$.session.compact` and says to
+ * use the command, which prints something only when it did not compact. The command waits for a turn that runs, so
+ * `outdated` looks again when it starts.
+ */
+async function compact($: EngineInterface, text: string): Promise<string | null> {
+  if (isInteractive) return (await $.session.compact({ instructions: text })).skip ?? null
+  return (await $.command.run({ command: 'compact', args: text })).text || null
+}
+
+/** Why an idle compaction that starts now comes too late to be of use, or null. Others, such as the user's, always may. */
+async function outdated($: EngineInterface, text: string | undefined): Promise<string | null> {
+  if (!compacting || text?.trim() !== compacting.text) return null
+  const { own } = compacting
+  const wait = await waitMs($, compactFrom).catch(() => 'unknown' as const)
+  if (own !== arms) return SUPERSEDED
+  if (wait === 'late') return EXPIRED
+  if (wait === 'unknown') return 'The size of the conversation could not be read.'
+  if (wait === 0) return null
+  if (wait !== 'small') await armCompaction($)
+  return SUPERSEDED // Small: such as after a /compact of the user, which this one waited for.
+}
+
+/** Whether to compact now. Sets the timer again when the expiry moved without a request that did. */
+async function isTimeToCompact($: EngineInterface, own: number): Promise<boolean> {
+  const wait = await waitMs($, compactFrom)
+  if (own !== arms || wait === 'small') return false // A later request set a timer of its own, or nothing is left to gain.
+  if (wait === 'late') throw new Error(EXPIRED)
+  if (wait > 0) await armCompaction($)
+  return wait === 0
 }
 
 /** Answers a press with a toast, which goes to every attached app. */
@@ -768,8 +835,10 @@ export const register: Register = (on, options) => {
   compactFrom = Number(options.compactFrom ?? COMPACT_FROM)
   compactAt = null
   isMeasuring = false
+  compacting = null
 
   on('session.start', async ($, e, next) => {
+    isInteractive = e.isInteractive
     await $.command.register({
       name: 'workers',
       description: "Show this coordinator's workers",
@@ -803,6 +872,18 @@ export const register: Register = (on, options) => {
   on('session.measure', { changed: 'promptCache' }, async ($, e, next) => {
     if (compactFrom > 0) await armCompaction($).catch(() => undefined)
     return next(e)
+  })
+
+  on('session.compact', async ($, e, next) => {
+    if (e.agentId !== undefined || e.trigger === 'precompute') return next(e)
+    const skip = await outdated($, e.instructions)
+    if (skip !== null) return { skip }
+    const done = await next(e)
+    if (done.skip === undefined) {
+      disarmCompaction() // An attempt under way is not needed any more, nor is the reason of an earlier one.
+      await update($, missed, () => null, { lasts: 'transcript' }).catch(() => undefined)
+    }
+    return done
   })
 
   on('ui.close', { id: PANE }, async ($, e, next) => {
@@ -1025,8 +1106,8 @@ export const register: Register = (on, options) => {
     }
     if (!isEditor) drawn = order
     else {
-      // The lines about the context move the rows too when they come or go.
-      const shape = `${order} ${Boolean(own)} ${Boolean(own?.next)}`
+      // The lines about the context move the rows too when they come or go, or when a reason of another length wraps.
+      const shape = `${order} ${Boolean(own)} ${Boolean(own?.next)} ${own?.missed.replace(/^\S+ · /, '') ?? ''}`
       if (drawnInEditor && shape !== drawnInEditor) shiftedAt = await $.clock.now()
       drawnInEditor = shape
     }
@@ -1143,6 +1224,7 @@ export const register: Register = (on, options) => {
         <Text wrap="truncate-end"><Text dimColor>Project: </Text><Text bold>{oneLine(board.project)}</Text></Text>
         {own && <Text wrap="truncate-end"><Text dimColor>Context: </Text>{own.size}{own.isExpired && <Text color="warning"> · Cache Expired</Text>}</Text>}
         {own?.next && <Text wrap={isEditor ? 'truncate-end' : 'wrap'}><Text dimColor>Compacts: </Text>{own.next}</Text>}
+        {own?.missed && <Text wrap="wrap"><Text dimColor>Not Compacted: </Text>{own.missed}</Text>}
       </Box>
     )
     const list = (

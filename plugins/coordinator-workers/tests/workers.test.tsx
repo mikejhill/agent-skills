@@ -2464,7 +2464,7 @@ const MINUTE = 60_000
 
 /** A session whose main conversation has this many tokens, and what was asked of its compaction. */
 function measured(on: On, tokens: number, ttl: '5m' | '1h' = '1h') {
-  const state = { tokens, ttl, limit: 367_000, isDenied: false, expiresAt: 0, compactions: [] as string[] }
+  const state = { tokens, ttl, limit: 367_000, isDenied: false, expiresAt: 0, compactions: [] as string[], refusal: '', isBroken: false }
   const figures = () => ({
     context: { tokens: state.tokens, window: 1_000_000 }, rateLimits: [],
     promptCache: { isWarm: true, ttl: state.ttl, expiresAt: state.expiresAt },
@@ -2477,8 +2477,10 @@ function measured(on: On, tokens: number, ttl: '5m' | '1h' = '1h') {
   })
   on('session.measure', (_, e) => ({ changed: e.changed }))
   on('session.compact', (_, e) => {
+    if (state.isBroken) throw new Error('no compaction now')
+    if (state.refusal) return { skip: state.refusal }
     state.compactions.push(e.instructions ?? '')
-    return { skip: 'stand-in' }
+    return { messages: [{ role: 'user', text: 'Summary', toolUses: [] }] }
   })
   /** A request to the model, which renews the cache. */
   const request = async ($: Engine, clock: MockClock) => {
@@ -2522,6 +2524,161 @@ test('the expiry that Claude Code reports decides, so a short cache is compacted
     expect(session.compactions.length).toBe(1)
   }
   expect(['1h', '15m', '5m', '2m', 'new'].map(ttl => leadMs(ttl) / 1000)).toEqual([600, 150, 50, 45, 45])
+})
+
+for (const early of [1, 4, 400]) {
+  test(`a timer that fires ${early} ms early still compacts, once`, async ($, on) => {
+    on('clock.after', { ms: 50 * MINUTE }, (_, e, next) => next({ ...e, ms: e.ms - early }))
+    const state = world(on, { board: board([]) }, { surface: null })
+    const { state: session, request } = measured(on, 142_000)
+    await start($, state)
+    await request($, state.clock)
+    await state.clock.advance(51 * MINUTE)
+    expect(session.compactions.length).toBe(1)
+    await state.clock.advance(60 * MINUTE)
+    expect(session.compactions.length).toBe(1)
+  })
+}
+
+test('without a terminal, as in VS Code, the command compacts, and what it prints is the reason why not', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: 'vscode', isOpen: true })
+  on('ui.log', () => ({ value: undefined }))
+  const { state: session, request } = measured(on, 142_000, '5m')
+  const commands: string[] = []
+  let printed: string | undefined = 'Not enough messages to compact.'
+  on('command.run', { command: 'compact' }, (_, e) => {
+    commands.push(e.args)
+    return printed === undefined ? {} : { text: printed }
+  })
+  await $.session.start({ cwd: '/work', surface: 'vscode', isInteractive: false } as never)
+  await state.clock.settle()
+  const ui = await editorPane($)
+  await request($, state.clock)
+  await state.clock.advance(256_000)
+  expect(commands.length).toBe(1)
+  expect(commands[0]).toContain('"demo"')
+  expect(await words(ui)).toContain('Not Compacted: now · Not enough messages to compact.')
+  printed = undefined
+  await request($, state.clock)
+  await state.clock.advance(256_000)
+  expect(commands.length).toBe(2)
+  expect(await words(ui)).not.toContain('Not Compacted')
+  expect(session.compactions).toEqual([])
+  await ui.unmount()
+})
+
+for (const what of ['a message came first', 'the expiry moved', 'the user compacted first', 'the cache is gone', 'the size cannot be read'] as const) {
+  test(`a command that waited for a turn is dropped when ${what}`, async ($, on) => {
+    const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: 'vscode', isOpen: true })
+    on('ui.log', () => ({ value: undefined }))
+    const { state: session, request } = measured(on, 142_000, '5m')
+    let skip: string | undefined
+    on('command.run', { command: 'compact' }, async (_, e) => {
+      if (what === 'a message came first') await request($, state.clock)
+      if (what === 'the expiry moved') session.expiresAt += 5 * MINUTE
+      if (what === 'the user compacted first') session.tokens = 900
+      if (what === 'the cache is gone') session.expiresAt = state.clock.now()
+      if (what === 'the size cannot be read') session.isDenied = true
+      skip = (await $.session.compact({ trigger: 'manual', instructions: e.args, messages: [{ role: 'user', text: 'Hello', toolUses: [] }] })).skip
+      session.isDenied = false
+      return { text: skip }
+    })
+    await $.session.start({ cwd: '/work', surface: 'vscode', isInteractive: false } as never)
+    await state.clock.settle()
+    const ui = await editorPane($)
+    await request($, state.clock)
+    await state.clock.advance(256_000)
+    expect(session.compactions).toEqual([])
+    const reason = { 'the cache is gone': 'expired', 'the size cannot be read': 'could not be read' }[what as string]
+    expect(skip).toContain(reason ?? 'came first')
+    if (reason) expect(await words(ui)).toContain('Not Compacted: ')
+    else expect(await words(ui)).not.toContain('Not Compacted')
+    await ui.unmount()
+  })
+}
+
+for (const what of ['message', 'compaction']) test(`an attempt that fails after a newer ${what} leaves no reason`, async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { isOpen: true })
+  on('ui.log', () => ({ value: undefined }))
+  const { state: session, request } = measured(on, 142_000, '5m')
+  await start($, state)
+  const ui = await pane($, 54)
+  await request($, state.clock)
+  await state.clock.advance(245_000)
+  Object.assign(state, { delay: 5000, answer: 'Coordinator error: locked' })
+  await state.clock.advance(6000)
+  if (what === 'message') await request($, state.clock)
+  else await $.session.compact({ trigger: 'manual', instructions: 'mine', messages: [{ role: 'user', text: 'Hello', toolUses: [] }] })
+  await state.clock.advance(12_000)
+  expect(session.compactions).toEqual(what === 'message' ? [] : ['mine'])
+  expect(await words(ui)).not.toContain('Not Compacted')
+  await ui.unmount()
+})
+
+test('an expiry that moved without a word sets the timer again, also while the helper runs', async ($, on) => {
+  const state = world(on, { board: board([]) }, { surface: null })
+  const { state: session, request } = measured(on, 142_000)
+  await start($, state)
+  await request($, state.clock)
+  session.expiresAt += 5 * MINUTE
+  await state.clock.advance(54 * MINUTE)
+  expect(session.compactions).toEqual([])
+  expect(helperRuns(state)).toBe(0)
+  state.delay = 5000
+  await state.clock.advance(MINUTE + 1000)
+  expect(helperRuns(state)).toBe(1)
+  session.expiresAt += 5 * MINUTE
+  await state.clock.advance(4 * MINUTE)
+  expect(session.compactions).toEqual([])
+  await state.clock.advance(2 * MINUTE)
+  expect(session.compactions.length).toBe(1)
+  expect(helperRuns(state)).toBe(2)
+})
+
+test('the panel says why an idle compaction did not happen, until one does', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { isOpen: true })
+  const logged: string[] = []
+  on('ui.log', (_, e) => {
+    logged.push(`${e.to}: ${e.text}`)
+    return { value: undefined }
+  })
+  const { state: session, request } = measured(on, 142_000, '5m')
+  await start($, state)
+  const ui = await pane($, 54)
+  const attempt = async () => {
+    await request($, state.clock)
+    await state.clock.advance(256_000)
+    return words(ui)
+  }
+  session.refusal = 'a hook said no'
+  expect(await attempt()).toContain('Not Compacted: now · a hook said no')
+  expect(logged).toEqual(['debug: Idle compaction did not happen: a hook said no'])
+  await state.clock.advance(3 * MINUTE)
+  expect(await words(ui)).toContain('Not Compacted: 3m · a hook said no')
+  // It outlasts the next message, with which the user may ask about it.
+  await request($, state.clock)
+  await state.clock.advance(6000)
+  expect(await words(ui)).toContain('in 4m if idle')
+  expect(await words(ui)).toContain('Not Compacted: 3m')
+  session.isBroken = true
+  const afterError = await attempt()
+  expect(afterError).toContain('Not Compacted: now')
+  expect(afterError).not.toContain('a hook said no')
+  state.answer = 'Coordinator error: locked'
+  expect(await attempt()).toContain('Coordinator error: locked')
+  state.answer = { board: null, unreadable: ['demo'] }
+  expect(await attempt()).toContain('The board could not be read.')
+  state.answer = { board: board([worker('one', 'Active')]) }
+  await request($, state.clock)
+  session.expiresAt = state.clock.now() + 259_000 // The timer comes too late, such as after the computer slept.
+  await state.clock.advance(256_000)
+  expect(await words(ui)).toContain('The prompt cache had expired, or was about to.')
+  Object.assign(session, { refusal: '', isBroken: false })
+  await $.session.compact({ trigger: 'manual', instructions: 'mine', messages: [{ role: 'user', text: 'Hello', toolUses: [] }] })
+  await state.clock.advance(6000)
+  expect(await words(ui)).not.toContain('Not Compacted')
+  expect(session.compactions).toEqual(['mine'])
+  await ui.unmount()
 })
 
 test('a small conversation and other sessions are left alone', async ($, on) => {

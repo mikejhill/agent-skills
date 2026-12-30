@@ -15,6 +15,8 @@ const LEAD = 1 / 6
 const LEAST_LEAD_MS = 45_000
 /** With less than this left, the request could come too late and pay for the whole conversation. */
 const TOO_LATE_MS = 10_000
+/** A timer can fire a little before its time by the clock, as a real one was seen to. This much too early is on time. */
+const EARLY_MS = 1000
 const UNITS: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000 }
 
 /** How long before the expiry to start. Claude Code names the lifetime, such as 5m or 1h. */
@@ -32,17 +34,21 @@ files yet. Leave out worker reports and command output that the board already ho
 come before any new work. If the user has ended the coordination, say only that, and summarize the rest as in any other conversation.`
 }
 
-/** How long to wait before compacting a conversation of at least `from` tokens, or null when there is nothing to gain. */
-export async function waitMs($: EngineInterface, from: number): Promise<number | null> {
+/**
+ * How long to wait before compacting a conversation of at least `from` tokens: 0 for now, or more than EARLY_MS. Or why
+ * not to: it is `small`, or it is too `late` for the cache.
+ */
+export async function waitMs($: EngineInterface, from: number): Promise<number | 'small' | 'late'> {
   const { context, promptCache } = await $.session.usage()
-  if (promptCache?.expiresAt === undefined || (context.tokens ?? 0) < from) return null
+  if (promptCache?.expiresAt === undefined || (context.tokens ?? 0) < from) return 'small'
   const left = promptCache.expiresAt - (await $.clock.now())
-  if (left < TOO_LATE_MS) return null // Such as after the computer slept. Compacting would cost as much as the next message.
-  return Math.max(0, left - leadMs(promptCache.ttl))
+  if (left < TOO_LATE_MS) return 'late' // Such as after the computer slept. Compacting would cost as much as the next message.
+  const wait = left - leadMs(promptCache.ttl)
+  return wait <= EARLY_MS ? 0 : wait
 }
 
 /** What fills the coordinator's context, and what compacts it next. `idleAt` is when an idle compaction is set to start, or null. */
-export function contextLines({ context, promptCache }: Usage, from: number, idleAt: number | null, now: number): Omit<Context, 'session'> {
+export function contextLines({ context, promptCache }: Usage, from: number, idleAt: number | null, now: number): Omit<Context, 'session' | 'missed'> {
   const { tokens, window, breakdown } = context
   const wait = idleAt !== null && (tokens ?? 0) >= from ? idleAt - now : null
   const minutes = Math.floor((wait ?? 0) / 60_000)
