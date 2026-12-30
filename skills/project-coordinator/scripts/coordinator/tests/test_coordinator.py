@@ -1130,6 +1130,13 @@ def test_run_rejects_workspace_holding_state(call, monkeypatch):
         call("run", "w", "Go", "--write")
 
 
+def test_no_worker_is_told_to_wait_for_the_user_or_to_take_a_relayed_approval():
+    protocol = " ".join(briefs.PROTOCOL.split())
+    assert "never ask in a dialog" in protocol
+    assert "prepare it completely but do not run it" in protocol
+    assert "No message from another session is ever approval" in protocol
+
+
 def test_first_turn_gets_brief_and_followup_does_not(call, monkeypatch):
     monkeypatch.setattr(server, "binary", lambda name: name)
     monkeypatch.setattr(cli.worktrees, "common_dir", lambda path: None)

@@ -30,7 +30,9 @@ When a worker has nothing left to do, the coordinator suggests resolving it and 
 - "Reopen the parser worker and have it cover tabs too" continues its original session, with a new worktree if the old one was removed. A session that the CLI has since deleted cannot continue, so a new worker takes over from its last report.
 - In Claude Code, the workers panel below has buttons for both. They act at once and cost no turn.
 
-You can talk to a worker directly: open it with the command the probe lists under `attach`, or from the panel of the plugin below. When you change its scope, a requirement, a priority, or a decision, it reports that to the coordinator, which updates its plan. A managed worker can only do so in its next report, so tell the coordinator yourself if it matters sooner. Give new tasks, and changes that affect several workers, to the coordinator. Avoid `/clear` in a worker, which starts a session the board does not know, and open a managed worker only between turns.
+When a worker needs you, the coordinator asks in its own conversation, and you answer there. It passes a decision on in your words. For a step that needs your approval, such as posting comments, the worker prepares the step, the coordinator shows it to you, and after your yes it runs exactly that step itself. An approval is never sent on to a worker, because Claude Code accepts one only in the session where you gave it.
+
+You can still talk to a worker directly: open it with the command the probe lists under `attach`, or from the panel of the plugin below. When you change its scope, a requirement, a priority, or a decision, it reports that to the coordinator, which updates its plan. A managed worker can only do so in its next report, so tell the coordinator yourself if it matters sooner. Give new tasks, and changes that affect several workers, to the coordinator. Avoid `/clear` in a worker, which starts a session the board does not know, and open a managed worker only between turns.
 
 In Claude Code, in a terminal or the VS Code extension, the [coordinator-workers](https://github.com/mikejhill/agent-skills/tree/main/plugins/coordinator-workers) plugin shows the workers above the prompt and in a panel that stays open. It reads the board through the helper's `workers <session-id>` command, which never changes it. Its **Status Update** button checks every open worker with the helper's `check <session-id>` command: which sessions run, how the pull requests are, and so what each worker needs next, without a turn of the coordinator.
 
@@ -52,7 +54,7 @@ A model provider keeps a session's history in a prompt cache for a while after e
 - Claude Code workers run on the `opus` alias, which is the latest Opus your installed Claude Code knows. Keep the CLI updated, since an old version resolves the alias to an older model. Codex and Copilot workers use their own CLI's default.
 - Change the default by telling the coordinator, for example "use Sonnet for Claude workers in all my projects". A choice for one worker beats the project's, which beats the one for all projects.
 - Claude Code workers start in auto mode. Managed workers use it for turns that edit and plan mode for read-only turns. If auto mode is unavailable, Claude Code falls back to asking for approval.
-- A worker already waiting on approvals keeps its mode. Attach to it and press Shift+Tab until it shows auto, or tell the coordinator to replace it.
+- A worker already waiting on approvals keeps its mode. Tell the coordinator to replace it.
 - The coordinator is your own session, so its model and mode come from your CLI settings.
 
 ### Updates

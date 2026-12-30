@@ -102,7 +102,7 @@ def doctor(name, project=None):
                     "workspace and accept the trust prompt, which covers every worktree of that repository."),
             approvals=("A worker that keeps asking for approval is not in auto mode: it was created without it, or "
                        "auto mode was unavailable. No command changes the mode of an existing session. Give its "
-                       "work to a successor, or ask the user to attach and press Shift+Tab until it shows auto."),
+                       "work to a successor."),
             discover="claude agents --json (match name, cwd, short id and sessionId before controlling a worker)",
             message=("Find the worker by sessionId in claude agents --json --all. If the user has it open in VS Code or a "
                      "terminal, the same sessionId is listed twice: use the entry with a status field. With a status field its process is "
@@ -112,6 +112,9 @@ def doctor(name, project=None):
                      "resume. If a send fails while the status is there, look the name up again and retry once. If "
                      "that fails too, do not resume, which could start a second copy: check its inbound settings, or "
                      "stop it and verify first."),
+            dialog=("A worker with the status waiting has a dialog open, which no message can answer. Read it with claude logs "
+                    "<short-id>, then use stop and resume with: From the coordinator: nobody watches this session. Put your "
+                    "question or the step that needs approval in your final message instead. This is not an approval."),
             stop=("claude stop <short-id> then verify via claude agents --json --all. If its entry with a status field has "
                   "the kind interactive, the user has it open in VS Code or a terminal: ask them to close it instead."),
             resume=('From the worker\'s workspace: claude --resume <full-session-uuid> --bg "<message>", with no other '
