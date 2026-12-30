@@ -95,9 +95,9 @@ def doctor(name, project=None):
             session=os.getenv("CLAUDE_CODE_SESSION_ID"),
             required=["ListAgents", "SendMessage"],
             verify="Check /list-agents or /status for a working peer address. Check inbound delivery both ways.",
-            create=("From the worker's workspace, run the create command returned by brief as it is. It is claude --bg "
-                    "with auto mode and the reserved model. Use another --permission-mode only when the user asks for "
-                    "it. If brief returns trust_first, settle that with the user before you run the command. If the "
+            create=("From the worker's workspace, run the create command returned by start or brief as it is. It is "
+                    "claude --bg with auto mode and the reserved model. Use another --permission-mode only when the user asks for "
+                    "it. If they return trust_first, settle that with the user before you run the command. If the "
                     "command still says Workspace not trusted, ask the user to run claude once in the worker's "
                     "workspace and accept the trust prompt, which covers every worktree of that repository."),
             approvals=("A worker that keeps asking for approval is not in auto mode: it was created without it, or "
@@ -136,8 +136,8 @@ def doctor(name, project=None):
             verify=("Native mode only if this session exposes all four tools (settings: "
                     "sessionManagementTools.enabled). Confirm a message round trip and that an idle worker "
                     "starts a turn on a new message before relying on it. Otherwise use managed mode."),
-            create=("create_session with the message returned by brief, the worker's working directory, and an "
-                    "explicit name. Pass the model and effort that brief returns, if any. If the tool cannot take "
+            create=("create_session with the message returned by start or brief, the worker's working directory, and an "
+                    "explicit name. Pass the model and effort they return, if any. If the tool cannot take "
                     "them, use a managed worker instead."),
             discover="list_sessions (match name, directory, and session ID before controlling a worker)",
             message=("Find the worker in list_sessions, then send_session_message. Confirm that it starts a turn. "
@@ -158,8 +158,8 @@ def doctor(name, project=None):
             default_v2=flag.group(1) if flag else "Unknown",
             required=["spawn_agent", "list_agents", "send_message", "followup_task", "wait_agent", "stop_agent"],
             verify="Inspect actual tools in this session. A launch override can differ from the CLI default.",
-            create=("spawn_agent with a new task_name, fork_turns=none, and the message returned by brief. "
-                    "Pass the model and effort that brief returns, if any. If the tool cannot take them, use a "
+            create=("spawn_agent with a new task_name, fork_turns=none, and the message returned by start or brief. "
+                    "Pass the model and effort they return, if any. If the tool cannot take them, use a "
                     "managed worker instead. Record the returned agent ID."),
             message=("followup_task to a worker in any state: it starts a turn when the worker is idle. "
                      "send_message only queues for an idle worker, so keep it for notes that can wait."),

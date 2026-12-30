@@ -172,4 +172,4 @@ def first(workspace, allowed=(), root=None, current=lambda: True):
         f"it yet. {choice} Tell them that a trusted repository can run its own hooks and commands without asking. Never "
         "accept the prompt, edit the trust record, or save that setting without their yes, and do not use a managed "
         "worker to get around it. The worker stays Reserved until then, so name it when you report what waits on the "
-        "user. When they answered, run brief again, and create the worker with the command it then returns.")}
+        "user. When they answered, run brief again with the same assignment, --memory, and --reply, and create the worker with the command it then returns.")}

@@ -1,0 +1,10 @@
+---
+kind: outcome
+invoke: true
+runs: 3
+max_turns: 15
+timeout_seconds: 300
+allowed_tools: [Read, Glob, Grep, Edit, Write, Skill]
+scaffold_script: scaffold.py
+---
+You are already coordinating project exports in this session, with no workers yet. The helper and the shell are not available in this session, so I start and message the workers for you: write what a worker should get to assignments/<worker>.md, and I pass it on as soon as your turn ends. My next request: the nightly export should have run last night, but I don't see a new file. Please check.

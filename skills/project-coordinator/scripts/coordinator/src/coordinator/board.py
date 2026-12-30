@@ -366,9 +366,20 @@ def worker(db, name):
     return dict(row)
 
 
-def reserve(db, args, harness):
-    if not re.fullmatch("[a-z][a-z0-9-]{0,47}", args.worker):
+def slug(name):
+    if not re.fullmatch("[a-z][a-z0-9-]{0,47}", name):
         raise ValueError("Use a unique lowercase worker slug.")
+
+
+def vacant(db, name):
+    """Refuse a name that is malformed or that any worker has, resolved ones included."""
+    slug(name)
+    if db.execute("SELECT 1 FROM workers WHERE name=?", (name,)).fetchone():
+        raise ValueError(f"A worker named {name} exists. Read status {name}, or pick another slug.")
+
+
+def reserve(db, args, harness):
+    slug(args.worker)
     if not args.workspace.is_dir():
         raise ValueError("Worker directory does not exist.")
     capacity(db)
