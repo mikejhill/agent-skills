@@ -187,18 +187,51 @@ def test_a_link_among_the_workspaces_is_not_trusted(places, tmp_path):
 def test_a_yes_covers_the_folder_the_user_was_asked_about(places, tmp_path):
     repo, tree = places
     save(tmp_path)
-    with pytest.raises(ValueError, match="ask them again"):
-        trust.accept(worker(repo), str(tree), trust.identity(tree), lambda: True)
+    with pytest.raises(ValueError, match="ask the user again"):
+        trust.accept(worker(repo), str(tree), trust.seen(tree, tree), lambda: True)
     assert not entries(tmp_path)
-    trust.accept(worker(repo), str(repo), trust.identity(repo), lambda: True)
+    trust.accept(worker(repo), str(repo), trust.seen(repo, repo), lambda: True)
     assert list(entries(tmp_path)) == [repo.as_posix()] and trust.missing(repo) is None
 
 
 def test_the_home_folder_is_never_trusted_as_a_whole(places, tmp_path, monkeypatch):
     save(tmp_path)
     monkeypatch.setattr(trust.Path, "home", lambda: tmp_path)
+    here = tmp_path.resolve()
     with pytest.raises(ValueError, match="holds everything"):
-        trust.accept(worker(tmp_path), str(tmp_path.resolve()), trust.identity(tmp_path), lambda: True)
+        trust.first(worker(here))
+    with pytest.raises(ValueError, match="holds everything"):
+        trust.accept(worker(here), str(here), trust.seen(here, here), lambda: True)
+    assert not entries(tmp_path)
+
+
+@pytest.mark.parametrize("change", ["repository", "hooks"])
+def test_a_yes_does_not_grow_with_the_folder(places, tmp_path, change):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    save(tmp_path)
+    mark = trust.seen(plain, plain)
+    if change == "repository":
+        git("init", "-q", plain)
+    else:
+        (plain / ".mcp.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="ask the user again"):
+        trust.accept(worker(plain), str(plain.resolve()), mark, lambda: True)
+    assert not entries(tmp_path)
+
+
+def test_an_unreadable_record_is_not_reported_as_trust(places, tmp_path):
+    repo, _ = places
+    (tmp_path / "config" / ".claude.json").write_text("{", encoding="utf-8")
+    with pytest.raises(ValueError, match="cannot be read"):
+        trust.accept(worker(repo), str(repo), "mark", lambda: True)
+
+
+def test_a_worker_that_changed_is_not_blamed_on_the_record(places, tmp_path):
+    repo, _ = places
+    save(tmp_path)
+    with pytest.raises(ValueError, match="Read status again"):
+        trust.accept(worker(repo), str(repo), trust.seen(repo, repo), lambda: False)
     assert not entries(tmp_path)
 
 
@@ -208,17 +241,17 @@ def test_a_yes_that_cannot_be_saved_names_the_way_by_hand(places, tmp_path, monk
     waiting(monkeypatch, lambda seconds: None)
     (tmp_path / "config" / ".claude.json.lock").mkdir()
     with pytest.raises(ValueError, match="run claude in"):
-        trust.accept(worker(repo), str(repo), trust.identity(repo), lambda: True)
+        trust.accept(worker(repo), str(repo), trust.seen(repo, repo), lambda: True)
 
 
 def test_a_folder_that_took_the_path_needs_its_own_yes(places, tmp_path):
     repo, _ = places
     save(tmp_path)
-    seen = trust.identity(repo)
+    seen = trust.seen(repo, repo)
     repo.rename(tmp_path / "moved")
     repo.mkdir()
     git("init", "-q", repo)
-    with pytest.raises(ValueError, match="ask them again"):
+    with pytest.raises(ValueError, match="ask the user again"):
         trust.accept(worker(repo), str(repo), seen, lambda: True)
     assert not entries(tmp_path)
 
@@ -227,7 +260,7 @@ def test_one_yes_serves_two_waiting_workers(places, tmp_path):
     repo, tree = places
     save(tmp_path)
     for workspace in (repo, tree):
-        trust.accept(worker(workspace), str(repo), trust.identity(repo), lambda: True)
+        trust.accept(worker(workspace), str(repo), trust.seen(workspace, repo), lambda: True)
     assert list(entries(tmp_path)) == [repo.as_posix()]
 
 
@@ -243,7 +276,7 @@ def test_the_question_says_what_a_yes_covers(places, tmp_path):
     plain = tmp_path / "O'Brien $x"
     plain.mkdir()
     asked = trust.first(worker(plain))["trust_first"]
-    assert "covers that folder" in asked and "quoted for your shell" in asked
+    assert "covers that folder and its subfolders" in asked and "quoted for your shell" in asked
 
 
 def test_an_entry_that_differs_in_case_is_another_folder(places, tmp_path, monkeypatch):
@@ -298,7 +331,7 @@ def test_unusual_layouts_match_the_folder_claude_code_names(places, tmp_path):
         git("-C", bare, "worktree", "add", "-q", "-b", name, branch)
         assert trust.missing(branch) == str((bare.parent if bare.name == ".git" else bare).resolve())
         folder = trust.missing(branch)
-        trust.accept(worker(branch), folder, trust.identity(folder), lambda: True)
+        trust.accept(worker(branch), folder, trust.seen(branch, folder), lambda: True)
         assert trust.missing(branch) is None
     apart, data = tmp_path / "apart", tmp_path / "data" / ".git"
     data.parent.mkdir()

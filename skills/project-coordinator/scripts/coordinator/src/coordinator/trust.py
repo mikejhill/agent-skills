@@ -2,10 +2,11 @@
 
 Workspaces that the coordinator made for a worker are trusted without a question, unless the user turned that off. Every
 other folder is the user's to trust: the coordinator asks, and saves a yes for the folder it named. As with Claude Code's own
-prompt, a yes to a repository covers its worktrees. All of this is about native Claude Code workers. Codex and Copilot
-start a worker in any folder, so nobody is asked for theirs.
+prompt, a yes to a repository covers its worktrees. All of this is about native Claude Code workers. The helper
+does not manage trust for other CLIs.
 """
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -45,32 +46,41 @@ def accepted():
         return None
 
 
-def missing(workspace):
-    """The folder whose trust Claude Code still lacks, or None when it is trusted or that cannot be told.
+def look(workspace):
+    """The folder whose trust Claude Code goes by for a worker here, and whether it has it. ValueError when that is unclear.
 
     Claude Code keeps the trust of every worktree on the main checkout, and trust in a parent folder does not reach
     into a repository. Outside a repository, a trusted parent folder is enough.
     """
     known = accepted()
     if known is None:
-        return None
+        raise ValueError("Claude Code's record of trusted folders cannot be read.")
     path = Path(workspace).resolve()
     try:
         shared = worktrees.common_dir(path)
         if shared is None:
             if any((p / ".git").exists() for p in (path, *path.parents)):
-                return None  # Git cannot read the repository.
-            return None if known & {same(p) for p in (path, *path.parents)} else str(path)
+                raise ValueError("Git cannot read the repository.")
+            return str(path), bool(known & {same(p) for p in (path, *path.parents)})
         top = Path(worktrees.git(path, "rev-parse", "--show-toplevel")).resolve()
         own = Path(worktrees.git(path, "rev-parse", "--path-format=absolute", "--git-dir")).resolve()
-    except (ValueError, OSError, subprocess.TimeoutExpired):
-        return None
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError(f"The folder cannot be checked: {error}") from error
     if own == shared:
         main = top
     else:  # A worktree. Claude Code goes by the shared folder's name alone, also for bare repositories.
         main = shared.parent if shared.name == ".git" else shared
     # An entry for one worktree itself counts for that worktree.
-    return None if known & {same(main), same(top)} else str(main)
+    return str(main), bool(known & {same(main), same(top)})
+
+
+def missing(workspace):
+    """The folder whose trust Claude Code still lacks, or None when it is trusted or that cannot be told."""
+    try:
+        folder, trusted = look(workspace)
+    except ValueError:
+        return None
+    return None if trusted else folder
 
 
 @contextmanager
@@ -145,49 +155,6 @@ def by_hand(workspace):
             f"Claude Code there{profile}, and to accept the prompt. Then run brief again.")
 
 
-def identity(folder):
-    """What stays the same for a folder until another one takes its place, also when both have the same path."""
-    try:
-        found = os.stat(folder)
-    except OSError:
-        raise ValueError(f"{folder} cannot be read, so it cannot be trusted now. Run brief again later.") from None
-    return f"{found.st_dev:x}-{found.st_ino:x}"
-
-
-def accept(w, folder, seen, current):
-    """Save the user's yes to one folder, named by its path and by the identity it had when they were asked."""
-    lacking = missing(w["workspace"])
-    if not lacking:
-        return  # Trusted meanwhile, perhaps for another worker, or it cannot be told. brief starts the worker then too.
-
-    def unchanged():
-        return same(folder) == same(lacking) and identity(lacking) == seen
-
-    if not unchanged():
-        raise ValueError(f"The user was asked about another folder than the one this worker needs now, {lacking}. Run brief "
-                         "again and ask them again.")
-    if whole(lacking):
-        raise ValueError(whole(lacking))
-    try:
-        done = (save(lacking, lambda: current() and missing(w["workspace"]) == lacking and unchanged())
-                and not missing(w["workspace"]))
-    except (ValueError, OSError, TypeError, AttributeError):
-        done = False
-    if done:
-        return
-    if missing(w["workspace"]) != lacking or not unchanged():
-        raise ValueError("The folder changed meanwhile, so nothing was trusted. Run brief again.")
-    raise ValueError(f"The answer could not be saved. {by_hand(w['workspace'])}")
-
-
-def whole(folder):
-    """Why a folder is too much to trust, or nothing."""
-    if worktrees.inside(Path.home().resolve(), Path(folder).resolve()):
-        return (f"{folder} holds everything the user has, so do not ask to trust it. Resolve this worker and start one in a "
-                "folder of its own.")
-    return None
-
-
 # What Claude Code runs or starts from a folder that it trusts.
 ACTIVE = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json")
 
@@ -200,6 +167,56 @@ def active(workspace, folder):
             places += [p for p in (Path(workspace), *Path(workspace).parents) if p == place or place in p.parents]
             break
     return [str(p) for p in dict.fromkeys(place / name for place in places for name in ACTIVE) if p.is_file()]
+
+
+def seen(workspace, folder):
+    """A short mark of what the user is asked about: this very folder, its repository, and the settings files in it.
+
+    It changes when another folder takes the path, when the folder becomes a repository, or when such a file changes.
+    """
+    try:
+        shared = worktrees.common_dir(workspace)
+        parts = [f"{found.st_dev}-{found.st_ino}" for found in map(os.stat, filter(None, (folder, shared)))]
+        parts += [f"{name} {hashlib.sha256(Path(name).read_bytes()).hexdigest()}" for name in active(workspace, folder)]
+    except OSError as error:
+        raise ValueError(f"{folder} cannot be read, so it cannot be trusted now: {error}") from error
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
+
+
+def accept(w, folder, mark, current):
+    """Save the user's yes to one folder, named by its path and by the mark it had when they were asked."""
+    workspace = Path(w["workspace"]).resolve()
+    try:
+        lacking, trusted = look(workspace)
+    except ValueError as error:
+        raise ValueError(f"{error} {by_hand(workspace)}") from error
+    if trusted:  # Meanwhile, perhaps for another worker.
+        return
+
+    def unchanged():
+        return same(folder) == same(lacking) == same(missing(workspace) or "") and seen(workspace, lacking) == mark
+
+    again = "Nothing was trusted. Run brief again and ask the user again."
+    if not unchanged():
+        raise ValueError(f"The user was asked about something else than what this worker needs now, {lacking}. {again}")
+    limit(lacking)
+    try:
+        if save(lacking, lambda: current() and unchanged()) and look(workspace)[1]:
+            return
+    except (ValueError, OSError, TypeError, AttributeError, subprocess.TimeoutExpired):
+        pass
+    if not current():
+        raise ValueError("The worker or its coordinator changed. Read status again.")
+    if missing(workspace) and not unchanged():
+        raise ValueError(f"The folder changed meanwhile. {again}")
+    raise ValueError(f"The answer could not be saved. {by_hand(workspace)}")
+
+
+def limit(folder):
+    """Refuse a folder that is too much to trust."""
+    if worktrees.inside(Path.home().resolve(), Path(folder).resolve()):
+        raise ValueError(f"{folder} holds everything the user has, so no worker can start there and nobody should trust it. "
+                         "Resolve this worker and start one in a folder of its own.")
 
 
 def first(w, home=None, current=lambda: True):
@@ -216,12 +233,12 @@ def first(w, home=None, current=lambda: True):
             return {}
     except (ValueError, OSError, TypeError, AttributeError, subprocess.TimeoutExpired):
         pass  # The user can still be asked.
-    if whole(folder):
-        return {"trust_first": whole(folder)}
-    scope = "the whole repository there with all its worktrees" if worktrees.common_dir(workspace) else "that folder"
+    limit(folder)
+    scope = ("the whole repository there with all its worktrees" if worktrees.common_dir(workspace)
+             else "that folder and its subfolders, but no repository inside it")
     found = active(workspace, folder)
     holds = f" Name these files too, which can do so: {', '.join(found)}." if found else ""
-    command = f"trust {w['name']} {identity(folder)}"
+    command = f"trust {w['name']} {seen(workspace, folder)}"
     try:
         command = f"run {command} {adapters.quoted(folder)}"
     except ValueError:

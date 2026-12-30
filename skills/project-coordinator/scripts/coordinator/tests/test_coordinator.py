@@ -344,7 +344,7 @@ def test_a_yes_in_the_conversation_starts_the_worker(call, monkeypatch):
     call("init", "claude", project="web")
     asked = call("start", "one", "claude", "R", "N", "A", "--workspace", str(call.root), project="web")
     folder = str(call.root.resolve())
-    seen = trust.identity(folder)
+    seen = trust.seen(folder, folder)
     assert f"trust one {seen} {adapters.quoted(folder)}" in asked["trust_first"]
     done = call("trust", "one", seen, folder, project="web")
     assert done["trusted"] == folder and done["create"].endswith(f"{adapters.quoted(asked['message'])}")
