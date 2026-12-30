@@ -229,9 +229,14 @@ def upgrade(db):
         CREATE TABLE IF NOT EXISTS skill (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT);
         CREATE UNIQUE INDEX IF NOT EXISTS address_idx ON workers(backend,address) WHERE address IS NOT NULL;
     """)
-    columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
-    for column in ("harness", "model", "effort", "pr", "feedback", "repository", "branch", "made"):
-        if column not in columns:
+    def absent():
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
+        return [name for name in ("harness", "model", "effort", "pr", "feedback", "repository", "branch", "made")
+                if name not in columns]
+
+    if absent():
+        db.execute("BEGIN IMMEDIATE")  # Another command can be adding them at the same moment.
+        for column in absent():
             db.execute(f"ALTER TABLE workers ADD COLUMN {column} TEXT")
     if db.execute("SELECT 1 FROM workers WHERE status='Retired'").fetchone():
         db.execute("UPDATE workers SET status='Resolved' WHERE status='Retired'")  # Its name before reopen existed.
