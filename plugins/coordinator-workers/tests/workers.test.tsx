@@ -987,7 +987,10 @@ for (const mount of [pane, editorPane]) {
     const ui = await mount($)
     expect(await ui.find({ key: 'follow' })).toBeUndefined()
     let during = ''
-    state.onCheck = async () => { during = await words(ui) }
+    state.onCheck = async () => {
+      during = await words(ui)
+      expect(await ui.find({ key: 'update' })).toBeDefined()
+    }
     await ui.press({ key: 'update' })
     expect(during).toContain('checking every open worker')
     expect(state.runs.filter(argv => argv.includes('check'))).toEqual([['python3', '-B', '.', '--project', 'demo', 'check', SESSION]])

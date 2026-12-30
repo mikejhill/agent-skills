@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import sqlite3
 import subprocess
 
-from . import board, handoff, pulls, sessions, view
+from . import board, handoff, pulls, sessions, trust, view
 
 REQUESTS = 8  # At the same time.
 MOVE_SECONDS = 5
@@ -42,6 +42,9 @@ def check(project, session):
     change the revision."""
     workers, undelivered = read(project, session)
     live, problem = running(workers)
+    live.update({w["name"]: "untrusted" for w in workers
+                 if w["status"] == "Reserved" and w["backend"] == "claude" and w["workspace"]
+                 and trust.missing(w["workspace"])})
     asked = [w for w in workers if w["pr"]]
     with ThreadPoolExecutor(REQUESTS) as pool:
         states = dict(pool.map(lambda w: (w["name"], pull(w)), asked))
@@ -84,7 +87,7 @@ def running(workers):
     with sessions.within(MOVE_SECONDS) as limit:
         for w in native:
             held = [e for e in entries if w["address"] in (e.get("sessionId"), e.get("id"))]
-            if activity(held) not in ("asking", "working"):
+            if activity(held) != "asking":
                 # Moved to the background, it has a new ID, and the session it was moved from can run as well.
                 ids = sessions.continuing(w["address"], [e["sessionId"] for e in entries if e.get("sessionId")])
                 held += [e for e in entries if e.get("sessionId") in ids and e not in held]
@@ -119,6 +122,8 @@ def assess(w, live, pr, undelivered, now):
         return IN_PROGRESS, "It is working."
     if w["run"]:  # Until the coordinator has dealt with the turn, nothing can resolve the worker.
         return COORDINATOR, f"Its turn began over {since(age)} ago and never ended."
+    if live == "untrusted":
+        return NEEDS_YOU, "It cannot start until you trust its folder. The coordinator knows how."
     if status == "Reserved":
         return (IN_PROGRESS, "It is about to start.") if age < START_LIMIT else (
             COORDINATOR, f"It was set up {since(age)} ago and never started.")
@@ -132,7 +137,7 @@ def assess(w, live, pr, undelivered, now):
         return COORDINATOR, "Its last turn ended with a question."
     if state == "merged":
         return PULLS[state]
-    if status == "Active":
+    if status == "Active" and live != "question":
         if live in ("idle", "ended"):
             return COORDINATOR, "It stopped working, but the board does not have its result."
         if age < TURN_LIMIT:

@@ -6,7 +6,7 @@ import sys
 import pytest
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1] / "src"), str(Path(__file__).resolve().parent)]
-from coordinator import checkup, cli, handoff, pulls, sessions
+from coordinator import checkup, cli, handoff, pulls, sessions, trust
 from test_view import create, state  # noqa: F401  (fixture)
 
 IDS = [f"0123abc{digit}-1111-4222-8333-444444444444" for digit in range(8)]
@@ -28,6 +28,7 @@ def live(monkeypatch):
     entries = []
     monkeypatch.setattr(handoff, "running", lambda: entries)
     monkeypatch.setattr(sessions, "continuing", lambda session, others: {session})
+    monkeypatch.setattr(trust, "missing", lambda workspace: None)  # Never the developer's own record.
     return entries
 
 
@@ -86,11 +87,19 @@ def test_an_open_pull_request_decides_for_an_idle_worker(state, live, github, pu
     assert needs(check()) == {"one": need}
 
 
-def test_a_question_about_an_open_pull_request_is_for_the_user(state, live, github):  # noqa: F811
+@pytest.mark.parametrize("status", ["Idle", "Active"])
+def test_a_question_about_an_open_pull_request_is_for_the_user(state, live, github, status):  # noqa: F811
     github[PR] = "ready"
-    create(state, workers=[("one", "Idle", {"address": IDS[0], "pr": PR})])
+    create(state, workers=[("one", status, {"address": IDS[0], "pr": PR})])
     live.append({"sessionId": IDS[0], "pid": 1, **QUESTION})
     assert needs(check()) == {"one": "needs_you"}
+
+
+def test_a_folder_without_trust_waits_for_the_user(state, live, github, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(trust, "missing", lambda workspace: workspace)
+    create(state, workers=[("one", "Reserved", {"workspace": "/x", "updated": ago(minutes=5)}),
+                           ("two", "Reserved", {"workspace": "/x", "updated": ago(minutes=5), "backend": "managed"})])
+    assert needs(check()) == {"one": "needs_you", "two": "in_progress"}
 
 
 def test_every_state_of_a_pull_request_has_an_answer():
@@ -121,22 +130,35 @@ def test_messages_that_did_not_arrive_come_before_a_merge(state, live, github): 
 
 
 @pytest.mark.parametrize(("rollup", "result"), [
-    ([("title", "CANCELLED", "10:00"), ("title", "SUCCESS", "10:01")], "passing"),
-    ([("title", "SUCCESS", "10:01"), ("title", "FAILURE", "10:00")], "passing"),
-    ([("title", "SUCCESS", "10:00"), ("title", "FAILURE", "10:01")], "failing"),
-    ([("title", "FAILURE", "10:00"), ("title", None, None)], "pending"),
-    ([("title", "SUCCESS", "10:01"), ("tests", "FAILURE", "10:00")], "failing"),
+    ([("title", "CANCELLED", 1), ("title", "SUCCESS", 2)], "passing"),
+    ([("title", "SUCCESS", 2), ("title", "FAILURE", 1)], "passing"),
+    ([("title", "SUCCESS", 1), ("title", "FAILURE", 2)], "failing"),
+    ([("title", None, 1), ("title", "FAILURE", 2)], "failing"),
+    ([("title", "FAILURE", 1), ("title", None, 2)], "pending"),
+    ([("same", "FAILURE", 1), ("same", "SUCCESS", 1)], "failing"),
+    ([("title", "SUCCESS", 2), ("tests", "FAILURE", 1)], "failing"),
+    ([("outside", "FAILURE", None), ("outside", "SUCCESS", None)], "failing"),
 ])
-def test_only_the_last_run_of_a_check_counts(rollup, result):
-    assert pulls.checks([{"name": name, "workflowName": "CI", "conclusion": conclusion, "startedAt": at,
-                          "status": "COMPLETED" if conclusion else "QUEUED"} for name, conclusion, at in rollup]) == result
+def test_only_an_older_run_of_a_check_is_passed_over(rollup, result):
+    entries = [{"name": name, "workflowName": "CI", "conclusion": conclusion, "status": "COMPLETED" if conclusion else "QUEUED",
+                "detailsUrl": f"https://github.com/o/r/actions/runs/{run}/job/9" if run else "https://ci.example.com/9"}
+               for name, conclusion, run in rollup]
+    assert pulls.checks(entries) == result
 
 
-def test_a_moved_session_is_found_under_its_new_id(state, live, github, monkeypatch):  # noqa: F811
+def test_a_failure_that_github_still_counts_is_not_passed_over():
+    entries = [{"name": "tests", "workflowName": "CI", "conclusion": conclusion,
+                "detailsUrl": f"https://github.com/o/r/actions/runs/{run}/job/9"} for run, conclusion in ((1, "FAILURE"), (2, "SUCCESS"))]
+    assert pulls.assess({"state": "OPEN", "statusCheckRollup": entries, "mergeStateStatus": "UNSTABLE"})[0] == "ci_failing"
+    assert pulls.assess({"state": "OPEN", "statusCheckRollup": entries, "mergeStateStatus": "CLEAN"})[0] == "ready"
+
+
+@pytest.mark.parametrize("first", [IDLE, BUSY])
+def test_a_moved_session_is_found_under_its_new_id(state, live, github, monkeypatch, first):  # noqa: F811
     create(state, workers=[("one", "Active", {"address": IDS[0]})])
-    live += [{"sessionId": IDS[0], "pid": 2, **IDLE}, {"sessionId": IDS[1], "pid": 1, **BUSY}]
+    live += [{"sessionId": IDS[0], "pid": 2, **first}, {"sessionId": IDS[1], "pid": 1, **DIALOG}]
     monkeypatch.setattr(sessions, "continuing", lambda session, others: {session, *others})
-    assert needs(check()) == {"one": "in_progress"}
+    assert needs(check()) == {"one": "needs_you"}
 
 
 def test_without_claude_code_the_board_stands_and_the_answer_says_so(state, github, monkeypatch):  # noqa: F811

@@ -1071,8 +1071,9 @@ export const register: Register = (on, options) => {
     const asSeen = (worker: Worker) => (target?.name === worker.name ? target : worker)
     const { report } = state
     const isChecking = workOn(doing, board.project, { name: '' }, now.nowMinute) !== ''
+    // In VS Code a button that cannot be used goes away, and the rows would move under the pointer.
     const updateKeys = [
-      openWorkers(board).length > 0 && key('update', 'Status Update', () => updateAll($, now.session, board.project), !isChecking, 4),
+      openWorkers(board).length > 0 && key('update', 'Status Update', () => updateAll($, now.session, board.project), isEditor || !isChecking, 4),
       report && followUp(board, report) !== null && key('follow', 'Draft Follow-Up', () => draftFollowUp($, now.session, board.project, e.surface)),
       report && key('all', 'Back', () => leaveReport($)),
     ]

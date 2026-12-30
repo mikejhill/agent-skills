@@ -8,18 +8,26 @@ from .adapters import HIDDEN, binary
 FIELDS = ("state,isDraft,reviewDecision,mergeStateStatus,autoMergeRequest,statusCheckRollup,"
           "reviews,comments")
 FAILED = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}
+RUN = re.compile(r"/actions/runs/(\d+)/")
 PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "WAITING", "REQUESTED", "STALE"}
 URL = re.compile(r"https://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 
 
 def newest(rollup):
-    """The last run of each check. A new run, such as after an edited title, leaves the failed or cancelled one listed."""
-    latest = {}
-    # One that has not finished may lack a start.
-    for c in sorted(rollup or [], key=lambda c: (c.get("status", "COMPLETED") != "COMPLETED", c.get("startedAt") or "")):
-        name = c.get("name") or c.get("context")
-        latest[(c.get("workflowName"), name) if name else id(c)] = c
-    return latest.values()
+    """Without what an older run of a workflow left behind, such as the one from before a title was edited.
+
+    Jobs of one run can share a name, so only a run with a higher number replaces a result, and never one of its own.
+    """
+    entries = [((c.get("workflowName"), c.get("name")), RUN.search(c.get("detailsUrl") or ""), c) for c in rollup or []]
+    last = {}
+    for key, run, _ in entries:
+        if run:
+            last[key] = max(last.get(key, 0), int(run.group(1)))
+    return [c for key, run, c in entries if not run or int(run.group(1)) == last[key]]
+
+
+def failed(rollup):
+    return any((c.get("conclusion") or c.get("state") or "").upper() in FAILED for c in rollup or [])
 
 
 def checks(rollup):
@@ -62,6 +70,9 @@ def assess(data, fresh=(), seen=None):
     if data.get("mergeStateStatus") == "DIRTY":
         return "conflict", "Start a follow-up turn on the owning worker to merge the base branch."
     ci = checks(data.get("statusCheckRollup"))
+    # A push and a pull request can each start the same workflow. Then GitHub still counts the failure of the older run.
+    if ci == "passing" and data.get("mergeStateStatus") == "UNSTABLE" and failed(data.get("statusCheckRollup")):
+        ci = "failing"
     if ci == "failing":
         return "ci_failing", "Start a follow-up turn on the owning worker to fix CI."
     if fresh:
