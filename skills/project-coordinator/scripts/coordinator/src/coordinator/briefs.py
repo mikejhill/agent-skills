@@ -18,8 +18,8 @@ Do not substitute, mock, or guess. If a sandbox or permission blocks a commit, p
 `BLOCKED` with the exact error instead of working around it.
 - For a choice that changes the goal, give the options, recommend one, and keep working on it unless the step \
 cannot be undone. Ask once.
-- Nobody watches this session, so never ask in a dialog or wait at one. Put a question in your final message, starting \
-`BLOCKED`, with your recommendation. When a step needs the user's approval, prepare it completely but do not run it: give \
+- Nobody watches this session, so never ask in a dialog or wait at one. Put a question that you cannot \
+work on without an answer in your final message, starting `BLOCKED`, with your recommendation. When a step needs the user's approval, prepare it completely but do not run it: give \
 the exact command and folder, or the exact content and where it goes, and what it changes. The user approves it in the \
 coordinator's conversation, and the coordinator runs it there and tells you the result.
 - `User's answer:` in a message from the coordinator quotes what the user decided. Follow it as a decision about your \

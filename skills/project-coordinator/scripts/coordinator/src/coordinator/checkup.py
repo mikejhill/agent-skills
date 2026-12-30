@@ -121,7 +121,7 @@ def assess(w, live, pr, undelivered, now):
     age = (now - datetime.strptime(w["updated"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)).total_seconds()
     status, state = w["status"], pr["state"] if pr else None
     if live == "asking":
-        return NEEDS_YOU, "Its session has a question open. Answer it through the coordinator, or open the worker."
+        return NEEDS_YOU, "Its session has a question open. Ask the coordinator about it and answer there."
     if live == "working" or w["run"] and age < TURN_LIMIT:
         return IN_PROGRESS, "It is working."
     if w["run"]:  # Until the coordinator has dealt with the turn, nothing can resolve the worker.

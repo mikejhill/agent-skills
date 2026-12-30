@@ -112,9 +112,11 @@ def doctor(name, project=None):
                      "resume. If a send fails while the status is there, look the name up again and retry once. If "
                      "that fails too, do not resume, which could start a second copy: check its inbound settings, or "
                      "stop it and verify first."),
-            dialog=("A worker with the status waiting has a dialog open, which no message can answer. Read it with claude logs "
-                    "<short-id>, then use stop and resume with: From the coordinator: nobody watches this session. Put your "
-                    "question or the step that needs approval in your final message instead. This is not an approval."),
+            dialog=("A worker with the status waiting has a dialog open, which no message can answer: SendMessage reports "
+                    "success, but the message is lost when the worker stops. Read the question with claude logs <short-id>. Then "
+                    "use stop, and resume with: From the coordinator: nobody watches this session. Put your question or the "
+                    "step that needs approval in your final message instead. This is not an approval. Afterwards send again "
+                    "whatever you sent while the dialog was open."),
             stop=("claude stop <short-id> then verify via claude agents --json --all. If its entry with a status field has "
                   "the kind interactive, the user has it open in VS Code or a terminal: ask them to close it instead."),
             resume=('From the worker\'s workspace: claude --resume <full-session-uuid> --bg "<message>", with no other '

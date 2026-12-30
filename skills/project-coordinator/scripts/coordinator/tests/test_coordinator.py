@@ -83,7 +83,9 @@ def test_doctor(monkeypatch):
     result = adapters.doctor("codex")
     assert result["default_v2"] == "false" and result["managed"]
     assert "--enable multi_agent_v2" in result["missing"] and "stop_agent" in result["required"]
-    assert "--bg" in adapters.doctor("claude")["create"]
+    claude = adapters.doctor("claude")
+    assert "--bg" in claude["create"]
+    assert "This is not an approval" in claude["dialog"] and "send again" in claude["dialog"]
     responses["--help"] = "--name"
     with pytest.raises(ValueError, match="Update"):
         adapters.doctor("claude")
