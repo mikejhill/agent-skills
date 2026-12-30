@@ -86,6 +86,7 @@ def running(workers):
     found = {}
     with sessions.within(MOVE_SECONDS) as limit:
         for w in own:
+            limit.incomplete = False  # For this worker alone. Once the time has run out, the next search sets it again.
             held = [e for e in entries if w["address"] in (e.get("sessionId"), e.get("id"))]
             if activity(held) != "asking":
                 # Moved to the background, it has a new ID, and the session it was moved from can run as well.

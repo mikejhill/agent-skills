@@ -577,7 +577,8 @@ async function updateAll($: EngineInterface, session: string, project: string): 
     if (own !== updates || (await $.session.id()) !== session || board?.project !== project) return
     if ('reason' in answer) return await tell($, `The status update failed. ${oneLine(answer.reason)}`, 10_000)
     const report = { minute: Math.floor((await $.clock.now()) / 60_000), workers: answer.workers }
-    await update($, page, now => ({ ...within(now, project), report }))
+    await update($, page, now => (own === updates ? { ...within(now, project), report } : now))
+    if (own !== updates) return
     const counts = byNeed(board, report).filter(group => group.workers.length).map(group => `${group.workers.length} ${NEED_LABELS[group.key]}`)
     await tell($, `${counts.join(' · ') || 'No open workers'}.${answer.problem ? ` ${oneLine(answer.problem)}` : ''}`, 10_000)
   } finally {

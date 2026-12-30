@@ -13,21 +13,8 @@ PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "WAITING", "REQUESTED
 URL = re.compile(r"https://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 
 
-def newest(rollup):
-    """Without the cancelled checks that a later run replaced, such as when a title is edited twice.
-
-    Any other result of an earlier run stays: a push and a pull request can each start the same workflow, and both count.
-    """
-    entries = [((c.get("workflowName"), c.get("name")), RUN.search(c.get("detailsUrl") or ""), c) for c in rollup or []]
-    last = {}
-    for key, run, _ in entries:
-        if run:
-            last[key] = max(last.get(key, 0), int(run.group(1)))
-    return [c for key, run, c in entries if c.get("conclusion") != "CANCELLED" or not run or int(run.group(1)) == last[key]]
-
-
 def checks(rollup):
-    states = [(c.get("conclusion") or c.get("state") or c.get("status") or "").upper() for c in newest(rollup)]
+    states = [(c.get("conclusion") or c.get("state") or c.get("status") or "").upper() for c in rollup or []]
     if any(s in FAILED for s in states):
         return "failing"
     if any(s in PENDING for s in states):
@@ -66,8 +53,6 @@ def assess(data, fresh=(), seen=None):
     if data.get("mergeStateStatus") == "DIRTY":
         return "conflict", "Start a follow-up turn on the owning worker to merge the base branch."
     ci = checks(data.get("statusCheckRollup"))
-    if ci == "failing" and data.get("mergeStateStatus") == "CLEAN":
-        ci = "passing"  # GitHub knows which failure a later run has made good.
     if ci == "failing":
         return "ci_failing", "Start a follow-up turn on the owning worker to fix CI."
     if fresh:
@@ -127,6 +112,33 @@ def in_merge_queue(host, owner, repo, number):
         return False
 
 
+def current(rollup, host, owner, repo):
+    """The checks without those that a later run replaced, such as the one from before a title was edited.
+
+    A push and a pull request can each start the same workflow, and then both results count. Only the event that started
+    a run tells the two cases apart, so GitHub is asked for it, and only where an older result is not a success.
+    """
+    entries = [(c.get("workflowName"), c.get("name"), RUN.search(c.get("detailsUrl") or ""), c) for c in rollup or []]
+    entries = [((workflow, name), int(run.group(1)) if run else None, c) for workflow, name, run, c in entries]
+    events = {}
+
+    def event(run):
+        if run not in events:
+            try:
+                events[run] = gh("api", "--hostname", host, f"repos/{owner}/{repo}/actions/runs/{run}")["event"]
+            except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError):
+                events[run] = None
+        return events[run]
+
+    def replaced(key, run, c):
+        if not run or c.get("conclusion") == "SUCCESS":
+            return False
+        later = {other for same, other, _ in entries if same == key and other and other > run}
+        return bool(later) and event(run) is not None and any(event(other) == event(run) for other in later)
+
+    return [c for key, run, c in entries if not replaced(key, run, c)]
+
+
 def look(row):
     """The state of one worker's pull request, and the next step."""
     entry = {"worker": row["name"], "status": row["status"], "pr": row["pr"]}
@@ -137,6 +149,7 @@ def look(row):
                        match.group(1)) if match else []
         if match and data["state"] == "OPEN":
             data["inMergeQueue"] = in_merge_queue(*match.groups())
+            data["statusCheckRollup"] = current(data.get("statusCheckRollup"), *match.groups()[:3])
         fresh = feedback(data, inline, row["feedback"])
         state, action = assess(data, fresh, row["feedback"])
         entry.update(state=state, action=action)

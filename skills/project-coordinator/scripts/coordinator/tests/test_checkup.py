@@ -134,27 +134,24 @@ def test_messages_that_did_not_arrive_come_before_a_merge(state, live, github): 
 
 @pytest.mark.parametrize(("rollup", "result"), [
     ([("title", "CANCELLED", 1), ("title", "SUCCESS", 2)], "passing"),
-    ([("title", "SUCCESS", 2), ("title", "FAILURE", 1)], "failing"),
-    ([("title", "SUCCESS", 2), ("title", None, 1)], "pending"),
-    ([("title", "SUCCESS", 1), ("title", "CANCELLED", 2)], "failing"),
+    ([("title", "SUCCESS", 2), ("title", "FAILURE", 1)], "passing"),
     ([("title", "SUCCESS", 1), ("title", "FAILURE", 2)], "failing"),
     ([("title", None, 1), ("title", "FAILURE", 2)], "failing"),
+    ([("title", "FAILURE", 1), ("title", None, 2)], "pending"),
+    ([("title", "FAILURE", 1), ("title", "SUCCESS", 3)], "failing"),
+    ([("title", None, 1), ("title", "SUCCESS", 3)], "pending"),
+    ([("title", "FAILURE", 1), ("title", "SUCCESS", 4)], "failing"),
     ([("same", "FAILURE", 1), ("same", "SUCCESS", 1)], "failing"),
     ([("title", "SUCCESS", 2), ("tests", "FAILURE", 1)], "failing"),
     ([("outside", "FAILURE", None), ("outside", "SUCCESS", None)], "failing"),
 ])
-def test_only_a_cancelled_check_that_ran_again_is_passed_over(rollup, result):
+def test_a_later_run_replaces_a_check_only_for_the_same_event(monkeypatch, rollup, result):
+    events = {"1": "pull_request", "2": "pull_request", "3": "push"}  # GitHub does not answer for run 4.
+    monkeypatch.setattr(pulls, "gh", lambda *args: {"event": events[args[-1].rsplit("/", 1)[1]]})
     entries = [{"name": name, "workflowName": "CI", "conclusion": conclusion, "status": "COMPLETED" if conclusion else "QUEUED",
                 "detailsUrl": f"https://github.com/o/r/actions/runs/{run}/job/9" if run else "https://ci.example.com/9"}
                for name, conclusion, run in rollup]
-    assert pulls.checks(entries) == result
-
-
-def test_github_knows_whether_a_later_run_made_a_failure_good():
-    entries = [{"name": "tests", "workflowName": "CI", "conclusion": conclusion,
-                "detailsUrl": f"https://github.com/o/r/actions/runs/{run}/job/9"} for run, conclusion in ((1, "FAILURE"), (2, "SUCCESS"))]
-    assert pulls.assess({"state": "OPEN", "statusCheckRollup": entries, "mergeStateStatus": "UNSTABLE"})[0] == "ci_failing"
-    assert pulls.assess({"state": "OPEN", "statusCheckRollup": entries, "mergeStateStatus": "CLEAN"})[0] == "ready"
+    assert pulls.checks(pulls.current(entries, "github.com", "o", "r")) == result
 
 
 @pytest.mark.parametrize("first", [IDLE, BUSY])
@@ -167,13 +164,13 @@ def test_a_moved_session_is_found_under_its_new_id(state, live, github, monkeypa
 
 def test_an_unfinished_search_for_moved_sessions_is_not_certain(state, live, github, monkeypatch):  # noqa: F811
     def search(session, others):
-        sessions.LIMIT.get().incomplete = True
+        sessions.LIMIT.get().incomplete = session == IDS[0] or sessions.LIMIT.get().incomplete
         return {session}
 
-    create(state, workers=[("one", "Idle", {"address": IDS[0], "pr": PR})])
-    live.append({"sessionId": IDS[0], "pid": 1, **IDLE})
+    create(state, workers=[(name, "Idle", {"address": id, "pr": PR}) for name, id in (("a", IDS[0]), ("b", IDS[1]))])
+    live += [{"sessionId": id, "pid": 1, **IDLE} for id in IDS[:2]]
     monkeypatch.setattr(sessions, "continuing", search)
-    assert needs(check()) == {"one": "unclear"}
+    assert needs(check()) == {"a": "unclear", "b": "ready"}
 
 
 def test_without_claude_code_the_board_stands_and_the_answer_says_so(state, github, monkeypatch):  # noqa: F811
