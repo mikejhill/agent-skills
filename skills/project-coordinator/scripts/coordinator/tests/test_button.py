@@ -175,6 +175,16 @@ def test_reopen_starts_a_new_branch_when_the_old_one_is_gone(call, cloned, tree,
     assert "a new branch from origin/main" in status(call)["checkpoint"] and status(call)["pr"] is None
 
 
+def test_reopen_brings_back_a_deleted_folder_without_a_repository(call, tree, claude):  # noqa: F811
+    folder = Path(call("status")["settings"]["worktree_root"]) / "default" / "no-repository" / "fix"
+    folder.mkdir(parents=True)
+    with sqlite3.connect(Path(call("status")["directory"]) / "board.sqlite3") as db:
+        db.execute("UPDATE workers SET workspace=?, made='folder' WHERE name='fix'", (str(folder.resolve()),))
+    press(call, "resolve")
+    folder.rmdir()
+    assert press(call, "reopen") == {"reopened": "fix"} and folder.is_dir()
+
+
 def test_a_changed_skill_does_not_block_the_user(call, tree, claude, monkeypatch):  # noqa: F811
     monkeypatch.setattr(board.skill, "fingerprint", lambda: "new")
     assert press(call, "resolve")["resolved"] == "fix"

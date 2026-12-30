@@ -20,7 +20,7 @@ RUNNING = ("Reserved", "Active")
 MODEL = r"[\w.:/\[\]-]{1,80}"
 SETTINGS = {"max_workers": r"[1-9][0-9]?", **{f"worker_model_{name}": MODEL for name in HARNESSES},
             **{f"worker_effort_{name}": r"[a-z]{1,12}" for name in HARNESSES}, "worktree_root": r".{1,400}", "show_in_vscode": "on|off",
-            "trust_folders": r"\[.{1,4000}\]"}
+            "trust_workspaces": "on|off"}
 # Used when neither the project nor the user chose. The alias follows new Opus releases as the CLI updates.
 BUILTIN = {"worker_model_claude": "opus"}
 GROUPS = (("waiting_on_you", ("Blocked", "Lost")), ("ready_for_review", ("Review",)),
@@ -229,9 +229,14 @@ def upgrade(db):
         CREATE TABLE IF NOT EXISTS skill (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT);
         CREATE UNIQUE INDEX IF NOT EXISTS address_idx ON workers(backend,address) WHERE address IS NOT NULL;
     """)
-    columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
-    for column in ("harness", "model", "effort", "pr", "feedback", "repository", "branch"):
-        if column not in columns:
+    def absent():
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
+        return [name for name in ("harness", "model", "effort", "pr", "feedback", "repository", "branch", "made")
+                if name not in columns]
+
+    if absent():
+        db.execute("BEGIN IMMEDIATE")  # Another command can be adding them at the same moment.
+        for column in absent():
             db.execute(f"ALTER TABLE workers ADD COLUMN {column} TEXT")
     if db.execute("SELECT 1 FROM workers WHERE status='Retired'").fetchone():
         db.execute("UPDATE workers SET status='Resolved' WHERE status='Retired'")  # Its name before reopen existed.
@@ -282,8 +287,14 @@ def claim(db, session, harness, previous, root):
     return changed
 
 
+def off_limits(db):
+    """Folders that must not hold worker workspaces: the coordinator's roots and its own data."""
+    return [*(row["path"] for row in db.execute("SELECT path FROM roots")), str(home())]
+
+
 def saved(db):
-    return {row["key"]: row["value"] for row in db.execute("SELECT * FROM settings")}
+    # A setting that an older version saved may no longer exist.
+    return {row["key"]: row["value"] for row in db.execute("SELECT * FROM settings") if row["key"] in SETTINGS}
 
 
 def settings(db):
@@ -317,16 +328,22 @@ def user_settings(changes=None):
             if changes:  # Reads must not wait for another project's write.
                 db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
-            # A value can depend on the saved one, as when another project adds to the same list.
-            store(db, {key: value(saved(db)) if callable(value) else value for key, value in (changes or {}).items()})
+            store(db, changes or {})
         return saved(db)
+
+
+def literal(path):
+    if str(Path(path)).startswith("\\\\?\\"):  # Python takes this Windows spelling of a folder for another folder.
+        raise ValueError("Give the path without the \\\\?\\ prefix.")
 
 
 def valid(key, value):
     if not re.fullmatch(SETTINGS[key], value):
         raise ValueError(f"Invalid {key}.")
-    if key == "worktree_root" and not Path(value).is_absolute():
-        raise ValueError("Use an absolute worktree root.")
+    if key == "worktree_root":
+        literal(value)
+        if not Path(value).is_absolute():
+            raise ValueError("Use an absolute worktree root.")
 
 
 def cli_setting(kind, value, harness):
@@ -343,7 +360,7 @@ def configure(db, changes, user=False):
     """Save settings for this project, or for every project of this user. An empty value clears one."""
     changes = {key: value for key, value in changes.items() if value is not None}
     for key, value in changes.items():
-        if value and not callable(value):
+        if value:
             valid(key, value)
     if user:
         return {"all_projects": user_settings(changes), "in_effect_here": settings(db)}
@@ -378,10 +395,14 @@ def vacant(db, name):
         raise ValueError(f"A worker named {name} exists. Read status {name}, or pick another slug.")
 
 
-def reserve(db, args, harness):
+def reserve(db, args, harness, made=None):
+    """Add a worker. made describes the workspace if start has just made it: a worktree or a folder without a repository."""
     slug(args.worker)
+    literal(args.workspace)
     if not args.workspace.is_dir():
         raise ValueError("Worker directory does not exist.")
+    if worktrees.inside(args.workspace.resolve(), home().resolve()):
+        raise ValueError("That is the coordinator's own data folder. Workers save results there but never start in it.")
     capacity(db)
     preset = settings(db)
     model = args.model or preset.get(f"worker_model_{harness}")
@@ -392,6 +413,9 @@ def reserve(db, args, harness):
                VALUES(?,?,?,?,?,?,?,?,?,1)""",
                (args.worker, args.role, args.backend, harness, model,
                 effort, str(args.workspace.resolve()), "Reserved", args.note))
+    if made:
+        db.execute("UPDATE workers SET made=?, repository=?, branch=? WHERE name=?",
+                   ("worktree" if "repository" in made else "folder", made.get("repository"), made.get("branch"), args.worker))
 
 
 def capacity(db, joining=None, started=False):
@@ -447,8 +471,9 @@ def resolve(db, w, note, place=None, released=False):
         raise ValueError("The worker is still running. Stop it, verify release, and record Stopped before resolving it.")
     place = place or {}
     db.execute("""UPDATE workers SET status='Resolved', checkpoint=?, repository=coalesce(?,repository),
-               branch=coalesce(?,branch), updated=CURRENT_TIMESTAMP, revision=revision+1 WHERE name=?""",
-               (f"{note}\nLast report:\n{w['checkpoint']}", place.get("repository"), place.get("branch"), w["name"]))
+               branch=?, updated=CURRENT_TIMESTAMP, revision=revision+1 WHERE name=?""",
+               (f"{note}\nLast report:\n{w['checkpoint']}", place.get("repository"),
+                place["branch"] if "repository" in place else w["branch"], w["name"]))
     result = worker(db, w["name"])
     if place and not shared(db, w):
         result.update({key: place[key] for key in ("remove", "keep", "ignored") if key in place})

@@ -287,6 +287,7 @@ COVERED_FILES = {
     "skills/project-coordinator/scripts/coordinator/tests/boards/2-durable-state.sql": "test_upgrade",
     "skills/project-coordinator/scripts/coordinator/tests/boards/3-skill-fingerprint.sql": "test_upgrade",
     "skills/project-coordinator/scripts/coordinator/tests/boards/4-resolved-workers.sql": "test_upgrade",
+    "skills/project-coordinator/scripts/coordinator/tests/boards/5-made-workspaces.sql": "test_upgrade",
 }
 # The plugins job type-checks and tests the code of every mod.
 COVERED_MOD_CODE = re.compile(r"^plugins/[^/]+/(hooks|tests|types)/[^/]+\.tsx?$")
