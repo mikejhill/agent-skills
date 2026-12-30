@@ -83,7 +83,7 @@ Press `u`, or **Status Update** in VS Code, when workers have piled up. The skil
 - **Draft Follow-Up** (`d`) puts one prompt in the prompt box, which asks the coordinator to get the stuck workers going and to say which of the unclear ones are finished or no longer relevant. It resolves none without your OK. Nothing is sent until you send it.
 - The status update never resolves a worker, sends a message, or changes the board. All other keys and buttons work as in the normal list.
 - It is a snapshot, and the panel says how old it is. **Back** (`b`), or **Back to All Workers** in VS Code, returns to the list by status.
-- Pull requests need the [GitHub CLI](https://cli.github.com), signed in. Codex and Copilot sessions, and managed workers, cannot be asked, so for those the board's record counts, for up to a day while it says that they work.
+- Pull requests need the [GitHub CLI](https://cli.github.com), signed in. Codex and Copilot sessions cannot be asked, so for those the board's record counts, for up to a day while it says that they work.
 
 ### Resolve or Reopen a Worker
 

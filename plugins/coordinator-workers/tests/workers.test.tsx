@@ -1047,6 +1047,18 @@ test('VS Code: a click right after a status update changed the reasons resolves 
   await ui.unmount()
 })
 
+test('Back while a status update runs stays on the list by status', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) })
+  state.checked = { workers: { one: finding('ready') } }
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'update' })
+  state.onCheck = async () => { await ui.press({ key: 'all' }) }
+  await ui.press({ key: 'update' })
+  expect(await words(ui)).toContain('Idle (1)')
+  await ui.unmount()
+})
+
 test('a worker with a new message is not shown as ready any more', async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Idle')]) })
   state.checked = { workers: { one: finding('ready') } }

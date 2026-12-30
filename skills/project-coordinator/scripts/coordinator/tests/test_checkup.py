@@ -62,6 +62,9 @@ def needs(result):
     ("Idle", QUESTION, {"pr": PR}, "coordinator"),
     ("Active", None, {"backend": "managed", "run": "r", "pr": PR, "updated": ago(days=2)}, "coordinator"),
     ("Lost", None, {}, "coordinator"),
+    ("Active", None, {"backend": "codex", "pr": PR, "updated": ago(minutes=5)}, "in_progress"),
+    ("Idle", None, {"backend": "codex", "pr": PR}, "ready"),
+    ("Idle", {"kind": "interactive", "status": "busy"}, {"backend": "managed", "harness": "claude", "pr": PR}, "in_progress"),
     ("Idle", None, {}, "unclear"),
     ("Reserved", None, {"updated": ago(minutes=5)}, "in_progress"),
     ("Reserved", None, {"updated": ago(hours=5)}, "coordinator"),
@@ -131,22 +134,23 @@ def test_messages_that_did_not_arrive_come_before_a_merge(state, live, github): 
 
 @pytest.mark.parametrize(("rollup", "result"), [
     ([("title", "CANCELLED", 1), ("title", "SUCCESS", 2)], "passing"),
-    ([("title", "SUCCESS", 2), ("title", "FAILURE", 1)], "passing"),
+    ([("title", "SUCCESS", 2), ("title", "FAILURE", 1)], "failing"),
+    ([("title", "SUCCESS", 2), ("title", None, 1)], "pending"),
+    ([("title", "SUCCESS", 1), ("title", "CANCELLED", 2)], "failing"),
     ([("title", "SUCCESS", 1), ("title", "FAILURE", 2)], "failing"),
     ([("title", None, 1), ("title", "FAILURE", 2)], "failing"),
-    ([("title", "FAILURE", 1), ("title", None, 2)], "pending"),
     ([("same", "FAILURE", 1), ("same", "SUCCESS", 1)], "failing"),
     ([("title", "SUCCESS", 2), ("tests", "FAILURE", 1)], "failing"),
     ([("outside", "FAILURE", None), ("outside", "SUCCESS", None)], "failing"),
 ])
-def test_only_an_older_run_of_a_check_is_passed_over(rollup, result):
+def test_only_a_cancelled_check_that_ran_again_is_passed_over(rollup, result):
     entries = [{"name": name, "workflowName": "CI", "conclusion": conclusion, "status": "COMPLETED" if conclusion else "QUEUED",
                 "detailsUrl": f"https://github.com/o/r/actions/runs/{run}/job/9" if run else "https://ci.example.com/9"}
                for name, conclusion, run in rollup]
     assert pulls.checks(entries) == result
 
 
-def test_a_failure_that_github_still_counts_is_not_passed_over():
+def test_github_knows_whether_a_later_run_made_a_failure_good():
     entries = [{"name": "tests", "workflowName": "CI", "conclusion": conclusion,
                 "detailsUrl": f"https://github.com/o/r/actions/runs/{run}/job/9"} for run, conclusion in ((1, "FAILURE"), (2, "SUCCESS"))]
     assert pulls.assess({"state": "OPEN", "statusCheckRollup": entries, "mergeStateStatus": "UNSTABLE"})[0] == "ci_failing"
@@ -159,6 +163,17 @@ def test_a_moved_session_is_found_under_its_new_id(state, live, github, monkeypa
     live += [{"sessionId": IDS[0], "pid": 2, **first}, {"sessionId": IDS[1], "pid": 1, **DIALOG}]
     monkeypatch.setattr(sessions, "continuing", lambda session, others: {session, *others})
     assert needs(check()) == {"one": "needs_you"}
+
+
+def test_an_unfinished_search_for_moved_sessions_is_not_certain(state, live, github, monkeypatch):  # noqa: F811
+    def search(session, others):
+        sessions.LIMIT.get().incomplete = True
+        return {session}
+
+    create(state, workers=[("one", "Idle", {"address": IDS[0], "pr": PR})])
+    live.append({"sessionId": IDS[0], "pid": 1, **IDLE})
+    monkeypatch.setattr(sessions, "continuing", search)
+    assert needs(check()) == {"one": "unclear"}
 
 
 def test_without_claude_code_the_board_stands_and_the_answer_says_so(state, github, monkeypatch):  # noqa: F811

@@ -109,6 +109,8 @@ let isOpening = false
 /** Counts the runs of /workers. Only the last one may still ask for the keyboard. */
 let asks = 0
 let isCounting = false
+/** Counts the status updates and the ways out of one. Only an update that nothing followed is shown. */
+let updates = 0
 /** The size from which an idle coordinator is compacted, or 0 for never, and the timer for it. */
 let compactFrom = COMPACT_FROM
 let compactTimer: Timer | undefined
@@ -565,13 +567,14 @@ async function updateAll($: EngineInterface, session: string, project: string): 
   const key = `${project}/` // No worker has an empty name.
   if (settling.has(key)) return
   settling.add(key)
+  const own = ++updates
   const minute = Math.floor((await $.clock.now()) / 60_000)
   try {
     await update($, underWay, all => ({ ...all, [key]: { label: 'Checking', minute } }))
     const answer = await check($, session, project)
     await refresh($, 'user') // First, so that the list holds the workers that the answer is about.
     const board = (await read($, view))?.board
-    if ((await $.session.id()) !== session || board?.project !== project) return
+    if (own !== updates || (await $.session.id()) !== session || board?.project !== project) return
     if ('reason' in answer) return await tell($, `The status update failed. ${oneLine(answer.reason)}`, 10_000)
     const report = { minute: Math.floor((await $.clock.now()) / 60_000), workers: answer.workers }
     await update($, page, now => ({ ...within(now, project), report }))
@@ -594,6 +597,7 @@ async function draftFollowUp($: EngineInterface, session: string, project: strin
 
 /** Back to the list by status. */
 async function leaveReport($: EngineInterface): Promise<void> {
+  updates += 1 // One under way must not bring the user back.
   await update($, page, now => ({ ...now, report: null }))
   await moveFocus($, `search:${searches}`)
 }

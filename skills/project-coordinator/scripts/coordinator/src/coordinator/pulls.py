@@ -14,20 +14,16 @@ URL = re.compile(r"https://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 
 
 def newest(rollup):
-    """Without what an older run of a workflow left behind, such as the one from before a title was edited.
+    """Without the cancelled checks that a later run replaced, such as when a title is edited twice.
 
-    Jobs of one run can share a name, so only a run with a higher number replaces a result, and never one of its own.
+    Any other result of an earlier run stays: a push and a pull request can each start the same workflow, and both count.
     """
     entries = [((c.get("workflowName"), c.get("name")), RUN.search(c.get("detailsUrl") or ""), c) for c in rollup or []]
     last = {}
     for key, run, _ in entries:
         if run:
             last[key] = max(last.get(key, 0), int(run.group(1)))
-    return [c for key, run, c in entries if not run or int(run.group(1)) == last[key]]
-
-
-def failed(rollup):
-    return any((c.get("conclusion") or c.get("state") or "").upper() in FAILED for c in rollup or [])
+    return [c for key, run, c in entries if c.get("conclusion") != "CANCELLED" or not run or int(run.group(1)) == last[key]]
 
 
 def checks(rollup):
@@ -70,9 +66,8 @@ def assess(data, fresh=(), seen=None):
     if data.get("mergeStateStatus") == "DIRTY":
         return "conflict", "Start a follow-up turn on the owning worker to merge the base branch."
     ci = checks(data.get("statusCheckRollup"))
-    # A push and a pull request can each start the same workflow. Then GitHub still counts the failure of the older run.
-    if ci == "passing" and data.get("mergeStateStatus") == "UNSTABLE" and failed(data.get("statusCheckRollup")):
-        ci = "failing"
+    if ci == "failing" and data.get("mergeStateStatus") == "CLEAN":
+        ci = "passing"  # GitHub knows which failure a later run has made good.
     if ci == "failing":
         return "ci_failing", "Start a follow-up turn on the owning worker to fix CI."
     if fresh:

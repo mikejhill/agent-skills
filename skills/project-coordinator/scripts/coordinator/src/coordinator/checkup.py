@@ -76,22 +76,24 @@ def read(project, session):
 def running(workers):
     """What the sessions of the Claude Code workers do: working, asking, stopped with a question,
     idle, ended, or unknown. Others cannot be asked."""
-    native = [w for w in workers if w["backend"] == "claude" and w["address"]]
-    if not native:
+    own = [w for w in workers if (w["harness"] or w["backend"]) == "claude" and w["address"]]
+    if not own:
         return {}, None
     try:
         entries = handoff.running()
     except (ValueError, OSError, subprocess.SubprocessError) as error:
-        return {w["name"]: "unknown" for w in native}, f"Claude Code did not say which sessions run: {error}"
+        return {w["name"]: "unknown" for w in own}, f"Claude Code did not say which sessions run: {error}"
     found = {}
     with sessions.within(MOVE_SECONDS) as limit:
-        for w in native:
+        for w in own:
             held = [e for e in entries if w["address"] in (e.get("sessionId"), e.get("id"))]
             if activity(held) != "asking":
                 # Moved to the background, it has a new ID, and the session it was moved from can run as well.
                 ids = sessions.continuing(w["address"], [e["sessionId"] for e in entries if e.get("sessionId")])
                 held += [e for e in entries if e.get("sessionId") in ids and e not in held]
-            found[w["name"]] = activity(held) if held or not limit.incomplete else "unknown"
+            found[w["name"]] = activity(held)
+            if limit.incomplete and found[w["name"]] not in ("asking", "working"):  # It can be busy under another ID.
+                found[w["name"]] = "unknown"
     return found, None
 
 
@@ -135,14 +137,15 @@ def assess(w, live, pr, undelivered, now):
         return COORDINATOR, "Its session was lost."
     if live == "question" and PULLS.get(state, ("",))[0] != NEEDS_YOU:  # Otherwise that is probably the question.
         return COORDINATOR, "Its last turn ended with a question."
+    is_unseen = live in (None, "unknown")
+    if status == "Active" and is_unseen and age < TURN_LIMIT:
+        return IN_PROGRESS, "It is working, as far as the board knows."
     if state == "merged":
-        return PULLS[state]
+        return PULLS[state] if live != "unknown" else (
+            UNCLEAR, "Its pull request is merged, but it could not be told whether its session still works.")
     if status == "Active" and live != "question":
-        if live in ("idle", "ended"):
-            return COORDINATOR, "It stopped working, but the board does not have its result."
-        if age < TURN_LIMIT:
-            return IN_PROGRESS, "It is working, as far as the board knows."
-        return COORDINATOR, f"The board has had it as working for {since(age)}."
+        return COORDINATOR, (f"The board has had it as working for {since(age)}." if is_unseen else
+                             "It stopped working, but the board does not have its result.")
     if state in PULLS:
         return PULLS[state]
     if state:
