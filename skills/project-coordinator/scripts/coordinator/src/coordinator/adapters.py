@@ -99,7 +99,7 @@ def doctor(name, project=None):
                     "claude --bg with auto mode and the reserved model. Use another --permission-mode only when the user asks for "
                     "it. If they return trust_first, settle that with the user before you run the command. If the "
                     "command still says Workspace not trusted, ask the user to run claude once in the worker's "
-                    "workspace and accept the trust prompt, which covers every worktree of that repository."),
+                    "workspace and accept the trust prompt."),
             approvals=("A worker that keeps asking for approval is not in auto mode: it was created without it, or "
                        "auto mode was unavailable. No command changes the mode of an existing session. Give its "
                        "work to a successor."),

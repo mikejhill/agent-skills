@@ -104,6 +104,11 @@ def parser():
     cmd.add_argument("--reply", help="Coordinator reply address. Claude Code workers ignore it and "
                      "look this session up by its ID instead")
     cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files to include, by stem")
+    cmd = sub.add_parser("trust", help="Only after the user said yes to trust_first: save that for a native Claude Code "
+                                       "worker's folder, and return the command that creates the worker")
+    cmd.add_argument("worker")
+    cmd.add_argument("mark", help="As trust_first gives it, so the yes cannot reach anything the user was not asked about")
+    cmd.add_argument("folder", help="The folder that the user agreed to trust, as trust_first names it")
     cmd = sub.add_parser("record")
     cmd.add_argument("worker")
     cmd.add_argument("revision", type=int)
@@ -194,6 +199,22 @@ def write_brief(db, directory, a):
         if ask:
             return {**ask, **saved}
     return {**saved, **adapters.create(w, a.project, saved["message"])}
+
+
+def accept_trust(db, directory, a):
+    w = board.worker(db, a.worker)
+    if w["backend"] != "claude":
+        raise ValueError("Only native Claude Code workers need this.")
+    if w["status"] != "Reserved" or w["address"]:
+        raise ValueError("This worker does not wait to be started. Read its status.")
+    message = briefs.saved(directory, w)
+
+    def current():
+        now = db.execute("SELECT session FROM owner").fetchone()
+        return now and now["session"] == a.owner and board.worker(db, a.worker)["revision"] == w["revision"]
+
+    trust.accept(w, a.folder, a.mark, current)
+    return {"worker": w["name"], "trusted": a.folder, **adapters.create(w, a.project, message)}
 
 
 def start(db, directory, a, owner):
@@ -302,6 +323,8 @@ def execute(a):
             return start(db, directory, a, owner)
         if a.action == "brief":
             return write_brief(db, directory, a)
+        if a.action == "trust":
+            return accept_trust(db, directory, a)
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
             "resolve", "reopen") else None

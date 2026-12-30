@@ -106,8 +106,19 @@ def save(directory, w, text):
         raise ValueError("Refusing a linked brief.")
     folder.mkdir(mode=0o700, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-    return {"worker": w["name"], "path": str(path), "characters": len(text),
-            "message": f"Read {path} completely, then carry out the assignment in it."}
+    return {"worker": w["name"], "path": str(path), "characters": len(text), "message": opening(path)}
+
+
+def opening(path):
+    return f"Read {path} completely, then carry out the assignment in it."
+
+
+def saved(directory, w):
+    """The message that starts a worker on the brief it already has."""
+    path = directory / "briefs" / f"{w['name']}.md"
+    if not path.is_file():
+        raise ValueError(f"{w['name']} has no brief yet. Run brief first.")
+    return opening(path)
 
 
 PULL = r"https://[^\s/]+/[^\s/]+/[^\s/]+/pull/\d+"

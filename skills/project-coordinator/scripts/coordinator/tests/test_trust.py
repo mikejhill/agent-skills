@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -27,7 +28,7 @@ def places(tmp_path, monkeypatch):
 
 
 def worker(workspace, made=None, repository=None):
-    return {"workspace": str(workspace), "made": made, "repository": repository and str(repository)}
+    return {"name": "one", "workspace": str(workspace), "made": made, "repository": repository and str(repository)}
 
 
 def save(tmp_path, *folders, accepted=True):
@@ -67,10 +68,9 @@ def test_an_entry_for_one_worktree_counts_only_there(places, tmp_path):
 def test_the_request_names_a_separate_configuration(places, tmp_path, monkeypatch):
     _, tree = places
     save(tmp_path)
-    assert str(tmp_path / "config") in trust.first(worker(tree))["trust_first"]
+    assert str(tmp_path / "config") in trust.by_hand(tree)
     monkeypatch.delenv("CLAUDE_CONFIG_DIR")
-    monkeypatch.setattr(trust, "accepted", set)
-    assert "CLAUDE_CONFIG_DIR" not in trust.first(worker(tree))["trust_first"]
+    assert "CLAUDE_CONFIG_DIR" not in trust.by_hand(tree)
 
 
 def test_a_submodule_needs_its_own_trust(places, tmp_path):
@@ -93,6 +93,11 @@ def test_an_uncertain_answer_never_blocks_a_worker(places, tmp_path):
 
 def entries(tmp_path):
     return json.loads((tmp_path / "config" / ".claude.json").read_text(encoding="utf-8"))["projects"]
+
+
+def waiting(monkeypatch, sleep):
+    """Replace the wait for the lock only: subprocess uses the shared time module too, while it waits for Git."""
+    monkeypatch.setattr(trust, "time", SimpleNamespace(sleep=sleep))
 
 
 def home(tmp_path):
@@ -132,7 +137,7 @@ def test_content_added_during_the_wait_for_the_lock_is_not_trusted(places, tmp_p
         (made / ".claude").mkdir()
         lock.rmdir()
 
-    monkeypatch.setattr(trust.time, "sleep", meanwhile)
+    waiting(monkeypatch, meanwhile)
     assert "trust_first" in trust.first(worker(made, "folder"), home(tmp_path)) and not entries(tmp_path)
 
 
@@ -148,7 +153,7 @@ def test_a_workspace_replaced_during_the_wait_is_not_trusted(places, tmp_path, m
         git("-C", repo, "worktree", "add", "-q", "-b", "other", made)
         lock.rmdir()
 
-    monkeypatch.setattr(trust.time, "sleep", meanwhile)
+    waiting(monkeypatch, meanwhile)
     assert "trust_first" in trust.first(worker(made, "folder"), home(tmp_path)) and not entries(tmp_path)
 
 
@@ -179,10 +184,115 @@ def test_a_link_among_the_workspaces_is_not_trusted(places, tmp_path):
     assert "trust_first" in trust.first(worker(tree.parent / "link", "worktree", repo), home(tmp_path)) and not entries(tmp_path)
 
 
+def test_a_yes_covers_the_folder_the_user_was_asked_about(places, tmp_path):
+    repo, tree = places
+    save(tmp_path)
+    with pytest.raises(ValueError, match="ask the user again"):
+        trust.accept(worker(repo), str(tree), trust.seen(tree, tree), lambda: True)
+    assert not entries(tmp_path)
+    trust.accept(worker(repo), str(repo), trust.seen(repo, repo), lambda: True)
+    assert list(entries(tmp_path)) == [repo.as_posix()] and trust.missing(repo) is None
+
+
+def test_the_home_folder_is_never_trusted_as_a_whole(places, tmp_path, monkeypatch):
+    save(tmp_path)
+    monkeypatch.setattr(trust.Path, "home", lambda: tmp_path)
+    here = tmp_path.resolve()
+    with pytest.raises(ValueError, match="holds everything"):
+        trust.first(worker(here))
+    with pytest.raises(ValueError, match="holds everything"):
+        trust.accept(worker(here), str(here), trust.seen(here, here), lambda: True)
+    assert not entries(tmp_path)
+
+
+@pytest.mark.parametrize("change", ["repository", "hooks"])
+def test_a_yes_does_not_grow_with_the_folder(places, tmp_path, change):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    save(tmp_path)
+    mark = trust.seen(plain, plain)
+    if change == "repository":
+        git("init", "-q", plain)
+    else:
+        (plain / ".mcp.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="ask the user again"):
+        trust.accept(worker(plain), str(plain.resolve()), mark, lambda: True)
+    assert not entries(tmp_path)
+
+
+def test_an_unreadable_record_is_not_reported_as_trust(places, tmp_path):
+    repo, _ = places
+    (tmp_path / "config" / ".claude.json").write_text("{", encoding="utf-8")
+    with pytest.raises(ValueError, match="cannot be read"):
+        trust.accept(worker(repo), str(repo), "mark", lambda: True)
+
+
+def test_a_worker_that_changed_is_not_blamed_on_the_record(places, tmp_path):
+    repo, _ = places
+    save(tmp_path)
+    with pytest.raises(ValueError, match="Read status again"):
+        trust.accept(worker(repo), str(repo), trust.seen(repo, repo), lambda: False)
+    assert not entries(tmp_path)
+
+
+def test_a_yes_that_cannot_be_saved_names_the_way_by_hand(places, tmp_path, monkeypatch):
+    repo, _ = places
+    save(tmp_path)
+    waiting(monkeypatch, lambda seconds: None)
+    (tmp_path / "config" / ".claude.json.lock").mkdir()
+    with pytest.raises(ValueError, match="run claude in"):
+        trust.accept(worker(repo), str(repo), trust.seen(repo, repo), lambda: True)
+
+
+def test_a_folder_that_took_the_path_needs_its_own_yes(places, tmp_path):
+    repo, _ = places
+    save(tmp_path)
+    seen = trust.seen(repo, repo)
+    repo.rename(tmp_path / "moved")
+    repo.mkdir()
+    git("init", "-q", repo)
+    with pytest.raises(ValueError, match="ask the user again"):
+        trust.accept(worker(repo), str(repo), seen, lambda: True)
+    assert not entries(tmp_path)
+
+
+def test_one_yes_serves_two_waiting_workers(places, tmp_path):
+    repo, tree = places
+    save(tmp_path)
+    for workspace in (repo, tree):
+        trust.accept(worker(workspace), str(repo), trust.seen(workspace, repo), lambda: True)
+    assert list(entries(tmp_path)) == [repo.as_posix()]
+
+
+def test_the_question_says_what_a_yes_covers(places, tmp_path):
+    repo, tree = places
+    save(tmp_path)
+    inner = tree / "src"
+    inner.mkdir()
+    assert "these files" not in trust.first(worker(inner))["trust_first"]
+    (tree / ".mcp.json").write_text("{}", encoding="utf-8")
+    asked = trust.first(worker(inner))["trust_first"]
+    assert str(tree / ".mcp.json") in asked and "all its worktrees" in asked
+    plain = tmp_path / "O'Brien $x"
+    plain.mkdir()
+    asked = trust.first(worker(plain))["trust_first"]
+    assert "covers that folder and its subfolders" in asked and "quoted for your shell" in asked
+
+
+def test_an_entry_that_differs_in_case_is_another_folder(places, tmp_path, monkeypatch):
+    repo, _ = places
+    other = tmp_path / "OTHER"
+    other.mkdir()
+    save(tmp_path, other, accepted=False)
+    monkeypatch.setattr(trust, "same", lambda path: "folded")
+    trust.save(repo)
+    assert entries(tmp_path)[repo.as_posix()]["hasTrustDialogAccepted"] and not entries(tmp_path)[other.as_posix()]["hasTrustDialogAccepted"]
+
+
 def test_a_locked_configuration_leaves_the_question_to_the_user(places, tmp_path, monkeypatch):
     repo, tree = places
     save(tmp_path)
-    monkeypatch.setattr(trust.time, "sleep", lambda seconds: None)
+    waiting(monkeypatch, lambda seconds: None)
     (tmp_path / "config" / ".claude.json.lock").mkdir()
     assert "trust_first" in trust.first(worker(tree, "worktree", repo), home(tmp_path)) and not entries(tmp_path)
     assert (tmp_path / "config" / ".claude.json.lock").is_dir()  # It belongs to someone else.
@@ -220,7 +330,9 @@ def test_unusual_layouts_match_the_folder_claude_code_names(places, tmp_path):
         git("clone", "-q", "--bare", repo, bare)
         git("-C", bare, "worktree", "add", "-q", "-b", name, branch)
         assert trust.missing(branch) == str((bare.parent if bare.name == ".git" else bare).resolve())
-        assert str(branch) in trust.first(worker(branch))["trust_first"]
+        folder = trust.missing(branch)
+        trust.accept(worker(branch), folder, trust.seen(branch, folder), lambda: True)
+        assert trust.missing(branch) is None
     apart, data = tmp_path / "apart", tmp_path / "data" / ".git"
     data.parent.mkdir()
     git("init", "-q", f"--separate-git-dir={data}", apart)
