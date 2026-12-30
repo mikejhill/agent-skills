@@ -879,8 +879,10 @@ export const register: Register = (on, options) => {
     const skip = await outdated($, e.instructions)
     if (skip !== null) return { skip }
     const done = await next(e)
-    // Whoever compacted, an earlier miss does not matter any more.
-    if (done.skip === undefined) await update($, missed, () => null, { lasts: 'transcript' }).catch(() => undefined)
+    if (done.skip === undefined) {
+      disarmCompaction() // An attempt under way is not needed any more, nor is the reason of an earlier one.
+      await update($, missed, () => null, { lasts: 'transcript' }).catch(() => undefined)
+    }
     return done
   })
 
@@ -1104,8 +1106,8 @@ export const register: Register = (on, options) => {
     }
     if (!isEditor) drawn = order
     else {
-      // The lines about the context move the rows too when they come or go.
-      const shape = `${order} ${Boolean(own)} ${Boolean(own?.next)} ${Boolean(own?.missed)}`
+      // The lines about the context move the rows too when they come or go, or when a reason of another length wraps.
+      const shape = `${order} ${Boolean(own)} ${Boolean(own?.next)} ${own?.missed.replace(/^\S+ · /, '') ?? ''}`
       if (drawnInEditor && shape !== drawnInEditor) shiftedAt = await $.clock.now()
       drawnInEditor = shape
     }

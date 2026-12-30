@@ -2597,7 +2597,7 @@ for (const what of ['a message came first', 'the expiry moved', 'the user compac
   })
 }
 
-test('an attempt that fails after a newer message leaves no reason', async ($, on) => {
+for (const what of ['message', 'compaction']) test(`an attempt that fails after a newer ${what} leaves no reason`, async ($, on) => {
   const state = world(on, { board: board([worker('one', 'Active')]) }, { isOpen: true })
   on('ui.log', () => ({ value: undefined }))
   const { state: session, request } = measured(on, 142_000, '5m')
@@ -2607,10 +2607,10 @@ test('an attempt that fails after a newer message leaves no reason', async ($, o
   await state.clock.advance(245_000)
   Object.assign(state, { delay: 5000, answer: 'Coordinator error: locked' })
   await state.clock.advance(6000)
-  await request($, state.clock)
+  if (what === 'message') await request($, state.clock)
+  else await $.session.compact({ trigger: 'manual', instructions: 'mine', messages: [{ role: 'user', text: 'Hello', toolUses: [] }] })
   await state.clock.advance(12_000)
-  expect(session.compactions).toEqual([])
-  expect(await words(ui)).toContain('if idle')
+  expect(session.compactions).toEqual(what === 'message' ? [] : ['mine'])
   expect(await words(ui)).not.toContain('Not Compacted')
   await ui.unmount()
 })
