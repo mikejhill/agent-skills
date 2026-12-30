@@ -127,7 +127,7 @@ def assess(w, live, pr, undelivered, now):
     if w["run"]:  # Until the coordinator has dealt with the turn, nothing can resolve the worker.
         return COORDINATOR, f"Its turn began over {since(age)} ago and never ended."
     if live == "untrusted" and age >= TRUST_SECONDS:
-        return NEEDS_YOU, "It cannot start until you trust its folder. The coordinator knows how."
+        return NEEDS_YOU, "It cannot start until you trust its folder. Tell the coordinator yes or no."
     if (w["checkpoint"] or "").startswith("Reopened by the user"):  # The coordinator gives it no work of its own.
         return NEEDS_YOU, "You reopened it. Open it, or tell the coordinator what it should do."
     if status == "Reserved":

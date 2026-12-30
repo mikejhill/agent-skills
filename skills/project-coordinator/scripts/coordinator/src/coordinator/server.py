@@ -366,8 +366,9 @@ def exchange(db, token, proc, prompt, access, seconds, roots=()):
             raise ValueError(f"App Server rejected request {key}. Check authentication, sandbox and thread ID.")
         elif key == 1:
             send("initialized", {})
-            settings = {"cwd": w["workspace"], "approvalPolicy": "on-request",
-                        "sandbox": {"read": "read-only", "write": "workspace-write"}.get(access, "danger-full-access")}
+            # The turn sets its own access. A thread opened with write access makes Codex save trust for the main checkout,
+            # which is the user's to decide.
+            settings = {"cwd": w["workspace"], "approvalPolicy": "on-request", "sandbox": "read-only"}
             if thread:
                 settings["threadId"] = thread
             send("thread/resume" if thread else "thread/start", settings, 2)

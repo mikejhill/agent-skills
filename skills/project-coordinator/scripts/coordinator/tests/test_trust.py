@@ -27,7 +27,7 @@ def places(tmp_path, monkeypatch):
 
 
 def worker(workspace, made=None, repository=None):
-    return {"workspace": str(workspace), "made": made, "repository": repository and str(repository)}
+    return {"name": "one", "workspace": str(workspace), "made": made, "repository": repository and str(repository)}
 
 
 def save(tmp_path, *folders, accepted=True):
@@ -67,10 +67,9 @@ def test_an_entry_for_one_worktree_counts_only_there(places, tmp_path):
 def test_the_request_names_a_separate_configuration(places, tmp_path, monkeypatch):
     _, tree = places
     save(tmp_path)
-    assert str(tmp_path / "config") in trust.first(worker(tree))["trust_first"]
+    assert str(tmp_path / "config") in trust.by_hand(tree)
     monkeypatch.delenv("CLAUDE_CONFIG_DIR")
-    monkeypatch.setattr(trust, "accepted", set)
-    assert "CLAUDE_CONFIG_DIR" not in trust.first(worker(tree))["trust_first"]
+    assert "CLAUDE_CONFIG_DIR" not in trust.by_hand(tree)
 
 
 def test_a_submodule_needs_its_own_trust(places, tmp_path):
@@ -179,6 +178,41 @@ def test_a_link_among_the_workspaces_is_not_trusted(places, tmp_path):
     assert "trust_first" in trust.first(worker(tree.parent / "link", "worktree", repo), home(tmp_path)) and not entries(tmp_path)
 
 
+def test_a_yes_covers_the_folder_the_user_was_asked_about(places, tmp_path):
+    repo, tree = places
+    save(tmp_path)
+    with pytest.raises(ValueError, match="Ask again"):
+        trust.accept(worker(repo), str(tree), lambda: True)
+    assert not entries(tmp_path)
+    trust.accept(worker(repo), str(repo), lambda: True)
+    assert list(entries(tmp_path)) == [repo.as_posix()] and trust.missing(repo) is None
+
+
+def test_the_home_folder_is_never_trusted_as_a_whole(places, tmp_path, monkeypatch):
+    save(tmp_path)
+    monkeypatch.setattr(trust.Path, "home", lambda: tmp_path)
+    with pytest.raises(ValueError, match="as a whole"):
+        trust.accept(worker(tmp_path), str(tmp_path.resolve()), lambda: True)
+    assert not entries(tmp_path)
+
+
+def test_a_yes_that_cannot_be_saved_names_the_way_by_hand(places, tmp_path, monkeypatch):
+    repo, _ = places
+    save(tmp_path)
+    monkeypatch.setattr(trust.time, "sleep", lambda seconds: None)
+    (tmp_path / "config" / ".claude.json.lock").mkdir()
+    with pytest.raises(ValueError, match="run claude in"):
+        trust.accept(worker(repo), str(repo), lambda: True)
+
+
+def test_the_question_names_what_a_folder_can_run(places, tmp_path):
+    repo, _ = places
+    save(tmp_path)
+    assert "no such settings" in trust.first(worker(repo))["trust_first"]
+    (repo / ".mcp.json").write_text("{}", encoding="utf-8")
+    assert "It holds .mcp.json" in trust.first(worker(repo))["trust_first"]
+
+
 def test_a_locked_configuration_leaves_the_question_to_the_user(places, tmp_path, monkeypatch):
     repo, tree = places
     save(tmp_path)
@@ -220,7 +254,8 @@ def test_unusual_layouts_match_the_folder_claude_code_names(places, tmp_path):
         git("clone", "-q", "--bare", repo, bare)
         git("-C", bare, "worktree", "add", "-q", "-b", name, branch)
         assert trust.missing(branch) == str((bare.parent if bare.name == ".git" else bare).resolve())
-        assert str(branch) in trust.first(worker(branch))["trust_first"]
+        trust.accept(worker(branch), trust.missing(branch), lambda: True)
+        assert trust.missing(branch) is None
     apart, data = tmp_path / "apart", tmp_path / "data" / ".git"
     data.parent.mkdir()
     git("init", "-q", f"--separate-git-dir={data}", apart)
