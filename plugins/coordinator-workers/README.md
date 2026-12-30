@@ -116,7 +116,7 @@ Claude Code sends the whole conversation with every message. The part in the pro
 
 - **When**: the coordinator is idle, has 100,000 tokens or more, and a sixth of its cache's lifetime is left. That is after about 50 minutes with a one-hour cache and 4 minutes with a five-minute one. Claude Code reports the exact expiry, and each message moves it.
 - **What stays**: a summary with the project, the open workers, and open questions. The board, instructions, and memory are files, so they lose nothing. The full conversation stays in the transcript.
-- **In VS Code**: the conversation shows it as a `/compact` command with the instructions for the summary. If a turn is running, the command waits for it, and is dropped if that turn renewed the cache.
+- **In VS Code**: the conversation shows it as a `/compact` command with the instructions for the summary. If a turn is running, the command waits for it, and is dropped if that turn renewed the cache or the conversation was compacted meanwhile.
 - **Afterwards**: the next compaction waits until the conversation has grown to that size again.
 - **Not compacted**: other sessions, a session in the middle of a turn, and one whose cache is already gone, such as after the computer slept.
 - **Change it**: set **Compact Idle Coordinator From** in `/config` to another size in tokens, or to 0 to turn it off. Claude Code also compacts idle sessions by itself, but only larger ones on a one-hour cache.

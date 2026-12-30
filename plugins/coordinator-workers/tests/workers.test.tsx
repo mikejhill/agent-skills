@@ -2567,16 +2567,20 @@ test('without a terminal, as in VS Code, the command compacts, and what it print
   await ui.unmount()
 })
 
-for (const [what, minutes] of [['a message came first', 0], ['the cache is gone', 2]] as const) {
+for (const what of ['a message came first', 'the expiry moved', 'the user compacted first', 'the cache is gone', 'the size cannot be read'] as const) {
   test(`a command that waited for a turn is dropped when ${what}`, async ($, on) => {
     const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: 'vscode', isOpen: true })
     on('ui.log', () => ({ value: undefined }))
     const { state: session, request } = measured(on, 142_000, '5m')
     let skip: string | undefined
     on('command.run', { command: 'compact' }, async (_, e) => {
-      if (minutes) await state.clock.sleep(minutes * MINUTE)
-      else await request($, state.clock)
+      if (what === 'a message came first') await request($, state.clock)
+      if (what === 'the expiry moved') session.expiresAt += 5 * MINUTE
+      if (what === 'the user compacted first') session.tokens = 900
+      if (what === 'the cache is gone') session.expiresAt = state.clock.now()
+      if (what === 'the size cannot be read') session.isDenied = true
       skip = (await $.session.compact({ trigger: 'manual', instructions: e.args, messages: [{ role: 'user', text: 'Hello', toolUses: [] }] })).skip
+      session.isDenied = false
       return { text: skip }
     })
     await $.session.start({ cwd: '/work', surface: 'vscode', isInteractive: false } as never)
@@ -2584,15 +2588,32 @@ for (const [what, minutes] of [['a message came first', 0], ['the cache is gone'
     const ui = await editorPane($)
     await request($, state.clock)
     await state.clock.advance(256_000)
-    if (minutes) await state.clock.advance(minutes * MINUTE + 6000)
     expect(session.compactions).toEqual([])
-    expect(skip).toContain(minutes ? 'expired' : 'A message came first.')
-    const text = await words(ui)
-    if (minutes) expect(text).toContain('Not Compacted: ')
-    else expect(text).not.toContain('Not Compacted')
+    const reason = { 'the cache is gone': 'expired', 'the size cannot be read': 'could not be read' }[what as string]
+    expect(skip).toContain(reason ?? 'came first')
+    if (reason) expect(await words(ui)).toContain('Not Compacted: ')
+    else expect(await words(ui)).not.toContain('Not Compacted')
     await ui.unmount()
   })
 }
+
+test('an attempt that fails after a newer message leaves no reason', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Active')]) }, { isOpen: true })
+  on('ui.log', () => ({ value: undefined }))
+  const { state: session, request } = measured(on, 142_000, '5m')
+  await start($, state)
+  const ui = await pane($, 54)
+  await request($, state.clock)
+  await state.clock.advance(245_000)
+  Object.assign(state, { delay: 5000, answer: 'Coordinator error: locked' })
+  await state.clock.advance(6000)
+  await request($, state.clock)
+  await state.clock.advance(12_000)
+  expect(session.compactions).toEqual([])
+  expect(await words(ui)).toContain('if idle')
+  expect(await words(ui)).not.toContain('Not Compacted')
+  await ui.unmount()
+})
 
 test('an expiry that moved without a word sets the timer again, also while the helper runs', async ($, on) => {
   const state = world(on, { board: board([]) }, { surface: null })

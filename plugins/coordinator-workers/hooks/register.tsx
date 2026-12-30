@@ -42,7 +42,7 @@ const CHECKPOINT_LIMIT = 200
 /** Why an idle compaction did not happen can be an error of any length. */
 const REASON_LIMIT = 200
 const EXPIRED = 'The prompt cache had expired, or was about to.'
-const SUPERSEDED = 'A message came first.'
+const SUPERSEDED = 'A message or another compaction came first.'
 /** The extension does not say whether it could open a session, so this tells only what was asked for. */
 const ASKED: Record<'background' | 'open' | 'closed', string> = {
   background: 'moves from the background to a tab.',
@@ -312,7 +312,8 @@ async function ownProjects($: EngineInterface): Promise<string[]> {
   const session = await $.session.id()
   if (!Object.keys(await boardMarks($)).length) return []
   const answer = await ask($, settings, session, false)
-  if (!answer.board && (answer.unreadable?.length || answer.undecided)) throw new Error('The board could not be read.')
+  if (!answer.board && answer.unreadable?.length) throw new Error('The board could not be read.')
+  if (!answer.board && answer.undecided) throw new Error('It could not be told whether this session still coordinates.')
   return answer.board && (await $.session.id()) === session ? [answer.board.project, ...(answer.other_projects ?? [])] : []
 }
 
@@ -352,7 +353,9 @@ async function compactIdle($: EngineInterface, own: number): Promise<void> {
   } finally {
     if (compacting?.own === own) compacting = null
   }
-  if (reason?.includes(SUPERSEDED)) return // That message set a timer of its own.
+  if (reason?.includes(SUPERSEDED)) return
+  // A later request set a timer of its own, so this attempt does not count, whatever became of it.
+  if (reason !== null && (own !== arms || (await $.session.id()) !== session)) return
   const at = await $.clock.now()
   const miss = reason === null ? null : { session, at, reason: cut(oneLine(reason), REASON_LIMIT) }
   if (miss) $.ui.log(`Idle compaction did not happen: ${miss.reason}`, { to: 'debug' })
@@ -372,8 +375,14 @@ async function compact($: EngineInterface, text: string): Promise<string | null>
 /** Why an idle compaction that starts now comes too late to be of use, or null. Others, such as the user's, always may. */
 async function outdated($: EngineInterface, text: string | undefined): Promise<string | null> {
   if (!compacting || text?.trim() !== compacting.text) return null
-  if (compacting.own !== arms) return SUPERSEDED
-  return (await waitMs($, compactFrom)) === 'late' ? EXPIRED : null
+  const { own } = compacting
+  const wait = await waitMs($, compactFrom).catch(() => 'unknown' as const)
+  if (own !== arms) return SUPERSEDED
+  if (wait === 'late') return EXPIRED
+  if (wait === 'unknown') return 'The size of the conversation could not be read.'
+  if (wait === 0) return null
+  if (wait !== 'small') await armCompaction($)
+  return SUPERSEDED // Small: such as after a /compact of the user, which this one waited for.
 }
 
 /** Whether to compact now. Sets the timer again when the expiry moved without a request that did. */
