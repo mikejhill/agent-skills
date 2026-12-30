@@ -87,10 +87,10 @@ def find(ids, resolved):
     return matches, unreadable, sorted(others, key=others.get, reverse=True)
 
 
-def read(db, resolved):
+def read(db, resolved, fields=FIELDS):
     """Only the rows. An open read keeps the coordinator from writing, so everything slower waits until it is closed."""
     present = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
-    columns = ",".join(name if name in present else f"NULL AS {name}" for name in FIELDS)
+    columns = ",".join(name if name in present else f"NULL AS {name}" for name in fields)
     query = f"SELECT {columns} FROM workers WHERE status {{}} IN (?,?) ORDER BY updated DESC,name LIMIT ?"
     rows = [dict(row) for row in db.execute(query.format("NOT"), (*HIDDEN, -1))]
     hidden = [dict(row) for row in db.execute(query.format(""), (*HIDDEN, RESOLVED_LIMIT if resolved else 0))]

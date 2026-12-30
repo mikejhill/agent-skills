@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 
-from . import adapters, board, briefs, button, caches, handoff, pulls, server, sessions, skill, trust, view, worktrees
+from . import adapters, board, briefs, button, caches, checkup, handoff, pulls, server, sessions, skill, trust, view, worktrees
 
 
 class Parser(argparse.ArgumentParser):
@@ -50,6 +50,9 @@ def parser():
     cmd.add_argument("session", help="Coordinator session ID")
     cmd.add_argument("worker")
     cmd.add_argument("revision", type=int, help="The worker's revision that the user saw")
+    cmd = sub.add_parser("check", help="Tell a display what each open worker needs next, from its session, its pull "
+                                       "request, and the board. Changes nothing")
+    cmd.add_argument("session", help="Coordinator session ID")
     cmd = sub.add_parser("config", help="Show or change project settings; an empty value clears one")
     cmd.add_argument("--max-workers")
     cmd.add_argument("--user", action="store_true", help="Save for every project instead of this one")
@@ -250,6 +253,8 @@ def execute(a):
     if a.action == "button":
         press = button.resolve if a.press == "resolve" else button.reopen
         return press(a.project, a.session, a.worker, a.revision)
+    if a.action == "check":
+        return checkup.check(a.project, a.session)
     for field in ("assignment", "prompt", "message"):
         if getattr(a, field, None) is not None:
             setattr(a, field, text(getattr(a, field)))

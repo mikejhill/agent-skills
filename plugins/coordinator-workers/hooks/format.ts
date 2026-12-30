@@ -1,5 +1,5 @@
 /** Turns board data into safe display text. Worker names, roles, and checkpoints are untrusted. */
-import type { Board, Worker } from '../types'
+import type { Board, Finding, Group, Report, Worker } from '../types'
 
 export const GROUP_LABELS: Record<string, string> = {
   waiting_on_you: 'Waiting on You',
@@ -8,6 +8,16 @@ export const GROUP_LABELS: Record<string, string> = {
   working: 'Working',
   idle: 'Idle',
   resolved: 'Resolved',
+}
+
+/** The groups of a status update, the most useful first. The last one holds what the update does not cover. */
+export const NEED_LABELS: Record<string, string> = {
+  needs_you: 'Needs You',
+  ready: 'Ready to Resolve',
+  coordinator: 'Needs the Coordinator',
+  unclear: 'Unclear If Finished',
+  in_progress: 'In Progress',
+  changed: 'Changed Since the Update',
 }
 
 export const STATUS_COLORS: Record<string, string> = {
@@ -138,6 +148,37 @@ function mention(worker: Worker, project: string): string | null {
 export function question(worker: Worker, project: string): string | null {
   const name = mention(worker, project)
   return name && `What is the state of ${name}, and does it need anything from me? Check its board entry and its live session.`
+}
+
+/** What the status update found out about a worker, unless its record has changed since. */
+export function findingOf(report: Report | null, worker: Worker): Finding | null {
+  const found = report && Object.hasOwn(report.workers, worker.name) ? report.workers[worker.name] : undefined
+  return found && found.revision === worker.revision ? found : null
+}
+
+/** The open workers by what they need next. */
+export function byNeed(board: Board, report: Report): Group[] {
+  const needOf = (worker: Worker) => {
+    const need = findingOf(report, worker)?.need ?? ''
+    return Object.hasOwn(NEED_LABELS, need) ? need : 'changed'
+  }
+  return Object.keys(NEED_LABELS).map(key => ({ key, workers: openWorkers(board).filter(worker => needOf(worker) === key) }))
+}
+
+/** The visible prompt that has the coordinator follow up on a status update, or null when nothing is left for it. */
+export function followUp(board: Board, report: Report): string | null {
+  const groups = byNeed(board, report)
+  const named = (key: string) => (groups.find(group => group.key === key)?.workers ?? [])
+    .filter(worker => mention(worker, board.project)).map(worker => worker.name).join(', ')
+  const stuck = named('coordinator')
+  const unclear = named('unclear')
+  if (!stuck && !unclear) return null
+  return [
+    `Follow up on workers of project "${board.project}".`,
+    stuck && `These are stuck or their result is missing, so check their session and pull request and get them going again: ${stuck}.`,
+    unclear && `Tell me for each of these whether it is finished, no longer relevant, or still needed, and why: ${unclear}.`,
+    'Resolve none of them without my OK.',
+  ].filter(Boolean).join(' ')
 }
 
 /** Older boards call it Retired. */

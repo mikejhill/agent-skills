@@ -4,6 +4,7 @@ A Claude Code mod that shows the workers of a [`project-coordinator`](../../skil
 
 - **Summary above the prompt**: how many workers wait on you or are in review, landing, working, or idle. It shows only while the panel is not on screen, and names the command that opens it.
 - **Workers panel**: every open worker with its status, time since the coordinator last recorded it, cost, and pull request. Blocked, Lost, and Review workers also show the first line of their checkpoint. It flags workers idle for 7 days or more and undelivered messages. Resolved workers are hidden until you ask for them. The project's name is at the top. The coordinator chose it when it started the project; its board, memory, and files are kept under that name.
+- **Status update**: one press checks every open worker and [says what each needs next](#status-update).
 - **Context and compaction**: how full the coordinator's own conversation is, and [what will compact it next](#context-and-compaction).
 - **Cost**: an estimate in dollars at list price for Claude Code workers, which your plan may already cover, and the tokens for Codex workers. `+` means that a model without a known price is left out, and `…` that the history is not read to its end, because it is long or could not be read. Requests that Claude Code does not log are missing until the session exits. Copilot workers have none.
 - **Details**: a worker's state, pull request, and undelivered messages first, then its last checkpoint, role, model, cost, and branch.
@@ -28,9 +29,11 @@ The panel opens by itself, without taking the keyboard, when the session coordin
 | `p` | Opens the pull request in the browser |
 | `a` | Puts a question about the worker in the prompt, after anything you typed there. Change it if you like, and send it to the coordinator |
 | `r` | Resolves the worker, or reopens a resolved one, at once |
+| `u` | [Checks every open worker](#status-update) and groups the list by what each needs next |
+| `d` | After that, puts one prompt about the workers left to the coordinator in the prompt box |
 | `h` | Shows or hides resolved workers |
 | Enter on a heading, or a click | Folds or unfolds that group. A search looks into folded groups too |
-| `b` | Goes from the details back to the list |
+| `b` | Goes from the details back to the list, and from a status update back to the list by status |
 | Tab | Moves between workers and buttons |
 | Ctrl+X X | Closes the panel, from inside it |
 
@@ -63,6 +66,24 @@ The panel sits beside the conversation when the chat is at least 800 pixels wide
 - **Background workers**: the extension cannot attach to a running process. So **Open** ends the background process of an idle worker first, and the tab continues the same conversation, under the same name. The coordinator can message the worker there, and wakes it in the background after you close the tab. The extension chooses the permission mode of the tab from its own settings. A worker in the middle of its work keeps its process and opens in Windows Terminal; press **Open** again when it is idle. If the coordinator gives it work in the same second as your click, that turn can end; the conversation keeps the assignment, so tell the worker to go on.
 - **Managed Claude Code workers**: the extension lists those that a coordinator in the extension started. For one in a terminal, there is a setting that is off by default: ask the coordinator to show workers in VS Code. Workers that already started usually stay hidden; read what it does in the [README of the skill](../../skills/project-coordinator/README.md#requirements) first. Close the tab before the coordinator gives the worker more work.
 - **All other workers**: the extension hides or does not know their sessions. To stay in VS Code, press **Copy Command** and paste the command in the terminal of VS Code. For a managed worker, go to its folder there first.
+
+### Status Update
+
+Press `u`, or **Status Update** in VS Code, when workers have piled up. The skill's helper asks Claude Code which sessions run and GitHub how each pull request is. That takes a few seconds and costs no turn. The list is then grouped by who has to act, and each worker says why:
+
+| Group | Who is in it | What to do |
+| --- | --- | --- |
+| Needs You | Waits for an answer, is blocked, or has a pull request to review, merge, or give up | Open the worker or its pull request |
+| Ready to Resolve | Its pull request is merged, and nothing else is open | Resolve it |
+| Needs the Coordinator | Failing checks, conflicts, review comments, a lost session, undelivered messages, or work that stopped without a recorded result | **Draft Follow-Up** |
+| Unclear If Finished | Idle without a pull request, or with one that could not be read. Only its conversation tells whether it is finished or still relevant | **Draft Follow-Up**, or resolve it yourself |
+| In Progress | Works, or waits for checks or an automatic merge | Nothing |
+| Changed Since the Update | Is new, or its record changed after you pressed | Press again for its state |
+
+- **Draft Follow-Up** (`d`) puts one prompt in the prompt box, which asks the coordinator to get the stuck workers going and to say which of the unclear ones are finished or no longer relevant. It resolves none without your OK. Nothing is sent until you send it.
+- The status update never resolves a worker, sends a message, or changes the board. All other keys and buttons work as in the normal list.
+- It is a snapshot, and the panel says how old it is. **Back** (`b`), or **Back to All Workers** in VS Code, returns to the list by status.
+- Pull requests need the [GitHub CLI](https://cli.github.com), signed in. Codex and Copilot sessions, and managed workers, cannot be asked, so for those the board's record counts, for up to a day while it says that they work.
 
 ### Resolve or Reopen a Worker
 
@@ -123,7 +144,7 @@ Claude Code sends the whole conversation with every message. The part in the pro
 
 ## Install
 
-Requires Claude Code 2.1.354 or later, Python 3.10 or later, and a `project-coordinator` skill with the `workers` helper command.
+Requires Claude Code 2.1.354 or later, Python 3.10 or later, and a `project-coordinator` skill with the `workers` helper command. Status Update needs the skill's `check` command too.
 
 ```bash
 claude plugin marketplace add mikejhill/agent-skills
@@ -139,10 +160,10 @@ Options in `/config`: **Compact Idle Coordinator From** is the size for [idle co
 - The agents view (`←`, or `claude agents`) shows nothing of this mod. Claude Code runs no mods there.
 - A session shows a board when its session ID is the board's owner. The ID stays the same after a resume. `/clear` starts a new session, so the workers disappear until you resume the coordinator.
 - Moving a session to the background gives it a new ID. The moved session still shows the board, because the helper follows the move. If you resume the earlier session too, both show it. A fork never does. If following a move takes over 5 seconds, the mod says that it could not tell and tries again after the next turn.
-- The mod looks for a board when a session starts or changes and after each turn. With a board it checks the times of the board files every 5 seconds while the summary or the pane shows. It starts the helper only after one of them changed, when you run `/workers`, when you show the resolved workers, when you press Open, Side, Copy, Resolve, or Reopen, or after a turn or when VS Code connects if the last read failed. It also starts it once before an idle compaction, to make sure that the session is still the coordinator.
+- The mod looks for a board when a session starts or changes and after each turn. With a board it checks the times of the board files every 5 seconds while the summary or the pane shows. It starts the helper only after one of them changed, when you run `/workers`, when you show the resolved workers, when you press Open, Side, Copy, Resolve, Reopen, or Status Update, or after a turn or when VS Code connects if the last read failed. It also starts it once before an idle compaction, to make sure that the session is still the coordinator.
 - On Windows it starts the helper with `pythonw.exe`, which has no console window. It looks for one in `PATH` and in `%LOCALAPPDATA%\Programs\Python`, and never uses `python.exe`, `py`, or a Microsoft Store alias.
 - When a board cannot be read, the last data stays and is marked Not Updating.
-- It changes the board only when you press Resolve or Reopen, and never messages a worker. It stops only the background process of an idle worker: when you press Resolve, or Open in VS Code. If the tab does not open after that, for example because you decline the link, the conversation is kept, and the coordinator can wake the worker after a minute. It reads costs from the workers' session files in `~/.claude/projects` and `~/.codex/sessions`, only while the panel shows. It sends nothing over the network itself. An idle compaction is a request of Claude Code, which uses your account. Open starts the worker's own CLI. The question from Ask starts an ordinary turn, which uses your account, once you send it. After a long pause, the first turn can cost far more than the next ones, because the whole conversation is read anew.
+- It changes the board only when you press Resolve or Reopen, and never messages a worker. It stops only the background process of an idle worker: when you press Resolve, or Open in VS Code. If the tab does not open after that, for example because you decline the link, the conversation is kept, and the coordinator can wake the worker after a minute. It reads costs from the workers' session files in `~/.claude/projects` and `~/.codex/sessions`, only while the panel shows. It sends nothing over the network itself, except that Status Update reads the workers' pull requests with the GitHub CLI. An idle compaction is a request of Claude Code, which uses your account. Open starts the worker's own CLI. The question from Ask starts an ordinary turn, which uses your account, once you send it. After a long pause, the first turn can cost far more than the next ones, because the whole conversation is read anew.
 
 ## Development
 

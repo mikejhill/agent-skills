@@ -1,7 +1,7 @@
 /** Runs the project-coordinator skill's helper commands, never with a window. */
 import type { EngineInterface } from 'claude-code'
 
-import type { Board } from '../types'
+import type { Board, Finding } from '../types'
 
 export type Answer = { board: Board | null; unreadable?: string[]; undecided?: boolean; other_projects?: string[] }
 export type Options = { helper: string; python: string }
@@ -17,6 +17,8 @@ const TOO_LONG = 'The board is too large to show.'
 const TIMEOUT_MS = 15_000
 /** Removing a large worktree takes a while. */
 const SETTLE_TIMEOUT_MS = 300_000
+/** Many pull requests on a slow connection. */
+const CHECK_TIMEOUT_MS = 180_000
 const UNKNOWN = 'The project-coordinator helper did not finish. The list shows what the board says now.'
 const OLDEST_MINOR = 10
 const STORE_ALIAS = /[\\/]WindowsApps([\\/]|$)/i
@@ -130,6 +132,23 @@ export async function press(
     return JSON.parse(ran.stdout) as Settled
   } catch {
     return { reason: UNKNOWN }
+  }
+}
+
+/** What each open worker needs next. The helper asks Claude Code and GitHub, which takes a few seconds. */
+export async function check(
+  $: EngineInterface,
+  session: string,
+  project: string,
+): Promise<{ workers: Record<string, Finding>; problem?: string } | { reason: string }> {
+  if (!found) return { reason: NO_ANSWER }
+  try {
+    const ran = await $.process.run([found.python, '-B', '.', '--project', project, 'check', session], { cwd: found.helper, timeoutMs: CHECK_TIMEOUT_MS })
+    if (ran.stderr.includes("invalid choice: 'check'")) return { reason: OUTDATED }
+    if (ran.exitCode !== 0) return { reason: ran.stderr.trim().replace(/^Coordinator error: /, '').slice(0, 400) || NO_ANSWER }
+    return JSON.parse(ran.stdout) as { workers: Record<string, Finding>; problem?: string }
+  } catch {
+    return { reason: NO_ANSWER }
   }
 }
 

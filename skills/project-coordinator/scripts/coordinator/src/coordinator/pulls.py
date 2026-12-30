@@ -3,7 +3,7 @@ import json
 import re
 import subprocess
 
-from .adapters import binary
+from .adapters import HIDDEN, binary
 
 FIELDS = ("state,isDraft,reviewDecision,mergeStateStatus,autoMergeRequest,statusCheckRollup,"
           "reviews,comments")
@@ -83,7 +83,7 @@ def assess(data, fresh=(), seen=None):
 
 def gh(*args):
     result = subprocess.run([binary("gh"), *args], stdin=subprocess.DEVNULL, capture_output=True,
-                            encoding="utf-8", errors="replace", timeout=60)
+                            encoding="utf-8", errors="replace", timeout=60, **HIDDEN)
     if result.returncode:
         raise ValueError(result.stderr.strip()[:200] or f"gh {args[0]} failed")
     return json.loads(result.stdout)
@@ -111,25 +111,26 @@ def in_merge_queue(host, owner, repo, number):
         return False
 
 
+def look(row):
+    """The state of one worker's pull request, and the next step."""
+    entry = {"worker": row["name"], "status": row["status"], "pr": row["pr"]}
+    try:
+        data = gh("pr", "view", row["pr"], "--json", FIELDS)
+        match = URL.match(row["pr"])
+        inline = pages(f"repos/{match.group(2)}/{match.group(3)}/pulls/{match.group(4)}/comments",
+                       match.group(1)) if match else []
+        if match and data["state"] == "OPEN":
+            data["inMergeQueue"] = in_merge_queue(*match.groups())
+        fresh = feedback(data, inline, row["feedback"])
+        state, action = assess(data, fresh, row["feedback"])
+        entry.update(state=state, action=action)
+        if fresh:
+            entry["feedback"] = fresh
+    except (ValueError, OSError, subprocess.SubprocessError, KeyError, json.JSONDecodeError) as exc:
+        entry.update(state="unknown", action=f"Check the pull request manually: {exc}")
+    return entry
+
+
 def inspect(db):
-    rows = db.execute("""SELECT name,status,pr,feedback FROM workers
-                      WHERE pr IS NOT NULL AND status!='Resolved'""").fetchall()
-    report = []
-    for row in rows:
-        entry = {"worker": row["name"], "status": row["status"], "pr": row["pr"]}
-        try:
-            data = gh("pr", "view", row["pr"], "--json", FIELDS)
-            match = URL.match(row["pr"])
-            inline = pages(f"repos/{match.group(2)}/{match.group(3)}/pulls/{match.group(4)}/comments",
-                           match.group(1)) if match else []
-            if match and data["state"] == "OPEN":
-                data["inMergeQueue"] = in_merge_queue(*match.groups())
-            fresh = feedback(data, inline, row["feedback"])
-            state, action = assess(data, fresh, row["feedback"])
-            entry.update(state=state, action=action)
-            if fresh:
-                entry["feedback"] = fresh
-        except (ValueError, OSError, subprocess.SubprocessError, KeyError, json.JSONDecodeError) as exc:
-            entry.update(state="unknown", action=f"Check the pull request manually: {exc}")
-        report.append(entry)
-    return report
+    return [look(row) for row in db.execute("""SELECT name,status,pr,feedback FROM workers
+                                            WHERE pr IS NOT NULL AND status!='Resolved'""").fetchall()]
