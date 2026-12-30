@@ -64,7 +64,12 @@ export type Context = {
   isExpired: boolean
   /** What compacts the conversation next, or nothing. */
   next: string
+  /** How long ago the last idle compaction did not happen, and why, or nothing. */
+  missed: string
 }
+
+/** An idle compaction that did not happen, and why. */
+export type Missed = { session: string; at: number; reason: string }
 
 /** What is being done with a worker, and since when. */
 export type Work = { label: string; minute: number }
@@ -77,6 +82,7 @@ declare module 'claude-code' {
       /** What each worker's session has cost, as text by session ID. */
       costs: Shaped<Record<string, string>>
       context: Shaped<Context | null>
+      missed: Shaped<Missed | null>
       /** The workers being resolved or reopened, by project and name. */
       underWay: Shaped<Record<string, Work>>
       /** The sessions in which the user closed the pane. It opens by itself in any other. */
