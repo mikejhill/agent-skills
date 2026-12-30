@@ -14,6 +14,7 @@ PR = "https://github.com/o/r/pull/7"
 IDLE = {"kind": "background", "status": "idle", "state": "done"}
 BUSY = {"kind": "background", "status": "busy", "state": "working"}
 BETWEEN_STEPS = {"kind": "background", "status": "idle", "state": "working"}
+QUESTION = {"kind": "background", "status": "idle", "state": "blocked"}
 DIALOG = {"kind": "background", "status": "waiting", "state": "blocked"}
 
 
@@ -56,6 +57,9 @@ def needs(result):
     ("Idle", IDLE, {"pr": PR}, "ready"),
     ("Active", IDLE, {"pr": PR}, "ready"),
     ("Blocked", IDLE, {"pr": PR}, "needs_you"),
+    ("Idle", QUESTION, {}, "coordinator"),
+    ("Idle", QUESTION, {"pr": PR}, "coordinator"),
+    ("Active", None, {"backend": "managed", "run": "r", "pr": PR, "updated": ago(days=2)}, "coordinator"),
     ("Lost", None, {}, "coordinator"),
     ("Idle", None, {}, "unclear"),
     ("Reserved", None, {"updated": ago(minutes=5)}, "in_progress"),
@@ -82,6 +86,13 @@ def test_an_open_pull_request_decides_for_an_idle_worker(state, live, github, pu
     assert needs(check()) == {"one": need}
 
 
+def test_a_question_about_an_open_pull_request_is_for_the_user(state, live, github):  # noqa: F811
+    github[PR] = "ready"
+    create(state, workers=[("one", "Idle", {"address": IDS[0], "pr": PR})])
+    live.append({"sessionId": IDS[0], "pid": 1, **QUESTION})
+    assert needs(check()) == {"one": "needs_you"}
+
+
 def test_every_state_of_a_pull_request_has_an_answer():
     import inspect
     import re
@@ -105,12 +116,25 @@ def test_messages_that_did_not_arrive_come_before_a_merge(state, live, github): 
     with sqlite3.connect(path) as db:
         db.execute("INSERT INTO messages(worker,kind,body,status) VALUES('one','steer','x','Undelivered')")
     db.close()
-    assert needs(check()) == {"one": "coordinator"}
+    result = check()
+    assert needs(result) == {"one": "coordinator"} and result["workers"]["one"]["undelivered"] == 1
+
+
+@pytest.mark.parametrize(("rollup", "result"), [
+    ([("title", "CANCELLED", "10:00"), ("title", "SUCCESS", "10:01")], "passing"),
+    ([("title", "SUCCESS", "10:01"), ("title", "FAILURE", "10:00")], "passing"),
+    ([("title", "SUCCESS", "10:00"), ("title", "FAILURE", "10:01")], "failing"),
+    ([("title", "FAILURE", "10:00"), ("title", None, None)], "pending"),
+    ([("title", "SUCCESS", "10:01"), ("tests", "FAILURE", "10:00")], "failing"),
+])
+def test_only_the_last_run_of_a_check_counts(rollup, result):
+    assert pulls.checks([{"name": name, "workflowName": "CI", "conclusion": conclusion, "startedAt": at,
+                          "status": "COMPLETED" if conclusion else "QUEUED"} for name, conclusion, at in rollup]) == result
 
 
 def test_a_moved_session_is_found_under_its_new_id(state, live, github, monkeypatch):  # noqa: F811
     create(state, workers=[("one", "Active", {"address": IDS[0]})])
-    live.append({"sessionId": IDS[1], "pid": 1, **BUSY})
+    live += [{"sessionId": IDS[0], "pid": 2, **IDLE}, {"sessionId": IDS[1], "pid": 1, **BUSY}]
     monkeypatch.setattr(sessions, "continuing", lambda session, others: {session, *others})
     assert needs(check()) == {"one": "in_progress"}
 

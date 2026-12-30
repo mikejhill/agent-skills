@@ -12,8 +12,18 @@ PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "WAITING", "REQUESTED
 URL = re.compile(r"https://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 
 
+def newest(rollup):
+    """The last run of each check. A new run, such as after an edited title, leaves the failed or cancelled one listed."""
+    latest = {}
+    # One that has not finished may lack a start.
+    for c in sorted(rollup or [], key=lambda c: (c.get("status", "COMPLETED") != "COMPLETED", c.get("startedAt") or "")):
+        name = c.get("name") or c.get("context")
+        latest[(c.get("workflowName"), name) if name else id(c)] = c
+    return latest.values()
+
+
 def checks(rollup):
-    states = [(c.get("conclusion") or c.get("state") or c.get("status") or "").upper() for c in rollup or []]
+    states = [(c.get("conclusion") or c.get("state") or c.get("status") or "").upper() for c in newest(rollup)]
     if any(s in FAILED for s in states):
         return "failing"
     if any(s in PENDING for s in states):

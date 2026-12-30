@@ -38,7 +38,8 @@ PULLS = {
 
 
 def check(project, session):
-    """What each open worker of this project needs, with the revision that this was told from."""
+    """What each open worker of this project needs, with the record that this was told from. A new message does not
+    change the revision."""
     workers, undelivered = read(project, session)
     live, problem = running(workers)
     asked = [w for w in workers if w["pr"]]
@@ -47,8 +48,9 @@ def check(project, session):
     now = datetime.now(timezone.utc)
     found = {}
     for w in workers:
-        need, reason = assess(w, live.get(w["name"]), states.get(w["name"]), undelivered.get(w["name"], 0), now)
-        found[w["name"]] = {"need": need, "reason": reason, "revision": w["revision"]}
+        held = undelivered.get(w["name"], 0)
+        need, reason = assess(w, live.get(w["name"]), states.get(w["name"]), held, now)
+        found[w["name"]] = {"need": need, "reason": reason, "revision": w["revision"], "undelivered": held}
     return {"project": project, "workers": found, **({"problem": problem} if problem else {})}
 
 
@@ -69,7 +71,8 @@ def read(project, session):
 
 
 def running(workers):
-    """What the sessions of the Claude Code workers do: working, asking, idle, ended, or unknown. Others cannot be asked."""
+    """What the sessions of the Claude Code workers do: working, asking, stopped with a question,
+    idle, ended, or unknown. Others cannot be asked."""
     native = [w for w in workers if w["backend"] == "claude" and w["address"]]
     if not native:
         return {}, None
@@ -81,9 +84,10 @@ def running(workers):
     with sessions.within(MOVE_SECONDS) as limit:
         for w in native:
             held = [e for e in entries if w["address"] in (e.get("sessionId"), e.get("id"))]
-            if not held:  # The user can have moved it to the background, which gives it a new ID.
+            if activity(held) not in ("asking", "working"):
+                # Moved to the background, it has a new ID, and the session it was moved from can run as well.
                 ids = sessions.continuing(w["address"], [e["sessionId"] for e in entries if e.get("sessionId")])
-                held = [e for e in entries if e.get("sessionId") in ids]
+                held += [e for e in entries if e.get("sessionId") in ids and e not in held]
             found[w["name"]] = activity(held) if held or not limit.incomplete else "unknown"
     return found, None
 
@@ -94,6 +98,8 @@ def activity(entries):
     # An idle process with the state working waits between steps, such as for checks to finish.
     if any(e.get("status") not in ("idle", None) or e.get("state") == "working" for e in entries):
         return "working"
+    if any(e.get("state") == "blocked" for e in entries):
+        return "question"
     return "idle" if entries else "ended"
 
 
@@ -111,6 +117,8 @@ def assess(w, live, pr, undelivered, now):
         return NEEDS_YOU, "Its session waits for an answer from you. Open it."
     if live == "working" or w["run"] and age < TURN_LIMIT:
         return IN_PROGRESS, "It is working."
+    if w["run"]:  # Until the coordinator has dealt with the turn, nothing can resolve the worker.
+        return COORDINATOR, f"Its turn began over {since(age)} ago and never ended."
     if status == "Reserved":
         return (IN_PROGRESS, "It is about to start.") if age < START_LIMIT else (
             COORDINATOR, f"It was set up {since(age)} ago and never started.")
@@ -120,6 +128,8 @@ def assess(w, live, pr, undelivered, now):
         return COORDINATOR, "Messages to it were not delivered."
     if status == "Lost":
         return COORDINATOR, "Its session was lost."
+    if live == "question" and PULLS.get(state, ("",))[0] != NEEDS_YOU:  # Otherwise that is probably the question.
+        return COORDINATOR, "Its last turn ended with a question."
     if state == "merged":
         return PULLS[state]
     if status == "Active":

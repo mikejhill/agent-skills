@@ -75,7 +75,7 @@ Press `u`, or **Status Update** in VS Code, when workers have piled up. The skil
 | --- | --- | --- |
 | Needs You | Waits for an answer, is blocked, or has a pull request to review, merge, or give up | Open the worker or its pull request |
 | Ready to Resolve | Its pull request is merged, and nothing else is open | Resolve it |
-| Needs the Coordinator | Failing checks, conflicts, review comments, a lost session, undelivered messages, or work that stopped without a recorded result | **Draft Follow-Up** |
+| Needs the Coordinator | Failing checks, conflicts, review comments, a lost session, a question from the worker, undelivered messages, or work that stopped without a recorded result | **Draft Follow-Up** |
 | Unclear If Finished | Idle without a pull request, or with one that could not be read. Only its conversation tells whether it is finished or still relevant | **Draft Follow-Up**, or resolve it yourself |
 | In Progress | Works, or waits for checks or an automatic merge | Nothing |
 | Changed Since the Update | Is new, or its record changed after you pressed | Press again for its state |

@@ -150,10 +150,10 @@ export function question(worker: Worker, project: string): string | null {
   return name && `What is the state of ${name}, and does it need anything from me? Check its board entry and its live session.`
 }
 
-/** What the status update found out about a worker, unless its record has changed since. */
+/** What the status update found out about a worker, unless its record or messages have changed since. */
 export function findingOf(report: Report | null, worker: Worker): Finding | null {
   const found = report && Object.hasOwn(report.workers, worker.name) ? report.workers[worker.name] : undefined
-  return found && found.revision === worker.revision ? found : null
+  return found && found.revision === worker.revision && found.undelivered === worker.undelivered ? found : null
 }
 
 /** The open workers by what they need next. */

@@ -41,8 +41,8 @@ export type View = {
   nowMinute: number
 }
 
-/** What one worker needs next, from its session, its pull request, and the board at that revision. */
-export type Finding = { need: string; reason: string; revision: number | null }
+/** What one worker needs next, from its session, its pull request, and the board as it was then. */
+export type Finding = { need: string; reason: string; revision: number | null; undelivered: number }
 
 /** The answer to Status Update, for every worker that was open then. */
 export type Report = { minute: number; workers: Record<string, Finding> }

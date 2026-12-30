@@ -1166,7 +1166,8 @@ export const register: Register = (on, options) => {
     if (!isEditor) drawn = order
     else {
       // The lines about the context move the rows too when they come or go, or when a reason of another length wraps.
-      const shape = `${order} ${isChecking || Boolean(report)} ${Boolean(own)} ${Boolean(own?.next)} ${own?.missed.replace(/^\S+ · /, '') ?? ''}`
+      const reasons = all.map(worker => findingOf(report, worker)?.reason)
+      const shape = `${order} ${isChecking || Boolean(report)} ${JSON.stringify(reasons)} ${report && followUp(board, report) !== null} ${Boolean(own)} ${Boolean(own?.next)} ${own?.missed.replace(/^\S+ · /, '') ?? ''}`
       if (drawnInEditor && shape !== drawnInEditor) shiftedAt = await $.clock.now()
       drawnInEditor = shape
     }

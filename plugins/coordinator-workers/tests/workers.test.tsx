@@ -974,7 +974,7 @@ test('only a worker that needs the user has a note in the list', async ($, on) =
   await ui.unmount()
 })
 
-const finding = (need: string, reason = `Reason ${need}`, revision = 3): Finding => ({ need, reason, revision })
+const finding = (need: string, reason = `Reason ${need}`, revision = 3): Finding => ({ need, reason, revision, undelivered: 0 })
 
 for (const mount of [pane, editorPane]) {
   test(`${mount.name}: a status update groups every worker by what it needs, without a prompt to the coordinator`, async ($, on) => {
@@ -1023,6 +1023,36 @@ test('a worker leaves its place in a status update once its record changes', asy
   await state.clock.advance(5000)
   expect(await words(ui)).toContain('Unclear If Finished (1)')
   expect(await words(ui)).toContain('Changed Since the Update (2)')
+  await ui.unmount()
+})
+
+test('VS Code: a click right after a status update changed the reasons resolves nobody', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle'), worker('two', 'Idle')]) }, { surface: 'vscode' })
+  state.checked = { workers: { one: finding('ready'), two: finding('ready') } }
+  await start($, state)
+  const ui = await editorPane($)
+  await ui.press({ key: 'update' })
+  await state.clock.advance(1000)
+  state.checked = { workers: { one: finding('ready', 'A much longer reason'), two: finding('ready') } }
+  await ui.press({ key: 'update' })
+  await words(ui)
+  await ui.press({ key: 'resolve:two' })
+  expect(presses(state)).toEqual([])
+  await state.clock.advance(1000)
+  await ui.press({ key: 'resolve:two' })
+  expect(presses(state)).toHaveLength(1)
+  await ui.unmount()
+})
+
+test('a worker with a new message is not shown as ready any more', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) })
+  state.checked = { workers: { one: finding('ready') } }
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'update' })
+  write(state, { board: board([worker('one', 'Idle', { undelivered: 1 })]) })
+  await state.clock.advance(5000)
+  expect(await words(ui)).toContain('Changed Since the Update (1)')
   await ui.unmount()
 })
 
