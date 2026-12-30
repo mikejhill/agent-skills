@@ -67,15 +67,29 @@ def parser():
                      help="Let the VS Code extension open managed Claude Code workers that start from now on. While "
                           "it is on, turns of all of them, older ones too, name another client to Anthropic; the "
                           "effect on plan usage is unknown")
-    cmd = sub.add_parser("reserve")
-    cmd.add_argument("worker")
-    cmd.add_argument("backend", choices=[*board.HARNESSES, "managed"])
-    cmd.add_argument("role")
-    cmd.add_argument("note")
-    cmd.add_argument("--workspace", type=Path, default=None)
-    cmd.add_argument("--harness", choices=board.HARNESSES, help="CLI for a managed worker (default: coordinator's)")
-    cmd.add_argument("--model")
-    cmd.add_argument("--effort")
+    for name, purpose in (("start", "Set up a new worker in one step: worktree, reservation, and a native worker's brief"),
+                          ("reserve", "Only reserve a worker, without a worktree or brief")):
+        cmd = sub.add_parser(name, help=purpose)
+        cmd.add_argument("worker")
+        cmd.add_argument("backend", choices=[*board.HARNESSES, "managed"])
+        cmd.add_argument("role")
+        cmd.add_argument("note", help="Goal, dependencies, and next step, for the board")
+        place = cmd
+        if name == "start":
+            cmd.add_argument("assignment", nargs="?", help="A native worker's assignment, or - to read it from stdin. "
+                                                           "A managed worker gets it from run instead")
+            place = cmd.add_mutually_exclusive_group()
+            place.add_argument("--repository", type=Path, help="Create a worktree of this repository to work in. "
+                                                               "Needed for every worker that edits one")
+            cmd.add_argument("--branch", help="Name of the worktree's new branch")
+            cmd.add_argument("--base", help="Where that branch starts, such as origin/main")
+            cmd.add_argument("--cached-base", action="store_true", help="Use the local base when fetching it fails")
+            cmd.add_argument("--reply", help="As for brief")
+            cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files to include, by stem")
+        place.add_argument("--workspace", type=Path, default=None, help="Existing folder to work in")
+        cmd.add_argument("--harness", choices=board.HARNESSES, help="CLI for a managed worker (default: coordinator's)")
+        cmd.add_argument("--model")
+        cmd.add_argument("--effort")
     cmd = sub.add_parser("worktree", help="Create a worker worktree outside every project root")
     cmd.add_argument("worker")
     cmd.add_argument("repository", type=Path)
@@ -139,6 +153,84 @@ def text(value):
     return value
 
 
+def add_worktree(db, a):
+    root = Path(board.settings(db).get("worktree_root") or board.worktree_home())
+    known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+    return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base, a.cached_base, known)
+
+
+def worker_harness(a, owner):
+    if a.backend == "managed":
+        return a.harness or owner["harness"]
+    if a.harness or a.backend != owner["harness"]:
+        raise ValueError("Native workers use the coordinator's harness. Use managed for another CLI.")
+    return a.backend
+
+
+def write_brief(db, directory, a):
+    """Save a native worker's brief and say how to create the worker, or what the user must trust first."""
+    w = board.worker(db, a.worker)
+    if w["status"] == "Resolved":
+        raise ValueError(f"{w['name']} is resolved. Run reopen {w['name']} first.")
+    saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
+                                                     adapters.route(w, a.project, a.reply), a.memory))
+    if w["backend"] == "claude" and not w["address"]:
+        def current():
+            now = db.execute("SELECT session FROM owner").fetchone()
+            return now and now["session"] == a.owner and board.worker(db, a.worker)["revision"] == w["revision"]
+
+        allowed = trust.named(board.user_settings())
+        ask = trust.first(w["workspace"], allowed, board.settings(db).get("worktree_root") or board.worktree_home(),
+                          lambda: current() and trust.named(board.user_settings()) == allowed)
+        # The check can take a while, and the user can resolve a worker from a panel meanwhile.
+        if not current():
+            raise ValueError("The worker or its coordinator changed. Read status again.")
+        if ask:
+            return {**ask, **saved}
+    return {**saved, **adapters.create(w, a.project, saved["message"])}
+
+
+def start(db, directory, a, owner):
+    """Take a new worker from nothing to ready to create, so delegating costs the coordinator one command."""
+    managed = a.backend == "managed"
+    if managed and (a.assignment or a.memory or a.reply):
+        raise ValueError("A managed worker gets its assignment and --memory from run. Start it without them.")
+    if not managed and not a.assignment:
+        raise ValueError("Pass the assignment, or - to read it from stdin.")
+    if not a.repository and (a.branch or a.base or a.cached_base):
+        raise ValueError("--branch, --base, and --cached-base need --repository.")
+    # Refuse what would fail later before anything is created.
+    harness = worker_harness(a, owner)
+    board.vacant(db, a.worker)
+    board.capacity(db)
+    briefs.standing(directory)
+    briefs.subjects(directory, a.memory)
+    made = add_worktree(db, a) if a.repository else {}
+    a.workspace = Path(made["workspace"]) if made else a.workspace or a.root
+    try:
+        with db:
+            db.execute("BEGIN IMMEDIATE")  # Creating the worktree can take a while, so the owner may have changed.
+            now = db.execute("SELECT session FROM owner").fetchone()
+            if not now or now["session"] != a.owner:
+                raise ValueError("Coordinator ID mismatch. Check status.")
+            board.reserve(db, a, harness)
+    except (ValueError, sqlite3.Error) as error:
+        if made:
+            raise ValueError(f"{error} The worker is not reserved, but its worktree exists. Remove it before you "
+                             f"start the worker again: {made['remove']}, then delete the branch {made['branch']}.") from None
+        raise
+    w = board.worker(db, a.worker)
+    ready = {"worker": w["name"], "revision": w["revision"], "workspace": w["workspace"],
+             **{key: made[key] for key in ("branch", "base") if made}}
+    if managed:
+        return {**ready, "next": f"run {w['name']} with the assignment, and --write if it may edit"}
+    try:
+        return {**ready, **write_brief(db, directory, a)}
+    except (ValueError, OSError) as error:
+        raise ValueError(f"{error} {w['name']} is already reserved in {w['workspace']}. Fix this, then run brief for "
+                         "it instead of start.") from None
+
+
 def execute(a):
     if a.action == "doctor":
         return adapters.doctor(a.harness, a.project)
@@ -193,30 +285,11 @@ def execute(a):
         if a.action == "prs":
             return {"pulls": pulls.inspect(db)}
         if a.action == "worktree":
-            root = Path(board.settings(db).get("worktree_root") or board.worktree_home())
-            known = [r["path"] for r in db.execute("SELECT path FROM roots")]
-            return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base, a.cached_base,
-                                    known)
+            return add_worktree(db, a)
+        if a.action == "start":
+            return start(db, directory, a, owner)
         if a.action == "brief":
-            w = board.worker(db, a.worker)
-            if w["status"] == "Resolved":
-                raise ValueError(f"{w['name']} is resolved. Run reopen {w['name']} first.")
-            saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
-                                                             adapters.route(w, a.project, a.reply), a.memory))
-            if w["backend"] == "claude" and not w["address"]:
-                def current():
-                    now = db.execute("SELECT session FROM owner").fetchone()
-                    return now and now["session"] == a.owner and board.worker(db, a.worker)["revision"] == w["revision"]
-
-                allowed = trust.named(board.user_settings())
-                ask = trust.first(w["workspace"], allowed, board.settings(db).get("worktree_root") or board.worktree_home(),
-                                  lambda: current() and trust.named(board.user_settings()) == allowed)
-                # The check can take a while, and the user can resolve a worker from a panel meanwhile.
-                if not current():
-                    raise ValueError("The worker or its coordinator changed. Read status again.")
-                if ask:
-                    return {**ask, **saved}
-            return {**saved, **adapters.create(w, a.project, saved["message"])}
+            return write_brief(db, directory, a)
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
             "resolve", "reopen") else None
@@ -253,13 +326,8 @@ def execute(a):
                                for kind in ("worker_model", "worker_effort") for value in getattr(a, kind))
                 return board.configure(db, changes, a.user)
             if a.action == "reserve":
-                harness = a.harness or owner["harness"]
-                if a.backend != "managed":
-                    if a.harness or a.backend != owner["harness"]:
-                        raise ValueError("Native workers use the coordinator's harness. Use managed for another CLI.")
-                    harness = a.backend
                 a.workspace = a.workspace or a.root
-                board.reserve(db, a, harness)
+                board.reserve(db, a, worker_harness(a, owner))
                 return board.worker(db, a.worker)
             w = board.worker(db, a.worker)
             if a.action == "record":

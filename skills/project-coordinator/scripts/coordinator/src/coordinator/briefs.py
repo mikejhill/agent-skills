@@ -47,10 +47,15 @@ def subjects(directory, names):
     return "\n\n".join(parts) or "No subject files were selected for this assignment."
 
 
-def compose(directory, w, project, assignment, route=None, memory=()):
+def standing(directory):
     instructions = (directory / "INSTRUCTIONS.md").read_text(encoding="utf-8").strip()
     if len(instructions) > LIMIT:
         raise ValueError(f"Project instructions exceed {LIMIT} characters. Shorten INSTRUCTIONS.md.")
+    return instructions
+
+
+def compose(directory, w, project, assignment, route=None, memory=()):
+    instructions = standing(directory)
     index = (directory / "MEMORY.md").read_text(encoding="utf-8").strip()
     branch = "\nBranch: the one checked out in your workspace."
     text = f"""\

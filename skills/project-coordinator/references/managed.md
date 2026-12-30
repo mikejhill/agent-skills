@@ -2,7 +2,7 @@
 
 Read when the active session lacks complete native controls and the probe reports managed support. This mode needs a shell that can leave a foreground command running while the coordinator continues. Each invocation owns one local process for one turn. No listening network port or permanent service is required.
 
-Use the same slug and owner on every command. Reserve the worker with backend `managed`, an explicit absolute working directory, and `--harness` when the worker should use another installed CLI. Run the helper commands below with the prefix from the skill.
+Use the same slug and owner on every command. Set up the worker with `start`, backend `managed`, no assignment, and `--harness` when the worker should use another installed CLI. Run the helper commands below with the prefix from the skill.
 
 | Operation | Arguments |
 | --- | --- |
@@ -19,7 +19,7 @@ Use the same slug and owner on every command. Reserve the worker with backend `m
 | Claude Code | One headless print-mode run per turn, created with a fixed session ID and resumed by it | Plan mode | Auto mode |
 | Copilot | One headless piped-prompt run per turn, created with a fixed session ID and resumed by it | File writes, shell, memory, and built-in MCP servers denied; deny rules override saved approvals. MCP servers you added yourself stay available | All tools allowed; unapproved paths and URLs are still denied, never prompted |
 
-Workers get project context inline in the brief. Write turns can also write the project's `files/` directory for deliverables, never the board, instructions, or memory. Model and effort come from `reserve`, then the project's `config`, then `config --user`, and apply to every turn. Each CLI has its own defaults.
+Workers get project context inline in the brief. Write turns can also write the project's `files/` directory for deliverables, never the board, instructions, or memory. Model and effort come from `start`, then the project's `config`, then `config --user`, and apply to every turn. Each CLI has its own defaults.
 
 The VS Code extension hides managed Claude Code workers, except those that a coordinator in the extension itself started. If the user asks to see them there, run `config --show-in-vscode on`, for this project unless they name all projects, and tell them two things: workers that already started usually stay hidden, and while it is on, every turn of every managed Claude Code worker, also of those, names another client to Anthropic, with an unknown effect on plan usage. Never turn it on unasked.
 

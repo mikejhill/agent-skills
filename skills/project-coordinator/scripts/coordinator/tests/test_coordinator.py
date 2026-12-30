@@ -1552,3 +1552,82 @@ def test_release_stops_nothing_when_the_mark_cannot_be_written(call, monkeypatch
     monkeypatch.setattr(handoff, "mark", deny)
     monkeypatch.setattr(handoff, "claude", lambda *args: pytest.fail("It looked at or stopped a session."))
     assert handoff.release(HANDED) == {"released": False, "reason": "The coordinator could not be told to wait: denied"}
+
+
+def test_start_makes_a_native_worker_ready_in_one_command(call, cloned):
+    _, clone, _ = cloned
+    call("init", "claude", project="web")
+    call("config", "--worktree-root", str(clone.parent / "trees"), project="web")
+    directory = Path(call("status", project="web")["directory"])
+    (directory / "memory").mkdir(exist_ok=True)
+    (directory / "memory" / "decisions.md").write_text("Keep the old flag.", encoding="utf-8")
+    made = call("start", "flag", "claude", "Add a flag", "Then the docs", "Add --quiet", "--repository", str(clone),
+                "--base", "origin/main", "--model", "sonnet", "--memory", "decisions", project="web")
+    assert git("-C", made["workspace"], "branch", "--show-current") == made["branch"] == "web/flag"
+    assert made["create"].startswith("claude --bg --name web-flag --permission-mode auto --model sonnet")
+    text = Path(made["path"]).read_text(encoding="utf-8")
+    assert "Add --quiet" in text and "Keep the old flag." in text and made["workspace"] in text
+    ready = call("record", "flag", str(made["revision"]), "Active", "Started", "--address", "id-9", project="web")
+    assert ready["workspace"] == made["workspace"]
+
+
+def test_start_without_a_repository_uses_the_given_folder(call, tmp_path):
+    made = call("start", "why", "codex", "Find the cause", "Report it", "Why does it fail?", "--workspace", str(tmp_path))
+    assert made["workspace"] == str(tmp_path.resolve()) and "branch" not in made
+    assert call("start", "here", "codex", "Look", "Report", "Look around")["workspace"] == str(call.root.resolve())
+
+
+def test_start_leaves_a_managed_workers_assignment_to_run(call, cloned):
+    made = call("start", "docs", "managed", "Write", "Pending", "--repository", str(cloned[1]), "--harness", "claude")
+    assert made["branch"] == "default/docs" and "run docs" in made["next"] and "path" not in made
+    assert call("status", "docs")["workers"][0]["harness"] == "claude"
+    with pytest.raises(ValueError, match="from run"):
+        call("start", "more", "managed", "Write", "Pending", "Write the guide")
+
+
+@pytest.mark.parametrize("extra, message", [
+    (["fix", "codex", "R", "N", "A"], "named fix exists"),
+    (["Bad", "codex", "R", "N", "A"], "slug"),
+    (["new", "codex", "R", "N"], "Pass the assignment"),
+    (["new", "claude", "R", "N", "A"], "coordinator's harness"),
+    (["new", "codex", "R", "N", "A", "--memory", "missing"], "No memory subject"),
+])
+def test_start_refuses_before_it_creates_anything(call, cloned, extra, message):
+    _, clone, _ = cloned
+    before = git("-C", clone, "worktree", "list"), git("-C", clone, "branch")
+    with pytest.raises(ValueError, match=message):
+        call("start", *extra[:5], "--repository", str(clone), *extra[5:])
+    assert (git("-C", clone, "worktree", "list"), git("-C", clone, "branch")) == before
+    assert [w["name"] for w in call("status")["workers"]] == ["fix"]
+
+
+def test_start_respects_the_worker_limit_before_making_a_worktree(call, cloned):
+    call("config", "--max-workers", "1")
+    call("start", "one", "codex", "R", "N", "A")
+    with pytest.raises(ValueError, match="capped"):
+        call("start", "two", "codex", "R", "N", "A", "--repository", str(cloned[1]))
+    assert "default/two" not in git("-C", cloned[1], "branch")
+
+
+def test_start_needs_a_repository_for_a_branch(call):
+    with pytest.raises(ValueError, match="--repository"):
+        call("start", "one", "codex", "R", "N", "A", "--base", "origin/main")
+
+
+def test_start_names_what_is_left_when_a_later_step_fails(call, cloned, monkeypatch):
+    _, clone, _ = cloned
+    real = cli.worktrees.create
+
+    def takeover(*args):
+        made = real(*args)
+        call("init", "codex", "--replace", "primary", owner="next")
+        return made
+
+    monkeypatch.setattr(cli.worktrees, "create", takeover)
+    with pytest.raises(ValueError, match="mismatch.*not reserved.*worktree remove.*default/late"):
+        call("start", "late", "codex", "R", "N", "A", "--repository", str(clone))
+    monkeypatch.setattr(cli.worktrees, "create", real)
+    monkeypatch.setattr(briefs, "save", lambda *args: (_ for _ in ()).throw(OSError("Disk full.")))
+    with pytest.raises(ValueError, match="Disk full.*already reserved.*run brief"):
+        call("start", "full", "codex", "R", "N", "A", "--repository", str(clone), owner="next")
+    assert call("status", "full")["workers"][0]["status"] == "Reserved"

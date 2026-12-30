@@ -11,7 +11,7 @@ Invoke explicitly in an interactive session. Give each project a short slug; one
 - Codex CLI: `$project-coordinator Use project exports. Investigate the two failures independently.`
 - Copilot CLI: ask it to use the project-coordinator skill with the same request.
 
-Then send ordinary follow-ups such as "Have the worker that isolated the date bug test leap years." The coordinator answers quick questions itself and hands every piece of real work to a worker, even small edits. Say "do it here" to override that for one request.
+Then send ordinary follow-ups such as "Have the worker that isolated the date bug test leap years." The coordinator answers from what it already knows and hands everything else to a worker: even small edits, and questions that need code or documents read, such as "why does this test fail?". Say "do it here" to override that for one request. Small tasks take longer this way and use more tokens, and the coordinator stays free for your next message.
 
 Things to tell it, which it saves for the project:
 
