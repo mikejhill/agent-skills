@@ -1631,3 +1631,15 @@ def test_start_names_what_is_left_when_a_later_step_fails(call, cloned, monkeypa
     with pytest.raises(ValueError, match="Disk full.*already reserved.*run brief"):
         call("start", "full", "codex", "R", "N", "A", "--repository", str(clone), owner="next")
     assert call("status", "full")["workers"][0]["status"] == "Reserved"
+
+
+@pytest.mark.parametrize("damage", [lambda path: path.unlink(), lambda path: path.write_bytes(b"\xff\xfe\xff")])
+def test_start_reads_the_memory_index_before_it_creates_anything(call, cloned, damage):
+    _, clone, _ = cloned
+    before = git("-C", clone, "worktree", "list"), git("-C", clone, "branch")
+    workers = [w["name"] for w in call("status")["workers"]]
+    damage(Path(call("status")["directory"]) / "MEMORY.md")
+    with pytest.raises((ValueError, OSError)):
+        call("start", "new", "codex", "R", "N", "A", "--repository", str(clone))
+    assert (git("-C", clone, "worktree", "list"), git("-C", clone, "branch")) == before
+    assert [w["name"] for w in call("status")["workers"]] == workers

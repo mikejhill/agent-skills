@@ -204,6 +204,7 @@ def start(db, directory, a, owner):
     board.vacant(db, a.worker)
     board.capacity(db)
     briefs.standing(directory)
+    briefs.index(directory)
     briefs.subjects(directory, a.memory)
     made = add_worktree(db, a) if a.repository else {}
     a.workspace = Path(made["workspace"]) if made else a.workspace or a.root
