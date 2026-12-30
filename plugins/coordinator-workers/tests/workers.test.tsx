@@ -2567,6 +2567,33 @@ test('without a terminal, as in VS Code, the command compacts, and what it print
   await ui.unmount()
 })
 
+for (const [what, minutes] of [['a message came first', 0], ['the cache is gone', 2]] as const) {
+  test(`a command that waited for a turn is dropped when ${what}`, async ($, on) => {
+    const state = world(on, { board: board([worker('one', 'Active')]) }, { surface: 'vscode', isOpen: true })
+    on('ui.log', () => ({ value: undefined }))
+    const { state: session, request } = measured(on, 142_000, '5m')
+    let skip: string | undefined
+    on('command.run', { command: 'compact' }, async (_, e) => {
+      if (minutes) await state.clock.sleep(minutes * MINUTE)
+      else await request($, state.clock)
+      skip = (await $.session.compact({ trigger: 'manual', instructions: e.args, messages: [{ role: 'user', text: 'Hello', toolUses: [] }] })).skip
+      return { text: skip }
+    })
+    await $.session.start({ cwd: '/work', surface: 'vscode', isInteractive: false } as never)
+    await state.clock.settle()
+    const ui = await editorPane($)
+    await request($, state.clock)
+    await state.clock.advance(256_000)
+    if (minutes) await state.clock.advance(minutes * MINUTE + 6000)
+    expect(session.compactions).toEqual([])
+    expect(skip).toContain(minutes ? 'expired' : 'A message came first.')
+    const text = await words(ui)
+    if (minutes) expect(text).toContain('Not Compacted: ')
+    else expect(text).not.toContain('Not Compacted')
+    await ui.unmount()
+  })
+}
+
 test('an expiry that moved without a word sets the timer again, also while the helper runs', async ($, on) => {
   const state = world(on, { board: board([]) }, { surface: null })
   const { state: session, request } = measured(on, 142_000)
@@ -2626,7 +2653,10 @@ test('the panel says why an idle compaction did not happen, until one does', asy
   await state.clock.advance(256_000)
   expect(await words(ui)).toContain('The prompt cache had expired, or was about to.')
   Object.assign(session, { refusal: '', isBroken: false })
-  expect(await attempt()).not.toContain('Not Compacted')
+  await $.session.compact({ trigger: 'manual', instructions: 'mine', messages: [{ role: 'user', text: 'Hello', toolUses: [] }] })
+  await state.clock.advance(6000)
+  expect(await words(ui)).not.toContain('Not Compacted')
+  expect(session.compactions).toEqual(['mine'])
   await ui.unmount()
 })
 

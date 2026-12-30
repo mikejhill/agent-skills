@@ -104,7 +104,7 @@ Compacts: in 33m if idle · at 367k
 - **Context**: its size in tokens as of the last response, and what the model can hold. After a compaction the size is not known until the next response.
 - **Cache Expired**: the next message sends the whole conversation again at the full price. Shown behind the size.
 - **in 33m if idle**: when [idle compaction](#idle-compaction) starts. Every request moves it. It is left out when none is set, such as after an attempt that failed or came during a turn. The next request sets it again.
-- **Not Compacted: 15h · …**: how long ago the last idle compaction did not happen, and why, such as an expired cache, a board that could not be read, or the answer of Claude Code. The line stays until an idle compaction works. The reason is also in Claude Code's debug log (`claude --debug`).
+- **Not Compacted: 15h · …**: how long ago the last idle compaction did not happen, and why, such as an expired cache, a board that could not be read, or the answer of Claude Code. The line stays until the conversation is compacted, by whatever means. The reason is also in Claude Code's debug log (`claude --debug`).
 - **when idle from 100k**: the conversation is still too small for idle compaction, which starts at that size.
 - **at 367k**: the size at which Claude Code compacts by itself, idle or not. There is no time for it, because it depends on how fast the conversation grows. `automatic is off` means that you turned it off in Claude Code.
 
@@ -116,7 +116,7 @@ Claude Code sends the whole conversation with every message. The part in the pro
 
 - **When**: the coordinator is idle, has 100,000 tokens or more, and a sixth of its cache's lifetime is left. That is after about 50 minutes with a one-hour cache and 4 minutes with a five-minute one. Claude Code reports the exact expiry, and each message moves it.
 - **What stays**: a summary with the project, the open workers, and open questions. The board, instructions, and memory are files, so they lose nothing. The full conversation stays in the transcript.
-- **In VS Code**: the conversation shows it as a `/compact` command with the instructions for the summary.
+- **In VS Code**: the conversation shows it as a `/compact` command with the instructions for the summary. If a turn is running, the command waits for it, and is dropped if that turn renewed the cache.
 - **Afterwards**: the next compaction waits until the conversation has grown to that size again.
 - **Not compacted**: other sessions, a session in the middle of a turn, and one whose cache is already gone, such as after the computer slept.
 - **Change it**: set **Compact Idle Coordinator From** in `/config` to another size in tokens, or to 0 to turn it off. Claude Code also compacts idle sessions by itself, but only larger ones on a one-hour cache.

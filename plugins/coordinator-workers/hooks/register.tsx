@@ -41,6 +41,8 @@ const SHIFT_MS = 700
 const CHECKPOINT_LIMIT = 200
 /** Why an idle compaction did not happen can be an error of any length. */
 const REASON_LIMIT = 200
+const EXPIRED = 'The prompt cache had expired, or was about to.'
+const SUPERSEDED = 'A message came first.'
 /** The extension does not say whether it could open a session, so this tells only what was asked for. */
 const ASKED: Record<'background' | 'open' | 'closed', string> = {
   background: 'moves from the background to a tab.',
@@ -66,7 +68,7 @@ const view = atom({ plugin: 'coordinator-workers', key: 'view' } as const, null,
 const page = atom({ plugin: 'coordinator-workers', key: 'page' } as const, LIST, { shape: 'page-7' })
 const costs = atom({ plugin: 'coordinator-workers', key: 'costs' } as const, {} as Record<string, string>, { shape: 'costs-1' })
 const contextNow = atom({ plugin: 'coordinator-workers', key: 'context' } as const, null, { shape: 'context-2' })
-/** The last idle compaction that did not happen, until one does. */
+/** The last idle compaction that did not happen, until the conversation is compacted. */
 const missed = atom({ plugin: 'coordinator-workers', key: 'missed' } as const, null, { shape: 'missed-1' })
 const underWay = atom({ plugin: 'coordinator-workers', key: 'underWay' } as const, {} as Record<string, Work>, { shape: 'underWay-1' })
 const closedIn = atom({ plugin: 'coordinator-workers', key: 'closedIn' } as const, [] as string[], { shape: 'closed-2' })
@@ -114,6 +116,8 @@ let compactTimer: Timer | undefined
 let compactAt: number | null = null
 /** Counts the settings of that timer, so that only the last one stands. */
 let arms = 0
+/** The instructions of the idle compaction under way, and the timer that it follows from. */
+let compacting: { text: string; own: number } | null = null
 /** Whether Claude Code runs in a terminal of its own. In VS Code it does not. */
 let isInteractive = true
 let isMeasuring = false
@@ -340,10 +344,15 @@ async function compactIdle($: EngineInterface, own: number): Promise<void> {
     const projects = await ownProjects($)
     // Asking takes a while, and the user can have sent a message or changed the session since.
     if (!projects.length || !(await isTimeToCompact($, own))) return
-    reason = await compact($, instructions(projects))
+    const text = instructions(projects)
+    compacting = { text, own }
+    reason = await compact($, text)
   } catch (error) {
     reason = error instanceof Error ? error.message : String(error) // Such as from Claude Code, while a turn runs.
+  } finally {
+    if (compacting?.own === own) compacting = null
   }
+  if (reason?.includes(SUPERSEDED)) return // That message set a timer of its own.
   const at = await $.clock.now()
   const miss = reason === null ? null : { session, at, reason: cut(oneLine(reason), REASON_LIMIT) }
   if (miss) $.ui.log(`Idle compaction did not happen: ${miss.reason}`, { to: 'debug' })
@@ -352,18 +361,26 @@ async function compactIdle($: EngineInterface, own: number): Promise<void> {
 
 /**
  * Compacts and gives null, or why it was refused. Without a terminal, Claude Code refuses `$.session.compact` and says to
- * use the command, which prints something only when it did not compact. The command waits for a turn that runs.
+ * use the command, which prints something only when it did not compact. The command waits for a turn that runs, so
+ * `outdated` looks again when it starts.
  */
 async function compact($: EngineInterface, text: string): Promise<string | null> {
   if (isInteractive) return (await $.session.compact({ instructions: text })).skip ?? null
   return (await $.command.run({ command: 'compact', args: text })).text || null
 }
 
+/** Why an idle compaction that starts now comes too late to be of use, or null. Others, such as the user's, always may. */
+async function outdated($: EngineInterface, text: string | undefined): Promise<string | null> {
+  if (!compacting || text?.trim() !== compacting.text) return null
+  if (compacting.own !== arms) return SUPERSEDED
+  return (await waitMs($, compactFrom)) === 'late' ? EXPIRED : null
+}
+
 /** Whether to compact now. Sets the timer again when the expiry moved without a request that did. */
 async function isTimeToCompact($: EngineInterface, own: number): Promise<boolean> {
   const wait = await waitMs($, compactFrom)
   if (own !== arms || wait === 'small') return false // A later request set a timer of its own, or nothing is left to gain.
-  if (wait === 'late') throw new Error('The prompt cache had expired, or was about to.')
+  if (wait === 'late') throw new Error(EXPIRED)
   if (wait > 0) await armCompaction($)
   return wait === 0
 }
@@ -809,6 +826,7 @@ export const register: Register = (on, options) => {
   compactFrom = Number(options.compactFrom ?? COMPACT_FROM)
   compactAt = null
   isMeasuring = false
+  compacting = null
 
   on('session.start', async ($, e, next) => {
     isInteractive = e.isInteractive
@@ -845,6 +863,16 @@ export const register: Register = (on, options) => {
   on('session.measure', { changed: 'promptCache' }, async ($, e, next) => {
     if (compactFrom > 0) await armCompaction($).catch(() => undefined)
     return next(e)
+  })
+
+  on('session.compact', async ($, e, next) => {
+    if (e.agentId !== undefined || e.trigger === 'precompute') return next(e)
+    const skip = await outdated($, e.instructions)
+    if (skip !== null) return { skip }
+    const done = await next(e)
+    // Whoever compacted, an earlier miss does not matter any more.
+    if (done.skip === undefined) await update($, missed, () => null, { lasts: 'transcript' }).catch(() => undefined)
+    return done
   })
 
   on('ui.close', { id: PANE }, async ($, e, next) => {
