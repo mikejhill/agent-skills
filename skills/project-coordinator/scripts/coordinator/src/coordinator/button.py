@@ -226,7 +226,7 @@ def reopen(project, session, name, revision):
         w = expect(db, session, name, revision)
         board.reopenable(db, w)
         is_there = Path(w["workspace"]).exists()
-        is_folder = worktrees.is_own(w, home(db, project))
+        is_folder = w["made"] == "folder"
         is_own = is_folder or not is_there or worktrees.locate(w["workspace"], home(db, project))
 
         def check():

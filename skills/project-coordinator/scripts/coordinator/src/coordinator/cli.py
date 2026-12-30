@@ -168,12 +168,8 @@ def worker_harness(a, owner):
     return a.backend
 
 
-def write_brief(db, directory, a, is_new=False):
-    """Save a native worker's brief and say how to create the worker, or what the user must trust first.
-
-    is_new tells that this command made the workspace. Only then is it trusted: a folder that merely lies in the same place
-    can be anyone's.
-    """
+def write_brief(db, directory, a):
+    """Save a native worker's brief and say how to create the worker, or what the user must trust first."""
     w = board.worker(db, a.worker)
     if w["status"] == "Resolved":
         raise ValueError(f"{w['name']} is resolved. Run reopen {w['name']} first.")
@@ -188,7 +184,7 @@ def write_brief(db, directory, a, is_new=False):
             return board.settings(db).get("trust_workspaces") != "off"
 
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project
-        ask = trust.first(w["workspace"], home if is_new and is_on() else None, lambda: current() and is_on())
+        ask = trust.first(w, home if is_on() else None, lambda: current() and is_on())
         # The check can take a while, and the user can resolve a worker from a panel meanwhile.
         if not current():
             raise ValueError("The worker or its coordinator changed. Read status again.")
@@ -221,10 +217,11 @@ def start(db, directory, a, owner):
             now = db.execute("SELECT session FROM owner").fetchone()
             if not now or now["session"] != a.owner:
                 raise ValueError("Coordinator ID mismatch. Check status.")
-            board.reserve(db, a, harness)
+            board.reserve(db, a, harness, made)
     except (ValueError, sqlite3.Error) as error:
         if made and not a.repository:
-            a.workspace.rmdir()
+            if not db.execute("SELECT 1 FROM workers WHERE workspace=?", (str(a.workspace),)).fetchone():
+                a.workspace.rmdir()
         elif made:
             raise ValueError(f"{error} The worker is not reserved, but its worktree exists. Remove it before you "
                              f"start the worker again: {made['remove']}, then delete the branch {made['branch']}.") from None
@@ -235,7 +232,7 @@ def start(db, directory, a, owner):
     if managed:
         return {**ready, "next": f"run {w['name']} with the assignment, and --write if it may edit"}
     try:
-        return {**ready, **write_brief(db, directory, a, bool(made))}
+        return {**ready, **write_brief(db, directory, a)}
     except (ValueError, OSError) as error:
         raise ValueError(f"{error} {w['name']} is already reserved in {w['workspace']}. Fix this, then run brief for "
                          "it instead of start.") from None
@@ -351,7 +348,7 @@ def execute(a):
                 return board.worker(db, a.worker)
             if a.action == "resolve":
                 return board.resolve(db, w, a.note, worktrees.locate(w["workspace"], home)
-                                     or worktrees.left(w, home))
+                                     or worktrees.left(w))
             if a.action == "reopen":
                 result = board.reopen(db, w, a.note, restored)
                 route = adapters.route(w, a.project) if w["address"] else None

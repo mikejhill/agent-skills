@@ -81,29 +81,29 @@ def locked(path):
         lock.rmdir()
 
 
-def owned(workspace, home):
-    """The workspace if it is what start makes: below home, its project's folder for workspaces. Or None.
+def owned(w, home):
+    """The worker's workspace if it is still what start made for it below home, its project's folder for workspaces. Or None.
 
-    That is a linked worktree, or a folder without a repository that is still empty. The user's own checkouts and folders
-    never count. The caller must know that the coordinator has just made it, because the place alone does not prove that.
+    That is a worktree of the recorded repository, or a folder that is still empty. The board says which, because a folder's
+    place alone does not prove who made it.
     """
-    path = Path(workspace).resolve()
-    if not home or path.parent.parent != Path(home).resolve():
+    path = Path(w["workspace"])
+    if not home or not w["made"] or path.resolve() != path or path.parent.parent != Path(home).resolve():
         return None
-    if worktrees.common_dir(path):
-        own, shared = worktrees.git(path, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").splitlines()
-        top = Path(worktrees.git(path, "rev-parse", "--show-toplevel")).resolve()
-        return path if top == path and Path(own).resolve() != Path(shared).resolve() else None
-    is_new = path.parent.name == worktrees.OWN and path.is_dir() and not any(path.iterdir())
-    return path if is_new and not any((p / ".git").exists() for p in path.parents) else None
+    shared = worktrees.common_dir(path)
+    if w["made"] == "folder":
+        return path if not shared and path.is_dir() and not any(path.iterdir()) else None
+    top, own = worktrees.git(path, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir").splitlines()
+    is_same = shared == worktrees.common_dir(w["repository"]) != Path(own).resolve()
+    return path if is_same and Path(top).resolve() == path else None
 
 
-def grant(workspace, home, current=lambda: True):
+def grant(w, home, current=lambda: True):
     """Trust this one workspace if the coordinator made it. False leaves the question to the user.
 
     current is asked last, after any wait for the lock, and tells whether the worker is still to be started.
     """
-    path = owned(workspace, home)
+    path = owned(w, home)
     if not path:
         return False
     target = record().resolve()
@@ -116,7 +116,7 @@ def grant(workspace, home, current=lambda: True):
         try:
             shutil.copy2(target, fresh)  # Keeps the permissions, since the file can hold credentials.
             fresh.write_text(json.dumps(config, indent=2), encoding="utf-8")
-            if owned(workspace, home) != path or not current():  # Waiting for the lock takes time.
+            if not owned(w, home) or not current():  # Waiting for the lock takes time.
                 return False
             os.replace(fresh, target)
         finally:
@@ -124,16 +124,17 @@ def grant(workspace, home, current=lambda: True):
     return True
 
 
-def first(workspace, home=None, current=lambda: True):
+def first(w, home=None, current=lambda: True):
     """What the coordinator must settle before it creates a native Claude Code worker, or nothing.
 
-    home is the project's folder for worker workspaces if the coordinator has just made this one there and may trust it.
+    home is the project's folder for worker workspaces, or None when the user turned automatic trust off.
     """
+    workspace = w["workspace"]
     folder = missing(workspace)
     if not folder:
         return {}
     try:
-        if grant(workspace, home, current) and not missing(workspace):
+        if grant(w, home, current) and not missing(workspace):
             return {}
     except (ValueError, OSError, TypeError, AttributeError, subprocess.TimeoutExpired):
         pass  # The user can still accept the prompt.

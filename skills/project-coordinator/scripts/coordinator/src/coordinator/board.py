@@ -230,7 +230,7 @@ def upgrade(db):
         CREATE UNIQUE INDEX IF NOT EXISTS address_idx ON workers(backend,address) WHERE address IS NOT NULL;
     """)
     columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
-    for column in ("harness", "model", "effort", "pr", "feedback", "repository", "branch"):
+    for column in ("harness", "model", "effort", "pr", "feedback", "repository", "branch", "made"):
         if column not in columns:
             db.execute(f"ALTER TABLE workers ADD COLUMN {column} TEXT")
     if db.execute("SELECT 1 FROM workers WHERE status='Retired'").fetchone():
@@ -327,11 +327,18 @@ def user_settings(changes=None):
         return saved(db)
 
 
+def literal(path):
+    if str(path).startswith("\\\\?\\"):  # Python takes this Windows spelling of a folder for another folder.
+        raise ValueError("Give the path without the \\\\?\\ prefix.")
+
+
 def valid(key, value):
     if not re.fullmatch(SETTINGS[key], value):
         raise ValueError(f"Invalid {key}.")
-    if key == "worktree_root" and not Path(value).is_absolute():
-        raise ValueError("Use an absolute worktree root.")
+    if key == "worktree_root":
+        literal(value)
+        if not Path(value).is_absolute():
+            raise ValueError("Use an absolute worktree root.")
 
 
 def cli_setting(kind, value, harness):
@@ -383,8 +390,10 @@ def vacant(db, name):
         raise ValueError(f"A worker named {name} exists. Read status {name}, or pick another slug.")
 
 
-def reserve(db, args, harness):
+def reserve(db, args, harness, made=None):
+    """Add a worker. made describes the workspace if start has just made it: a worktree or a folder without a repository."""
     slug(args.worker)
+    literal(args.workspace)
     if not args.workspace.is_dir():
         raise ValueError("Worker directory does not exist.")
     if worktrees.inside(args.workspace.resolve(), home().resolve()):
@@ -399,6 +408,9 @@ def reserve(db, args, harness):
                VALUES(?,?,?,?,?,?,?,?,?,1)""",
                (args.worker, args.role, args.backend, harness, model,
                 effort, str(args.workspace.resolve()), "Reserved", args.note))
+    if made:
+        db.execute("UPDATE workers SET made=?, repository=?, branch=? WHERE name=?",
+                   ("worktree" if "repository" in made else "folder", made.get("repository"), made.get("branch"), args.worker))
 
 
 def capacity(db, joining=None, started=False):

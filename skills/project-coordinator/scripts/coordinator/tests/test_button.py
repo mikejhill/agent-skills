@@ -179,7 +179,7 @@ def test_reopen_brings_back_a_deleted_folder_without_a_repository(call, tree, cl
     folder = Path(call("status")["settings"]["worktree_root"]) / "default" / "no-repository" / "fix"
     folder.mkdir(parents=True)
     with sqlite3.connect(Path(call("status")["directory"]) / "board.sqlite3") as db:
-        db.execute("UPDATE workers SET workspace=? WHERE name='fix'", (str(folder.resolve()),))
+        db.execute("UPDATE workers SET workspace=?, made='folder' WHERE name='fix'", (str(folder.resolve()),))
     press(call, "resolve")
     folder.rmdir()
     assert press(call, "reopen") == {"reopened": "fix"} and folder.is_dir()

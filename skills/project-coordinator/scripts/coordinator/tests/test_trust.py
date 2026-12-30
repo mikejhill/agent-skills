@@ -26,6 +26,10 @@ def places(tmp_path, monkeypatch):
     return repo.resolve(), tree.resolve()
 
 
+def worker(workspace, made=None, repository=None):
+    return {"workspace": str(workspace), "made": made, "repository": repository and str(repository)}
+
+
 def save(tmp_path, *folders, accepted=True):
     projects = {Path(f).as_posix(): {"hasTrustDialogAccepted": accepted} for f in folders}
     (tmp_path / "config" / ".claude.json").write_text(json.dumps({"projects": projects}), encoding="utf-8")
@@ -34,13 +38,13 @@ def save(tmp_path, *folders, accepted=True):
 def test_trust_of_the_main_checkout_covers_its_worktrees(places, tmp_path):
     repo, tree = places
     save(tmp_path, repo)
-    assert trust.missing(tree) is None and trust.missing(repo) is None and trust.first(tree) == {}
+    assert trust.missing(tree) is None and trust.missing(repo) is None and trust.first(worker(tree)) == {}
 
 
 def test_trust_of_a_parent_folder_does_not_reach_a_repository(places, tmp_path):
     repo, tree = places
     save(tmp_path, repo.parent, tree.parent)
-    assert trust.missing(tree) == str(repo) and str(repo) in trust.first(tree)["trust_first"]
+    assert trust.missing(tree) == str(repo) and str(repo) in trust.first(worker(tree))["trust_first"]
     save(tmp_path, repo, accepted=False)
     assert trust.missing(tree) == str(repo)
 
@@ -63,10 +67,10 @@ def test_an_entry_for_one_worktree_counts_only_there(places, tmp_path):
 def test_the_request_names_a_separate_configuration(places, tmp_path, monkeypatch):
     _, tree = places
     save(tmp_path)
-    assert str(tmp_path / "config") in trust.first(tree)["trust_first"]
+    assert str(tmp_path / "config") in trust.first(worker(tree))["trust_first"]
     monkeypatch.delenv("CLAUDE_CONFIG_DIR")
     monkeypatch.setattr(trust, "accepted", set)
-    assert "CLAUDE_CONFIG_DIR" not in trust.first(tree)["trust_first"]
+    assert "CLAUDE_CONFIG_DIR" not in trust.first(worker(tree))["trust_first"]
 
 
 def test_a_submodule_needs_its_own_trust(places, tmp_path):
@@ -98,7 +102,7 @@ def home(tmp_path):
 def test_a_worktree_of_the_coordinator_is_trusted_alone(places, tmp_path):
     repo, tree = places
     save(tmp_path, tmp_path / "other")
-    assert trust.first(tree, home(tmp_path)) == {}
+    assert trust.first(worker(tree, "worktree", repo), home(tmp_path)) == {}
     assert entries(tmp_path)[tree.as_posix()] == {"hasTrustDialogAccepted": True}
     assert trust.missing(repo) == str(repo) and tmp_path.joinpath("other").as_posix() in entries(tmp_path)
     assert [p.name for p in (tmp_path / "config").iterdir()] == [".claude.json"]  # No lock or copy is left.
@@ -107,7 +111,7 @@ def test_a_worktree_of_the_coordinator_is_trusted_alone(places, tmp_path):
 def test_a_new_folder_of_the_coordinator_is_trusted(places, tmp_path):
     save(tmp_path)
     made = worktrees.folder(tmp_path / "trees", "notes", "web")["workspace"]
-    assert trust.first(made, home(tmp_path)) == {}
+    assert trust.first(worker(made, "folder"), home(tmp_path)) == {}
     assert list(entries(tmp_path)) == [Path(made).as_posix()]
 
 
@@ -115,7 +119,7 @@ def test_a_folder_that_already_holds_something_is_not_trusted(places, tmp_path):
     save(tmp_path)
     made = Path(worktrees.folder(tmp_path / "trees", "notes", "web")["workspace"])
     (made / ".claude").mkdir()
-    assert "trust_first" in trust.first(made, home(tmp_path)) and not entries(tmp_path)
+    assert "trust_first" in trust.first(worker(made, "folder"), home(tmp_path)) and not entries(tmp_path)
 
 
 def test_content_added_during_the_wait_for_the_lock_is_not_trusted(places, tmp_path, monkeypatch):
@@ -129,20 +133,39 @@ def test_content_added_during_the_wait_for_the_lock_is_not_trusted(places, tmp_p
         lock.rmdir()
 
     monkeypatch.setattr(trust.time, "sleep", meanwhile)
-    assert "trust_first" in trust.first(made, home(tmp_path)) and not entries(tmp_path)
+    assert "trust_first" in trust.first(worker(made, "folder"), home(tmp_path)) and not entries(tmp_path)
+
+
+def test_a_workspace_replaced_during_the_wait_is_not_trusted(places, tmp_path, monkeypatch):
+    repo, _ = places
+    save(tmp_path)
+    made = Path(worktrees.folder(tmp_path / "trees", "notes", "web")["workspace"])
+    lock = tmp_path / "config" / ".claude.json.lock"
+    lock.mkdir()
+
+    def meanwhile(seconds):
+        made.rmdir()
+        git("-C", repo, "worktree", "add", "-q", "-b", "other", made)
+        lock.rmdir()
+
+    monkeypatch.setattr(trust.time, "sleep", meanwhile)
+    assert "trust_first" in trust.first(worker(made, "folder"), home(tmp_path)) and not entries(tmp_path)
 
 
 def test_other_folders_are_never_trusted(places, tmp_path):
     repo, tree = places
-    plain, inner, clone = home(tmp_path) / "plain" / "one", tree / "sub", home(tmp_path) / "repo" / "clone"
-    plain.mkdir(parents=True)
-    inner.mkdir()
+    clone, other = home(tmp_path) / "repo" / "clone", tmp_path / "other"
     git("clone", "-q", repo, clone)
+    git("clone", "-q", repo, other)
+    empty = home(tmp_path) / "no-repository" / "mine"
+    empty.mkdir(parents=True)
     save(tmp_path)
-    for workspace, place in ((tree, None), (tree, tmp_path / "trees"), (tree, tree.parent), (tree, tmp_path / "trees" / "we"),
-                             (repo, repo.parent.parent), (plain, home(tmp_path)), (inner, tree.parent),
-                             (clone, home(tmp_path))):
-        assert "trust_first" in trust.first(workspace, place), workspace
+    place = home(tmp_path)
+    for w, below in ((worker(tree), place), (worker(empty), place), (worker(tree, "worktree", repo), None),
+                     (worker(tree, "worktree", repo), tmp_path / "trees"), (worker(tree, "worktree", other), place),
+                     (worker(tree, "folder"), place), (worker(repo, "worktree", repo), tmp_path),
+                     (worker(clone, "worktree", clone), place)):
+        assert "trust_first" in trust.first(w, below), w
     assert not entries(tmp_path)
 
 
@@ -153,22 +176,22 @@ def test_a_link_among_the_workspaces_is_not_trusted(places, tmp_path):
         (tree.parent / "link").symlink_to(repo, target_is_directory=True)
     except OSError:
         pytest.skip("Links need a privilege here.")
-    assert "trust_first" in trust.first(tree.parent / "link", home(tmp_path)) and not entries(tmp_path)
+    assert "trust_first" in trust.first(worker(tree.parent / "link", "worktree", repo), home(tmp_path)) and not entries(tmp_path)
 
 
 def test_a_locked_configuration_leaves_the_question_to_the_user(places, tmp_path, monkeypatch):
-    _, tree = places
+    repo, tree = places
     save(tmp_path)
     monkeypatch.setattr(trust.time, "sleep", lambda seconds: None)
     (tmp_path / "config" / ".claude.json.lock").mkdir()
-    assert "trust_first" in trust.first(tree, home(tmp_path)) and not entries(tmp_path)
+    assert "trust_first" in trust.first(worker(tree, "worktree", repo), home(tmp_path)) and not entries(tmp_path)
     assert (tmp_path / "config" / ".claude.json.lock").is_dir()  # It belongs to someone else.
 
 
 def test_nothing_is_trusted_for_a_worker_that_changed(places, tmp_path):
-    _, tree = places
+    repo, tree = places
     save(tmp_path)
-    assert "trust_first" in trust.first(tree, home(tmp_path), current=lambda: False)
+    assert "trust_first" in trust.first(worker(tree, "worktree", repo), home(tmp_path), current=lambda: False)
     assert not entries(tmp_path)
 
 
@@ -197,7 +220,7 @@ def test_unusual_layouts_match_the_folder_claude_code_names(places, tmp_path):
         git("clone", "-q", "--bare", repo, bare)
         git("-C", bare, "worktree", "add", "-q", "-b", name, branch)
         assert trust.missing(branch) == str((bare.parent if bare.name == ".git" else bare).resolve())
-        assert str(branch) in trust.first(branch)["trust_first"]
+        assert str(branch) in trust.first(worker(branch))["trust_first"]
     apart, data = tmp_path / "apart", tmp_path / "data" / ".git"
     data.parent.mkdir()
     git("init", "-q", f"--separate-git-dir={data}", apart)

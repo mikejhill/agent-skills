@@ -125,6 +125,8 @@ def reuse(w, project, home, repo, branch, base, cached, check):
     if branch:
         raise ValueError("The workspace still exists. Run reopen without --branch.")
     if not base:
+        if found or w["made"]:
+            check()  # Several workers may read the user's own folder, but not this one.
         return None
     if not found:
         raise ValueError("Only a worktree that the coordinator made can move to a new branch. Reserve a successor in "
@@ -149,11 +151,11 @@ def restore(w, project, home, repo=None, branch=None, base=None, cached=False, r
     check runs after the fetch, which can take a while, and raises if the board changed in the meantime.
     """
     path = Path(w["workspace"])
-    if path.exists():
-        return reuse(w, project, home, repo, branch, base, cached, check)
     if path.resolve() != path:
         raise ValueError(f"A link now leads {path} elsewhere. Reserve a successor instead.")
-    if is_own(w, home) and not (branch or base):
+    if path.exists():
+        return reuse(w, project, home, repo, branch, base, cached, check)
+    if w["made"] == "folder" and not (branch or base):
         check_location(path, None, roots)
         check()
         path.mkdir(parents=True)
@@ -185,12 +187,6 @@ def restore(w, project, home, repo=None, branch=None, base=None, cached=False, r
     return {"workspace": str(path), "branch": target, "base": base, "repository": str(top), "recreated": True}
 
 
-def is_own(w, home):
-    """Whether this is a worker's own folder. A repository can have the name that marks them, so its worktrees do not count."""
-    path = Path(w["workspace"])
-    return path.parent == home.resolve() / OWN and not w["repository"] and not (path / ".git").exists()
-
-
 def folder(root, worker, project, roots=()):
     """Make an empty folder for a worker without a repository, so it shares its files with no other worker."""
     path = (root / project / OWN / worker).resolve()
@@ -201,10 +197,10 @@ def folder(root, worker, project, roots=()):
     return {"workspace": str(path)}
 
 
-def left(w, home):
+def left(w):
     """What a finished worker's own folder still holds, for the coordinator to report. It is never deleted."""
     path = Path(w["workspace"])
-    if not is_own(w, home) or not path.is_dir():
+    if w["made"] != "folder" or not path.is_dir():
         return None
     names = sorted(p.name for p in path.iterdir())
     return {"keep": f"{path} still holds {', '.join(names[:10])}{' and more' if len(names) > 10 else ''}."} if names else None

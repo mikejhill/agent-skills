@@ -13,6 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from coordinator import adapters, board, briefs, cli, handoff, pulls, server, trust
 
 
+ACCEPTED = trust.accepted
+
+
 @pytest.fixture
 def call(tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
@@ -312,18 +315,22 @@ def test_brief_asks_for_trust_before_a_native_claude_worker_starts(call, monkeyp
     assert "trust_first" not in call("brief", "two", "Fix it")
 
 
-def test_only_workspaces_that_start_makes_are_trusted(call, monkeypatch, tmp_path):
-    seen, home = [], tmp_path / "workspaces" / "web"
-    (home / "no-repository" / "mine").mkdir(parents=True)
-    monkeypatch.setattr(trust, "accepted", set)
-    monkeypatch.setattr(trust, "grant", lambda workspace, home, current: seen.append(home))
+def test_only_workspaces_that_start_makes_are_trusted(call, cloned, monkeypatch, tmp_path):
+    record = tmp_path / "config" / ".claude.json"
+    record.parent.mkdir()
+    record.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(record.parent))
+    monkeypatch.setattr(trust, "accepted", ACCEPTED)
+    mine = tmp_path / "workspaces" / "web" / "no-repository" / "mine"
+    mine.mkdir(parents=True)
     call("init", "claude", project="web")
-    call("start", "one", "claude", "R", "N", "A", project="web")
-    call("brief", "one", "A", project="web")
-    call("start", "two", "claude", "R", "N", "A", "--workspace", str(home / "no-repository" / "mine"), project="web")
+    assert "create" in call("start", "one", "claude", "R", "N", "A", project="web")
+    assert "create" in call("start", "two", "claude", "R", "N", "A", "--repository", str(cloned[1]), project="web")
+    assert "trust_first" in call("start", "three", "claude", "R", "N", "A", "--workspace", str(mine), project="web")
     call("config", "--user", "--trust-workspaces", "off", project="web")
-    call("start", "three", "claude", "R", "N", "A", project="web")
-    assert seen == [home, None, None, None]
+    assert "trust_first" in call("start", "four", "claude", "R", "N", "A", project="web")
+    call("config", "--user", "--trust-workspaces", "on", project="web")
+    assert "create" in call("brief", "four", "A", project="web")  # As after a locked record.
 
 
 def test_a_setting_that_no_longer_exists_is_ignored(call):
@@ -344,7 +351,7 @@ def test_brief_refuses_a_resolved_worker(call):
 def test_trust_withdrawn_during_the_wait_is_not_used(call, monkeypatch):
     answers = []
 
-    def grant(workspace, home, current):
+    def grant(w, home, current):
         answers.append(current())
         call("config", "--user", "--trust-workspaces", "off", project="web")
         answers.append(current())
@@ -1626,6 +1633,41 @@ def test_a_folder_is_not_recreated_through_a_link(call, trees):
     with pytest.raises(ValueError, match="link"):
         call("reopen", "notes", "More")
     assert not (files / "notes").exists()
+
+
+def test_a_link_in_place_of_a_folder_is_not_reused(call, trees, tmp_path):
+    call("start", "notes", "codex", "Look", "Report", "Look around")
+    call("resolve", "notes", "Done")
+    (trees / "notes").rmdir()
+    try:
+        (trees / "notes").symlink_to(tmp_path, target_is_directory=True)
+    except OSError:
+        pytest.skip("Links need a privilege here.")
+    with pytest.raises(ValueError, match="link"):
+        call("reopen", "notes", "More")
+
+
+def test_a_worktree_deleted_before_resolving_is_known(call, cloned):
+    made = call("start", "docs", "codex", "R", "N", "A", "--repository", str(cloned[1]))
+    server.subprocess.run(["git", "-C", str(cloned[1]), "worktree", "remove", made["workspace"]], check=True)
+    call("resolve", "docs", "Done")
+    call("reopen", "docs", "More", "--branch", made["branch"])
+    assert (Path(made["workspace"]) / ".git").exists()
+
+
+def test_a_reopened_worker_does_not_share_its_folder(call, trees):
+    made = call("start", "notes", "codex", "Look", "Report", "Look around")
+    call("resolve", "notes", "Done")
+    call("start", "other", "codex", "R", "N", "A", "--workspace", made["workspace"])
+    with pytest.raises(ValueError, match="Another open worker"):
+        call("reopen", "notes", "More")
+
+
+@pytest.mark.parametrize("args", [("config", "--worktree-root", "\\\\?\\C:\\x"),
+                                  ("reserve", "one", "codex", "R", "N", "--workspace", "\\\\?\\C:\\x")])
+def test_the_other_spelling_of_windows_paths_is_refused(call, args):
+    with pytest.raises(ValueError, match="prefix"):
+        call(*args)
 
 
 def test_a_repository_with_the_name_of_the_marker_stays_a_repository(call, cloned):

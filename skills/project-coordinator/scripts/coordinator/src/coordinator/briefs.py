@@ -1,8 +1,5 @@
 """Compose the self-contained brief every worker starts from, on any harness."""
-from pathlib import Path
 import re
-
-from . import worktrees
 
 LIMIT = 16000
 
@@ -63,9 +60,7 @@ def index(directory):
 
 def compose(directory, w, project, assignment, route=None, memory=()):
     instructions = standing(directory)
-    place = Path(w["workspace"])
-    is_folder = place.parent.name == worktrees.OWN and not (place / ".git").exists()
-    branch = ("\nIt is a folder for you alone. Keep notes, scratch files, and clones there." if is_folder else
+    branch = ("\nIt is a folder for you alone. Keep notes, scratch files, and clones there." if w["made"] == "folder" else
               "\nBranch: the one checked out in your workspace.")
     text = f"""\
 # Assignment for worker `{w['name']}` in project `{project}`
