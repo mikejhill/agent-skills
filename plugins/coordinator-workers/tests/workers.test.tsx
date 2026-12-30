@@ -7,7 +7,7 @@ import { amount, dollars, price } from '../hooks/costs'
 import { keyIn } from '../hooks/keys'
 import { register } from '../hooks/register'
 import { fit } from '../hooks/search'
-import type { Board, Worker } from '../types'
+import type { Board, Finding, Worker } from '../types'
 
 const SESSION = '5e551011-aaaa-4bbb-8ccc-000000000001'
 const OTHER = '5e551011-aaaa-4bbb-8ccc-000000000002'
@@ -97,6 +97,9 @@ type World = {
   /** What the helper answers to Resolve and Reopen, or its error, and what happens while it works. */
   settled: Record<string, string> | string
   onSettle?: () => Promise<void> | void
+  /** What the helper answers to Status Update, or its error, and what happens while it works. */
+  checked: { workers: Record<string, Finding>; problem?: string } | string
+  onCheck?: () => Promise<void> | void
   /** Why no program but the helper can start. */
   openerDenied: string
   isCopyRefused: boolean
@@ -108,7 +111,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
   const state: World = {
     answer, session: SESSION, surface: 'terminal', platform: 'linux', texts: {}, cwd: '/home/me/repo', reads: [], files: [`${HELPER}/__main__.py`], mark: 1,
     boards: ['demo/board.sqlite3'], isFolderDenied: false, denied: '', isRemoteAttached: false, closedFolder: '', isHung: false, env: { HOME: '/home/me' }, runs: [], folders: [], live: 0,
-    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], draft: '', isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, release: { released: true, was: 'background' }, settled: {}, openerError: '', openerDenied: '', isCopyRefused: false,
+    mostLive: 0, delay: 0, toasts: [], copied: [], copiedOn: [], others: [], prompts: [], draft: '', isOpen: false, focused: [], opened: [], isPlaced: true, openerExit: 0, release: { released: true, was: 'background' }, settled: {}, checked: { workers: {} }, openerError: '', openerDenied: '', isCopyRefused: false,
     clock: mock.clock(on, { now: NOW }), ...more,
   }
   mock.env(on, state.env)
@@ -153,6 +156,10 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     if (argv.includes('button')) {
       await state.onSettle?.()
       return { value: typeof state.settled === 'string' ? result(1, '', state.settled) : result(0, JSON.stringify(state.settled)) }
+    }
+    if (argv.includes('check')) {
+      await state.onCheck?.()
+      return { value: typeof state.checked === 'string' ? result(1, '', state.checked) : result(0, JSON.stringify(state.checked)) }
     }
     if (!argv.includes('workers') && state.openerDenied) return { deny: state.openerDenied }
     if (!argv.includes('workers')) return { value: result(state.openerExit, '', state.openerError) }
@@ -667,7 +674,7 @@ async function strike(key: string, selected: string | null, more: { worker?: str
   }) as never, {} as never)
   const held: Record<string, unknown> = {
     view: { shape: 'view-1', value: { board: board([worker('one', 'Review'), worker('two', 'Active'), worker('three', 'Idle')]) } },
-    page: { shape: 'page-7', value: { project: 'demo', worker: more.worker ?? null, selected, isResolvedShown: false, folded: [], search: more.search ?? '', isTyping: more.isTyping ?? false } },
+    page: { shape: 'page-8', value: { project: 'demo', worker: more.worker ?? null, selected, isResolvedShown: false, folded: [], search: more.search ?? '', isTyping: more.isTyping ?? false, report: null } },
   }
   let done = 'nothing'
   const engine = {
@@ -948,7 +955,7 @@ test('each action has a key of its own, the same in the list and the details, on
     return buttons.map(button => button.text)
   }
   const actions = ['[O]pen', '[S]ide', '[C]opy', '[P]R', '[A]sk', '[R]esolve']
-  expect((await legend()).sort()).toEqual([...actions, '[/] Search', 'S[h]ow Resolved: 1'].sort())
+  expect((await legend()).sort()).toEqual([...actions, '[/] Search', 'Stat[u]s Update', 'S[h]ow Resolved: 1'].sort())
   expect(await isDim(ui, '[O]pen')).toBe(false)
   await ui.press({ key: 'worker:one' })
   expect(await legend()).toEqual(['[B]ack', ...actions])
@@ -964,6 +971,137 @@ test('only a worker that needs the user has a note in the list', async ($, on) =
   for (const status of STATUSES) {
     expect(shown.includes(`Note of ${status.toLowerCase()}`)).toBe(['Blocked', 'Lost', 'Review'].includes(status))
   }
+  await ui.unmount()
+})
+
+const finding = (need: string, reason = `Reason ${need}`, revision = 3): Finding => ({ need, reason, revision, undelivered: 0 })
+
+for (const mount of [pane, editorPane]) {
+  test(`${mount.name}: a status update groups every worker by what it needs, without a prompt to the coordinator`, async ($, on) => {
+    const workers = ['asks', 'merged', 'stuck', 'old', 'busy', 'moved'].map(name => worker(name, 'Idle'))
+    const state = world(on, { board: board(workers) }, { surface: mount === pane ? 'terminal' : 'vscode' })
+    state.checked = { workers: {
+      asks: finding('needs_you'), merged: finding('ready'), stuck: finding('coordinator'), old: finding('unclear'), busy: finding('in_progress'), moved: finding('ready', 'Outdated', 2),
+    } }
+    await start($, state)
+    const ui = await mount($)
+    expect(await ui.find({ key: 'follow' })).toBeUndefined()
+    let during = ''
+    state.onCheck = async () => {
+      during = await words(ui)
+      expect(await ui.find({ key: 'update' })).toBeDefined()
+    }
+    await ui.press({ key: 'update' })
+    expect(during).toContain('checking every open worker')
+    expect(state.runs.filter(argv => argv.includes('check'))).toEqual([['python3', '-B', '.', '--project', 'demo', 'check', SESSION]])
+    const shown = await words(ui)
+    for (const heading of ['Needs You', 'Ready to Resolve', 'Needs the Coordinator', 'Unclear If Finished', 'In Progress', 'Changed Since the Update']) {
+      expect(shown).toContain(`${heading} (1)`)
+    }
+    expect(shown).toContain('Reason ready')
+    expect(shown).not.toContain('Outdated')
+    expect(shown).toContain('made just now')
+    expect(state.toasts.at(-1)).toContain('1 Needs You · 1 Ready to Resolve')
+    await ui.press({ key: 'follow' })
+    expect(state.draft).toContain('going again: stuck.')
+    expect(state.draft).toContain('and why: old.')
+    expect(state.prompts).toEqual([])
+    await typeWorkers($)
+    expect(await words(ui)).toContain('Ready to Resolve (1)')
+    await ui.press({ key: 'all' })
+    expect(await words(ui)).toContain('Idle (6)')
+    expect(await words(ui)).not.toContain('Reason ready')
+    await ui.unmount()
+  })
+}
+
+test('a worker leaves its place in a status update once its record changes', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle'), worker('two', 'Idle')]) })
+  state.checked = { workers: { one: finding('unclear'), two: finding('unclear') } }
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'update' })
+  expect(await words(ui)).toContain('Unclear If Finished (2)')
+  write(state, { board: board([worker('one', 'Active', { revision: 4 }), worker('two', 'Idle'), worker('new', 'Active')]) })
+  await state.clock.advance(5000)
+  expect(await words(ui)).toContain('Unclear If Finished (1)')
+  expect(await words(ui)).toContain('Changed Since the Update (2)')
+  await ui.unmount()
+})
+
+test('VS Code: a click right after a status update changed the reasons resolves nobody', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle'), worker('two', 'Idle')]) }, { surface: 'vscode' })
+  state.checked = { workers: { one: finding('ready'), two: finding('ready') } }
+  await start($, state)
+  const ui = await editorPane($)
+  await ui.press({ key: 'update' })
+  await state.clock.advance(1000)
+  state.checked = { workers: { one: finding('ready', 'A much longer reason'), two: finding('ready') } }
+  await ui.press({ key: 'update' })
+  await words(ui)
+  await ui.press({ key: 'resolve:two' })
+  expect(presses(state)).toEqual([])
+  await state.clock.advance(1000)
+  await ui.press({ key: 'resolve:two' })
+  expect(presses(state)).toHaveLength(1)
+  await ui.unmount()
+})
+
+test('Back while a status update runs stays on the list by status', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) })
+  state.checked = { workers: { one: finding('ready') } }
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'update' })
+  state.onCheck = async () => { await ui.press({ key: 'all' }) }
+  await ui.press({ key: 'update' })
+  expect(await words(ui)).toContain('Idle (1)')
+  await ui.unmount()
+})
+
+test('a worker with a new message is not shown as ready any more', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) })
+  state.checked = { workers: { one: finding('ready') } }
+  await start($, state)
+  const ui = await pane($)
+  await ui.press({ key: 'update' })
+  write(state, { board: board([worker('one', 'Idle', { undelivered: 1 })]) })
+  await state.clock.advance(5000)
+  expect(await words(ui)).toContain('Changed Since the Update (1)')
+  await ui.unmount()
+})
+
+test('a status update that fails says why and keeps the list, and a second press does not start another', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) })
+  await start($, state)
+  const ui = await pane($)
+  state.checked = 'Coordinator error: Another session coordinates this project now.'
+  state.onCheck = async () => { await ui.press({ key: 'update' }) }
+  await ui.press({ key: 'update' })
+  expect(state.runs.filter(argv => argv.includes('check'))).toHaveLength(1)
+  expect(state.toasts.at(-1)).toBe('The status update failed. Another session coordinates this project now.')
+  expect(await words(ui)).toContain('Idle (1)')
+  state.onCheck = undefined
+  state.checked = "error: argument action: invalid choice: 'check'"
+  await ui.press({ key: 'update' })
+  expect(state.toasts.at(-1)).toContain('too old for this mod')
+  state.checked = { workers: { one: finding('in_progress') }, problem: 'Claude Code did not answer.' }
+  await ui.press({ key: 'update' })
+  expect(state.toasts.at(-1)).toBe('1 In Progress. Claude Code did not answer.')
+  expect(await ui.find({ key: 'follow' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a status update that ends in another session is dropped', async ($, on) => {
+  const state = world(on, { board: board([worker('one', 'Idle')]) })
+  await start($, state)
+  const ui = await pane($)
+  state.checked = { workers: { one: finding('ready') } }
+  state.onCheck = () => { state.session = OTHER }
+  const said = state.toasts.length
+  await ui.press({ key: 'update' })
+  expect(state.toasts).toHaveLength(said)
+  expect(await words(ui)).not.toContain('Ready to Resolve')
   await ui.unmount()
 })
 
@@ -988,7 +1126,7 @@ test('VS Code: a click on a worker shows its details with the actions that it ha
   await start($, state)
   expect(state.opened).toHaveLength(1)
   const ui = await editorPane($)
-  expect(await labels(ui)).toEqual(['▼', 'Open', 'Details', 'Resolve', '▼', 'Details', 'Resolve', '▶'])
+  expect(await labels(ui)).toEqual(['Status Update', '▼', 'Open', 'Details', 'Resolve', '▼', 'Details', 'Resolve', '▶'])
   expect(await words(ui)).toContain('Project: demo')
   expect(await words(ui)).toContain('Resolved (1)')
   expect(await words(ui)).toContain('Review · Updated 30m ago · #7')
@@ -1401,13 +1539,13 @@ test('VS Code: the search is always there, counts what it finds, and lasts throu
   const empty = (await field())?.key
   await type('two', 'change')
   expect((await field())?.key).toBe(empty)
-  expect(await labels(ui)).toEqual(['Clear Search', 'Details', 'Resolve'])
+  expect(await labels(ui)).toEqual(['Clear Search', 'Status Update', 'Details', 'Resolve'])
   expect(await words(ui)).toContain('1 of 2 open workers match')
   await type('two', 'submit')
   expect(await words(ui)).toContain('Role of two')
   await ui.press({ key: 'back' })
   expect((await field())?.props.value).toBe('two')
-  expect(await labels(ui)).toEqual(['Clear Search', 'Details', 'Resolve'])
+  expect(await labels(ui)).toEqual(['Clear Search', 'Status Update', 'Details', 'Resolve'])
   await type('zzz', 'change')
   const late = (await field())?.key ?? ''
   const before = asked(state)
@@ -1421,7 +1559,7 @@ test('VS Code: the search is always there, counts what it finds, and lasts throu
   expect((await field())?.key).not.toBe(typed)
   expect((await field())?.props.value).toBe('')
   expect(asked(state)).toBe(before + 2)
-  expect(await labels(ui)).toEqual(['▼', 'Details', 'Resolve', 'Details', 'Resolve'])
+  expect(await labels(ui)).toEqual(['Status Update', '▼', 'Details', 'Resolve', 'Details', 'Resolve'])
   await ui.unmount()
 })
 

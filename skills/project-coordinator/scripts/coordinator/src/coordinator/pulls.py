@@ -3,11 +3,12 @@ import json
 import re
 import subprocess
 
-from .adapters import binary
+from .adapters import HIDDEN, binary
 
 FIELDS = ("state,isDraft,reviewDecision,mergeStateStatus,autoMergeRequest,statusCheckRollup,"
           "reviews,comments")
 FAILED = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"}
+RUN = re.compile(r"/actions/runs/(\d+)/")
 PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "WAITING", "REQUESTED", "STALE"}
 URL = re.compile(r"https://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/(\d+)")
 
@@ -83,7 +84,7 @@ def assess(data, fresh=(), seen=None):
 
 def gh(*args):
     result = subprocess.run([binary("gh"), *args], stdin=subprocess.DEVNULL, capture_output=True,
-                            encoding="utf-8", errors="replace", timeout=60)
+                            encoding="utf-8", errors="replace", timeout=60, **HIDDEN)
     if result.returncode:
         raise ValueError(result.stderr.strip()[:200] or f"gh {args[0]} failed")
     return json.loads(result.stdout)
@@ -111,25 +112,55 @@ def in_merge_queue(host, owner, repo, number):
         return False
 
 
+def current(rollup, host, owner, repo):
+    """The checks without those that a later run replaced, such as the one from before a title was edited.
+
+    A push and a pull request can each start the same workflow, and then both results count. Only the event that started
+    a run and its workflow file tell these cases apart, so GitHub is asked for them, and only where an older result is not a success.
+    """
+    entries = [(c.get("workflowName"), c.get("name"), RUN.search(c.get("detailsUrl") or ""), c) for c in rollup or []]
+    entries = [((workflow, name), int(run.group(1)) if run else None, c) for workflow, name, run, c in entries]
+    events = {}
+
+    def event(run):
+        if run not in events:
+            try:
+                found = gh("api", "--hostname", host, f"repos/{owner}/{repo}/actions/runs/{run}")
+                events[run] = found["event"], found["workflow_id"]  # Two workflow files can share a name.
+            except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError):
+                events[run] = None
+        return events[run]
+
+    def replaced(key, run, c):
+        if not run or c.get("conclusion") == "SUCCESS":
+            return False
+        later = {other for same, other, _ in entries if same == key and other and other > run}
+        return bool(later) and event(run) is not None and any(event(other) == event(run) for other in later)
+
+    return [c for key, run, c in entries if not replaced(key, run, c)]
+
+
+def look(row):
+    """The state of one worker's pull request, and the next step."""
+    entry = {"worker": row["name"], "status": row["status"], "pr": row["pr"]}
+    try:
+        data = gh("pr", "view", row["pr"], "--json", FIELDS)
+        match = URL.match(row["pr"])
+        inline = pages(f"repos/{match.group(2)}/{match.group(3)}/pulls/{match.group(4)}/comments",
+                       match.group(1)) if match else []
+        if match and data["state"] == "OPEN":
+            data["inMergeQueue"] = in_merge_queue(*match.groups())
+            data["statusCheckRollup"] = current(data.get("statusCheckRollup"), *match.groups()[:3])
+        fresh = feedback(data, inline, row["feedback"])
+        state, action = assess(data, fresh, row["feedback"])
+        entry.update(state=state, action=action)
+        if fresh:
+            entry["feedback"] = fresh
+    except (ValueError, OSError, subprocess.SubprocessError, KeyError, json.JSONDecodeError) as exc:
+        entry.update(state="unknown", action=f"Check the pull request manually: {exc}")
+    return entry
+
+
 def inspect(db):
-    rows = db.execute("""SELECT name,status,pr,feedback FROM workers
-                      WHERE pr IS NOT NULL AND status!='Resolved'""").fetchall()
-    report = []
-    for row in rows:
-        entry = {"worker": row["name"], "status": row["status"], "pr": row["pr"]}
-        try:
-            data = gh("pr", "view", row["pr"], "--json", FIELDS)
-            match = URL.match(row["pr"])
-            inline = pages(f"repos/{match.group(2)}/{match.group(3)}/pulls/{match.group(4)}/comments",
-                           match.group(1)) if match else []
-            if match and data["state"] == "OPEN":
-                data["inMergeQueue"] = in_merge_queue(*match.groups())
-            fresh = feedback(data, inline, row["feedback"])
-            state, action = assess(data, fresh, row["feedback"])
-            entry.update(state=state, action=action)
-            if fresh:
-                entry["feedback"] = fresh
-        except (ValueError, OSError, subprocess.SubprocessError, KeyError, json.JSONDecodeError) as exc:
-            entry.update(state="unknown", action=f"Check the pull request manually: {exc}")
-        report.append(entry)
-    return report
+    return [look(row) for row in db.execute("""SELECT name,status,pr,feedback FROM workers
+                                            WHERE pr IS NOT NULL AND status!='Resolved'""").fetchall()]

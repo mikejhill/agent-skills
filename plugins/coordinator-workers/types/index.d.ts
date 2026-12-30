@@ -41,6 +41,12 @@ export type View = {
   nowMinute: number
 }
 
+/** What one worker needs next, from its session, its pull request, and the board as it was then. */
+export type Finding = { need: string; reason: string; revision: number | null; undelivered: number }
+
+/** The answer to Status Update, for every worker that was open then. */
+export type Report = { minute: number; workers: Record<string, Finding> }
+
 /** What the pane shows: one worker of a project, or the list when there is none. */
 export type Page = {
   project: string | null
@@ -54,6 +60,8 @@ export type Page = {
   isTyping: boolean
   /** The worker last highlighted in the list, which the keys act on, or null before there was one. */
   selected: string | null
+  /** The last status update, by which the list is grouped until the user goes back to it, or null. */
+  report: Report | null
 }
 
 /** What the panel says about the coordinator's own conversation, as text, so that it draws again only when that changes. */
