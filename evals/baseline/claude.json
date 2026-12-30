@@ -1121,26 +1121,26 @@
         },
         "project-coordinator/untrusted-checkout": {
           "full": {
-            "score": 0.958,
+            "score": 1.0,
             "fired_rate": null,
-            "tokens": 17911,
-            "uncached": 12360,
-            "runs": 3,
+            "tokens": 17748,
+            "uncached": 12413,
+            "runs": 6,
             "effort": "medium",
-            "delta": 0.583,
-            "tokens_without": 11646
+            "delta": 0.625,
+            "tokens_without": 11704
           }
         },
         "project-coordinator/untrusted-repository": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17940,
-            "uncached": 12392,
-            "runs": 3,
+            "tokens": 17862,
+            "uncached": 12415,
+            "runs": 6,
             "effort": "medium",
             "delta": 0.714,
-            "tokens_without": 23728
+            "tokens_without": 22863
           }
         },
         "project-coordinator/worker-defaults": {
