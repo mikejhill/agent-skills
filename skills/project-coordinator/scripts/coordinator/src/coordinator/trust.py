@@ -1,8 +1,9 @@
 """Tell whether Claude Code would stop a new worker to ask about workspace trust, and settle it for its own workspaces.
 
 Workspaces that the coordinator made for a worker are trusted without a question, unless the user turned that off. Every
-other folder is the user's to trust: the coordinator asks, and saves a yes for that folder alone. All of this is about native
-Claude Code workers. Codex and Copilot never refuse a folder that a worker runs in, so nobody is asked for theirs.
+other folder is the user's to trust: the coordinator asks, and saves a yes for the folder it named. As with Claude Code's own
+prompt, a yes to a repository covers its worktrees. All of this is about native Claude Code workers. Codex and Copilot
+start a worker in any folder, so nobody is asked for theirs.
 """
 from contextlib import contextmanager
 import json
@@ -17,6 +18,14 @@ from . import adapters, worktrees
 
 def same(path):
     return os.path.normcase(os.path.normpath(str(path)))
+
+
+def is_one(name, path):
+    """Whether two spellings lead to one folder. Some Windows folders tell upper and lower case apart."""
+    try:
+        return os.path.samefile(name, path)
+    except OSError:
+        return False
 
 
 def record():
@@ -114,7 +123,7 @@ def save(path, still=lambda: True):
     with locked(target):
         config = json.loads(target.read_text(encoding="utf-8"))
         projects = config.setdefault("projects", {})
-        key = next((name for name in projects if same(name) == same(path)), Path(path).as_posix())
+        key = next((name for name in projects if same(name) == same(path) and is_one(name, path)), Path(path).as_posix())
         projects.setdefault(key, {})["hasTrustDialogAccepted"] = True
         fresh = target.with_name(f"{target.name}.tmp.{os.getpid()}.coordinator")
         try:
@@ -136,27 +145,61 @@ def by_hand(workspace):
             f"Claude Code there{profile}, and to accept the prompt. Then run brief again.")
 
 
-def accept(w, folder, current):
-    """Save the user's yes to one folder. The folder comes from the question, so a yes never reaches another one."""
+def identity(folder):
+    """What stays the same for a folder until another one takes its place, also when both have the same path."""
+    try:
+        found = os.stat(folder)
+    except OSError:
+        raise ValueError(f"{folder} cannot be read, so it cannot be trusted now. Run brief again later.") from None
+    return f"{found.st_dev:x}-{found.st_ino:x}"
+
+
+def accept(w, folder, seen, current):
+    """Save the user's yes to one folder, named by its path and by the identity it had when they were asked."""
     lacking = missing(w["workspace"])
     if not lacking:
-        raise ValueError(f"The helper finds no missing trust for this worker. If Claude Code still refuses: "
-                         f"{by_hand(w['workspace'])}")
-    if same(folder) != same(lacking):
-        raise ValueError(f"The user was asked about {folder}, but the worker needs trust for {lacking}. Ask again.")
-    if worktrees.inside(Path.home().resolve(), Path(lacking).resolve()):
-        raise ValueError(f"{lacking} holds everything the user has, so do not trust it as a whole. Start the worker in "
-                         "a folder of its own.")
+        return  # Trusted meanwhile, perhaps for another worker, or it cannot be told. brief starts the worker then too.
+
+    def unchanged():
+        return same(folder) == same(lacking) and identity(lacking) == seen
+
+    if not unchanged():
+        raise ValueError(f"The user was asked about another folder than the one this worker needs now, {lacking}. Run brief "
+                         "again and ask them again.")
+    if whole(lacking):
+        raise ValueError(whole(lacking))
     try:
-        done = save(lacking, lambda: current() and missing(w["workspace"]) == lacking) and not missing(w["workspace"])
+        done = (save(lacking, lambda: current() and missing(w["workspace"]) == lacking and unchanged())
+                and not missing(w["workspace"]))
     except (ValueError, OSError, TypeError, AttributeError):
         done = False
-    if not done:
-        raise ValueError(f"The answer could not be saved. {by_hand(w['workspace'])}")
+    if done:
+        return
+    if missing(w["workspace"]) != lacking or not unchanged():
+        raise ValueError("The folder changed meanwhile, so nothing was trusted. Run brief again.")
+    raise ValueError(f"The answer could not be saved. {by_hand(w['workspace'])}")
+
+
+def whole(folder):
+    """Why a folder is too much to trust, or nothing."""
+    if worktrees.inside(Path.home().resolve(), Path(folder).resolve()):
+        return (f"{folder} holds everything the user has, so do not ask to trust it. Resolve this worker and start one in a "
+                "folder of its own.")
+    return None
 
 
 # What Claude Code runs or starts from a folder that it trusts.
 ACTIVE = (".claude/settings.json", ".claude/settings.local.json", ".mcp.json")
+
+
+def active(workspace, folder):
+    """The settings files that a worker in this workspace would load, from there up to the top of its checkout."""
+    places = [Path(folder)]
+    for place in (Path(workspace), *Path(workspace).parents):
+        if (place / ".git").exists() or same(place) == same(folder):
+            places += [p for p in (Path(workspace), *Path(workspace).parents) if p == place or place in p.parents]
+            break
+    return [str(p) for p in dict.fromkeys(place / name for place in places for name in ACTIVE) if p.is_file()]
 
 
 def first(w, home=None, current=lambda: True):
@@ -164,7 +207,7 @@ def first(w, home=None, current=lambda: True):
 
     home is the project's folder for worker workspaces, or None when the user turned automatic trust off.
     """
-    workspace = w["workspace"]
+    workspace = Path(w["workspace"]).resolve()
     folder = missing(workspace)
     if not folder:
         return {}
@@ -173,12 +216,20 @@ def first(w, home=None, current=lambda: True):
             return {}
     except (ValueError, OSError, TypeError, AttributeError, subprocess.TimeoutExpired):
         pass  # The user can still be asked.
-    found = [name for name in ACTIVE if (Path(workspace) / name).is_file()]
-    holds = f"It holds {', '.join(found)}, which can do so." if found else "It holds no such settings now."
+    if whole(folder):
+        return {"trust_first": whole(folder)}
+    scope = "the whole repository there with all its worktrees" if worktrees.common_dir(workspace) else "that folder"
+    found = active(workspace, folder)
+    holds = f" Name these files too, which can do so: {', '.join(found)}." if found else ""
+    command = f"trust {w['name']} {identity(folder)}"
+    try:
+        command = f"run {command} {adapters.quoted(folder)}"
+    except ValueError:
+        command = f"run {command} with that path as one more argument, quoted for your shell"
     return {"trust_first": (
         f"Claude Code has no saved trust for {folder}, so it would refuse a worker there. Ask the user here, in this "
-        "conversation and with your question tool if you have one, whether to trust that folder. Name it, and say that a "
-        f"trusted folder can run its own hooks and commands without asking, now and in later sessions. {holds} Only after "
-        f"their yes, run trust {w['name']} {adapters.quoted(folder)}. It saves the answer and returns the command that "
-        "creates the worker. After a no, do not start the worker there, and do not use a managed worker to get around it. "
-        "Go on with other work meanwhile, and name this worker when you report what waits on the user.")}
+        f"conversation and with your question tool if you have one, whether to trust it. Say that a yes covers {scope}, "
+        f"and that hooks and commands from there then run without asking, now and in later sessions.{holds} Only after "
+        f"their yes, {command}. It saves the answer and returns the command that creates the worker. After a no, do not "
+        "start the worker there, and do not use a managed worker to get around it. Go on with other work meanwhile, and "
+        "name this worker when you report what waits on the user.")}

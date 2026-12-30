@@ -107,6 +107,7 @@ def parser():
     cmd = sub.add_parser("trust", help="Only after the user said yes to trust_first: save that for a native Claude Code "
                                        "worker's folder, and return the command that creates the worker")
     cmd.add_argument("worker")
+    cmd.add_argument("identity", help="As trust_first gives it, so the yes cannot reach a folder that replaced this one")
     cmd.add_argument("folder", help="The folder that the user agreed to trust, as trust_first names it")
     cmd = sub.add_parser("record")
     cmd.add_argument("worker")
@@ -203,7 +204,7 @@ def write_brief(db, directory, a):
 def accept_trust(db, directory, a):
     w = board.worker(db, a.worker)
     if w["backend"] != "claude":
-        raise ValueError("Only native Claude Code workers need this. Other workers start in any folder.")
+        raise ValueError("Only native Claude Code workers need this.")
     if w["status"] != "Reserved" or w["address"]:
         raise ValueError("This worker does not wait to be started. Read its status.")
     message = briefs.saved(directory, w)
@@ -212,7 +213,7 @@ def accept_trust(db, directory, a):
         now = db.execute("SELECT session FROM owner").fetchone()
         return now and now["session"] == a.owner and board.worker(db, a.worker)["revision"] == w["revision"]
 
-    trust.accept(w, a.folder, current)
+    trust.accept(w, a.folder, a.identity, current)
     return {"worker": w["name"], "trusted": a.folder, **adapters.create(w, a.project, message)}
 
 

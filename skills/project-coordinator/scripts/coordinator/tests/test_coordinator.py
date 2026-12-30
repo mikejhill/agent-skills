@@ -344,8 +344,9 @@ def test_a_yes_in_the_conversation_starts_the_worker(call, monkeypatch):
     call("init", "claude", project="web")
     asked = call("start", "one", "claude", "R", "N", "A", "--workspace", str(call.root), project="web")
     folder = str(call.root.resolve())
-    assert f"trust one {adapters.quoted(folder)}" in asked["trust_first"]
-    done = call("trust", "one", folder, project="web")
+    seen = trust.identity(folder)
+    assert f"trust one {seen} {adapters.quoted(folder)}" in asked["trust_first"]
+    done = call("trust", "one", seen, folder, project="web")
     assert done["trusted"] == folder and done["create"].endswith(f"{adapters.quoted(asked['message'])}")
 
 
@@ -359,7 +360,7 @@ def test_trust_is_only_about_native_claude_workers(call, monkeypatch, harness):
         made = call("start", name, backend, "R", "N", *text, "--workspace", str(call.root), project="web")
         assert "trust_first" not in made
         with pytest.raises(ValueError, match="Only native Claude Code"):
-            call("trust", name, str(call.root), project="web")
+            call("trust", name, "id", str(call.root), project="web")
 
 
 def test_a_setting_that_no_longer_exists_is_ignored(call):
