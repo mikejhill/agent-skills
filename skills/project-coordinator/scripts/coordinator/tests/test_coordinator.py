@@ -312,17 +312,18 @@ def test_brief_asks_for_trust_before_a_native_claude_worker_starts(call, monkeyp
     assert "trust_first" not in call("brief", "two", "Fix it")
 
 
-def test_workspaces_are_trusted_unless_the_user_turns_that_off(call, monkeypatch, tmp_path):
-    seen = []
+def test_only_workspaces_that_start_makes_are_trusted(call, monkeypatch, tmp_path):
+    seen, home = [], tmp_path / "workspaces" / "web"
+    (home / "no-repository" / "mine").mkdir(parents=True)
     monkeypatch.setattr(trust, "accepted", set)
     monkeypatch.setattr(trust, "grant", lambda workspace, home, current: seen.append(home))
     call("init", "claude", project="web")
-    call("config", "--worktree-root", str(tmp_path / "trees"), project="web")
-    call("reserve", "one", "claude", "Fix", "Pending", project="web")
-    call("brief", "one", "Fix it", project="web")
+    call("start", "one", "claude", "R", "N", "A", project="web")
+    call("brief", "one", "A", project="web")
+    call("start", "two", "claude", "R", "N", "A", "--workspace", str(home / "no-repository" / "mine"), project="web")
     call("config", "--user", "--trust-workspaces", "off", project="web")
-    call("brief", "one", "Fix it", project="web")
-    assert seen == [tmp_path / "trees" / "web", None]
+    call("start", "three", "claude", "R", "N", "A", project="web")
+    assert seen == [home, None, None, None]
 
 
 def test_a_setting_that_no_longer_exists_is_ignored(call):
@@ -351,8 +352,7 @@ def test_trust_withdrawn_during_the_wait_is_not_used(call, monkeypatch):
     monkeypatch.setattr(trust, "accepted", set)
     monkeypatch.setattr(trust, "grant", grant)
     call("init", "claude", project="web")
-    call("reserve", "one", "claude", "Fix", "Pending", project="web")
-    call("brief", "one", "Fix it", project="web")
+    call("start", "one", "claude", "R", "N", "A", project="web")
     assert answers == [True, False]
 
 
@@ -1611,6 +1611,39 @@ def test_a_finished_workers_own_folder_is_kept_and_comes_back(call, trees):
     (trees / "empty").rmdir()
     call("reopen", "empty", "More")
     assert (trees / "empty").is_dir()
+
+
+def test_a_folder_is_not_recreated_through_a_link(call, trees):
+    call("start", "notes", "codex", "Look", "Report", "Look around")
+    call("resolve", "notes", "Done")
+    (trees / "notes").rmdir()
+    trees.rmdir()
+    files = board.home() / "default" / "files"
+    try:
+        trees.symlink_to(files, target_is_directory=True)
+    except OSError:
+        pytest.skip("Links need a privilege here.")
+    with pytest.raises(ValueError, match="link"):
+        call("reopen", "notes", "More")
+    assert not (files / "notes").exists()
+
+
+def test_a_repository_with_the_name_of_the_marker_stays_a_repository(call, cloned):
+    clone = cloned[1].rename(cloned[1].parent / "no-repository")
+    made = call("start", "docs", "codex", "R", "N", "A", "--repository", str(clone))
+    assert "Branch: the one" in Path(made["path"]).read_text(encoding="utf-8")
+    done = call("resolve", "docs", "Done")
+    server.subprocess.run(["git", "-C", str(clone), "worktree", "remove", made["workspace"]], check=True)
+    with pytest.raises(ValueError, match="was removed"):
+        call("reopen", "docs", "More")
+    assert "remove" in done
+
+
+def test_no_workspace_is_made_in_the_data_folder(call, cloned):
+    call("config", "--worktree-root", str(board.home()))
+    for extra in ([], ["--repository", str(cloned[1])]):
+        with pytest.raises(ValueError, match="must live outside"):
+            call("start", "one", "codex", "R", "N", "A", *extra)
 
 
 @pytest.mark.parametrize("command", ["start", "reserve"])

@@ -82,10 +82,10 @@ def locked(path):
 
 
 def owned(workspace, home):
-    """The workspace if the coordinator made it for one worker, below home, its project's folder for workspaces. Or None.
+    """The workspace if it is what start makes: below home, its project's folder for workspaces. Or None.
 
     That is a linked worktree, or a folder without a repository that is still empty. The user's own checkouts and folders
-    never count.
+    never count. The caller must know that the coordinator has just made it, because the place alone does not prove that.
     """
     path = Path(workspace).resolve()
     if not home or path.parent.parent != Path(home).resolve():
@@ -116,7 +116,7 @@ def grant(workspace, home, current=lambda: True):
         try:
             shutil.copy2(target, fresh)  # Keeps the permissions, since the file can hold credentials.
             fresh.write_text(json.dumps(config, indent=2), encoding="utf-8")
-            if not current():
+            if owned(workspace, home) != path or not current():  # Waiting for the lock takes time.
                 return False
             os.replace(fresh, target)
         finally:
@@ -127,7 +127,7 @@ def grant(workspace, home, current=lambda: True):
 def first(workspace, home=None, current=lambda: True):
     """What the coordinator must settle before it creates a native Claude Code worker, or nothing.
 
-    home is the project's folder for worker workspaces, or None when the user turned automatic trust off.
+    home is the project's folder for worker workspaces if the coordinator has just made this one there and may trust it.
     """
     folder = missing(workspace)
     if not folder:

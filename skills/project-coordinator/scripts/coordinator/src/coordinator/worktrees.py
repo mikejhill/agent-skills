@@ -151,7 +151,10 @@ def restore(w, project, home, repo=None, branch=None, base=None, cached=False, r
     path = Path(w["workspace"])
     if path.exists():
         return reuse(w, project, home, repo, branch, base, cached, check)
-    if path.parent == home.resolve() / OWN and not (branch or base):
+    if path.resolve() != path:
+        raise ValueError(f"A link now leads {path} elsewhere. Reserve a successor instead.")
+    if is_own(w, home) and not (branch or base):
+        check_location(path, None, roots)
         check()
         path.mkdir(parents=True)
         return None
@@ -182,8 +185,10 @@ def restore(w, project, home, repo=None, branch=None, base=None, cached=False, r
     return {"workspace": str(path), "branch": target, "base": base, "repository": str(top), "recreated": True}
 
 
-def is_own(workspace):
-    return Path(workspace).parent.name == OWN
+def is_own(w, home):
+    """Whether this is a worker's own folder. A repository can have the name that marks them, so its worktrees do not count."""
+    path = Path(w["workspace"])
+    return path.parent == home.resolve() / OWN and not w["repository"] and not (path / ".git").exists()
 
 
 def folder(root, worker, project, roots=()):
@@ -196,10 +201,10 @@ def folder(root, worker, project, roots=()):
     return {"workspace": str(path)}
 
 
-def left(workspace, home):
+def left(w, home):
     """What a finished worker's own folder still holds, for the coordinator to report. It is never deleted."""
-    path = Path(workspace)
-    if path.parent != home.resolve() / OWN or not path.is_dir():
+    path = Path(w["workspace"])
+    if not is_own(w, home) or not path.is_dir():
         return None
     names = sorted(p.name for p in path.iterdir())
     return {"keep": f"{path} still holds {', '.join(names[:10])}{' and more' if len(names) > 10 else ''}."} if names else None

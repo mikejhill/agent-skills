@@ -118,6 +118,20 @@ def test_a_folder_that_already_holds_something_is_not_trusted(places, tmp_path):
     assert "trust_first" in trust.first(made, home(tmp_path)) and not entries(tmp_path)
 
 
+def test_content_added_during_the_wait_for_the_lock_is_not_trusted(places, tmp_path, monkeypatch):
+    save(tmp_path)
+    made = Path(worktrees.folder(tmp_path / "trees", "notes", "web")["workspace"])
+    lock = tmp_path / "config" / ".claude.json.lock"
+    lock.mkdir()
+
+    def meanwhile(seconds):
+        (made / ".claude").mkdir()
+        lock.rmdir()
+
+    monkeypatch.setattr(trust.time, "sleep", meanwhile)
+    assert "trust_first" in trust.first(made, home(tmp_path)) and not entries(tmp_path)
+
+
 def test_other_folders_are_never_trusted(places, tmp_path):
     repo, tree = places
     plain, inner, clone = home(tmp_path) / "plain" / "one", tree / "sub", home(tmp_path) / "repo" / "clone"

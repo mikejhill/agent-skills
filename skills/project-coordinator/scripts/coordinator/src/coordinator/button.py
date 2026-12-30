@@ -226,7 +226,8 @@ def reopen(project, session, name, revision):
         w = expect(db, session, name, revision)
         board.reopenable(db, w)
         is_there = Path(w["workspace"]).exists()
-        is_own = not is_there or worktrees.locate(w["workspace"], home(db, project))
+        is_folder = worktrees.is_own(w, home(db, project))
+        is_own = is_folder or not is_there or worktrees.locate(w["workspace"], home(db, project))
 
         def check():
             expect(db, session, name, revision)
@@ -235,14 +236,14 @@ def reopen(project, session, name, revision):
 
         check()
         branch = base = None
-        if not is_there:
+        if not is_there and not is_folder:
             if not w["repository"]:
                 raise ValueError("Its folder is gone, and the board does not know its repository. Ask the coordinator to "
                                  "reopen it.")
             branch = w["branch"] or f"{project}/{name}"
             if not worktrees.git(w["repository"], "branch", "--list", branch):
                 branch, base = None, worktrees.default_base(w["repository"])
-        known = [row["path"] for row in db.execute("SELECT path FROM roots")]
+        known = board.off_limits(db)
         restored = worktrees.restore(w, project, home(db, project), None, branch, base, True, known, check)
         note = "Reopened by the user in the workers panel."
         if restored:

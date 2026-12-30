@@ -282,6 +282,11 @@ def claim(db, session, harness, previous, root):
     return changed
 
 
+def off_limits(db):
+    """Folders that must not hold worker workspaces: the coordinator's roots and its own data."""
+    return [*(row["path"] for row in db.execute("SELECT path FROM roots")), str(home())]
+
+
 def saved(db):
     # A setting that an older version saved may no longer exist.
     return {row["key"]: row["value"] for row in db.execute("SELECT * FROM settings") if row["key"] in SETTINGS}

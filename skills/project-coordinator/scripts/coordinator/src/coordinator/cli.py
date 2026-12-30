@@ -154,7 +154,7 @@ def text(value):
 
 def add_worktree(db, a):
     root = Path(board.settings(db).get("worktree_root") or board.worktree_home())
-    known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+    known = board.off_limits(db)
     if not a.repository:
         return worktrees.folder(root, a.worker, a.project, known)
     return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base, a.cached_base, known)
@@ -168,8 +168,12 @@ def worker_harness(a, owner):
     return a.backend
 
 
-def write_brief(db, directory, a):
-    """Save a native worker's brief and say how to create the worker, or what the user must trust first."""
+def write_brief(db, directory, a, is_new=False):
+    """Save a native worker's brief and say how to create the worker, or what the user must trust first.
+
+    is_new tells that this command made the workspace. Only then is it trusted: a folder that merely lies in the same place
+    can be anyone's.
+    """
     w = board.worker(db, a.worker)
     if w["status"] == "Resolved":
         raise ValueError(f"{w['name']} is resolved. Run reopen {w['name']} first.")
@@ -184,7 +188,7 @@ def write_brief(db, directory, a):
             return board.settings(db).get("trust_workspaces") != "off"
 
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project
-        ask = trust.first(w["workspace"], home if is_on() else None, lambda: current() and is_on())
+        ask = trust.first(w["workspace"], home if is_new and is_on() else None, lambda: current() and is_on())
         # The check can take a while, and the user can resolve a worker from a panel meanwhile.
         if not current():
             raise ValueError("The worker or its coordinator changed. Read status again.")
@@ -231,7 +235,7 @@ def start(db, directory, a, owner):
     if managed:
         return {**ready, "next": f"run {w['name']} with the assignment, and --write if it may edit"}
     try:
-        return {**ready, **write_brief(db, directory, a)}
+        return {**ready, **write_brief(db, directory, a, bool(made))}
     except (ValueError, OSError) as error:
         raise ValueError(f"{error} {w['name']} is already reserved in {w['workspace']}. Fix this, then run brief for "
                          "it instead of start.") from None
@@ -302,7 +306,7 @@ def execute(a):
         if a.action == "reopen":  # Fetching can take a while, so it stays outside the transaction.
             w = board.worker(db, a.worker)
             board.reopenable(db, w)
-            known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+            known = board.off_limits(db)
 
             def check():
                 now = db.execute("SELECT session FROM owner").fetchone()
@@ -347,7 +351,7 @@ def execute(a):
                 return board.worker(db, a.worker)
             if a.action == "resolve":
                 return board.resolve(db, w, a.note, worktrees.locate(w["workspace"], home)
-                                     or worktrees.left(w["workspace"], home))
+                                     or worktrees.left(w, home))
             if a.action == "reopen":
                 result = board.reopen(db, w, a.note, restored)
                 route = adapters.route(w, a.project) if w["address"] else None
