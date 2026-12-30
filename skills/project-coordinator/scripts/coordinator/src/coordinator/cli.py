@@ -59,10 +59,9 @@ def parser():
     cmd.add_argument("--worker-effort", metavar="[CLI=]LEVEL", action="append", default=[],
                      help="Default effort, scoped and repeated like --worker-model")
     cmd.add_argument("--worktree-root")
-    cmd.add_argument("--trust-folder", metavar="PATH", action="append",
-                     help="Only after the user agreed: trust each native Claude Code worker's workspace below this "
-                          "folder if it is a linked Git worktree, so its trust prompt never appears. Needs --user, "
-                          "adds to the saved folders, and an empty value clears them")
+    cmd.add_argument("--trust-workspaces", metavar="on|off",
+                     help="Mark each workspace the coordinator makes for a native Claude Code worker as trusted, so that "
+                          "no trust prompt appears (default: on)")
     cmd.add_argument("--show-in-vscode", metavar="on|off",
                      help="Let the VS Code extension open managed Claude Code workers that start from now on. While "
                           "it is on, turns of all of them, older ones too, name another client to Anthropic; the "
@@ -80,13 +79,13 @@ def parser():
                                                            "A managed worker gets it from run instead")
             place = cmd.add_mutually_exclusive_group()
             place.add_argument("--repository", type=Path, help="Create a worktree of this repository to work in. "
-                                                               "Needed for every worker that edits one")
+                                                               "Without it or --workspace, the worker gets an empty folder of its own")
             cmd.add_argument("--branch", help="Name of the worktree's new branch")
             cmd.add_argument("--base", help="Where that branch starts, such as origin/main")
             cmd.add_argument("--cached-base", action="store_true", help="Use the local base when fetching it fails")
             cmd.add_argument("--reply", help="As for brief")
             cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files to include, by stem")
-        place.add_argument("--workspace", type=Path, default=None, help="Existing folder to work in")
+        place.add_argument("--workspace", type=Path, default=None, help="Existing folder to work in, which other sessions may use too")
         cmd.add_argument("--harness", choices=board.HARNESSES, help="CLI for a managed worker (default: coordinator's)")
         cmd.add_argument("--model")
         cmd.add_argument("--effort")
@@ -155,7 +154,9 @@ def text(value):
 
 def add_worktree(db, a):
     root = Path(board.settings(db).get("worktree_root") or board.worktree_home())
-    known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+    known = board.off_limits(db)
+    if not a.repository:
+        return worktrees.folder(root, a.worker, a.project, known)
     return worktrees.create(root, a.repository, a.worker, a.project, a.branch, a.base, a.cached_base, known)
 
 
@@ -179,9 +180,11 @@ def write_brief(db, directory, a):
             now = db.execute("SELECT session FROM owner").fetchone()
             return now and now["session"] == a.owner and board.worker(db, a.worker)["revision"] == w["revision"]
 
-        allowed = trust.named(board.user_settings())
-        ask = trust.first(w["workspace"], allowed, board.settings(db).get("worktree_root") or board.worktree_home(),
-                          lambda: current() and trust.named(board.user_settings()) == allowed)
+        def is_on():
+            return board.settings(db).get("trust_workspaces") != "off"
+
+        home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project
+        ask = trust.first(w, home if is_on() else None, lambda: current() and is_on())
         # The check can take a while, and the user can resolve a worker from a panel meanwhile.
         if not current():
             raise ValueError("The worker or its coordinator changed. Read status again.")
@@ -206,23 +209,26 @@ def start(db, directory, a, owner):
     briefs.standing(directory)
     briefs.index(directory)
     briefs.subjects(directory, a.memory)
-    made = add_worktree(db, a) if a.repository else {}
-    a.workspace = Path(made["workspace"]) if made else a.workspace or a.root
+    made = {} if a.workspace else add_worktree(db, a)
+    a.workspace = a.workspace or Path(made["workspace"])
     try:
         with db:
             db.execute("BEGIN IMMEDIATE")  # Creating the worktree can take a while, so the owner may have changed.
             now = db.execute("SELECT session FROM owner").fetchone()
             if not now or now["session"] != a.owner:
                 raise ValueError("Coordinator ID mismatch. Check status.")
-            board.reserve(db, a, harness)
+            board.reserve(db, a, harness, made)
     except (ValueError, sqlite3.Error) as error:
-        if made:
+        if made and not a.repository:
+            if not db.execute("SELECT 1 FROM workers WHERE workspace=?", (str(a.workspace),)).fetchone():
+                a.workspace.rmdir()
+        elif made:
             raise ValueError(f"{error} The worker is not reserved, but its worktree exists. Remove it before you "
                              f"start the worker again: {made['remove']}, then delete the branch {made['branch']}.") from None
         raise
     w = board.worker(db, a.worker)
     ready = {"worker": w["name"], "revision": w["revision"], "workspace": w["workspace"],
-             **{key: made[key] for key in ("branch", "base") if made}}
+             **{key: made[key] for key in ("branch", "base") if key in made}}
     if managed:
         return {**ready, "next": f"run {w['name']} with the assignment, and --write if it may edit"}
     try:
@@ -297,7 +303,7 @@ def execute(a):
         if a.action == "reopen":  # Fetching can take a while, so it stays outside the transaction.
             w = board.worker(db, a.worker)
             board.reopenable(db, w)
-            known = [r["path"] for r in db.execute("SELECT path FROM roots")]
+            known = board.off_limits(db)
 
             def check():
                 now = db.execute("SELECT session FROM owner").fetchone()
@@ -316,13 +322,7 @@ def execute(a):
                 raise ValueError("Coordinator ID mismatch. Check status.")
             if a.action == "config":
                 changes = {"max_workers": a.max_workers, "worktree_root": a.worktree_root,
-                           "show_in_vscode": a.show_in_vscode}
-                if a.trust_folder is not None:
-                    if not a.user:
-                        raise ValueError("Trust is per computer. Pass --user with --trust-folder.")
-                    trust.folders(a.trust_folder if any(a.trust_folder) else [])
-                    changes["trust_folders"] = (lambda old: trust.folders([*trust.named(old), *a.trust_folder])) if any(
-                        a.trust_folder) else ""
+                           "show_in_vscode": a.show_in_vscode, "trust_workspaces": a.trust_workspaces}
                 changes.update(board.cli_setting(kind, value, owner["harness"])
                                for kind in ("worker_model", "worker_effort") for value in getattr(a, kind))
                 return board.configure(db, changes, a.user)
@@ -347,8 +347,11 @@ def execute(a):
                     board.settle(db, w["run"])
                 return board.worker(db, a.worker)
             if a.action == "resolve":
-                return board.resolve(db, w, a.note, worktrees.locate(w["workspace"], home))
+                return board.resolve(db, w, a.note, worktrees.locate(w["workspace"], home)
+                                     or worktrees.left(w))
             if a.action == "reopen":
+                if w["made"]:
+                    check()  # Again, because another command can have taken the folder since.
                 result = board.reopen(db, w, a.note, restored)
                 route = adapters.route(w, a.project) if w["address"] else None
                 if route:  # Its brief may name a coordinator that a takeover has replaced since.

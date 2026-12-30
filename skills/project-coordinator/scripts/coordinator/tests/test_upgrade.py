@@ -3,10 +3,12 @@
 boards/ holds one dump per board schema ever released, oldest first, named by its number. Never edit one:
 real projects still have them.
 """
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 import sqlite3
 import sys
+import threading
 
 import pytest
 
@@ -77,6 +79,24 @@ def test_running_coordinator_upgrades_itself(call, tmp_path, dump):
     assert call("record", "dates", str(revision), "Active", "Follow-up")["address"] == "id-1"
     assert call("reserve", "extra", "codex", "Other task", "Pending")["status"] == "Reserved"
     assert "skill_changed" not in call("status")
+
+
+def test_commands_can_upgrade_a_board_at_the_same_time(tmp_path):
+    def upgrade(path, start):
+        db = sqlite3.connect(path, timeout=20, isolation_level="IMMEDIATE")
+        db.row_factory = sqlite3.Row
+        start.wait()
+        board.upgrade(db)
+        db.close()
+
+    for attempt in range(10):
+        path = tmp_path / f"{attempt}.sqlite3"
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript(BOARDS[-2].read_text(encoding="utf-8"))
+        start = threading.Barrier(6)
+        with ThreadPoolExecutor(6) as pool:
+            for done in [pool.submit(upgrade, path, start) for _ in range(6)]:
+                done.result()
 
 
 def test_every_board_schema_has_a_dump(call, tmp_path):

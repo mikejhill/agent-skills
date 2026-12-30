@@ -13,10 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from coordinator import adapters, board, briefs, cli, handoff, pulls, server, trust
 
 
+ACCEPTED = trust.accepted
+
+
 @pytest.fixture
 def call(tmp_path, monkeypatch):
     monkeypatch.setattr(board, "home", lambda: tmp_path / "private")
     monkeypatch.setattr(board, "legacy_home", lambda: tmp_path / "legacy-cache")
+    monkeypatch.setattr(board, "worktree_home", lambda: tmp_path / "workspaces")
     # Workers here are fakes with no real process to hold or end.
     monkeypatch.setattr(server, "contain", lambda proc: None)
     monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: None)
@@ -311,22 +315,29 @@ def test_brief_asks_for_trust_before_a_native_claude_worker_starts(call, monkeyp
     assert "trust_first" not in call("brief", "two", "Fix it")
 
 
-def test_brief_trusts_workspaces_below_folders_the_user_named(call, monkeypatch):
-    seen = []
-    monkeypatch.setattr(trust, "accepted", set)
-    monkeypatch.setattr(trust, "grant", lambda workspace, allowed, current: seen.append(allowed))
+def test_only_workspaces_that_start_makes_are_trusted(call, cloned, monkeypatch, tmp_path):
+    record = tmp_path / "config" / ".claude.json"
+    record.parent.mkdir()
+    record.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(record.parent))
+    monkeypatch.setattr(trust, "accepted", ACCEPTED)
+    mine = tmp_path / "workspaces" / "web" / "no-repository" / "mine"
+    mine.mkdir(parents=True)
     call("init", "claude", project="web")
-    call("reserve", "one", "claude", "Fix", "Pending", project="web")
-    call("brief", "one", "Fix it", project="web")
-    more = str(call.root.parent / "more")
-    call("config", "--user", "--trust-folder", str(call.root), project="web")
-    call("config", "--user", "--trust-folder", more, "--trust-folder", str(call.root), project="web")
-    with pytest.raises(ValueError, match="--user"):
-        call("config", "--trust-folder", more, project="web")
-    call("brief", "one", "Fix it", project="web")
-    call("config", "--user", "--trust-folder", "", project="web")
-    call("brief", "one", "Fix it", project="web")
-    assert seen == [[], [str(call.root.resolve()), str(Path(more).resolve())], []]
+    assert "create" in call("start", "one", "claude", "R", "N", "A", project="web")
+    assert "create" in call("start", "two", "claude", "R", "N", "A", "--repository", str(cloned[1]), project="web")
+    assert "trust_first" in call("start", "three", "claude", "R", "N", "A", "--workspace", str(mine), project="web")
+    call("config", "--user", "--trust-workspaces", "off", project="web")
+    assert "trust_first" in call("start", "four", "claude", "R", "N", "A", project="web")
+    call("config", "--user", "--trust-workspaces", "on", project="web")
+    assert "create" in call("brief", "four", "A", project="web")  # As after a locked record.
+
+
+def test_a_setting_that_no_longer_exists_is_ignored(call):
+    call("config", "--user", "--max-workers", "3")
+    with sqlite3.connect(board.user_file()) as db:
+        db.execute("INSERT INTO settings VALUES('trust_folders', '[]')")
+    assert board.user_settings() == {"max_workers": "3"}
 
 
 def test_brief_refuses_a_resolved_worker(call):
@@ -340,17 +351,15 @@ def test_brief_refuses_a_resolved_worker(call):
 def test_trust_withdrawn_during_the_wait_is_not_used(call, monkeypatch):
     answers = []
 
-    def grant(workspace, allowed, current):
+    def grant(w, home, current):
         answers.append(current())
-        call("config", "--user", "--trust-folder", "", project="web")
+        call("config", "--user", "--trust-workspaces", "off", project="web")
         answers.append(current())
 
     monkeypatch.setattr(trust, "accepted", set)
     monkeypatch.setattr(trust, "grant", grant)
     call("init", "claude", project="web")
-    call("reserve", "one", "claude", "Fix", "Pending", project="web")
-    call("config", "--user", "--trust-folder", str(call.root), project="web")
-    call("brief", "one", "Fix it", project="web")
+    call("start", "one", "claude", "R", "N", "A", project="web")
     assert answers == [True, False]
 
 
@@ -1197,8 +1206,10 @@ def test_job_ends_children_of_an_exited_worker(tmp_path):
 def test_write_workspace_inside_state(call, monkeypatch):
     monkeypatch.setattr(server, "run", lambda *args: "ran")
     state = Path(call("status")["directory"])
-    call("reserve", "m", "managed", "R", "n", "--workspace", str(state / "memory"))
-    call("reserve", "f", "managed", "R", "n", "--workspace", str(state / "files"))
+    for name, folder in (("m", "memory"), ("f", "files")):  # Older versions let workers start there.
+        call("reserve", name, "managed", "R", "n")
+        with sqlite3.connect(state / "board.sqlite3") as db:
+            db.execute("UPDATE workers SET workspace=? WHERE name=?", (str(state / folder), name))
     with pytest.raises(ValueError, match="overlaps"):
         call("run", "m", "Go", "--write")
     assert call("run", "f", "Go", "--write") == "ran"
@@ -1574,7 +1585,140 @@ def test_start_makes_a_native_worker_ready_in_one_command(call, cloned):
 def test_start_without_a_repository_uses_the_given_folder(call, tmp_path):
     made = call("start", "why", "codex", "Find the cause", "Report it", "Why does it fail?", "--workspace", str(tmp_path))
     assert made["workspace"] == str(tmp_path.resolve()) and "branch" not in made
-    assert call("start", "here", "codex", "Look", "Report", "Look around")["workspace"] == str(call.root.resolve())
+
+
+@pytest.fixture
+def trees(call, tmp_path):
+    return tmp_path / "workspaces" / "default" / "no-repository"
+
+
+def test_workers_without_a_repository_share_no_files(call, trees):
+    made = [call("start", name, "codex", "Look", "Report", "Look around") for name in ("here", "there")]
+    assert [m["workspace"] for m in made] == [str((trees / name).resolve()) for name in ("here", "there")]
+    assert "folder for you alone" in Path(made[0]["path"]).read_text(encoding="utf-8")
+    assert "branch" not in made[0]
+
+
+def test_a_failed_start_leaves_no_folder(call, trees, monkeypatch):
+    def fail(*args):
+        raise ValueError("Full.")
+
+    monkeypatch.setattr(board, "reserve", fail)
+    with pytest.raises(ValueError, match="^Full.$"):
+        call("start", "here", "codex", "Look", "Report", "Look around")
+    assert not (trees / "here").exists()
+
+
+def test_a_finished_workers_own_folder_is_kept_and_comes_back(call, trees):
+    for name in ("empty", "used"):
+        call("start", name, "codex", "Look", "Report", "Look around")
+    (trees / "used" / "notes.md").write_text("x", encoding="utf-8")
+    assert "keep" not in call("resolve", "empty", "Done")
+    assert "notes.md" in call("resolve", "used", "Done")["keep"] and (trees / "used" / "notes.md").exists()
+    (trees / "empty").rmdir()
+    call("reopen", "empty", "More")
+    assert (trees / "empty").is_dir()
+
+
+def test_a_folder_is_not_recreated_through_a_link(call, trees):
+    call("start", "notes", "codex", "Look", "Report", "Look around")
+    call("resolve", "notes", "Done")
+    (trees / "notes").rmdir()
+    trees.rmdir()
+    files = board.home() / "default" / "files"
+    try:
+        trees.symlink_to(files, target_is_directory=True)
+    except OSError:
+        pytest.skip("Links need a privilege here.")
+    with pytest.raises(ValueError, match="link"):
+        call("reopen", "notes", "More")
+    assert not (files / "notes").exists()
+
+
+def test_a_link_in_place_of_a_folder_is_not_reused(call, trees, tmp_path):
+    call("start", "notes", "codex", "Look", "Report", "Look around")
+    call("resolve", "notes", "Done")
+    (trees / "notes").rmdir()
+    try:
+        (trees / "notes").symlink_to(tmp_path, target_is_directory=True)
+    except OSError:
+        pytest.skip("Links need a privilege here.")
+    with pytest.raises(ValueError, match="link"):
+        call("reopen", "notes", "More")
+
+
+def test_a_worktree_deleted_before_resolving_is_known(call, cloned):
+    made = call("start", "docs", "codex", "R", "N", "A", "--repository", str(cloned[1]))
+    server.subprocess.run(["git", "-C", str(cloned[1]), "worktree", "remove", made["workspace"]], check=True)
+    call("resolve", "docs", "Done")
+    call("reopen", "docs", "More", "--branch", made["branch"])
+    assert (Path(made["workspace"]) / ".git").exists()
+
+
+def test_a_reopened_worker_does_not_share_its_folder(call, trees):
+    made = call("start", "notes", "codex", "Look", "Report", "Look around")
+    call("resolve", "notes", "Done")
+    call("start", "other", "codex", "R", "N", "A", "--workspace", made["workspace"])
+    with pytest.raises(ValueError, match="Another open worker"):
+        call("reopen", "notes", "More")
+
+
+def test_a_folder_taken_while_it_is_restored_is_not_shared(call, trees, monkeypatch):
+    made = call("start", "notes", "codex", "Look", "Report", "Look around")
+    call("resolve", "notes", "Done")
+    monkeypatch.setattr(cli.worktrees, "restore", lambda *args: call(
+        "reserve", "other", "codex", "R", "N", "--workspace", made["workspace"]) and None)
+    with pytest.raises(ValueError, match="Another open worker"):
+        call("reopen", "notes", "More")
+    assert call("status", "notes")["workers"][0]["status"] == "Resolved"
+
+
+def test_a_folder_worker_does_not_turn_into_a_repository_worker(call, cloned):
+    call("start", "notes", "codex", "Look", "Report", "Look around")
+    call("resolve", "notes", "Done")
+    with pytest.raises(ValueError, match="without a repository"):
+        call("reopen", "notes", "More", "--repository", str(cloned[1]), "--base", "HEAD")
+
+
+def test_a_detached_worktree_reopens_in_place(call, cloned):
+    made = call("start", "docs", "codex", "R", "N", "A", "--repository", str(cloned[1]))
+    server.subprocess.run(["git", "-C", made["workspace"], "switch", "-q", "--detach"], check=True)
+    assert "not on a branch" in call("resolve", "docs", "Done")["keep"]
+    assert call("reopen", "docs", "More")["status"] == "Reserved"
+
+
+@pytest.mark.parametrize("args", [("config", "--worktree-root", "\\\\?\\C:\\x"),
+                                  ("reserve", "one", "codex", "R", "N", "--workspace", "\\\\?\\C:\\x")])
+def test_the_other_spelling_of_windows_paths_is_refused(call, args):
+    with pytest.raises(ValueError, match="prefix"):
+        call(*args)
+
+
+def test_a_repository_with_the_name_of_the_marker_stays_a_repository(call, cloned):
+    clone = cloned[1].rename(cloned[1].parent / "no-repository")
+    made = call("start", "docs", "codex", "R", "N", "A", "--repository", str(clone))
+    assert "Branch: the one" in Path(made["path"]).read_text(encoding="utf-8")
+    done = call("resolve", "docs", "Done")
+    server.subprocess.run(["git", "-C", str(clone), "worktree", "remove", made["workspace"]], check=True)
+    with pytest.raises(ValueError, match="was removed"):
+        call("reopen", "docs", "More")
+    assert "remove" in done
+
+
+def test_no_workspace_is_made_in_the_data_folder(call, cloned):
+    call("config", "--worktree-root", str(board.home()))
+    for extra in ([], ["--repository", str(cloned[1])]):
+        with pytest.raises(ValueError, match="must live outside"):
+            call("start", "one", "codex", "R", "N", "A", *extra)
+
+
+@pytest.mark.parametrize("command", ["start", "reserve"])
+def test_no_worker_starts_in_the_data_folder(call, command):
+    call("status")
+    files = board.home() / "default" / "files"
+    files.mkdir(parents=True, exist_ok=True)
+    with pytest.raises(ValueError, match="never start in it"):
+        call(command, "one", "codex", "R", "N", *(["A"] if command == "start" else []), "--workspace", str(files))
 
 
 def test_start_leaves_a_managed_workers_assignment_to_run(call, cloned):

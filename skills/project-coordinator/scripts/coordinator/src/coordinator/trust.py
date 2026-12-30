@@ -1,6 +1,7 @@
-"""Tell whether Claude Code would stop a new worker to ask about workspace trust, and settle it where the user said so.
+"""Tell whether Claude Code would stop a new worker to ask about workspace trust, and settle it for its own workspaces.
 
-Only the user decides what is trusted: by accepting the prompt, or by naming folders whose workspaces are trusted.
+Workspaces that the coordinator made for a worker are trusted without a question, unless the user turned that off. Every
+other folder is the user's to trust, by accepting the prompt.
 """
 from contextlib import contextmanager
 import json
@@ -10,7 +11,7 @@ import shutil
 import subprocess
 import time
 
-from . import adapters, worktrees
+from . import worktrees
 
 
 def same(path):
@@ -62,25 +63,6 @@ def missing(workspace):
     return None if known & {same(main), same(top)} else str(main)
 
 
-def above_home(path):
-    return worktrees.inside(Path.home().resolve(), path)
-
-
-def folders(value):
-    """Check the folders a user names. Home or anything above it would trust every download and clone."""
-    for folder in value:
-        if not Path(folder).is_absolute() or above_home(Path(folder).resolve()):
-            raise ValueError("Name absolute folders below the home directory, not the home directory or one above it.")
-    # Links are followed now, so the user's yes stays with the folder it was given for.
-    return json.dumps(list(dict.fromkeys(str(Path(folder).resolve()) for folder in value)))
-
-
-def named(settings):
-    """The saved folders, without any that a link has since moved elsewhere."""
-    return [folder for folder in json.loads(settings.get("trust_folders") or "[]")
-            if same(Path(folder).resolve()) == same(folder) and not above_home(Path(folder).resolve())]
-
-
 @contextmanager
 def locked(path):
     """Hold the lock that Claude Code itself takes to write this file: a folder of that name."""
@@ -99,28 +81,29 @@ def locked(path):
         lock.rmdir()
 
 
-def linked(workspace, allowed):
-    """The top of a linked worktree strictly below one of the folders, or None.
+def owned(w, home):
+    """The worker's workspace if it is still what start made for it below home, its project's folder for workspaces. Or None.
 
-    A main checkout or a plain folder there never counts: that would reach further than the workers' own copies.
+    That is a worktree of the recorded repository, or a folder that is still empty. The board says which, because a folder's
+    place alone does not prove who made it.
     """
-    path = Path(workspace).resolve()
-    if not worktrees.common_dir(path):
+    path = Path(w["workspace"])
+    if not home or not w["made"] or path.resolve() != path or path.parent.parent != Path(home).resolve():
         return None
-    own, shared = worktrees.git(path, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir").splitlines()
-    if Path(own).resolve() == Path(shared).resolve():
-        return None
-    path = Path(worktrees.git(path, "rev-parse", "--show-toplevel")).resolve()
-    below = any(path != Path(f).resolve() and worktrees.inside(path, Path(f).resolve()) for f in allowed)
-    return path if below else None
+    shared = worktrees.common_dir(path)
+    if w["made"] == "folder":
+        return path if not shared and path.is_dir() and not any(path.iterdir()) else None
+    top, own = worktrees.git(path, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir").splitlines()
+    is_same = shared == worktrees.common_dir(w["repository"]) != Path(own).resolve()
+    return path if is_same and Path(top).resolve() == path else None
 
 
-def grant(workspace, allowed, current=lambda: True):
-    """Trust this one linked worktree if it lies below a folder the user named. False leaves the question to the user.
+def grant(w, home, current=lambda: True):
+    """Trust this one workspace if the coordinator made it. False leaves the question to the user.
 
     current is asked last, after any wait for the lock, and tells whether the worker is still to be started.
     """
-    path = linked(workspace, allowed)
+    path = owned(w, home)
     if not path:
         return False
     target = record().resolve()
@@ -133,7 +116,7 @@ def grant(workspace, allowed, current=lambda: True):
         try:
             shutil.copy2(target, fresh)  # Keeps the permissions, since the file can hold credentials.
             fresh.write_text(json.dumps(config, indent=2), encoding="utf-8")
-            if not current():
+            if not owned(w, home) or not current():  # Waiting for the lock takes time.
                 return False
             os.replace(fresh, target)
         finally:
@@ -141,35 +124,29 @@ def grant(workspace, allowed, current=lambda: True):
     return True
 
 
-def first(workspace, allowed=(), root=None, current=lambda: True):
+def first(w, home=None, current=lambda: True):
     """What the coordinator must settle before it creates a native Claude Code worker, or nothing.
 
-    root is the folder that holds the coordinator's worktrees, which it offers to trust as a whole.
+    home is the project's folder for worker workspaces, or None when the user turned automatic trust off.
     """
+    workspace = w["workspace"]
     folder = missing(workspace)
     if not folder:
         return {}
-    offer = False
     try:
-        if grant(workspace, allowed, current) and not missing(workspace):
+        if grant(w, home, current) and not missing(workspace):
             return {}
-        if root and linked(workspace, [root]) and not linked(workspace, allowed):
-            folders([root])  # Never offer what config would refuse.
-            offer = f"config --user --trust-folder {adapters.quoted(str(root))}"
     except (ValueError, OSError, TypeError, AttributeError, subprocess.TimeoutExpired):
         pass  # The user can still accept the prompt.
     profile = os.environ.get("CLAUDE_CONFIG_DIR")
     profile = f" with CLAUDE_CONFIG_DIR set to {profile}, as in this session" if profile else ""
     # Accepting in the workspace itself saves the trust where Claude Code looks for it, whatever the layout.
-    accept = (f"run claude in {workspace} in their own terminal, or open that folder in VS Code and start Claude Code "
-              f"there{profile}, and accept the prompt. Claude Code saves this for {folder}, which the repository's "
-              "worktrees share, so it is normally needed only once per repository")
-    choice = (f"Ask the user to choose. Either you trust every Git worktree under {root} that you start a worker in, "
-              f"from now on and once for this computer: only after they say yes, run {offer}. "
-              f"Or they decide for this repository alone: they {accept}." if offer else f"Ask the user to {accept}.")
     return {"trust_first": (
         f"Claude Code has no saved trust for {folder}, so a worker there would stop at its trust prompt. Do not create "
-        f"it yet. {choice} Tell them that a trusted repository can run its own hooks and commands without asking. Never "
-        "accept the prompt, edit the trust record, or save that setting without their yes, and do not use a managed "
-        "worker to get around it. The worker stays Reserved until then, so name it when you report what waits on the "
-        "user. When they answered, run brief again with the same assignment, --memory, and --reply, and create the worker with the command it then returns.")}
+        f"it yet. Ask the user to run claude in {workspace} in their own terminal, or open that folder in VS Code and "
+        f"start Claude Code there{profile}, and accept the prompt. Claude Code saves this for {folder}, so it is "
+        "normally needed only once. Tell them that a trusted folder can run its own hooks and commands without asking. "
+        "Never accept the prompt or edit the trust record yourself, and do not use a managed worker to get around it. The "
+        "worker stays Reserved until then, so name it when you report what waits on the user. When they answered, run "
+        "brief again with the same assignment, --memory, and --reply, and create the worker with the command it then "
+        "returns.")}
