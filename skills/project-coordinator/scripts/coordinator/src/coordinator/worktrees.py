@@ -1,9 +1,12 @@
-"""Create one checked-out worktree per writing worker, outside every project root."""
+"""Create one workspace per worker, outside every project root: a checked-out worktree, or a folder of its own."""
 from pathlib import Path
 import re
 import subprocess
 
 from .adapters import HIDDEN, binary
+
+# Holds the folders of workers without a repository, where a repository's name stands for worktrees.
+OWN = "no-repository"
 
 
 def git(repo, *args):
@@ -56,8 +59,8 @@ def project_roots(roots):
 
 
 def check_location(path, top, roots):
-    if inside(path, top) or in_repository(path) or any(inside(path, r) for r in project_roots(roots)):
-        raise ValueError("Worktrees must live outside every repository and project root. Choose another worktree root.")
+    if top and inside(path, top) or in_repository(path) or any(inside(path, r) for r in project_roots(roots)):
+        raise ValueError("Worker folders must live outside every repository and project root. Choose another worktree root.")
 
 
 def refresh(top, base, cached):
@@ -148,6 +151,10 @@ def restore(w, project, home, repo=None, branch=None, base=None, cached=False, r
     path = Path(w["workspace"])
     if path.exists():
         return reuse(w, project, home, repo, branch, base, cached, check)
+    if path.parent == home.resolve() / OWN and not (branch or base):
+        check()
+        path.mkdir(parents=True)
+        return None
     repo = repo or w["repository"]
     old = w["branch"] or f"{project}/{w['name']}"
     if not repo or bool(branch) == bool(base):
@@ -173,6 +180,29 @@ def restore(w, project, home, repo=None, branch=None, base=None, cached=False, r
     # Force replaces the record Git keeps when only the folder was deleted. It never replaces an existing folder.
     git(top, "worktree", "add", "--force", *options)
     return {"workspace": str(path), "branch": target, "base": base, "repository": str(top), "recreated": True}
+
+
+def is_own(workspace):
+    return Path(workspace).parent.name == OWN
+
+
+def folder(root, worker, project, roots=()):
+    """Make an empty folder for a worker without a repository, so it shares its files with no other worker."""
+    path = (root / project / OWN / worker).resolve()
+    if path.exists():
+        raise ValueError(f"The worker folder {path} already exists. Pick another worker slug.")
+    check_location(path, None, roots)
+    path.mkdir(parents=True)
+    return {"workspace": str(path)}
+
+
+def left(workspace, home):
+    """What a finished worker's own folder still holds, for the coordinator to report. It is never deleted."""
+    path = Path(workspace)
+    if path.parent != home.resolve() / OWN or not path.is_dir():
+        return None
+    names = sorted(p.name for p in path.iterdir())
+    return {"keep": f"{path} still holds {', '.join(names[:10])}{' and more' if len(names) > 10 else ''}."} if names else None
 
 
 def create(root, repo, worker, project, branch=None, base=None, cached=False, roots=()):

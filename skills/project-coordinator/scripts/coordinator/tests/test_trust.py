@@ -7,7 +7,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from coordinator import trust
+from coordinator import trust, worktrees
 
 
 def git(*args):
@@ -19,7 +19,7 @@ def git(*args):
 def places(tmp_path, monkeypatch):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
     (tmp_path / "config").mkdir()
-    repo, tree = tmp_path / "projects" / "repo", tmp_path / "trees" / "one"
+    repo, tree = tmp_path / "projects" / "repo", tmp_path / "trees" / "web" / "repo" / "one"
     git("init", "-q", repo)
     git("-C", repo, "commit", "-q", "--allow-empty", "-m", "x")
     git("-C", repo, "worktree", "add", "-q", tree)
@@ -91,42 +91,55 @@ def entries(tmp_path):
     return json.loads((tmp_path / "config" / ".claude.json").read_text(encoding="utf-8"))["projects"]
 
 
-def test_a_worktree_below_a_named_folder_is_trusted_alone(places, tmp_path):
+def home(tmp_path):
+    return tmp_path / "trees" / "web"
+
+
+def test_a_worktree_of_the_coordinator_is_trusted_alone(places, tmp_path):
     repo, tree = places
     save(tmp_path, tmp_path / "other")
-    assert trust.first(tree, [str(tree.parent)]) == {}
+    assert trust.first(tree, home(tmp_path)) == {}
     assert entries(tmp_path)[tree.as_posix()] == {"hasTrustDialogAccepted": True}
     assert trust.missing(repo) == str(repo) and tmp_path.joinpath("other").as_posix() in entries(tmp_path)
     assert [p.name for p in (tmp_path / "config").iterdir()] == [".claude.json"]  # No lock or copy is left.
 
 
+def test_a_new_folder_of_the_coordinator_is_trusted(places, tmp_path):
+    save(tmp_path)
+    made = worktrees.folder(tmp_path / "trees", "notes", "web")["workspace"]
+    assert trust.first(made, home(tmp_path)) == {}
+    assert list(entries(tmp_path)) == [Path(made).as_posix()]
+
+
+def test_a_folder_that_already_holds_something_is_not_trusted(places, tmp_path):
+    save(tmp_path)
+    made = Path(worktrees.folder(tmp_path / "trees", "notes", "web")["workspace"])
+    (made / ".claude").mkdir()
+    assert "trust_first" in trust.first(made, home(tmp_path)) and not entries(tmp_path)
+
+
 def test_other_folders_are_never_trusted(places, tmp_path):
     repo, tree = places
+    plain, inner, clone = home(tmp_path) / "plain" / "one", tree / "sub", home(tmp_path) / "repo" / "clone"
+    plain.mkdir(parents=True)
+    inner.mkdir()
+    git("clone", "-q", repo, clone)
     save(tmp_path)
-    before = entries(tmp_path)
-    for allowed in ([], [str(repo.parent)], [str(tree)], [str(tree.parent) + "-more"]):
-        assert "trust_first" in trust.first(tree, allowed)
-    assert entries(tmp_path) == before
-
-
-def test_only_linked_worktrees_below_a_named_folder_are_trusted(places, tmp_path):
-    repo, _ = places
-    plain = repo.parent / "plain"
-    plain.mkdir()
-    save(tmp_path)
-    for other in (repo, plain):
-        assert "trust_first" in trust.first(other, [str(repo.parent)])
+    for workspace, place in ((tree, None), (tree, tmp_path / "trees"), (tree, tree.parent), (tree, tmp_path / "trees" / "we"),
+                             (repo, repo.parent.parent), (plain, home(tmp_path)), (inner, tree.parent),
+                             (clone, home(tmp_path))):
+        assert "trust_first" in trust.first(workspace, place), workspace
     assert not entries(tmp_path)
 
 
-def test_a_link_out_of_a_named_folder_is_not_trusted(places, tmp_path):
+def test_a_link_among_the_workspaces_is_not_trusted(places, tmp_path):
     repo, tree = places
     save(tmp_path)
     try:
         (tree.parent / "link").symlink_to(repo, target_is_directory=True)
     except OSError:
         pytest.skip("Links need a privilege here.")
-    assert "trust_first" in trust.first(tree.parent / "link", [str(tree.parent)])
+    assert "trust_first" in trust.first(tree.parent / "link", home(tmp_path)) and not entries(tmp_path)
 
 
 def test_a_locked_configuration_leaves_the_question_to_the_user(places, tmp_path, monkeypatch):
@@ -134,60 +147,15 @@ def test_a_locked_configuration_leaves_the_question_to_the_user(places, tmp_path
     save(tmp_path)
     monkeypatch.setattr(trust.time, "sleep", lambda seconds: None)
     (tmp_path / "config" / ".claude.json.lock").mkdir()
-    assert "trust_first" in trust.first(tree, [str(tree.parent)]) and not entries(tmp_path)
+    assert "trust_first" in trust.first(tree, home(tmp_path)) and not entries(tmp_path)
     assert (tmp_path / "config" / ".claude.json.lock").is_dir()  # It belongs to someone else.
-
-
-def test_the_offer_covers_only_the_coordinators_worktrees(places, tmp_path):
-    repo, tree = places
-    save(tmp_path)
-    assert "--trust-folder" in trust.first(tree, root=tree.parent)["trust_first"]
-    for workspace, root in ((repo, tree.parent), (repo, repo.parent), (tree, tree)):  # Accepting would not help.
-        assert "--trust-folder" not in trust.first(workspace, root=root)["trust_first"]
-
-
-def test_the_offered_command_keeps_the_path_literal(places, tmp_path):
-    repo, _ = places
-    save(tmp_path)
-    tree = tmp_path / "$team trees" / "one"
-    git("-C", repo, "worktree", "add", "-q", "-b", "literal", tree)
-    assert f"--trust-folder '{tree.parent}'" in trust.first(tree, root=tree.parent)["trust_first"]
-
-
-def test_no_offer_for_a_folder_that_would_be_refused(places, tmp_path, monkeypatch):
-    _, tree = places
-    save(tmp_path)
-    monkeypatch.setattr(trust.Path, "home", lambda: tree.parent)
-    assert "--trust-folder" not in trust.first(tree, root=tree.parent)["trust_first"]
 
 
 def test_nothing_is_trusted_for_a_worker_that_changed(places, tmp_path):
     _, tree = places
     save(tmp_path)
-    assert "trust_first" in trust.first(tree, [str(tree.parent)], current=lambda: False)
+    assert "trust_first" in trust.first(tree, home(tmp_path), current=lambda: False)
     assert not entries(tmp_path)
-
-
-def test_a_yes_stays_with_the_folder_it_was_given_for(tmp_path):
-    first, other, link = tmp_path / "first", tmp_path / "other", tmp_path / "link"
-    first.mkdir()
-    other.mkdir()
-    try:
-        link.symlink_to(first, target_is_directory=True)
-    except OSError:
-        pytest.skip("Links need a privilege here.")
-    saved = {"trust_folders": trust.folders([str(link)])}
-    assert trust.named(saved) == [str(first.resolve())]
-    first.rmdir()
-    first.symlink_to(other, target_is_directory=True)
-    assert trust.named(saved) == []
-
-
-def test_home_and_relative_folders_are_refused(tmp_path):
-    for folder in (Path.home(), Path.home().parent, Path.home().anchor, "trees"):
-        with pytest.raises(ValueError, match="below the home"):
-            trust.folders([str(folder)])
-    assert json.loads(trust.folders([str(tmp_path)])) == [str(tmp_path.resolve())]
 
 
 def test_a_relative_configuration_folder_is_uncertain(places, tmp_path, monkeypatch):

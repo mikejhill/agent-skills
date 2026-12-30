@@ -20,7 +20,7 @@ RUNNING = ("Reserved", "Active")
 MODEL = r"[\w.:/\[\]-]{1,80}"
 SETTINGS = {"max_workers": r"[1-9][0-9]?", **{f"worker_model_{name}": MODEL for name in HARNESSES},
             **{f"worker_effort_{name}": r"[a-z]{1,12}" for name in HARNESSES}, "worktree_root": r".{1,400}", "show_in_vscode": "on|off",
-            "trust_folders": r"\[.{1,4000}\]"}
+            "trust_workspaces": "on|off"}
 # Used when neither the project nor the user chose. The alias follows new Opus releases as the CLI updates.
 BUILTIN = {"worker_model_claude": "opus"}
 GROUPS = (("waiting_on_you", ("Blocked", "Lost")), ("ready_for_review", ("Review",)),
@@ -283,7 +283,8 @@ def claim(db, session, harness, previous, root):
 
 
 def saved(db):
-    return {row["key"]: row["value"] for row in db.execute("SELECT * FROM settings")}
+    # A setting that an older version saved may no longer exist.
+    return {row["key"]: row["value"] for row in db.execute("SELECT * FROM settings") if row["key"] in SETTINGS}
 
 
 def settings(db):
@@ -317,8 +318,7 @@ def user_settings(changes=None):
             if changes:  # Reads must not wait for another project's write.
                 db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
-            # A value can depend on the saved one, as when another project adds to the same list.
-            store(db, {key: value(saved(db)) if callable(value) else value for key, value in (changes or {}).items()})
+            store(db, changes or {})
         return saved(db)
 
 
@@ -343,7 +343,7 @@ def configure(db, changes, user=False):
     """Save settings for this project, or for every project of this user. An empty value clears one."""
     changes = {key: value for key, value in changes.items() if value is not None}
     for key, value in changes.items():
-        if value and not callable(value):
+        if value:
             valid(key, value)
     if user:
         return {"all_projects": user_settings(changes), "in_effect_here": settings(db)}
@@ -382,6 +382,8 @@ def reserve(db, args, harness):
     slug(args.worker)
     if not args.workspace.is_dir():
         raise ValueError("Worker directory does not exist.")
+    if worktrees.inside(args.workspace.resolve(), home().resolve()):
+        raise ValueError("That is the coordinator's own data folder. Workers save results there but never start in it.")
     capacity(db)
     preset = settings(db)
     model = args.model or preset.get(f"worker_model_{harness}")

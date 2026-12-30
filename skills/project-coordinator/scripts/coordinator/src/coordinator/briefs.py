@@ -1,6 +1,8 @@
 """Compose the self-contained brief every worker starts from, on any harness."""
 import re
 
+from . import worktrees
+
 LIMIT = 16000
 
 PROTOCOL = """\
@@ -60,7 +62,8 @@ def index(directory):
 
 def compose(directory, w, project, assignment, route=None, memory=()):
     instructions = standing(directory)
-    branch = "\nBranch: the one checked out in your workspace."
+    branch = ("\nIt is an empty folder for you alone. Keep notes, scratch files, and clones there."
+              if worktrees.is_own(w["workspace"]) else "\nBranch: the one checked out in your workspace.")
     text = f"""\
 # Assignment for worker `{w['name']}` in project `{project}`
 
