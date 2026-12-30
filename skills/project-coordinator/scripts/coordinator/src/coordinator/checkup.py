@@ -128,13 +128,13 @@ def assess(w, live, pr, undelivered, now):
         return COORDINATOR, f"Its turn began over {since(age)} ago and never ended."
     if live == "untrusted" and age >= TRUST_SECONDS:
         return NEEDS_YOU, "It cannot start until you trust its folder. The coordinator knows how."
+    if (w["checkpoint"] or "").startswith("Reopened by the user"):  # The coordinator gives it no work of its own.
+        return NEEDS_YOU, "You reopened it. Open it, or tell the coordinator what it should do."
     if status == "Reserved":
         return (IN_PROGRESS, "It is about to start.") if age < START_LIMIT else (
             COORDINATOR, f"It was set up {since(age)} ago and never started.")
     if status == "Blocked":
         return NEEDS_YOU, "It is blocked. Its checkpoint says by what."
-    if (w["checkpoint"] or "").startswith("Reopened by the user"):  # The coordinator gives it no work of its own.
-        return NEEDS_YOU, "You reopened it. Open it, or tell the coordinator what it should do."
     if undelivered:
         return COORDINATOR, "Messages to it were not delivered."
     if status == "Lost":

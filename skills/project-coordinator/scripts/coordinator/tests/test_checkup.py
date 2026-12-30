@@ -63,6 +63,7 @@ def needs(result):
     ("Active", None, {"backend": "managed", "run": "r", "pr": PR, "updated": ago(days=2)}, "coordinator"),
     ("Lost", None, {}, "coordinator"),
     ("Idle", None, {"pr": PR, "checkpoint": "Reopened by the user in the workers panel."}, "needs_you"),
+    ("Reserved", None, {"checkpoint": "Reopened by the user in the workers panel.", "updated": ago(minutes=5)}, "needs_you"),
     ("Active", None, {"backend": "codex", "pr": PR, "updated": ago(minutes=5)}, "in_progress"),
     ("Idle", None, {"backend": "codex", "pr": PR}, "ready"),
     ("Idle", {"kind": "interactive", "status": "busy"}, {"backend": "managed", "harness": "claude", "pr": PR}, "in_progress"),
