@@ -17,6 +17,7 @@ HOUR = 3600
 # A turn of a managed worker ends after a day at the latest, and a new worker starts within minutes.
 TURN_LIMIT = 24 * HOUR
 START_LIMIT = HOUR
+TRUST_SECONDS = 60  # The coordinator trusts a folder that it made only after it has reserved the worker.
 NEEDS_YOU, READY, COORDINATOR, UNCLEAR, IN_PROGRESS = "needs_you", "ready", "coordinator", "unclear", "in_progress"
 PULLS = {
     "merged": (READY, "Its pull request is merged."),
@@ -125,13 +126,15 @@ def assess(w, live, pr, undelivered, now):
         return IN_PROGRESS, "It is working."
     if w["run"]:  # Until the coordinator has dealt with the turn, nothing can resolve the worker.
         return COORDINATOR, f"Its turn began over {since(age)} ago and never ended."
-    if live == "untrusted":
+    if live == "untrusted" and age >= TRUST_SECONDS:
         return NEEDS_YOU, "It cannot start until you trust its folder. The coordinator knows how."
     if status == "Reserved":
         return (IN_PROGRESS, "It is about to start.") if age < START_LIMIT else (
             COORDINATOR, f"It was set up {since(age)} ago and never started.")
     if status == "Blocked":
         return NEEDS_YOU, "It is blocked. Its checkpoint says by what."
+    if (w["checkpoint"] or "").startswith("Reopened by the user"):  # The coordinator gives it no work of its own.
+        return NEEDS_YOU, "You reopened it. Open it, or tell the coordinator what it should do."
     if undelivered:
         return COORDINATOR, "Messages to it were not delivered."
     if status == "Lost":

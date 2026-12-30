@@ -62,6 +62,7 @@ def needs(result):
     ("Idle", QUESTION, {"pr": PR}, "coordinator"),
     ("Active", None, {"backend": "managed", "run": "r", "pr": PR, "updated": ago(days=2)}, "coordinator"),
     ("Lost", None, {}, "coordinator"),
+    ("Idle", None, {"pr": PR, "checkpoint": "Reopened by the user in the workers panel."}, "needs_you"),
     ("Active", None, {"backend": "codex", "pr": PR, "updated": ago(minutes=5)}, "in_progress"),
     ("Idle", None, {"backend": "codex", "pr": PR}, "ready"),
     ("Idle", {"kind": "interactive", "status": "busy"}, {"backend": "managed", "harness": "claude", "pr": PR}, "in_progress"),
@@ -101,8 +102,9 @@ def test_a_question_about_an_open_pull_request_is_for_the_user(state, live, gith
 def test_a_folder_without_trust_waits_for_the_user(state, live, github, monkeypatch):  # noqa: F811
     monkeypatch.setattr(trust, "missing", lambda workspace: workspace)
     create(state, workers=[("one", "Reserved", {"workspace": "/x", "updated": ago(minutes=5)}),
-                           ("two", "Reserved", {"workspace": "/x", "updated": ago(minutes=5), "backend": "managed"})])
-    assert needs(check()) == {"one": "needs_you", "two": "in_progress"}
+                           ("two", "Reserved", {"workspace": "/x", "updated": ago(minutes=5), "backend": "managed"}),
+                           ("new", "Reserved", {"workspace": "/x", "updated": ago(seconds=5)})])
+    assert needs(check()) == {"one": "needs_you", "two": "in_progress", "new": "in_progress"}
 
 
 def test_every_state_of_a_pull_request_has_an_answer():
@@ -140,14 +142,19 @@ def test_messages_that_did_not_arrive_come_before_a_merge(state, live, github): 
     ([("title", "FAILURE", 1), ("title", None, 2)], "pending"),
     ([("title", "FAILURE", 1), ("title", "SUCCESS", 3)], "failing"),
     ([("title", None, 1), ("title", "SUCCESS", 3)], "pending"),
+    ([("title", "FAILURE", 1), ("title", "SUCCESS", 5)], "failing"),
     ([("title", "FAILURE", 1), ("title", "SUCCESS", 4)], "failing"),
     ([("same", "FAILURE", 1), ("same", "SUCCESS", 1)], "failing"),
     ([("title", "SUCCESS", 2), ("tests", "FAILURE", 1)], "failing"),
     ([("outside", "FAILURE", None), ("outside", "SUCCESS", None)], "failing"),
 ])
 def test_a_later_run_replaces_a_check_only_for_the_same_event(monkeypatch, rollup, result):
-    events = {"1": "pull_request", "2": "pull_request", "3": "push"}  # GitHub does not answer for run 4.
-    monkeypatch.setattr(pulls, "gh", lambda *args: {"event": events[args[-1].rsplit("/", 1)[1]]})
+    events = {"1": "pull_request", "2": "pull_request", "3": "push", "5": "pull_request"}  # No answer for run 4.
+
+    def answer(run):
+        return {"event": events[run], "workflow_id": 8 if run == "5" else 7}
+
+    monkeypatch.setattr(pulls, "gh", lambda *args: answer(args[-1].rsplit("/", 1)[1]))
     entries = [{"name": name, "workflowName": "CI", "conclusion": conclusion, "status": "COMPLETED" if conclusion else "QUEUED",
                 "detailsUrl": f"https://github.com/o/r/actions/runs/{run}/job/9" if run else "https://ci.example.com/9"}
                for name, conclusion, run in rollup]

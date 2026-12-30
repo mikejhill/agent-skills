@@ -563,13 +563,13 @@ function outcome(worker: Worker, { kept, workspace, branch, undelivered = 0 }: S
 
 /** Checks every open worker and groups the list by what each needs next. No turn of the coordinator, and the board stays as it is. */
 async function updateAll($: EngineInterface, session: string, project: string): Promise<void> {
-  if ((await $.session.id()) !== session) return
   const key = `${project}/` // No worker has an empty name.
   if (settling.has(key)) return
   settling.add(key)
-  const own = ++updates
-  const minute = Math.floor((await $.clock.now()) / 60_000)
+  const own = ++updates // Before anything is waited for, so that every later Back counts.
   try {
+    if ((await $.session.id()) !== session) return
+    const minute = Math.floor((await $.clock.now()) / 60_000)
     await update($, underWay, all => ({ ...all, [key]: { label: 'Checking', minute } }))
     const answer = await check($, session, project)
     await refresh($, 'user') // First, so that the list holds the workers that the answer is about.

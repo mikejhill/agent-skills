@@ -116,7 +116,7 @@ def current(rollup, host, owner, repo):
     """The checks without those that a later run replaced, such as the one from before a title was edited.
 
     A push and a pull request can each start the same workflow, and then both results count. Only the event that started
-    a run tells the two cases apart, so GitHub is asked for it, and only where an older result is not a success.
+    a run and its workflow file tell these cases apart, so GitHub is asked for them, and only where an older result is not a success.
     """
     entries = [(c.get("workflowName"), c.get("name"), RUN.search(c.get("detailsUrl") or ""), c) for c in rollup or []]
     entries = [((workflow, name), int(run.group(1)) if run else None, c) for workflow, name, run, c in entries]
@@ -125,7 +125,8 @@ def current(rollup, host, owner, repo):
     def event(run):
         if run not in events:
             try:
-                events[run] = gh("api", "--hostname", host, f"repos/{owner}/{repo}/actions/runs/{run}")["event"]
+                found = gh("api", "--hostname", host, f"repos/{owner}/{repo}/actions/runs/{run}")
+                events[run] = found["event"], found["workflow_id"]  # Two workflow files can share a name.
             except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError):
                 events[run] = None
         return events[run]
