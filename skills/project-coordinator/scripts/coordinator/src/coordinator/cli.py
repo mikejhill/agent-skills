@@ -214,6 +214,8 @@ def accept_trust(db, directory, a):
         return now and now["session"] == a.owner and board.worker(db, a.worker)["revision"] == w["revision"]
 
     trust.accept(w, a.folder, a.mark, current)
+    if not current():
+        raise ValueError("The worker or its coordinator changed. Read status again.")
     return {"worker": w["name"], "trusted": a.folder, **adapters.create(w, a.project, message)}
 
 
