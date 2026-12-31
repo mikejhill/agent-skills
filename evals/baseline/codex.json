@@ -1175,14 +1175,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17893,
-            "uncached": 6158,
-            "runs": 3,
+            "tokens": 17956,
+            "uncached": 6203,
+            "runs": 6,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.778,
-            "tokens_without": 13820
+            "delta": 1.0,
+            "tokens_without": 13518
           }
         },
         "project-coordinator/one-off": {
@@ -1325,28 +1325,42 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17930,
-            "uncached": 6231,
+            "tokens": 17898,
+            "uncached": 6259,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.5,
-            "tokens_without": 13591
+            "delta": 0.375,
+            "tokens_without": 13583
+          }
+        },
+        "project-coordinator/untrusted-codex-checkout": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": null,
+            "tokens": 17946,
+            "uncached": 6259,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.542,
+            "tokens_without": 13569
           }
         },
         "project-coordinator/untrusted-repository": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17932,
-            "uncached": 6238,
+            "tokens": 17929,
+            "uncached": 6255,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 0.714,
-            "tokens_without": 54719
+            "tokens_without": 13745
           }
         },
         "project-coordinator/worker-defaults": {

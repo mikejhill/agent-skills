@@ -1123,36 +1123,36 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17761,
-            "uncached": 12469,
+            "tokens": 17662,
+            "uncached": 12483,
             "runs": 3,
             "effort": "medium",
-            "delta": 0.667,
-            "tokens_without": 11598
+            "delta": 0.625,
+            "tokens_without": 11685
           }
         },
         "project-coordinator/untrusted-codex-checkout": {
           "full": {
-            "score": 0.917,
+            "score": 1.0,
             "fired_rate": null,
-            "tokens": 34779,
-            "uncached": 12934,
+            "tokens": 17475,
+            "uncached": 12491,
             "runs": 3,
             "effort": "medium",
-            "delta": 0.792,
-            "tokens_without": 11880
+            "delta": 0.625,
+            "tokens_without": 23173
           }
         },
         "project-coordinator/untrusted-repository": {
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17922,
-            "uncached": 12459,
+            "tokens": 17913,
+            "uncached": 12489,
             "runs": 3,
             "effort": "medium",
             "delta": 0.714,
-            "tokens_without": 23561
+            "tokens_without": 23172
           }
         },
         "project-coordinator/worker-defaults": {
