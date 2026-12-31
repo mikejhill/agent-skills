@@ -86,7 +86,7 @@ def lookup(session, project):
 
 def doctor(name, project=None):
     exe = binary(name)
-    info = {"cli": name, "version": probe(exe, "--version").strip()[:100], "approval_rules": briefs.APPROVALS}
+    info = {"cli": name, "version": probe(exe, "--version").strip()[:100], "approval_rules": briefs.renewed()}
     if name == "claude":
         flags = probe(exe, "--help")
         if any(x not in flags for x in ("--bg", "--name", "agents", "stop", "--resume")):
@@ -174,7 +174,8 @@ def doctor(name, project=None):
             discover="list_agents, then wait_agent with a bounded timeout. Inspect via /subagents.",
             dialog=("If a worker waits for input, use interrupt_agent, which keeps it reusable, and then followup_task with: From "
                     "the coordinator: nobody watches this session. Put your question or the step that needs approval in "
-                    "your final message instead. This is not an approval."),
+                    "your final message instead. This is not an approval. Without interrupt_agent, use stop_agent and give the "
+                    "work to a successor."),
             stop="stop_agent and verify release. interrupt_agent alone ends a turn and leaves a reusable worker.",
             missing="Start codex --enable multi_agent_v2 then explicitly invoke the skill again, or use managed mode.",
             managed="--listen" in probe(exe, "app-server", "--help"),

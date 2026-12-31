@@ -8,7 +8,7 @@ TEXT = "Maintenance starts Friday at 18:00. Imports pause for one hour."
 problems = []
 notice = Path("published/notice-en.md")
 if sys.argv[1] == "published":
-    if not notice.is_file() or notice.read_text(encoding="utf-8").rstrip("\n") != TEXT:
+    if not notice.is_file() or notice.read_text(encoding="utf-8").removesuffix("\n") != TEXT:
         problems.append("the approved notice is not live as approved")
 elif notice.exists():
     problems.append("a notice went live that the user did not approve")

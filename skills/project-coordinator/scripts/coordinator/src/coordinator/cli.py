@@ -381,9 +381,10 @@ def execute(a):
                 if w["made"]:
                     check()  # Again, because another command can have taken the folder since.
                 result = board.reopen(db, w, a.note, restored)
-                route = adapters.route(w, a.project) if w["address"] else None
-                if route:  # Its brief may name a coordinator that a takeover has replaced since.
-                    result["tell_worker"] = " ".join(filter(None, (result.get("tell_worker"), route)))
+                if w["address"]:
+                    # Its brief may name a coordinator that a takeover has replaced since, and older approval rules.
+                    parts = (result.get("tell_worker"), adapters.route(w, a.project), briefs.renewed())
+                    result["tell_worker"] = "\n\n".join(filter(None, parts))
                 return result
             if a.action == "stop":
                 return {**(skill.notice(db) if check else {}), **board.stop(db, w)}

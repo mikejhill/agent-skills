@@ -1,6 +1,7 @@
 """One local process per managed turn: a Codex stdio server, or a headless Claude Code or Copilot run."""
 import json
 import os
+import re
 from queue import Empty, Queue
 import signal
 import sqlite3
@@ -403,7 +404,9 @@ def exchange(db, token, proc, prompt, access, seconds, roots=()):
 
 
 def asked(method, params):
-    """What a request of the App Server is about, for the coordinator to recognize the step. The text is the worker's."""
+    """What a request of the App Server is about. Only the program is named, because the board keeps this text and the
+    arguments can hold a password or token."""
     command = params.get("command")
-    command = " ".join(map(str, command)) if isinstance(command, list) else str(command or "")
-    return f"{method}: {' '.join(command.split())[:500]}" if command else method
+    words = list(map(str, command)) if isinstance(command, list) else str(command or "").split()
+    program = re.split(r"[\\/]", words[0])[-1] if words else ""
+    return f"{method}: {program}" if re.fullmatch(r"[\w.-]{1,40}", program) else method
