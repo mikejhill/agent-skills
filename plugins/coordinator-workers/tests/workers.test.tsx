@@ -97,6 +97,8 @@ type World = {
   /** What the helper answers to Resolve and Reopen, or its error, and what happens while it works. */
   settled: Record<string, string> | string
   onSettle?: () => Promise<void> | void
+  /** Runs when VS Code is asked to show a folder. */
+  onShow?: () => void
   /** What the helper answers to Status Update, or its error, and what happens while it works. */
   checked: { workers: Record<string, Finding>; problem?: string } | string
   onCheck?: () => Promise<void> | void
@@ -137,6 +139,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
     if (text !== undefined) return { value: { kind: 'file', size: new TextEncoder().encode(text).length, mtimeMs: 0, isLink: false } }
     if (state.denied && path.includes(`/${state.denied}/`)) return { deny: `${e.path} failed: EPERM` }
     if (Object.keys(state.texts).some(file => file.startsWith(`${path}/`))) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } }
+    if (path === slashes(TREE) && state.files.includes(path)) return { value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: false } }
     if (!state.boards.some(file => path.endsWith(`agent-skills/project-coordinator/${file}`))) return { deny: `${e.path} failed: ENOENT` }
     return { value: { kind: 'file', size: 4096, mtimeMs: state.mark, isLink: false } }
   })
@@ -161,6 +164,7 @@ function world(on: On, answer: World['answer'], more: Partial<World> = {}): Worl
       await state.onCheck?.()
       return { value: typeof state.checked === 'string' ? result(1, '', state.checked) : result(0, JSON.stringify(state.checked)) }
     }
+    if (argv[0]?.endsWith('Code.exe')) state.onShow?.()
     if (!argv.includes('workers') && state.openerDenied) return { deny: state.openerDenied }
     if (!argv.includes('workers')) return { value: result(state.openerExit, '', state.openerError) }
     if (state.isHung) {
@@ -1219,6 +1223,8 @@ test('VS Code: only a managed Claude worker that the extension lists opens in a 
   expect(await open('late')).toBe('rundll32.exe')
   // The extension also lists a session that names no client, and allows a space before the name.
   state.texts[`${folder}/${ids[3]}.jsonl`] = '{}\n'
+  expect(await open('unknown')).toBe(null) // It is not looked for again at once.
+  await state.clock.advance(31_000)
   expect(await open('unknown')).toBe('rundll32.exe')
   state.texts[`${folder}/${ids[3]}.jsonl`] = '{"entrypoint": "sdk-ts"}\n'
   expect(await open('unknown')).toBe(null)
@@ -1241,14 +1247,21 @@ for (const where of ['PATH', 'its usual folder', 'nowhere']) {
     })
     await start($, state)
     const ui = await editorPane($)
-    await ui.press({ key: 'open:one' })
-    const runs = state.runs.filter(argv => !argv.includes('workers') && !argv.includes('release'))
-    if (where === 'nowhere') {
-      expect(runs).toEqual([])
-      expect(state.toasts.at(-1)).toBe('VS Code could not be reached. Copied: claude attach 0123abcd')
-    } else {
-      expect(runs).toEqual([[`${program}\\Code.exe`, TREE], ['rundll32.exe', 'url.dll,FileProtocolHandler', linkTo(ID)]])
+    // A process must not be ended for a window that cannot open.
+    expect(await ui.find({ key: 'open:one' }) !== undefined).toBe(where !== 'nowhere')
+    if (where !== 'nowhere') {
+      await ui.press({ key: 'open:one' })
+      const runs = state.runs.filter(argv => !argv.includes('workers'))
+      expect(runs[0]).toContain('release')
+      expect(runs.slice(1)).toEqual([[`${program}\\Code.exe`, '--new-window', TREE], ['rundll32.exe', 'url.dll,FileProtocolHandler', linkTo(ID)]])
       expect(state.toasts.at(-1)).toContain('one opens in a VS Code window of its own folder.')
+      state.release = { released: true, was: 'open' }
+      await ui.press({ key: 'open:one' })
+      expect(state.toasts.at(-1)).toContain('one is open already.')
+      state.release = { released: true, was: 'background' }
+      state.openerExit = 1
+      await ui.press({ key: 'open:one' })
+      expect(state.toasts.at(-1)).toContain('Its background process has ended')
     }
     // A folder that is gone has no window.
     state.files = state.files.filter(file => file !== slashes(TREE))
@@ -1541,6 +1554,24 @@ test('VS Code: a turn that started since the panel was drawn keeps the session c
   await ui.press({ key: 'session' })
   expect(state.runs.filter(argv => !argv.includes('workers'))).toEqual([])
   expect(state.toasts.at(-1)).toContain('turn is still running')
+  await ui.unmount()
+})
+
+test('VS Code on Windows: a managed turn that starts while the window opens keeps the session closed', async ($, on) => {
+  const base = terminals()
+  const more = { backend: 'managed', address: ID.replace('1111', '6666'), workspace: TREE }
+  const log = `C:/Users/me/.claude/projects/${TREE.replace(/[^A-Za-z0-9]/g, '-')}/${more.address}.jsonl`
+  const state = world(on, { board: board([worker('one', 'Idle', more)]) }, {
+    ...base, surface: 'vscode', texts: { [log]: startedBy('claude-vscode') }, cwd: 'C:/Users/me/other',
+    env: { ...base.env, LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' }, files: [...(base.files ?? []), slashes(`${CODE}\\Code.exe`)],
+  })
+  state.onShow = () => write(state, { board: board([worker('one', 'Active', more)]) })
+  await start($, state)
+  const ui = await editorPane($)
+  await ui.press({ key: 'open:one' })
+  expect(state.runs.some(argv => argv[0]?.endsWith('Code.exe'))).toBe(true)
+  expect(state.runs.flat()).not.toContain('rundll32.exe')
+  expect(state.toasts.at(-1)).toContain('has just started to work')
   await ui.unmount()
 })
 

@@ -13,9 +13,12 @@ const HIDDEN = new Set(['sdk-cli', 'sdk-ts', 'sdk-py'])
 
 /** The client named at the start of each session, by ID. It stays the same as long as the file is there. */
 const clients = new Map<string, { path: string; client: string }>()
+/** When a session file was not found, by ID. Looking through every project folder is too much for each drawing. */
+const misses = new Map<string, number>()
+const MISS_MS = 30_000
 
-/** How to open a session in the extension: with a link, for some in a window that shows this folder. */
-export type Chat = { link: string; folder: string | null }
+/** How to open a session in the extension: with a link, for some in a window of this folder, which that program shows. */
+export type Chat = { link: string; window: { program: string; folder: string } | null }
 
 /**
  * How to open a worker's session in the extension, or null if that hides it or has no window for it. A background session
@@ -28,9 +31,11 @@ export async function chatOf($: EngineInterface, worker: Worker): Promise<Chat |
   if (client === undefined || HIDDEN.has(client)) return null
   const link = `vscode://anthropic.claude-code/open?session=${id}`
   const folder = worker.workspace ?? ''
-  if (await isSearched($, folder)) return { link, folder: null }
-  const canHaveWindow = (await $.session.info()).platform === 'windows' && /^[a-z]:[\\/]/i.test(folder) && (await isThere($, folder))
-  return canHaveWindow ? { link, folder } : null
+  if (await isSearched($, folder)) return { link, window: null }
+  const canHaveWindow = (await $.session.info()).platform === 'windows' && /^[a-z]:[\\/]/i.test(folder) && (await $.fs.stat(folder).catch(() => null))?.kind === 'dir'
+  // Looked for now, because a background process that was ended for a window that cannot open would be ended for nothing.
+  const program = canHaveWindow ? await visualStudioCode($) : null
+  return program ? { link, window: { program, folder } } : null
 }
 
 /**
@@ -38,11 +43,10 @@ export async function chatOf($: EngineInterface, worker: Worker): Promise<Chat |
  * that gets the next link, also while it still loads (tested with 1.151.1). Started as the program itself, because
  * `code` is a script that would hand this session's environment on to the window.
  */
-export async function showFolder($: EngineInterface, folder: string): Promise<boolean> {
-  const code = await visualStudioCode($)
-  if (!code) return false
+export async function showFolder($: EngineInterface, { program, folder }: NonNullable<Chat['window']>): Promise<boolean> {
   try {
-    return (await $.process.run([code, folder], { cwd: $.plugin.root })).exitCode === 0
+    // Without the flag, a setting can put the folder in place of the coordinator's window.
+    return (await $.process.run([program, '--new-window', folder], { cwd: $.plugin.root })).exitCode === 0
   } catch {
     return false
   }
@@ -65,8 +69,14 @@ async function clientOf($: EngineInterface, id: string, workspace: string): Prom
   if (known && (await isThere($, known.path))) return known.client
   clients.delete(id)
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
+  const now = await $.clock.now()
+  if (now - (misses.get(id) ?? -Infinity) < MISS_MS) return undefined
+  misses.delete(id)
   const path = await claudeFile($, home, id, workspace)
-  if (!path) return undefined
+  if (!path) {
+    misses.set(id, now)
+    return undefined
+  }
   try {
     const client = named(await $.fs.read(path, { offset: 0, length: END }))[0]
     if (client) {

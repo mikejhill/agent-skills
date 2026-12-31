@@ -495,14 +495,21 @@ async function useSession($: EngineInterface, project: string, name: string, to:
       if (!chat || !isSame) return await copy($, surface, session.argv.join(' '), 'Not opened, because the extension cannot show it.')
       const released: Released = isManaged ? { was: 'closed' } : await release($, worker.address ?? '')
       if ('reason' in released) return await copy($, surface, session.argv.join(' '), `Not opened in VS Code. ${oneLine(released.reason)}`)
-      if ((chat.folder && !(await showFolder($, chat.folder))) || !(await openLink($, chat.link))) {
-        return await copy($, surface, session.argv.join(' '), 'VS Code could not be reached.')
+      const failed = `VS Code could not be reached.${released.was === 'background' ? ' Its background process has ended, and the coordinator can wake it in a minute.' : ''}`
+      if (chat.window) {
+        if (!(await showFolder($, chat.window))) return await copy($, surface, session.argv.join(' '), failed)
+        if (isManaged) {
+          await refresh($, 'user') // Nothing holds the coordinator back from a managed turn, and the window took a while.
+          const later = find(await read($, view))
+          if (!later || typeof sessionOf(later) === 'string') return await tell($, `${name} has just started to work. Open it afterwards.`)
+        }
       }
+      if (!(await openLink($, chat.link))) return await copy($, surface, session.argv.join(' '), failed)
       return await tell($, [
-        chat.folder ? `${name} opens in a VS Code window of its own folder. If that shows Restricted Mode, trust the folder and press Open again.`
+        chat.window && released.was !== 'open' ? `${name} opens in a VS Code window of its own folder. If that shows Restricted Mode, trust the folder and press Open again.`
           : !isManaged && `${name} ${ASKED[released.was]}`,
         isManaged && `Close the tab of ${name} before the coordinator gives it more work.`,
-      ].filter(Boolean).join(' '), chat.folder ? 12_000 : 8000)
+      ].filter(Boolean).join(' '), chat.window ? 12_000 : 8000)
     }
     try {
       await openSession($, session, to)
