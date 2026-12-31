@@ -148,6 +148,7 @@ def test_managed_roundtrip(call, monkeypatch):
     monkeypatch.setattr(server, "receive", receive)
     monkeypatch.setattr(server, "binary", lambda name: name)
     monkeypatch.setattr(server, "stop_tree", lambda proc, grace=10: proc.terminate())
+    monkeypatch.setattr(cli.worktrees, "common_dir", lambda workspace: None)
     call("reserve", "dates", "managed", "Check date boundary", "Pending")
     call("reserve", "other", "managed", "Other assignment", "Independent")
     for action, state in (("steer", "Idle"), ("stop", "Stopped")):
@@ -165,10 +166,13 @@ def test_managed_roundtrip(call, monkeypatch):
 
         proc.on_start = control
         monkeypatch.setattr(server.subprocess, "Popen", lambda *args, proc=proc, **kwargs: proc)
-        result = call("run", "dates", "Test", "--timeout", "5")
+        result = call("run", "dates", "Test", "--timeout", "5", *(["--write"] if action == "steer" else []))
         assert result["status"] == state and proc.terminated and not result["run"]
         assert call("status", "dates")["recent_controls"][0]["status"] == "Accepted"
+        # A thread opened with write access makes Codex save trust for the user's main checkout.
         assert proc.received[2]["params"]["sandbox"] == "read-only"
+        access = proc.received[3]["params"]["sandboxPolicy"]["type"]
+        assert access == ("workspaceWrite" if action == "steer" else "readOnly")
         if action == "stop":
             assert proc.received[2]["method"] == "thread/resume"
             assert proc.received[2]["params"]["threadId"] == "local-thread"
@@ -331,6 +335,32 @@ def test_only_workspaces_that_start_makes_are_trusted(call, cloned, monkeypatch,
     assert "trust_first" in call("start", "four", "claude", "R", "N", "A", project="web")
     call("config", "--user", "--trust-workspaces", "on", project="web")
     assert "create" in call("brief", "four", "A", project="web")  # As after a locked record.
+
+
+def test_a_yes_in_the_conversation_starts_the_worker(call, monkeypatch):
+    known = set()
+    monkeypatch.setattr(trust, "accepted", lambda: known)
+    monkeypatch.setattr(trust, "save", lambda path, still: still() and not known.add(trust.same(path)))
+    call("init", "claude", project="web")
+    asked = call("start", "one", "claude", "R", "N", "A", "--workspace", str(call.root), project="web")
+    folder = str(call.root.resolve())
+    seen = trust.seen(folder, folder)
+    assert f"trust one {seen} {adapters.quoted(folder)}" in asked["trust_first"]
+    done = call("trust", "one", seen, folder, project="web")
+    assert done["trusted"] == folder and done["create"].endswith(f"{adapters.quoted(asked['message'])}")
+
+
+@pytest.mark.parametrize("harness", ["codex", "copilot"])
+def test_trust_is_only_about_native_claude_workers(call, monkeypatch, harness):
+    monkeypatch.setattr(trust, "accepted", set)
+    monkeypatch.setattr(trust, "save", None)
+    call("init", harness, project="web")
+    for name, backend in (("native", harness), ("managed", "managed")):
+        text = ["A"] if backend != "managed" else []
+        made = call("start", name, backend, "R", "N", *text, "--workspace", str(call.root), project="web")
+        assert "trust_first" not in made
+        with pytest.raises(ValueError, match="Only native Claude Code"):
+            call("trust", name, "id", str(call.root), project="web")
 
 
 def test_a_setting_that_no_longer_exists_is_ignored(call):
