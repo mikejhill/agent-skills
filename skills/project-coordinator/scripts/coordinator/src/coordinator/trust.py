@@ -16,11 +16,13 @@ TROUBLE = (ValueError, OSError, TypeError, AttributeError, KeyError, subprocess.
 
 
 def look(w):
-    """The folder whose trust this worker's CLI goes by, and whether that is settled. ValueError when it is unclear."""
+    """The folder whose trust this worker's CLI goes by, and what the user decided there: True for trusted, False for
+    marked as untrusted, None for nothing yet. ValueError when it is unclear."""
     cli = records.of(w)
     try:
         at = records.place(w["workspace"])
-        return str(cli.folder(at)), bool(cli.decided() & {same(p) for p in cli.covering(at)})
+        decided = cli.decided()
+        return str(cli.folder(at)), next((decided[key] for key in map(cli.key, cli.covering(at)) if key in decided), None)
     except TROUBLE as error:
         raise ValueError(f"{cli.name}'s trusted folders cannot be read: {error}") from error
 
@@ -30,10 +32,17 @@ def missing(w):
     if not records.of(w):
         return None
     try:
-        folder, settled = look(w)
+        folder, answer = look(w)
     except ValueError:
         return None
-    return None if settled else folder
+    return folder if answer is None else None
+
+
+def is_trusted(w):
+    try:
+        return look(w)[1] is True
+    except ValueError:
+        return False
 
 
 def owned(w, home):
@@ -104,24 +113,20 @@ def accept(w, folder, mark, current):
     fallback = (f"{by_hand(cli, workspace)} Then start the worker's setup again with brief." if cli.is_required else
                 "Run the same command with --declined to start the worker without the trust, and tell the user.")
     try:
-        lacking, settled = look(w)
+        lacking, answer = look(w)
     except ValueError as error:
         raise ValueError(f"{error} {fallback}") from error
-    if settled:  # Meanwhile, perhaps for another worker.
+    if answer:  # Meanwhile, perhaps for another worker.
         return
+    if answer is False:
+        raise ValueError(f"The user marked {lacking} as untrusted in {cli.name}, and that stays. {fallback}")
 
     def unchanged():
         return same(folder) == same(lacking) == same(missing(w) or "") and seen(cli, workspace, lacking) == mark
 
-    def is_settled():  # Another command can save the same yes at any moment.
-        try:
-            return look(w)[1]
-        except ValueError:
-            return False
-
     again = "Nothing was trusted. Ask the user again: " + first(w).get("trust_first", "") if not unchanged() else ""
     if again:
-        if is_settled():
+        if is_trusted(w):  # Another command can save the same yes at any moment.
             return
         raise ValueError(f"The user was asked about something else than what this worker needs now, {lacking}. {again}")
     if is_whole(lacking):
@@ -133,7 +138,7 @@ def accept(w, folder, mark, current):
         pass
     if not current():
         raise ValueError("The worker or its coordinator changed. Read status again.")
-    if is_settled():
+    if is_trusted(w):
         return
     if missing(w) and not unchanged():
         raise ValueError("The folder changed meanwhile. Nothing was trusted. Ask the user again: "

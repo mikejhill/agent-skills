@@ -1,4 +1,5 @@
 """Check which folder Claude Code wants trusted before a worker can start in a worktree."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -9,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from coordinator import records, trust, worktrees
+from coordinator import board, records, trust, worktrees
 
 CLAUDE = records.Claude
 
@@ -28,6 +29,11 @@ def places(tmp_path, monkeypatch):
     git("-C", repo, "commit", "-q", "--allow-empty", "-m", "x")
     git("-C", repo, "worktree", "add", "-q", tree)
     return repo.resolve(), tree.resolve()
+
+
+@pytest.fixture(autouse=True)
+def private_home(tmp_path, monkeypatch):
+    monkeypatch.setattr(board, "home", lambda: tmp_path / "state")
 
 
 def worker(workspace, made=None, repository=None, backend="claude", harness=None):
@@ -391,20 +397,25 @@ def test_unusual_layouts_match_the_folder_claude_code_names(places, tmp_path):
 
 
 @pytest.fixture
-def codex(monkeypatch):
+def codex(tmp_path, monkeypatch):
     """Stands in for Codex's App Server, which owns config.toml. Behaves as Codex 0.180 did."""
-    state = {"projects": {}, "version": "v1", "seen": []}
+    state = {"projects": {}, "version": "v1", "file": tmp_path / "config.toml", "breaks": False}
 
     @contextmanager
     def session():
         def ask(method, params):
-            state["seen"].append(method)
             if method == "config/read":
-                layers = [{"name": {"type": "user", "profile": None}, "version": state["version"]}]
+                if state["file"].is_file() and "BROKEN" in state["file"].read_text(encoding="utf-8"):
+                    raise ValueError("Codex cannot read its file")
+                name = {"type": "user", "profile": None, "file": str(state["file"])}
+                layers = [{"name": name, "version": state["version"]}]
                 return {"config": {"projects": dict(state["projects"])}, "layers": layers}
             if params["expectedVersion"] != state["version"]:
-                raise ValueError("Codex refused: the version changed")
-            state["projects"].update(params["value"])
+                raise records.Changed("The version changed")
+            key = json.loads(params["keyPath"].removeprefix("projects.").removesuffix(".trust_level"))
+            if state["breaks"]:
+                state["file"].write_text("BROKEN", encoding="utf-8")
+            state["projects"][key] = {"trust_level": params["value"]}
             return {"status": "ok"}
         yield ask
 
@@ -447,14 +458,20 @@ def test_a_made_worktree_is_trusted_alone_in_codex(places, tmp_path, codex):
     assert trust.missing(worker(repo, backend="codex")) == str(repo)
 
 
-def test_a_change_of_the_codex_file_meanwhile_is_not_overwritten(places, codex):
+def test_a_change_of_the_codex_file_meanwhile_is_not_overwritten(places, codex, monkeypatch):
+    waits = []
+
     def change():
-        codex["version"] = "v2"
+        codex["version"] = f"v{len(waits)}x"
         return True
 
+    waiting(monkeypatch, waits.append)
     with pytest.raises(ValueError, match="version changed"):
         records.Codex.save(places[0], change)
-    assert not codex["projects"]
+    assert not codex["projects"] and len(waits) == 2
+    codex["version"] = "v1"
+    answers = iter((change, lambda: True))  # A change that happens once is only a reason to try again.
+    assert records.Codex.save(places[0], lambda: next(answers)()) and codex["projects"]
 
 
 @pytest.fixture
@@ -483,14 +500,51 @@ def test_a_made_worktree_is_trusted_in_copilot(places, tmp_path, copilot):
     assert trust.missing(worker(tree, backend="copilot")) is None and trust.missing(worker(repo, backend="copilot"))
 
 
-def test_a_change_of_the_copilot_file_meanwhile_is_not_overwritten(places, copilot):
+def test_a_change_of_the_copilot_file_meanwhile_is_kept(places, copilot):
+    changes = iter(['{"theirs": 1}'])
+
     def change():
-        copilot.write_text("{}", encoding="utf-8")
+        for text in changes:
+            copilot.write_text(text, encoding="utf-8")
         return True
 
-    with pytest.raises(ValueError, match="changed meanwhile"):
-        records.Copilot.save(places[0], change)
-    assert copilot.read_text(encoding="utf-8") == "{}"
+    assert records.Copilot.save(places[0], change)
+    assert json.loads(copilot.read_text(encoding="utf-8")) == {"theirs": 1, "trustedFolders": [str(places[0])]}
+
+
+def test_commands_at_the_same_time_all_save_their_yes(tmp_path, copilot):
+    folders = [tmp_path / f"folder{i}" for i in range(8)]
+    for folder in folders:
+        folder.mkdir()
+    with ThreadPoolExecutor(8) as pool:
+        assert all(pool.map(records.Copilot.save, folders))
+    config = json.loads(copilot.read_text(encoding="utf-8").split("\n", 1)[1])
+    assert set(config["trustedFolders"]) == {"/old", *map(str, folders)}
+
+
+def test_a_yes_does_not_change_a_later_untrusted_mark(places, codex):
+    repo, _ = places
+    lacking, folder = worker(repo, backend="codex"), str(repo)
+    mark = trust.seen(records.Codex, repo, repo)
+    codex["projects"][records.Codex.key(folder)] = {"trust_level": "untrusted"}
+    with pytest.raises(ValueError, match="marked .* as untrusted"):
+        trust.accept(lacking, folder, mark, lambda: True)
+    assert codex["projects"][records.Codex.key(folder)] == {"trust_level": "untrusted"}
+
+
+def test_a_codex_file_that_codex_would_break_is_left_alone(places, codex, tmp_path):
+    codex["file"].write_text("# Mine\nprojects = { }\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="on one line"):
+        records.Codex.save(places[0])
+    assert codex["file"].read_text(encoding="utf-8") == "# Mine\nprojects = { }\n"
+
+
+def test_a_broken_codex_file_is_put_back(places, codex):
+    codex["file"].write_text("# Mine\n", encoding="utf-8")
+    codex["breaks"] = True
+    with pytest.raises(ValueError, match="cannot read"):
+        records.Codex.save(places[0])
+    assert codex["file"].read_text(encoding="utf-8") == "# Mine\n"
 
 
 @pytest.mark.parametrize("backend", ["codex", "copilot"])

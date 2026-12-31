@@ -311,15 +311,15 @@ def test_native_claude_worker_starts_in_auto_mode(call):
 
 
 def test_brief_asks_for_trust_before_a_native_claude_worker_starts(call, monkeypatch):
-    monkeypatch.setattr(records.Claude, "decided", set)
+    monkeypatch.setattr(records.Claude, "decided", dict)
     call("init", "claude", project="web")
     call("reserve", "one", "claude", "Fix", "Pending", project="web")
     brief = call("brief", "one", "Fix it", project="web")
     assert next(iter(brief)) == "trust_first" and "create" not in brief and str(call.root) in brief["trust_first"]
-    monkeypatch.setattr(records.Claude, "decided", lambda: {trust.same(call.root)})
+    monkeypatch.setattr(records.Claude, "decided", lambda: {trust.same(call.root): True})
     brief = call("brief", "one", "Fix it", project="web")
     assert "create" in brief and "trust_first" not in brief
-    monkeypatch.setattr(records.Claude, "decided", set)
+    monkeypatch.setattr(records.Claude, "decided", dict)
     call("reserve", "two", "codex", "Fix", "Pending")
     assert "trust_first" not in call("brief", "two", "Fix it")
 
@@ -343,9 +343,9 @@ def test_only_workspaces_that_start_makes_are_trusted(call, cloned, monkeypatch,
 
 
 def test_a_yes_in_the_conversation_starts_the_worker(call, monkeypatch):
-    known = set()
+    known = {}
     monkeypatch.setattr(records.Claude, "decided", lambda: known)
-    monkeypatch.setattr(records.Claude, "save", lambda path, still: still() and not known.add(trust.same(path)))
+    monkeypatch.setattr(records.Claude, "save", lambda path, still: still() and known.setdefault(trust.same(path), True))
     call("init", "claude", project="web")
     asked = call("start", "one", "claude", "R", "N", "A", "--workspace", str(call.root), project="web")
     folder = str(call.root.resolve())
@@ -359,9 +359,9 @@ def test_a_yes_in_the_conversation_starts_the_worker(call, monkeypatch):
 @pytest.mark.parametrize("backend", ["native", "managed"])
 @pytest.mark.parametrize("answer", ["yes", "no"])
 def test_other_clis_ask_too_but_start_without_the_trust(call, monkeypatch, name, backend, answer):
-    known, cli_record, harness = set(), getattr(records, name), name.lower()
+    known, cli_record, harness = {}, getattr(records, name), name.lower()
     monkeypatch.setattr(cli_record, "decided", lambda: known)
-    monkeypatch.setattr(cli_record, "save", lambda path, still: still() and not known.add(trust.same(path)))
+    monkeypatch.setattr(cli_record, "save", lambda path, still: still() and known.setdefault(trust.same(path), True))
     monkeypatch.setattr(records.Claude, "save", None)
     call("init", harness, project="web")
     text = ["A"] if backend == "native" else []
@@ -371,12 +371,22 @@ def test_other_clis_ask_too_but_start_without_the_trust(call, monkeypatch, name,
     assert "next" not in asked
     reply = ["trust", "one", trust.seen(cli_record, folder, folder), folder, *(["--declined"] if answer == "no" else [])]
     done = call(*reply, project="web")
-    assert known == ({trust.same(folder)} if answer == "yes" else set())
+    assert bool(known) is (answer == "yes")
     assert done["message"] == asked["message"] if text else done["next"].startswith("run one")
 
 
+def test_a_no_is_not_ignored_when_another_yes_came_first(call, monkeypatch):
+    known = {}
+    monkeypatch.setattr(records.Codex, "decided", lambda: known)
+    call("init", "codex", project="web")
+    call("start", "one", "managed", "R", "N", "--workspace", str(call.root), project="web")
+    known[trust.same(call.root.resolve())] = True
+    with pytest.raises(ValueError, match="trusts this folder by now"):
+        call("trust", "one", "mark", str(call.root), "--declined", project="web")
+
+
 def test_a_made_workspace_never_brings_up_a_question_elsewhere(call, monkeypatch):
-    monkeypatch.setattr(records.Codex, "decided", set)
+    monkeypatch.setattr(records.Codex, "decided", dict)
     monkeypatch.setattr(records.Codex, "save", unknown)  # As in a sandbox that keeps Codex's own file from writes.
     call("init", "codex", project="web")
     assert "message" in call("start", "one", "codex", "R", "N", "A", project="web")
@@ -384,7 +394,7 @@ def test_a_made_workspace_never_brings_up_a_question_elsewhere(call, monkeypatch
 
 
 def test_claude_code_needs_the_yes(call, monkeypatch):
-    monkeypatch.setattr(records.Claude, "decided", set)
+    monkeypatch.setattr(records.Claude, "decided", dict)
     call("init", "claude", project="web")
     call("start", "one", "claude", "R", "N", "A", "--workspace", str(call.root), project="web")
     with pytest.raises(ValueError, match="starts no worker"):
@@ -417,7 +427,7 @@ def test_trust_withdrawn_during_the_wait_is_not_used(call, monkeypatch):
         call("config", "--user", "--trust-workspaces", "off", project="web")
         answers.append(current())
 
-    monkeypatch.setattr(records.Claude, "decided", set)
+    monkeypatch.setattr(records.Claude, "decided", dict)
     monkeypatch.setattr(trust, "grant", grant)
     call("init", "claude", project="web")
     call("start", "one", "claude", "R", "N", "A", project="web")

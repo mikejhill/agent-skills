@@ -7,13 +7,15 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import sqlite3
 import subprocess
 from threading import Timer
 import time
 from typing import NamedTuple
 
-from . import server, worktrees
+from . import board, server, worktrees
 from .adapters import binary
 
 
@@ -60,6 +62,37 @@ def file(variable, folder, name):
     return Path(chosen or folder, name)
 
 
+@contextmanager
+def alone():
+    """Let one helper at a time change a CLI's record. The system frees this lock when a process ends."""
+    folder = board.home()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    db = sqlite3.connect(folder / "trust.sqlite3", timeout=30, isolation_level=None)
+    try:
+        db.execute("BEGIN EXCLUSIVE")
+        yield
+    except sqlite3.Error as error:
+        raise ValueError(f"Another command kept the trust records busy: {error}") from error
+    finally:
+        db.close()
+
+
+def persistently(save):
+    """Repeat a change that lost against another program's, since the CLIs write these files too."""
+    for left in (2, 1, 0):
+        try:
+            with alone():
+                return save()
+        except Changed:
+            if not left:
+                raise
+            time.sleep(0.2)
+
+
+class Changed(ValueError):
+    """Another program changed the record since it was read."""
+
+
 def swap(target, before, after, still):
     """Replace a file's text in one step, unless another program changed it or still says no."""
     fresh = target.with_name(f"{target.name}.tmp.{os.getpid()}.coordinator")
@@ -69,7 +102,7 @@ def swap(target, before, after, still):
         if not still():  # Waiting for a lock takes time.
             return False
         if target.read_text(encoding="utf-8") != before:
-            raise ValueError(f"{target} changed meanwhile.")
+            raise Changed(f"{target} changed meanwhile.")
         os.replace(fresh, target)
     finally:
         fresh.unlink(missing_ok=True)
@@ -107,11 +140,13 @@ class Claude:
     def record(cls):
         return file(cls.variable, Path.home(), ".claude.json")
 
+    key = staticmethod(same)
+
     @classmethod
     def decided(cls):
-        """The folders that need no question any more."""
+        """What the user decided per folder: True for trusted, False for marked as untrusted."""
         projects = json.loads(cls.record().read_text(encoding="utf-8")).get("projects") or {}
-        return {same(path) for path, entry in projects.items() if entry.get("hasTrustDialogAccepted") is True}
+        return {same(path): True for path, entry in projects.items() if entry.get("hasTrustDialogAccepted") is True}
 
     @classmethod
     def save(cls, path, still=lambda: True):
@@ -176,21 +211,40 @@ class Codex:
     def decided(cls):
         with cls.session() as ask:
             projects = ask("config/read", {})["config"].get("projects") or {}
-        # A folder that the user marked as untrusted needs no question either, and stays as it is.
-        return {same(path) for path, entry in projects.items() if entry.get("trust_level")}
+        return {cls.key(path): entry["trust_level"] == "trusted" for path, entry in projects.items()
+                if entry.get("trust_level")}
+
+    @staticmethod
+    def key(path):
+        """How Codex spells a folder. It finds no entry with other slashes, and folds only the case, only on Windows."""
+        return str(path).lower() if os.name == "nt" else str(path)
 
     @classmethod
     def save(cls, path, still=lambda: True):
+        return persistently(lambda: cls.write(path, still))
+
+    @classmethod
+    def write(cls, path, still):
         """Codex writes its own file, which keeps the user's comments, and refuses when the file changed meanwhile."""
         with cls.session() as ask:
             now = ask("config/read", {"includeLayers": True})
             user = [layer for layer in now["layers"] if layer["name"].get("type") == "user" and not layer["name"].get("profile")]
-            # Codex itself writes Windows paths in lower case.
-            key = spelled(now["config"].get("projects") or {}, path, str(path).lower() if os.name == "nt" else str(path))
+            target = Path(user[0]["name"]["file"]) if user else None
+            before = target.read_bytes() if target and target.is_file() else b""
+            # Codex 0.180 breaks the file when it adds to a table that is written on one line below a comment.
+            if re.search(rb"(?m)^\s*projects\s*=", before):
+                raise ValueError(f"{target} holds its projects on one line, which Codex cannot extend safely.")
             if not still():
                 return False
-            ask("config/value/write", {"keyPath": "projects", "value": {key: {"trust_level": "trusted"}},
-                                       "mergeStrategy": "upsert", "expectedVersion": user[0]["version"] if user else None})
+            ask("config/value/write", {"keyPath": f"projects.{json.dumps(cls.key(path), ensure_ascii=False)}.trust_level",
+                                       "value": "trusted", "mergeStrategy": "replace",
+                                       "expectedVersion": user[0]["version"] if user else None})
+            try:
+                ask("config/read", {})
+            except ValueError:
+                if before:
+                    target.write_bytes(before)
+                raise
         return True
 
     @classmethod
@@ -213,6 +267,8 @@ class Codex:
             for line in proc.stdout:
                 event = json.loads(line)
                 if event.get("id") == count and "method" not in event:
+                    if "configVersionConflict" in str(event.get("error")):
+                        raise Changed("Codex's configuration changed meanwhile.")
                     if "error" in event:
                         raise ValueError(f"Codex refused {method}: {str(event['error'])[:300]}")
                     return event["result"]
@@ -264,12 +320,18 @@ class Copilot:
         start = next((i for i, line in enumerate(lines) if line.strip() and not line.lstrip().startswith("//")), len(lines))
         return text, "".join(lines[:start]), json.loads("".join(lines[start:]))
 
+    key = staticmethod(same)
+
     @classmethod
     def decided(cls):
-        return {same(path) for path in cls.read(cls.record())[2].get("trustedFolders") or []}
+        return {same(path): True for path in cls.read(cls.record())[2].get("trustedFolders") or []}
 
     @classmethod
     def save(cls, path, still=lambda: True):
+        return persistently(lambda: cls.write(path, still))
+
+    @classmethod
+    def write(cls, path, still):
         """GitHub documents this list as the user's to edit. Copilot has no command for it."""
         target = cls.record().resolve()
         before, head, config = cls.read(target)

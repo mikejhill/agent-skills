@@ -227,6 +227,10 @@ def accept_trust(db, directory, a):
     message = None if managed else briefs.saved(directory, w)
     if a.declined and cli.is_required:
         raise ValueError(f"{cli.name} starts no worker in a folder without trust. Do not start this one there.")
+    if a.declined and trust.is_trusted(w):
+        raise ValueError(f"{cli.name} trusts this folder by now, perhaps after a yes for another worker, so this worker would "
+                         f"run with its settings, hooks, and commands. Tell the user. If they want that after all, run the "
+                         "same command without --declined. Otherwise resolve this worker.")
     if not a.declined:
         current = unchanged(db, w, a)
         trust.accept(w, a.folder, a.mark, current)

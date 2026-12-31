@@ -104,8 +104,10 @@ def test_a_folder_without_trust_waits_for_the_user(state, live, github, monkeypa
     monkeypatch.setattr(trust, "missing", lambda w: w["workspace"])
     create(state, workers=[("one", "Reserved", {"workspace": "/x", "updated": ago(minutes=5)}),
                            ("two", "Reserved", {"workspace": "/x", "updated": ago(minutes=5), "backend": "managed"}),
+                           ("own", "Reserved", {"workspace": "/x", "updated": ago(minutes=5), "backend": "managed",
+                                                "made": "worktree"}),
                            ("new", "Reserved", {"workspace": "/x", "updated": ago(seconds=5)})])
-    assert needs(check()) == {"one": "needs_you", "two": "in_progress", "new": "in_progress"}
+    assert needs(check()) == {"one": "needs_you", "two": "needs_you", "own": "in_progress", "new": "in_progress"}
 
 
 def test_every_state_of_a_pull_request_has_an_answer():
