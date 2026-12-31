@@ -48,11 +48,12 @@ Produce CI, release, and deploy workflows that are fast, secure, and leave visib
 
 1. Release Please job: open or update the release PR with the release identity, so its PR events start every required check. The project's setup standards choose it by owner (the user's release GitHub App for their own repositories, or a repository-scoped fine-grained PAT); its secret lives in a `main` environment limited to the default branch, and every job that uses it declares `environment: main`. The workflow declares its identity (`RELEASE_IDENTITY: app` or `pat`) and fails when that credential is missing. Only a repository that declares `github-token` falls back to approving the PR's held runs and dispatching each remaining required workflow on its branch; that cannot satisfy PR-title or code-scanning checks. Optionally arm auto-merge on the release PR (App or PAT only) so releases ship when checks pass.
 2. On the release PR's merge, Release Please tags it with the release identity and creates a draft release. The tag push starts the build-and-publish run on exactly the tagged commit (with `github-token`, the release job dispatches it), so provenance names the tag. Default-branch runs never build or publish; registry environments allow only `tag:v*`, behind tag rulesets.
-3. Check the artifact version equals the tag, install the artifact in a clean environment, and run it.
-4. Attest provenance, attach files (never replacing an attached asset), then publish the draft release.
-5. Publish to registries in separate jobs that wait for step 4, preferring OIDC trusted publishing. Dispatch any deploy from the final job, not on `release: published`.
+3. Before building, wait until CI has passed on exactly the tagged commit: the default-branch run that the merge started. Do not run the suite again on the tag, and do not accept a run from the release PR or another branch. CI's recovery dispatch must run the same tests as a default-branch push. A missing, failed, or cancelled run stops the release.
+4. Check the artifact version equals the tag, install the artifact in a clean environment, and run it.
+5. Attest provenance, attach files (never replacing an attached asset), then publish the draft release.
+6. Publish to registries in separate jobs that wait for step 5, preferring OIDC trusted publishing. Dispatch any deploy from the final job, not on `release: published`.
 
-Any failure stops the run. A `workflow_dispatch` run from an existing release tag (`--ref vX.Y.Z`) repeats steps 3-5 for transient failures and never creates a release; a defect in the tagged source needs a new patch release. Full YAML and permissions: [release-automation.md](references/release-automation.md).
+Any failure stops the run. A `workflow_dispatch` run from an existing release tag (`--ref vX.Y.Z`) repeats steps 3-6 for transient failures and never creates a release; a defect in the tagged source needs a new patch release. Full YAML and permissions: [release-automation.md](references/release-automation.md).
 
 ## Security
 

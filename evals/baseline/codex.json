@@ -483,14 +483,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 147164,
-            "uncached": 14839,
+            "tokens": 143768,
+            "uncached": 15997,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 0.333,
-            "tokens_without": 76491
+            "tokens_without": 95187
           }
         },
         "github-actions/makefile-no-trigger": {
@@ -507,24 +507,24 @@
         },
         "github-actions/pr-security-scan": {
           "full": {
-            "score": 0.833,
+            "score": 0.917,
             "fired_rate": 1.0,
-            "tokens": 129048,
-            "uncached": 14786,
+            "tokens": 129718,
+            "uncached": 14990,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.333,
-            "tokens_without": 93223
+            "delta": 0.417,
+            "tokens_without": 94852
           }
         },
         "github-actions/pytest-workflow-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 234168,
-            "uncached": 20927,
+            "tokens": 228040,
+            "uncached": 28053,
             "runs": 3,
             "effort": "medium",
             "install": "home",
@@ -535,14 +535,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 58005,
-            "uncached": 15746,
+            "tokens": 59233,
+            "uncached": 15581,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13674
+            "tokens_without": 13664
           }
         },
         "github-actions/release-app-token": {
@@ -573,46 +573,60 @@
             "tokens_without": 13862
           }
         },
+        "github-actions/release-tag-ci-evidence": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 87410,
+            "uncached": 18572,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.334,
+            "tokens_without": 68132
+          }
+        },
         "github-actions/release-tag-trigger": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 56865,
-            "uncached": 14716,
+            "tokens": 57298,
+            "uncached": 15102,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 13686
+            "tokens_without": 57148
           }
         },
         "github-actions/sdist-pax-check": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 117756,
-            "uncached": 13063,
+            "tokens": 140695,
+            "uncached": 14276,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
-            "delta": 0.083,
-            "tokens_without": 428446
+            "delta": 0.0,
+            "tokens_without": 305635
           }
         },
         "github-actions/sha-pinned-ci": {
           "full": {
             "score": 1.0,
             "fired_rate": 1.0,
-            "tokens": 278299,
-            "uncached": 22912,
+            "tokens": 309302,
+            "uncached": 22914,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 1.0,
-            "tokens_without": 100337
+            "tokens_without": 146722
           }
         },
         "gitignore-standards/dockerignore": {
@@ -2149,7 +2163,7 @@
         }
       },
       "cli_version": "0.180.0",
-      "updated": "2026-12-30"
+      "updated": "2026-12-31"
     }
   }
 }

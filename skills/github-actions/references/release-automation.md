@@ -9,7 +9,8 @@ Contents: Model, Configuration, Workflow (the full YAML, then notes), Checks on 
 1. Every push to the default branch runs Release Please. It opens or updates one release PR (`chore: release X.Y.Z`) that bumps version files and writes `CHANGELOG.md` from Conventional Commits.
 2. Required checks run on the release PR like any other PR.
 3. Merging the release PR makes the default-branch run create the `vX.Y.Z` tag and a draft GitHub Release with the release identity.
-4. The tag push starts a run on the tag. Its ref and commit are the tag's, so it builds once from exactly the tagged commit, verifies the installed artifact, attests provenance, attaches files, and publishes. Default-branch runs never build or publish.
+4. The same merge starts CI on the default branch, on the commit the tag names. That run is the release's test evidence.
+5. The tag push starts a run on the tag. It first waits for that CI run to pass, and stops when it did not. Its ref and commit are the tag's, so it then builds once from exactly the tagged commit, verifies the installed artifact, attests provenance, attaches files, and publishes. Default-branch runs never build or publish.
 
 The release PR is the batching point and the release decision. An agent may merge it like any other green PR; no dispatch button or environment reviewer is the default gate. All release changes flow through PRs, so no ruleset bypass is needed for the release workflow.
 
@@ -256,10 +257,47 @@ jobs:
           HEAD_SHA=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .head.sha)
           gh pr merge "$NUMBER" --repo "$GITHUB_REPOSITORY" --auto --match-head-commit "$HEAD_SHA" "$method"
 
+  # Nothing is built or published until CI has passed on exactly this commit. The
+  # release PR's merge already started that run on the default branch.
+  require-ci:
+    name: CI passed on this commit
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60   # above CI's longest run
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for CI on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          WORKFLOW: ci.yml
+        run: |
+          retry="rerun its failed jobs, or run 'gh workflow run $WORKFLOW --ref $GITHUB_REF_NAME', then rerun this job"
+          while :; do
+            # Only the default branch's push run counts, or a recovery dispatch on it or on
+            # this tag. Other branches and pull requests may skip jobs on the same commit.
+            if runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs?head_sha=$GITHUB_SHA&per_page=100" \
+              --jq '[.workflow_runs[]
+                | select((.event == "push" and .head_branch == env.DEFAULT_BRANCH)
+                    or (.event == "workflow_dispatch" and (.head_branch == env.DEFAULT_BRANCH or .head_branch == env.GITHUB_REF_NAME)))
+                | {status, conclusion}]'); then
+              if jq -e 'any(.status == "completed" and .conclusion == "success")' <<< "$runs" > /dev/null; then exit 0; fi
+              # A push can take a few minutes to show up as a run.
+              if jq -e 'length == 0' <<< "$runs" > /dev/null; then
+                [ "$SECONDS" -lt 300 ] || { echo "::error::$WORKFLOW never ran on $GITHUB_SHA; $retry"; exit 1; }
+              elif jq -e 'all(.status == "completed")' <<< "$runs" > /dev/null; then
+                echo "::error::$WORKFLOW did not pass on $GITHUB_SHA; $retry"; exit 1
+              fi
+            fi
+            sleep 15
+          done
+
   build:
     name: Build and verify
     # The tag push, or a recovery dispatch on the tag: github.sha is the tag's commit.
     if: github.ref_type == 'tag'
+    needs: require-ci
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -367,6 +405,7 @@ jobs:
 ### Notes
 
 - Only tag runs build and publish. The tag push starts them on exactly the tagged commit, so the workflow ref, commit, and provenance all name the tag, whatever else lands on the default branch meanwhile. A recovery dispatch on the tag (`--ref vX.Y.Z`) is the same run. Never dispatch recovery from a branch with the tag as an input.
+- **Test evidence.** The tag run neither repeats the test suite nor builds without it: `require-ci` accepts only a successful CI run on exactly the tagged commit, from the default-branch push or a recovery dispatch; a run from another branch on the same commit does not count. It reads the run's conclusion, so it cannot see a skipped job. It relies on the CI rules: CI runs on every default-branch push with no `paths` filter, runs every test job on that push and on `workflow_dispatch` from any ref (only pull requests may skip jobs, so never limit a test job to `push` or to the default branch), never cancels or replaces a default-branch run (`group` ends in `github.run_id` outside PRs), does not run on tag pushes, and accepts `workflow_dispatch` for recovery. Do not accept the release PR's CI instead: it tested a merge commit, it may have skipped jobs, and it may have passed only on a rerun while the default branch then failed. A job that uses `always()` or `!cancelled()` in its `if` must list the gate in its own `needs` and check its result. An owner with several repositories can share this gate as a reusable workflow, next to the Release Please job; build, attest, attach, and publish jobs stay in each repository.
 - The tag run's actor is the release identity (the App's bot, or the PAT's user; with `github-token`, `github-actions[bot]`, through the dispatch). Don't limit who may start `release.yml` with an Actions actor policy: GitHub can refuse the App's runs at startup even when the App is listed.
 - A tag run loads `release.yml` from the tagged commit, so its own checks protect nothing on their own: the tag rulesets below are what limit tag runs to tags the release identity created. `build`'s check that the tag is on the default branch, and the artifact version check, only catch mistakes.
 - Migrating from a workflow that built in the default-branch run: the first release tagged on a commit whose `release.yml` lacks `push: tags` starts no tag run. Merge the new workflow before the next release PR. Otherwise dispatch that release on its tag (`gh workflow run release.yml --ref vX.Y.Z`) only if the tagged workflow accepts `workflow_dispatch` and builds on tag refs; if not, ship a new patch release.
@@ -441,6 +480,8 @@ Set `retention-days` on uploads: 3-7 days for CI artifacts, 30-90 for release bu
 | Release PR lacks a required check | Re-run the release job; check `REQUIRED_WORKFLOWS`, `actions: write`, and `workflow_dispatch` on those workflows |
 | Tag run's publish job rejected by the registry environment ("not allowed to deploy") | Set the environment's policy to `tag:v*` once the tag protection in Notes holds. Then, if the run's build artifact still exists and it is within GitHub's 30-day re-run window, re-run its failed jobs (`gh run rerun <run id> --failed`), which reuses its built and attested files; otherwise dispatch `release.yml --ref vX.Y.Z`, which rebuilds and keeps the attached-file digest check. Without that protection, the release cannot publish until the rulesets exist |
 | Tag created, but no tag run started | The release identity was `GITHUB_TOKEN` without the dispatch step, or an Actions policy refused the actor (the run shows `startup_failure`). Fix the cause, then `gh workflow run release.yml --ref vX.Y.Z` |
+| `require-ci` failed: CI failed on the tagged commit for a transient or flaky reason | Re-run CI's failed jobs, then the tag run's failed jobs. Then fix the flaky test. A real defect ships as the next patch release |
+| `require-ci` failed: CI never ran on the tagged commit, or was cancelled | `gh workflow run ci.yml --ref vX.Y.Z`, then re-run the tag run's failed jobs. Fix the CI trigger or `concurrency` that lost the run |
 | Tagged, build failed for a transient reason (runner, network, registry outage) | `gh workflow run release.yml --ref vX.Y.Z`. Already attached files are kept; a rebuild that produces different bytes stops |
 | Tagged, build failed because of the tagged source, lockfile, or build script | Fix on the default branch with a `fix:` commit and ship the next patch release. Dispatching the same tag rebuilds the same defect |
 | Registry publish failed | Re-run the failed publish job, which reuses the run's attested files. Registries reject duplicate versions, so a partial publish needs a new patch release |
