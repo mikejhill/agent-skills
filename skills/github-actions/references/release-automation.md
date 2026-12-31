@@ -270,13 +270,18 @@ jobs:
       - name: Wait for CI on this commit
         env:
           GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           WORKFLOW: ci.yml
         run: |
           retry="rerun its failed jobs, or run 'gh workflow run $WORKFLOW --ref $GITHUB_REF_NAME', then rerun this job"
           while :; do
-            # Pull request runs do not count: they test a merge commit, and may skip jobs.
+            # Only the default branch's push run counts, or a recovery dispatch on it or on
+            # this tag. Other branches and pull requests may skip jobs on the same commit.
             if runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW/runs?head_sha=$GITHUB_SHA&per_page=100" \
-              --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch") | {status, conclusion}]'); then
+              --jq '[.workflow_runs[]
+                | select((.event == "push" and .head_branch == env.DEFAULT_BRANCH)
+                    or (.event == "workflow_dispatch" and (.head_branch == env.DEFAULT_BRANCH or .head_branch == env.GITHUB_REF_NAME)))
+                | {status, conclusion}]'); then
               if jq -e 'any(.status == "completed" and .conclusion == "success")' <<< "$runs" > /dev/null; then exit 0; fi
               # A push can take a few minutes to show up as a run.
               if jq -e 'length == 0' <<< "$runs" > /dev/null; then
@@ -400,7 +405,7 @@ jobs:
 ### Notes
 
 - Only tag runs build and publish. The tag push starts them on exactly the tagged commit, so the workflow ref, commit, and provenance all name the tag, whatever else lands on the default branch meanwhile. A recovery dispatch on the tag (`--ref vX.Y.Z`) is the same run. Never dispatch recovery from a branch with the tag as an input.
-- **Test evidence.** The tag run neither repeats the test suite nor builds without it: `require-ci` accepts only a completed, successful CI run on exactly the tagged commit. It relies on the CI rules: CI runs on every default-branch push with no `paths` filter, runs every job there (a `changes` filter applies to pull requests only), never cancels or replaces a default-branch run (`group` ends in `github.run_id` outside PRs), and accepts `workflow_dispatch` for recovery. Do not accept the release PR's CI instead: it tested a merge commit, it may have skipped jobs, and it may have passed only on a rerun while the default branch then failed. A job that uses `always()` or `!cancelled()` in its `if` must check the gate's result itself. An owner with several repositories can share the gate as a reusable workflow.
+- **Test evidence.** The tag run neither repeats the test suite nor builds without it: `require-ci` accepts only a successful CI run on exactly the tagged commit, from the default-branch push or a recovery dispatch; a run from another branch on the same commit does not count. It reads the run's conclusion, so it cannot see a skipped job. It relies on the CI rules: CI runs on every default-branch push with no `paths` filter, runs every test job on that push and on `workflow_dispatch` from any ref (only pull requests may skip jobs, so never limit a test job to `push` or to the default branch), never cancels or replaces a default-branch run (`group` ends in `github.run_id` outside PRs), and accepts `workflow_dispatch` for recovery. Do not accept the release PR's CI instead: it tested a merge commit, it may have skipped jobs, and it may have passed only on a rerun while the default branch then failed. A job that uses `always()` or `!cancelled()` in its `if` must list the gate in its own `needs` and check its result. An owner with several repositories can share the gate as a reusable workflow.
 - The tag run's actor is the release identity (the App's bot, or the PAT's user; with `github-token`, `github-actions[bot]`, through the dispatch). Don't limit who may start `release.yml` with an Actions actor policy: GitHub can refuse the App's runs at startup even when the App is listed.
 - A tag run loads `release.yml` from the tagged commit, so its own checks protect nothing on their own: the tag rulesets below are what limit tag runs to tags the release identity created. `build`'s check that the tag is on the default branch, and the artifact version check, only catch mistakes.
 - Migrating from a workflow that built in the default-branch run: the first release tagged on a commit whose `release.yml` lacks `push: tags` starts no tag run. Merge the new workflow before the next release PR. Otherwise dispatch that release on its tag (`gh workflow run release.yml --ref vX.Y.Z`) only if the tagged workflow accepts `workflow_dispatch` and builds on tag refs; if not, ship a new patch release.
