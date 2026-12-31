@@ -353,7 +353,9 @@ def exchange(db, token, proc, prompt, access, seconds, roots=()):
         key, method = event.get("id"), event.get("method")
         params = event.get("params") or {}
         if method and key is not None:
-            raise ValueError(f"Worker requires interactive input ({method}). Resolve in the worker session.")
+            raise ValueError(f"The worker asked for {asked(method, params)}, which nobody can answer there, so its turn ended and "
+                             "the step did not run. Check partial work and record it Stopped. Then run it again and tell it "
+                             "to prepare that step without running it. Ask the user about the step in this conversation.")
         if key in pending:
             row = pending.pop(key)
             with db:
@@ -398,3 +400,10 @@ def exchange(db, token, proc, prompt, access, seconds, roots=()):
                     return "Stopped", latest or "Interrupted"
                 raise ValueError(f"Turn ended with status {status} and no usable result. Check the session.")
     raise ValueError("Worker timed out. Verify partial work before retrying.")
+
+
+def asked(method, params):
+    """What a request of the App Server is about, for the coordinator to recognize the step. The text is the worker's."""
+    command = params.get("command")
+    command = " ".join(map(str, command)) if isinstance(command, list) else str(command or "")
+    return f"{method}: {' '.join(command.split())[:500]}" if command else method

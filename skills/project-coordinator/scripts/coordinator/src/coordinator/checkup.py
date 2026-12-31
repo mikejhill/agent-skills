@@ -134,7 +134,7 @@ def assess(w, live, pr, undelivered, now):
         return (IN_PROGRESS, "It is about to start.") if age < START_LIMIT else (
             COORDINATOR, f"It was set up {since(age)} ago and never started.")
     if status == "Blocked":
-        return NEEDS_YOU, "It is blocked. Its checkpoint says by what."
+        return NEEDS_YOU, "It is blocked. Its checkpoint says by what. Answer in the coordinator."
     if undelivered:
         return COORDINATOR, "Messages to it were not delivered."
     if status == "Lost":

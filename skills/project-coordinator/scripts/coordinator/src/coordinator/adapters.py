@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 
-from . import skill
+from . import briefs, skill
 
 # Without a console of its own, a display's helper would make Windows open one for every program it starts.
 HIDDEN = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
@@ -86,7 +86,7 @@ def lookup(session, project):
 
 def doctor(name, project=None):
     exe = binary(name)
-    info = {"cli": name, "version": probe(exe, "--version").strip()[:100]}
+    info = {"cli": name, "version": probe(exe, "--version").strip()[:100], "approval_rules": briefs.APPROVALS}
     if name == "claude":
         flags = probe(exe, "--help")
         if any(x not in flags for x in ("--bg", "--name", "agents", "stop", "--resume")):
@@ -172,6 +172,9 @@ def doctor(name, project=None):
                     "reserve a successor."),
             report="Read the final message wait_agent returns, or ask the worker for its last report with followup_task.",
             discover="list_agents, then wait_agent with a bounded timeout. Inspect via /subagents.",
+            dialog=("If a worker waits for input, use interrupt_agent, which keeps it reusable, and then followup_task with: From "
+                    "the coordinator: nobody watches this session. Put your question or the step that needs approval in "
+                    "your final message instead. This is not an approval."),
             stop="stop_agent and verify release. interrupt_agent alone ends a turn and leaves a reusable worker.",
             missing="Start codex --enable multi_agent_v2 then explicitly invoke the skill again, or use managed mode.",
             managed="--listen" in probe(exe, "app-server", "--help"),
