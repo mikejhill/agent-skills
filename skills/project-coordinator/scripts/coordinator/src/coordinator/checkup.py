@@ -43,9 +43,10 @@ def check(project, session):
     change the revision."""
     workers, undelivered = read(project, session)
     live, problem = running(workers)
-    live.update({w["name"]: "untrusted" for w in workers
-                 if w["status"] == "Reserved" and w["backend"] == "claude" and w["workspace"]
-                 and trust.missing(w["workspace"])})
+    live.update({w["name"]: "untrusted" if w["backend"] == "claude" else "undecided" for w in workers
+                 if w["status"] == "Reserved" and w["workspace"] and not w["address"] and not w["run"]
+                 # The other CLIs can start without trust, so only an open question holds such a worker up.
+                 and (w["backend"] == "claude" or w["trust"] == "asked") and trust.missing(w)})
     asked = [w for w in workers if w["pr"]]
     with ThreadPoolExecutor(REQUESTS) as pool:
         states = dict(pool.map(lambda w: (w["name"], pull(w)), asked))
@@ -68,7 +69,7 @@ def read(project, session):
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
         owner = db.execute("SELECT session FROM owner").fetchone()
-        rows, _, _, undelivered = view.read(db, False, (*view.FIELDS, "feedback", "run"))
+        rows, _, _, undelivered = view.read(db, False, (*view.FIELDS, "feedback", "run", "trust"))
     if not owner or owner["session"] != session and not sessions.moved(owner["session"], session):
         raise ValueError("Another session coordinates this project now.")
     return rows, undelivered
@@ -128,6 +129,8 @@ def assess(w, live, pr, undelivered, now):
         return COORDINATOR, f"Its turn began over {since(age)} ago and never ended."
     if live == "untrusted" and age >= TRUST_SECONDS:
         return NEEDS_YOU, "It cannot start until you trust its folder. Tell the coordinator yes or no."
+    if live == "undecided" and age >= TRUST_SECONDS:
+        return NEEDS_YOU, "It waits for your yes or no on trusting its folder. After a no, it can still start."
     if (w["checkpoint"] or "").startswith("Reopened by the user"):  # The coordinator gives it no work of its own.
         return NEEDS_YOU, "You reopened it. Open it, or tell the coordinator what it should do."
     if status == "Reserved":

@@ -370,7 +370,7 @@ def exchange(db, token, proc, prompt, access, seconds, roots=()):
         elif key == 1:
             send("initialized", {})
             # The turn sets its own access. A thread opened with write access makes Codex save trust for the main checkout,
-            # which is the user's to decide.
+            # which is the user's to decide. trust.py settles that.
             settings = {"cwd": w["workspace"], "approvalPolicy": "on-request", "sandbox": "read-only"}
             if thread:
                 settings["threadId"] = thread

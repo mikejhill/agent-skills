@@ -142,7 +142,8 @@ def doctor(name, project=None):
                     "sessionManagementTools.enabled). Confirm a message round trip and that an idle worker "
                     "starts a turn on a new message before relying on it. Otherwise use managed mode."),
             create=("create_session with the message returned by start or brief, the worker's working directory, and an "
-                    "explicit name. Pass the model and effort they return, if any. If the tool cannot take "
+                    "explicit name. If they return trust_first, settle that with the user before. Pass the "
+                    "model and effort they return, if any. If the tool cannot take "
                     "them, use a managed worker instead."),
             discover="list_sessions (match name, directory, and session ID before controlling a worker)",
             message=("Find the worker in list_sessions, then send_session_message. Confirm that it starts a turn. "
@@ -164,7 +165,8 @@ def doctor(name, project=None):
             required=["spawn_agent", "list_agents", "send_message", "followup_task", "wait_agent", "stop_agent"],
             verify="Inspect actual tools in this session. A launch override can differ from the CLI default.",
             create=("spawn_agent with a new task_name, fork_turns=none, and the message returned by start or brief. "
-                    "Pass the model and effort they return, if any. If the tool cannot take them, use a "
+                    "If they return trust_first, settle that with the user before. Pass the model and effort they "
+                    "return, if any. If the tool cannot take them, use a "
                     "managed worker instead. Record the returned agent ID."),
             message=("followup_task to a worker in any state: it starts a turn when the worker is idle. "
                      "send_message only queues for an idle worker, so keep it for notes that can wait."),

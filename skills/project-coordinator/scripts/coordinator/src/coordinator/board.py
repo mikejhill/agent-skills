@@ -231,7 +231,7 @@ def upgrade(db):
     """)
     def absent():
         columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
-        return [name for name in ("harness", "model", "effort", "pr", "feedback", "repository", "branch", "made")
+        return [name for name in ("harness", "model", "effort", "pr", "feedback", "repository", "branch", "made", "trust")
                 if name not in columns]
 
     if absent():
@@ -416,6 +416,19 @@ def reserve(db, args, harness, made=None):
     if made:
         db.execute("UPDATE workers SET made=?, repository=?, branch=? WHERE name=?",
                    ("worktree" if "repository" in made else "folder", made.get("repository"), made.get("branch"), args.worker))
+
+
+def note_trust(db, w, state):
+    """Keep where the question about the worker's folder stands: asked, declined, or None once nothing is open.
+
+    Like any other change it needs the revision that was read, so a slow command cannot undo an answer.
+    """
+    if state == w["trust"]:
+        return
+    with db:
+        if not db.execute("UPDATE workers SET trust=?, revision=revision+1 WHERE name=? AND revision=?",
+                          (state, w["name"], w["revision"])).rowcount:
+            raise ValueError("The worker changed. Read status again.")
 
 
 def capacity(db, joining=None, started=False):
