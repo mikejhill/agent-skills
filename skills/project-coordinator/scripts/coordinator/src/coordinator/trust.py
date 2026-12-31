@@ -169,15 +169,17 @@ def active(workspace, folder):
     return [str(p) for p in dict.fromkeys(place / name for place in places for name in ACTIVE) if p.is_file()]
 
 
-def seen(workspace, folder):
+def seen(workspace, folder, files=None):
     """A short mark of what the user is asked about: this very folder, its repository, and the settings files in it.
 
     It changes when another folder takes the path, when the folder becomes a repository, or when such a file changes.
+    files is the list that the question names, so a file that appears between the two still changes the mark.
     """
+    files = active(workspace, folder) if files is None else files
     try:
         shared = worktrees.common_dir(workspace)
         parts = [f"{found.st_dev}-{found.st_ino}" for found in map(os.stat, filter(None, (folder, shared)))]
-        parts += [f"{name} {hashlib.sha256(Path(name).read_bytes()).hexdigest()}" for name in active(workspace, folder)]
+        parts += [f"{name} {hashlib.sha256(Path(name).read_bytes()).hexdigest()}" for name in files]
     except OSError as error:
         raise ValueError(f"{folder} cannot be read, so it cannot be trusted now: {error}") from error
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
@@ -207,6 +209,11 @@ def accept(w, folder, mark, current):
         pass
     if not current():
         raise ValueError("The worker or its coordinator changed. Read status again.")
+    try:
+        if look(workspace)[1]:  # Another command saved the same yes first.
+            return
+    except ValueError:
+        pass
     if missing(workspace) and not unchanged():
         raise ValueError(f"The folder changed meanwhile. {again}")
     raise ValueError(f"The answer could not be saved. {by_hand(workspace)}")
@@ -238,7 +245,7 @@ def first(w, home=None, current=lambda: True):
              else "that folder and its subfolders, but no repository inside it")
     found = active(workspace, folder)
     holds = f" Name these files too, which can do so: {', '.join(found)}." if found else ""
-    command = f"trust {w['name']} {seen(workspace, folder)}"
+    command = f"trust {w['name']} {seen(workspace, folder, found)}"
     try:
         command = f"run {command} {adapters.quoted(folder)}"
     except ValueError:

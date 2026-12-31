@@ -264,6 +264,37 @@ def test_one_yes_serves_two_waiting_workers(places, tmp_path):
     assert list(entries(tmp_path)) == [repo.as_posix()]
 
 
+def test_a_yes_that_another_command_saved_first_counts(places, tmp_path, monkeypatch):
+    repo, _ = places
+    save(tmp_path)
+    lock = tmp_path / "config" / ".claude.json.lock"
+    lock.mkdir()
+
+    def meanwhile(seconds):
+        save(tmp_path, repo)
+        lock.rmdir()
+
+    waiting(monkeypatch, meanwhile)
+    trust.accept(worker(repo), str(repo), trust.seen(repo, repo), lambda: True)
+    assert trust.missing(repo) is None
+
+
+def test_a_file_the_question_missed_needs_a_new_question(places, tmp_path, monkeypatch):
+    repo, _ = places
+    save(tmp_path)
+    listed = trust.active
+
+    def late(*args):
+        found = listed(*args)
+        (repo / ".mcp.json").write_text("{}", encoding="utf-8")
+        return found
+
+    monkeypatch.setattr(trust, "active", late)
+    asked = trust.first(worker(repo))["trust_first"]
+    monkeypatch.setattr(trust, "active", listed)
+    assert ".mcp.json" not in asked and trust.seen(repo, repo) not in asked
+
+
 def test_the_question_says_what_a_yes_covers(places, tmp_path):
     repo, tree = places
     save(tmp_path)
