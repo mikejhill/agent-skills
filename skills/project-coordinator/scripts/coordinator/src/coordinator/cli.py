@@ -197,6 +197,8 @@ def trust_first(db, w, a):
     if w["trust"] == "declined":  # The no stands, so the user is not asked again.
         trust.overtaken(w)
         return {}
+    if w["trust"] == "asked" and not trust.records.of(w).is_required:
+        trust.look(w)  # Refuses while the record cannot be read, since that is no answer. Claude Code asks by itself.
 
     def is_on():
         return board.settings(db).get("trust_workspaces") != "off"
@@ -364,6 +366,7 @@ def execute(a):
             # A question can still be open, and another worker's yes can have come after this one's no.
             if w["trust"] and w["status"] == "Reserved" and not w["run"] and (ask := trust_first(db, w, a)):
                 raise ValueError(f"The user has not answered yet, so {w['name']} did not start. {ask['trust_first']}")
+            checked = board.worker(db, a.worker)["trust"]
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
             "resolve", "reopen") else None
@@ -430,6 +433,8 @@ def execute(a):
                 if not a.message and not a.source:
                     raise ValueError("Pass a message, or --from a worker with undelivered messages.")
                 return board.send(db, w, a.message, a.source)
+            if w["trust"] != checked:
+                raise ValueError("The worker changed. Read status again.")
             if not 1 <= a.timeout <= 86400:
                 raise ValueError("Specify a timeout from 1 to 86400 seconds.")
             access = "full" if a.full_access else "write" if a.write else "read"
