@@ -418,10 +418,17 @@ def reserve(db, args, harness, made=None):
                    ("worktree" if "repository" in made else "folder", made.get("repository"), made.get("branch"), args.worker))
 
 
-def note_trust(db, name, state):
-    """Keep where the question about the worker's folder stands: asked, declined, or None once nothing is open."""
+def note_trust(db, w, state):
+    """Keep where the question about the worker's folder stands: asked, declined, or None once nothing is open.
+
+    Like any other change it needs the revision that was read, so a slow command cannot undo an answer.
+    """
+    if state == w["trust"]:
+        return
     with db:
-        db.execute("UPDATE workers SET trust=? WHERE name=?", (state, name))
+        if not db.execute("UPDATE workers SET trust=?, revision=revision+1 WHERE name=? AND revision=?",
+                          (state, w["name"], w["revision"])).rowcount:
+            raise ValueError("The worker changed. Read status again.")
 
 
 def capacity(db, joining=None, started=False):

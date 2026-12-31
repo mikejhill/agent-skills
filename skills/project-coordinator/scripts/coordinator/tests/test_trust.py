@@ -563,7 +563,7 @@ def test_a_retry_keeps_an_untrusted_mark_that_came_meanwhile(places, codex, monk
         codex["version"], codex["projects"][key] = "v2", {"trust_level": "untrusted"}
         return True
 
-    assert not records.Codex.save(places[0], change)
+    assert not records.Codex.save(places[1], change)  # The mark on the main checkout covers this worktree too.
     assert codex["projects"] == {key: {"trust_level": "untrusted"}}
 
 

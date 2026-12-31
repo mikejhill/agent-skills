@@ -186,8 +186,8 @@ def write_brief(db, directory, a):
     saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
                                                      adapters.route(w, a.project, a.reply), a.memory))
     if ask := trust_first(db, w, a):
-        return {**ask, **saved}
-    return {**saved, **adapters.create(w, a.project, saved["message"])}
+        return {**ask, "revision": board.worker(db, a.worker)["revision"], **saved}
+    return {"revision": board.worker(db, a.worker)["revision"], **saved, **adapters.create(w, a.project, saved["message"])}
 
 
 def trust_first(db, w, a):
@@ -207,7 +207,7 @@ def trust_first(db, w, a):
     # The check can take a while, and the user can resolve a worker from a panel meanwhile.
     if not current():
         raise ValueError("The worker or its coordinator changed. Read status again.")
-    board.note_trust(db, w["name"], "asked" if ask else None)
+    board.note_trust(db, w, "asked" if ask else None)
     return ask
 
 
@@ -232,16 +232,17 @@ def accept_trust(db, directory, a):
     if a.declined and cli.is_required:
         raise ValueError(f"{cli.name} starts no worker in a folder without trust. Do not start this one there.")
     if a.declined:
-        board.note_trust(db, w["name"], "declined")
+        board.note_trust(db, w, "declined")
         trust.overtaken(w)
     else:
         current = unchanged(db, w, a)
         trust.accept(w, a.folder, a.mark, current)
         if not current():
             raise ValueError("The worker or its coordinator changed. Read status again.")
-        board.note_trust(db, w["name"], None)
+        board.note_trust(db, w, None)
     ready = managed_next(w) if managed else {"message": message, **adapters.create(w, a.project, message)}
-    return {"worker": w["name"], "trusted": None if a.declined else a.folder, **ready}
+    return {"worker": w["name"], "revision": board.worker(db, a.worker)["revision"],
+            "trusted": None if a.declined else a.folder, **ready}
 
 
 def managed_next(w):
@@ -286,6 +287,7 @@ def start(db, directory, a, owner):
              **{key: made[key] for key in ("branch", "base") if key in made}}
     if managed:
         ask = trust_first(db, w, a)
+        ready["revision"] = board.worker(db, a.worker)["revision"]
         return {**ask, **ready} if ask else {**ready, **managed_next(w)}
     try:
         return {**ready, **write_brief(db, directory, a)}
@@ -357,10 +359,11 @@ def execute(a):
             return write_brief(db, directory, a)
         if a.action == "trust":
             return accept_trust(db, directory, a)
-        if a.action == "run":  # Another worker's yes can have come after this one's no.
+        if a.action in ("run", "deliver"):
             w = board.worker(db, a.worker)
-            if w["trust"] == "declined" and not w["address"]:
-                trust.overtaken(w)
+            # A question can still be open, and another worker's yes can have come after this one's no.
+            if w["trust"] and w["status"] == "Reserved" and not w["run"] and (ask := trust_first(db, w, a)):
+                raise ValueError(f"The user has not answered yet, so {w['name']} did not start. {ask['trust_first']}")
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
             "resolve", "reopen") else None

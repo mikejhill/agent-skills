@@ -47,9 +47,14 @@ def is_trusted(w):
 
 def overtaken(w):
     """Refuse to start a worker after a no when its folder is trusted by now, since it would load that folder's settings."""
-    if not is_trusted(w):
+    try:
+        folder, answer = look(w)
+    except ValueError as error:
+        raise ValueError(f"{error} The user did not want {w['name']} to run with its folder's own settings, hooks, and "
+                         "commands, so it cannot start until that can be checked. Try again, or resolve it.") from error
+    if not answer:
         return
-    cli, folder, workspace = records.of(w), look(w)[0], Path(w["workspace"]).resolve()
+    cli, workspace = records.of(w), Path(w["workspace"]).resolve()
     command, note = answer_command(w, folder, seen(cli, workspace, folder))
     raise ValueError(
         f"The user did not want {w['name']} to run with the settings, hooks, and commands of {folder}, but {cli.name} trusts "

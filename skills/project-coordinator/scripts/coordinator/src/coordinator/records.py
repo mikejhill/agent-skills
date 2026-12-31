@@ -233,8 +233,10 @@ class Codex:
         """Codex writes its own file, which keeps the user's comments, and refuses when the file changed meanwhile."""
         with cls.session() as ask:
             now = ask("config/read", {"includeLayers": True})
-            if (answer := cls.levels(now).get(cls.key(path))) is not None:
-                return answer  # Settled since it was asked, and an untrusted mark is the user's own.
+            levels = cls.levels(now)
+            for key in map(cls.key, cls.covering(place(path))):
+                if key in levels:  # Settled since it was asked, and an untrusted mark is the user's own.
+                    return levels[key]
             user = [layer for layer in now["layers"] if layer["name"].get("type") == "user" and not layer["name"].get("profile")]
             target = Path(user[0]["name"]["file"]).resolve() if user else None
             before = target.read_bytes() if target and target.is_file() else b""

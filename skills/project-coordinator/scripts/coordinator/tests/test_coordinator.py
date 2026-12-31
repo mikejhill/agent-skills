@@ -1,4 +1,5 @@
 """Exercise coordinator ownership, recovery, and targeted local session controls."""
+from contextlib import closing
 from functools import partial
 import io
 import json
@@ -386,13 +387,43 @@ def test_a_no_is_not_ignored_when_another_yes_came_first(call, monkeypatch):
     known[trust.same(call.root.resolve())] = True
     with pytest.raises(ValueError, match="trusts that folder by now") as refused:
         call("trust", "one", "mark", str(call.root), "--declined", project="web")
-    with pytest.raises(ValueError, match="trusts that folder by now"):
-        call("run", "two", "Work", project="web")
+    call("send", "two", "Work", project="web")
+    for command in (("run", "two", "Work"), ("deliver", "two")):
+        with pytest.raises(ValueError, match="trusts that folder by now"):
+            call(*command, project="web")
+    with monkeypatch.context() as broken:
+        broken.setattr(records.Codex, "decided", unknown)
+        with pytest.raises(ValueError, match="until that can be checked"):
+            call("run", "two", "Work", project="web")
     # The user can still agree, with the command that the refusal names.
     mark = re.search(r"trust one (\S+)", str(refused.value)).group(1)
     assert "next" in call("trust", "one", mark, str(call.root.resolve()), project="web")
     monkeypatch.setattr(server, "run", lambda *args, **kwargs: "ran")
     assert call("run", "one", "Work", project="web") == "ran"
+
+
+def test_a_worker_does_not_start_before_the_answer(call, monkeypatch):
+    monkeypatch.setattr(records.Codex, "decided", dict)
+    call("init", "codex", project="web")
+    asked = call("start", "one", "managed", "R", "N", "--workspace", str(call.root), project="web")
+    with pytest.raises(ValueError, match="not answered yet.*--declined"):
+        call("run", "one", "Work", project="web")
+    answered = call("trust", "one", "mark", str(call.root), "--declined", project="web")
+    assert answered["revision"] == asked["revision"] + 1 == call("status", "one", project="web")["workers"][0]["revision"]
+    monkeypatch.setattr(server, "run", lambda *args, **kwargs: "ran")
+    assert call("run", "one", "Work", project="web") == "ran"
+
+
+def test_a_slow_check_does_not_undo_an_answer(call, monkeypatch):
+    monkeypatch.setattr(records.Codex, "decided", dict)
+    call("init", "codex", project="web")
+    call("start", "one", "managed", "R", "N", "--workspace", str(call.root), project="web")
+    with closing(board.connect(board.project("web"))) as db:
+        before = board.worker(db, "one")
+        call("trust", "one", "mark", str(call.root), "--declined", project="web")
+        with pytest.raises(ValueError, match="worker changed"):
+            board.note_trust(db, before, None)
+        assert board.worker(db, "one")["trust"] == "declined"
 
 
 def test_a_no_is_not_asked_again(call, monkeypatch):
