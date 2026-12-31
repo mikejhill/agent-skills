@@ -63,8 +63,8 @@ def parser():
                      help="Default effort, scoped and repeated like --worker-model")
     cmd.add_argument("--worktree-root")
     cmd.add_argument("--trust-workspaces", metavar="on|off",
-                     help="Mark each workspace the coordinator makes for a native Claude Code worker as trusted, so that "
-                          "no trust prompt appears (default: on)")
+                     help="Mark each workspace the coordinator makes for a worker as trusted in that worker's CLI, so "
+                          "that nobody is asked (default: on)")
     cmd.add_argument("--show-in-vscode", metavar="on|off",
                      help="Let the VS Code extension open managed Claude Code workers that start from now on. While "
                           "it is on, turns of all of them, older ones too, name another client to Anthropic; the "
@@ -104,11 +104,13 @@ def parser():
     cmd.add_argument("--reply", help="Coordinator reply address. Claude Code workers ignore it and "
                      "look this session up by its ID instead")
     cmd.add_argument("--memory", nargs="*", default=[], help="Memory subject files to include, by stem")
-    cmd = sub.add_parser("trust", help="Only after the user said yes to trust_first: save that for a native Claude Code "
-                                       "worker's folder, and return the command that creates the worker")
+    cmd = sub.add_parser("trust", help="Only after the user answered trust_first: save a yes for the worker's folder in the "
+                                       "worker's CLI, and return the next step for the worker")
     cmd.add_argument("worker")
     cmd.add_argument("mark", help="As trust_first gives it, so the yes cannot reach anything the user was not asked about")
     cmd.add_argument("folder", help="The folder that the user agreed to trust, as trust_first names it")
+    cmd.add_argument("--declined", action="store_true", help="The user said no: save nothing and start the worker without the "
+                     "trust, where its CLI allows that")
     cmd = sub.add_parser("record")
     cmd.add_argument("worker")
     cmd.add_argument("revision", type=int)
@@ -177,46 +179,80 @@ def worker_harness(a, owner):
 
 
 def write_brief(db, directory, a):
-    """Save a native worker's brief and say how to create the worker, or what the user must trust first."""
+    """Save a native worker's brief and say how to create the worker, or what the user must decide on trust first."""
     w = board.worker(db, a.worker)
     if w["status"] == "Resolved":
         raise ValueError(f"{w['name']} is resolved. Run reopen {w['name']} first.")
     saved = briefs.save(directory, w, briefs.compose(directory, w, a.project, a.assignment,
                                                      adapters.route(w, a.project, a.reply), a.memory))
-    if w["backend"] == "claude" and not w["address"]:
-        def current():
-            now = db.execute("SELECT session FROM owner").fetchone()
-            return now and now["session"] == a.owner and board.worker(db, a.worker)["revision"] == w["revision"]
-
-        def is_on():
-            return board.settings(db).get("trust_workspaces") != "off"
-
-        home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project
-        ask = trust.first(w, home if is_on() else None, lambda: current() and is_on())
-        # The check can take a while, and the user can resolve a worker from a panel meanwhile.
-        if not current():
-            raise ValueError("The worker or its coordinator changed. Read status again.")
-        if ask:
-            return {**ask, **saved}
-    return {**saved, **adapters.create(w, a.project, saved["message"])}
+    if ask := trust_first(db, w, a):
+        return {**ask, "revision": board.worker(db, a.worker)["revision"], **saved}
+    return {"revision": board.worker(db, a.worker)["revision"], **saved, **adapters.create(w, a.project, saved["message"])}
 
 
-def accept_trust(db, directory, a):
-    w = board.worker(db, a.worker)
-    if w["backend"] != "claude":
-        raise ValueError("Only native Claude Code workers need this.")
-    if w["status"] != "Reserved" or w["address"]:
-        raise ValueError("This worker does not wait to be started. Read its status.")
-    message = briefs.saved(directory, w)
+def trust_first(db, w, a):
+    """The question that the user must answer before this worker starts, or nothing."""
+    if w["address"] or not trust.records.of(w):
+        return {}
+    if w["trust"] == "declined":  # The no stands, so the user is not asked again.
+        trust.overtaken(w)
+        return {}
+    # A record that cannot be read is no answer, so look refuses then. Claude Code asks by itself.
+    is_open = w["trust"] == "asked" and not trust.records.of(w).is_required
+    if is_open:
+        trust.look(w)
 
+    def is_on():
+        return board.settings(db).get("trust_workspaces") != "off"
+
+    current = unchanged(db, w, a)
+    home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project
+    ask = trust.first(w, home if is_on() else None, lambda: current() and is_on())
+    if is_open and not ask:
+        trust.look(w)
+    # The check can take a while, and the user can resolve a worker from a panel meanwhile.
+    if not current():
+        raise ValueError("The worker or its coordinator changed. Read status again.")
+    board.note_trust(db, w, "asked" if ask else None)
+    return ask
+
+
+def unchanged(db, w, a):
+    """A check that this session still owns the board and the worker is still as it was read."""
     def current():
         now = db.execute("SELECT session FROM owner").fetchone()
         return now and now["session"] == a.owner and board.worker(db, a.worker)["revision"] == w["revision"]
 
-    trust.accept(w, a.folder, a.mark, current)
-    if not current():
-        raise ValueError("The worker or its coordinator changed. Read status again.")
-    return {"worker": w["name"], "trusted": a.folder, **adapters.create(w, a.project, message)}
+    return current
+
+
+def accept_trust(db, directory, a):
+    w = board.worker(db, a.worker)
+    cli = trust.records.of(w)
+    if not cli:
+        raise ValueError("This worker needs no trust.")
+    if w["status"] != "Reserved" or w["address"]:
+        raise ValueError("This worker does not wait to be started. Read its status.")
+    managed = w["backend"] == "managed"
+    message = None if managed else briefs.saved(directory, w)
+    if a.declined and cli.is_required:
+        raise ValueError(f"{cli.name} starts no worker in a folder without trust. Do not start this one there.")
+    if a.declined:
+        board.note_trust(db, w, "declined")
+        trust.overtaken(w)
+    else:
+        current = unchanged(db, w, a)
+        trust.accept(w, a.folder, a.mark, current)
+        if not current():
+            raise ValueError("The worker or its coordinator changed. Read status again.")
+        board.note_trust(db, w, None)
+    ready = managed_next(w) if managed else {"message": message, **adapters.create(w, a.project, message)}
+    return {"worker": w["name"], "revision": board.worker(db, a.worker)["revision"],
+            "trusted": None if a.declined else a.folder, **ready}
+
+
+def managed_next(w):
+    return {"next": f"run {w['name']} with the assignment, and --write if it may edit"}
 
 
 def start(db, directory, a, owner):
@@ -256,7 +292,9 @@ def start(db, directory, a, owner):
     ready = {"worker": w["name"], "revision": w["revision"], "workspace": w["workspace"],
              **{key: made[key] for key in ("branch", "base") if key in made}}
     if managed:
-        return {**ready, "next": f"run {w['name']} with the assignment, and --write if it may edit"}
+        ask = trust_first(db, w, a)
+        ready["revision"] = board.worker(db, a.worker)["revision"]
+        return {**ask, **ready} if ask else {**ready, **managed_next(w)}
     try:
         return {**ready, **write_brief(db, directory, a)}
     except (ValueError, OSError) as error:
@@ -327,6 +365,14 @@ def execute(a):
             return write_brief(db, directory, a)
         if a.action == "trust":
             return accept_trust(db, directory, a)
+        if a.action in ("run", "deliver"):
+            w = board.worker(db, a.worker)
+            checked = w["trust"]
+            # A question can still be open, and another worker's yes can have come after this one's no.
+            if checked and w["status"] == "Reserved" and not w["run"]:
+                if ask := trust_first(db, w, a):
+                    raise ValueError(f"The user has not answered yet, so {w['name']} did not start. {ask['trust_first']}")
+                checked = board.worker(db, a.worker)["trust"]
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
             "resolve", "reopen") else None
@@ -393,6 +439,8 @@ def execute(a):
                 if not a.message and not a.source:
                     raise ValueError("Pass a message, or --from a worker with undelivered messages.")
                 return board.send(db, w, a.message, a.source)
+            if w["trust"] != checked:
+                raise ValueError("The worker changed. Read status again.")
             if not 1 <= a.timeout <= 86400:
                 raise ValueError("Specify a timeout from 1 to 86400 seconds.")
             access = "full" if a.full_access else "write" if a.write else "read"
