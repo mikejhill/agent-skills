@@ -279,6 +279,20 @@ def test_a_yes_that_another_command_saved_first_counts(places, tmp_path, monkeyp
     assert trust.missing(repo) is None
 
 
+def test_a_yes_saved_before_the_first_check_counts(places, tmp_path, monkeypatch):
+    repo, _ = places
+    save(tmp_path)
+    mark, look = trust.seen(repo, repo), trust.look
+
+    def late(workspace):
+        found = look(workspace)
+        save(tmp_path, repo)
+        return found
+
+    monkeypatch.setattr(trust, "look", late)
+    trust.accept(worker(repo), str(repo), mark, lambda: True)
+
+
 def test_a_file_the_question_missed_needs_a_new_question(places, tmp_path, monkeypatch):
     repo, _ = places
     save(tmp_path)

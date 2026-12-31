@@ -198,8 +198,16 @@ def accept(w, folder, mark, current):
     def unchanged():
         return same(folder) == same(lacking) == same(missing(workspace) or "") and seen(workspace, lacking) == mark
 
+    def settled():  # Another command can save the same yes at any moment.
+        try:
+            return look(workspace)[1]
+        except ValueError:
+            return False
+
     again = "Nothing was trusted. Run brief again and ask the user again."
     if not unchanged():
+        if settled():
+            return
         raise ValueError(f"The user was asked about something else than what this worker needs now, {lacking}. {again}")
     limit(lacking)
     try:
@@ -209,11 +217,8 @@ def accept(w, folder, mark, current):
         pass
     if not current():
         raise ValueError("The worker or its coordinator changed. Read status again.")
-    try:
-        if look(workspace)[1]:  # Another command saved the same yes first.
-            return
-    except ValueError:
-        pass
+    if settled():
+        return
     if missing(workspace) and not unchanged():
         raise ValueError(f"The folder changed meanwhile. {again}")
     raise ValueError(f"The answer could not be saved. {by_hand(workspace)}")
