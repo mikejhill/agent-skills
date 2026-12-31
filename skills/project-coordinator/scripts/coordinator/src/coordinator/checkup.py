@@ -122,7 +122,7 @@ def assess(w, live, pr, undelivered, now):
     age = (now - datetime.strptime(w["updated"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)).total_seconds()
     status, state = w["status"], pr["state"] if pr else None
     if live == "asking":
-        return NEEDS_YOU, "Its session waits for an answer from you. Open it."
+        return NEEDS_YOU, "Its session has a question open. Ask the coordinator about it and answer there."
     if live == "working" or w["run"] and age < TURN_LIMIT:
         return IN_PROGRESS, "It is working."
     if w["run"]:  # Until the coordinator has dealt with the turn, nothing can resolve the worker.
@@ -137,7 +137,7 @@ def assess(w, live, pr, undelivered, now):
         return (IN_PROGRESS, "It is about to start.") if age < START_LIMIT else (
             COORDINATOR, f"It was set up {since(age)} ago and never started.")
     if status == "Blocked":
-        return NEEDS_YOU, "It is blocked. Its checkpoint says by what."
+        return NEEDS_YOU, "It is blocked. Its checkpoint says by what. Answer in the coordinator."
     if undelivered:
         return COORDINATOR, "Messages to it were not delivered."
     if status == "Lost":

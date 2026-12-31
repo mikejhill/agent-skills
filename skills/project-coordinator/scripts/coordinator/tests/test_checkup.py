@@ -199,3 +199,9 @@ def test_only_a_plain_pull_request_address_is_looked_up(state, live, monkeypatch
     monkeypatch.setattr(pulls, "gh", lambda *args: pytest.fail("Looked up"))
     create(state, workers=[("one", "Review", {"pr": address})])
     assert needs(check()) == {"one": "unclear"}
+
+
+def test_an_open_question_is_answered_in_the_coordinator():
+    worker = {"updated": ago(minutes=5), "status": "Active", "run": None}
+    need, reason = checkup.assess(worker, "asking", None, 0, datetime.now(timezone.utc))
+    assert need == "needs_you" and "coordinator" in reason and "open" not in reason.split(".")[1].lower()

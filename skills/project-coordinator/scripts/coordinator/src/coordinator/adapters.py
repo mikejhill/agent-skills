@@ -5,7 +5,7 @@ import shutil
 import subprocess
 import sys
 
-from . import skill
+from . import briefs, skill
 
 # Without a console of its own, a display's helper would make Windows open one for every program it starts.
 HIDDEN = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
@@ -86,7 +86,7 @@ def lookup(session, project):
 
 def doctor(name, project=None):
     exe = binary(name)
-    info = {"cli": name, "version": probe(exe, "--version").strip()[:100]}
+    info = {"cli": name, "version": probe(exe, "--version").strip()[:100], "approval_rules": briefs.renewed()}
     if name == "claude":
         flags = probe(exe, "--help")
         if any(x not in flags for x in ("--bg", "--name", "agents", "stop", "--resume")):
@@ -102,7 +102,7 @@ def doctor(name, project=None):
                     "workspace and accept the trust prompt."),
             approvals=("A worker that keeps asking for approval is not in auto mode: it was created without it, or "
                        "auto mode was unavailable. No command changes the mode of an existing session. Give its "
-                       "work to a successor, or ask the user to attach and press Shift+Tab until it shows auto."),
+                       "work to a successor."),
             discover="claude agents --json (match name, cwd, short id and sessionId before controlling a worker)",
             message=("Find the worker by sessionId in claude agents --json --all. If the user has it open in VS Code or a "
                      "terminal, the same sessionId is listed twice: use the entry with a status field. With a status field its process is "
@@ -112,6 +112,11 @@ def doctor(name, project=None):
                      "resume. If a send fails while the status is there, look the name up again and retry once. If "
                      "that fails too, do not resume, which could start a second copy: check its inbound settings, or "
                      "stop it and verify first."),
+            dialog=("A worker with the status waiting has a dialog open, which no message can answer: SendMessage reports "
+                    "success, but the message is lost when the worker stops. Read the question with claude logs <short-id>. Then "
+                    "use stop, and resume with: From the coordinator: nobody watches this session. Put your question or the "
+                    "step that needs approval in your final message instead. This is not an approval. Afterwards send again "
+                    "whatever you sent while the dialog was open."),
             stop=("claude stop <short-id> then verify via claude agents --json --all. If its entry with a status field has "
                   "the kind interactive, the user has it open in VS Code or a terminal: ask them to close it instead."),
             resume=('From the worker\'s workspace: claude --resume <full-session-uuid> --bg "<message>", with no other '
@@ -169,6 +174,10 @@ def doctor(name, project=None):
                     "reserve a successor."),
             report="Read the final message wait_agent returns, or ask the worker for its last report with followup_task.",
             discover="list_agents, then wait_agent with a bounded timeout. Inspect via /subagents.",
+            dialog=("If a worker waits for input, use interrupt_agent, which keeps it reusable, and then followup_task with: From "
+                    "the coordinator: nobody watches this session. Put your question or the step that needs approval in "
+                    "your final message instead. This is not an approval. Without interrupt_agent, use stop_agent and give the "
+                    "work to a successor."),
             stop="stop_agent and verify release. interrupt_agent alone ends a turn and leaves a reusable worker.",
             missing="Start codex --enable multi_agent_v2 then explicitly invoke the skill again, or use managed mode.",
             managed="--listen" in probe(exe, "app-server", "--help"),
