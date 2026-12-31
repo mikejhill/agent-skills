@@ -28,7 +28,7 @@ def live(monkeypatch):
     entries = []
     monkeypatch.setattr(handoff, "running", lambda: entries)
     monkeypatch.setattr(sessions, "continuing", lambda session, others: {session})
-    monkeypatch.setattr(trust, "missing", lambda workspace: None)  # Never the developer's own record.
+    monkeypatch.setattr(trust, "missing", lambda w: None)  # Never the developer's own record.
     return entries
 
 
@@ -101,7 +101,7 @@ def test_a_question_about_an_open_pull_request_is_for_the_user(state, live, gith
 
 
 def test_a_folder_without_trust_waits_for_the_user(state, live, github, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(trust, "missing", lambda workspace: workspace)
+    monkeypatch.setattr(trust, "missing", lambda w: w["workspace"])
     create(state, workers=[("one", "Reserved", {"workspace": "/x", "updated": ago(minutes=5)}),
                            ("two", "Reserved", {"workspace": "/x", "updated": ago(minutes=5), "backend": "managed"}),
                            ("new", "Reserved", {"workspace": "/x", "updated": ago(seconds=5)})])

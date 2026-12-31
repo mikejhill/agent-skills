@@ -45,7 +45,7 @@ def check(project, session):
     live, problem = running(workers)
     live.update({w["name"]: "untrusted" for w in workers
                  if w["status"] == "Reserved" and w["backend"] == "claude" and w["workspace"]
-                 and trust.missing(w["workspace"])})
+                 and trust.missing(w)})
     asked = [w for w in workers if w["pr"]]
     with ThreadPoolExecutor(REQUESTS) as pool:
         states = dict(pool.map(lambda w: (w["name"], pull(w)), asked))

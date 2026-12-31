@@ -1,4 +1,5 @@
 """Check which folder Claude Code wants trusted before a worker can start in a worktree."""
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import subprocess
@@ -8,7 +9,9 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from coordinator import trust, worktrees
+from coordinator import records, trust, worktrees
+
+CLAUDE = records.Claude
 
 
 def git(*args):
@@ -27,8 +30,8 @@ def places(tmp_path, monkeypatch):
     return repo.resolve(), tree.resolve()
 
 
-def worker(workspace, made=None, repository=None):
-    return {"name": "one", "workspace": str(workspace), "made": made, "repository": repository and str(repository)}
+def worker(workspace, made=None, repository=None, backend="claude", harness=None):
+    return {"name": "one", "backend": backend, "harness": harness, "workspace": str(workspace), "made": made, "repository": repository and str(repository)}
 
 
 def save(tmp_path, *folders, accepted=True):
@@ -39,38 +42,38 @@ def save(tmp_path, *folders, accepted=True):
 def test_trust_of_the_main_checkout_covers_its_worktrees(places, tmp_path):
     repo, tree = places
     save(tmp_path, repo)
-    assert trust.missing(tree) is None and trust.missing(repo) is None and trust.first(worker(tree)) == {}
+    assert trust.missing(worker(tree)) is None and trust.missing(worker(repo)) is None and trust.first(worker(tree)) == {}
 
 
 def test_trust_of_a_parent_folder_does_not_reach_a_repository(places, tmp_path):
     repo, tree = places
     save(tmp_path, repo.parent, tree.parent)
-    assert trust.missing(tree) == str(repo) and str(repo) in trust.first(worker(tree))["trust_first"]
+    assert trust.missing(worker(tree)) == str(repo) and str(repo) in trust.first(worker(tree))["trust_first"]
     save(tmp_path, repo, accepted=False)
-    assert trust.missing(tree) == str(repo)
+    assert trust.missing(worker(tree)) == str(repo)
 
 
 def test_trust_outside_a_repository_includes_parent_folders(places, tmp_path):
     plain = tmp_path / "plain" / "sub"
     plain.mkdir(parents=True)
     save(tmp_path)
-    assert trust.missing(plain) == str(plain.resolve())
+    assert trust.missing(worker(plain)) == str(plain.resolve())
     save(tmp_path, plain.parent.resolve())
-    assert trust.missing(plain) is None
+    assert trust.missing(worker(plain)) is None
 
 
 def test_an_entry_for_one_worktree_counts_only_there(places, tmp_path):
     repo, tree = places
     save(tmp_path, tree)  # Claude Code 2.1.358 starts a worker with such an entry.
-    assert trust.missing(tree) is None and trust.missing(repo) == str(repo)
+    assert trust.missing(worker(tree)) is None and trust.missing(worker(repo)) == str(repo)
 
 
 def test_the_request_names_a_separate_configuration(places, tmp_path, monkeypatch):
     _, tree = places
     save(tmp_path)
-    assert str(tmp_path / "config") in trust.by_hand(tree)
+    assert str(tmp_path / "config") in trust.by_hand(CLAUDE, tree)
     monkeypatch.delenv("CLAUDE_CONFIG_DIR")
-    assert "CLAUDE_CONFIG_DIR" not in trust.by_hand(tree)
+    assert "CLAUDE_CONFIG_DIR" not in trust.by_hand(CLAUDE, tree)
 
 
 def test_a_submodule_needs_its_own_trust(places, tmp_path):
@@ -79,16 +82,16 @@ def test_a_submodule_needs_its_own_trust(places, tmp_path):
     git("init", "-q", outer)
     git("-C", outer, "submodule", "add", "-q", repo, "sub")
     save(tmp_path, outer.resolve())
-    assert trust.missing(outer / "sub") == str((outer / "sub").resolve())
+    assert trust.missing(worker(outer / "sub")) == str((outer / "sub").resolve())
 
 
 def test_an_uncertain_answer_never_blocks_a_worker(places, tmp_path):
     repo, tree = places
-    assert trust.missing(tree) is None  # No record to read.
+    assert trust.missing(worker(tree)) is None  # No record to read.
     (tmp_path / "config" / ".claude.json").write_text("{", encoding="utf-8")
-    assert trust.missing(tree) is None
+    assert trust.missing(worker(tree)) is None
     (tmp_path / "config" / ".claude.json").write_text("{}", encoding="utf-8")
-    assert trust.missing(tree) == str(repo)
+    assert trust.missing(worker(tree)) == str(repo)
 
 
 def entries(tmp_path):
@@ -97,7 +100,7 @@ def entries(tmp_path):
 
 def waiting(monkeypatch, sleep):
     """Replace the wait for the lock only: subprocess uses the shared time module too, while it waits for Git."""
-    monkeypatch.setattr(trust, "time", SimpleNamespace(sleep=sleep))
+    monkeypatch.setattr(records, "time", SimpleNamespace(sleep=sleep))
 
 
 def home(tmp_path):
@@ -109,7 +112,7 @@ def test_a_worktree_of_the_coordinator_is_trusted_alone(places, tmp_path):
     save(tmp_path, tmp_path / "other")
     assert trust.first(worker(tree, "worktree", repo), home(tmp_path)) == {}
     assert entries(tmp_path)[tree.as_posix()] == {"hasTrustDialogAccepted": True}
-    assert trust.missing(repo) == str(repo) and tmp_path.joinpath("other").as_posix() in entries(tmp_path)
+    assert trust.missing(worker(repo)) == str(repo) and tmp_path.joinpath("other").as_posix() in entries(tmp_path)
     assert [p.name for p in (tmp_path / "config").iterdir()] == [".claude.json"]  # No lock or copy is left.
 
 
@@ -187,11 +190,11 @@ def test_a_link_among_the_workspaces_is_not_trusted(places, tmp_path):
 def test_a_yes_covers_the_folder_the_user_was_asked_about(places, tmp_path):
     repo, tree = places
     save(tmp_path)
-    with pytest.raises(ValueError, match="ask the user again"):
-        trust.accept(worker(repo), str(tree), trust.seen(tree, tree), lambda: True)
+    with pytest.raises(ValueError, match="Ask the user again"):
+        trust.accept(worker(repo), str(tree), trust.seen(CLAUDE, tree, tree), lambda: True)
     assert not entries(tmp_path)
-    trust.accept(worker(repo), str(repo), trust.seen(repo, repo), lambda: True)
-    assert list(entries(tmp_path)) == [repo.as_posix()] and trust.missing(repo) is None
+    trust.accept(worker(repo), str(repo), trust.seen(CLAUDE, repo, repo), lambda: True)
+    assert list(entries(tmp_path)) == [repo.as_posix()] and trust.missing(worker(repo)) is None
 
 
 def test_the_home_folder_is_never_trusted_as_a_whole(places, tmp_path, monkeypatch):
@@ -201,7 +204,7 @@ def test_the_home_folder_is_never_trusted_as_a_whole(places, tmp_path, monkeypat
     with pytest.raises(ValueError, match="holds everything"):
         trust.first(worker(here))
     with pytest.raises(ValueError, match="holds everything"):
-        trust.accept(worker(here), str(here), trust.seen(here, here), lambda: True)
+        trust.accept(worker(here), str(here), trust.seen(CLAUDE, here, here), lambda: True)
     assert not entries(tmp_path)
 
 
@@ -210,12 +213,12 @@ def test_a_yes_does_not_grow_with_the_folder(places, tmp_path, change):
     plain = tmp_path / "plain"
     plain.mkdir()
     save(tmp_path)
-    mark = trust.seen(plain, plain)
+    mark = trust.seen(CLAUDE, plain, plain)
     if change == "repository":
         git("init", "-q", plain)
     else:
         (plain / ".mcp.json").write_text("{}", encoding="utf-8")
-    with pytest.raises(ValueError, match="ask the user again"):
+    with pytest.raises(ValueError, match="Ask the user again"):
         trust.accept(worker(plain), str(plain.resolve()), mark, lambda: True)
     assert not entries(tmp_path)
 
@@ -231,7 +234,7 @@ def test_a_worker_that_changed_is_not_blamed_on_the_record(places, tmp_path):
     repo, _ = places
     save(tmp_path)
     with pytest.raises(ValueError, match="Read status again"):
-        trust.accept(worker(repo), str(repo), trust.seen(repo, repo), lambda: False)
+        trust.accept(worker(repo), str(repo), trust.seen(CLAUDE, repo, repo), lambda: False)
     assert not entries(tmp_path)
 
 
@@ -241,17 +244,17 @@ def test_a_yes_that_cannot_be_saved_names_the_way_by_hand(places, tmp_path, monk
     waiting(monkeypatch, lambda seconds: None)
     (tmp_path / "config" / ".claude.json.lock").mkdir()
     with pytest.raises(ValueError, match="run claude in"):
-        trust.accept(worker(repo), str(repo), trust.seen(repo, repo), lambda: True)
+        trust.accept(worker(repo), str(repo), trust.seen(CLAUDE, repo, repo), lambda: True)
 
 
 def test_a_folder_that_took_the_path_needs_its_own_yes(places, tmp_path):
     repo, _ = places
     save(tmp_path)
-    seen = trust.seen(repo, repo)
+    seen = trust.seen(CLAUDE, repo, repo)
     repo.rename(tmp_path / "moved")
     repo.mkdir()
     git("init", "-q", repo)
-    with pytest.raises(ValueError, match="ask the user again"):
+    with pytest.raises(ValueError, match="Ask the user again"):
         trust.accept(worker(repo), str(repo), seen, lambda: True)
     assert not entries(tmp_path)
 
@@ -260,7 +263,7 @@ def test_one_yes_serves_two_waiting_workers(places, tmp_path):
     repo, tree = places
     save(tmp_path)
     for workspace in (repo, tree):
-        trust.accept(worker(workspace), str(repo), trust.seen(workspace, repo), lambda: True)
+        trust.accept(worker(workspace), str(repo), trust.seen(CLAUDE, workspace, repo), lambda: True)
     assert list(entries(tmp_path)) == [repo.as_posix()]
 
 
@@ -275,14 +278,14 @@ def test_a_yes_that_another_command_saved_first_counts(places, tmp_path, monkeyp
         lock.rmdir()
 
     waiting(monkeypatch, meanwhile)
-    trust.accept(worker(repo), str(repo), trust.seen(repo, repo), lambda: True)
-    assert trust.missing(repo) is None
+    trust.accept(worker(repo), str(repo), trust.seen(CLAUDE, repo, repo), lambda: True)
+    assert trust.missing(worker(repo)) is None
 
 
 def test_a_yes_saved_before_the_first_check_counts(places, tmp_path, monkeypatch):
     repo, _ = places
     save(tmp_path)
-    mark, look = trust.seen(repo, repo), trust.look
+    mark, look = trust.seen(CLAUDE, repo, repo), trust.look
 
     def late(workspace):
         found = look(workspace)
@@ -306,7 +309,7 @@ def test_a_file_the_question_missed_needs_a_new_question(places, tmp_path, monke
     monkeypatch.setattr(trust, "active", late)
     asked = trust.first(worker(repo))["trust_first"]
     monkeypatch.setattr(trust, "active", listed)
-    assert ".mcp.json" not in asked and trust.seen(repo, repo) not in asked
+    assert ".mcp.json" not in asked and trust.seen(CLAUDE, repo, repo) not in asked
 
 
 def test_the_question_says_what_a_yes_covers(places, tmp_path):
@@ -329,8 +332,8 @@ def test_an_entry_that_differs_in_case_is_another_folder(places, tmp_path, monke
     other = tmp_path / "OTHER"
     other.mkdir()
     save(tmp_path, other, accepted=False)
-    monkeypatch.setattr(trust, "same", lambda path: "folded")
-    trust.save(repo)
+    monkeypatch.setattr(records, "same", lambda path: "folded")
+    CLAUDE.save(repo)
     assert entries(tmp_path)[repo.as_posix()]["hasTrustDialogAccepted"] and not entries(tmp_path)[other.as_posix()]["hasTrustDialogAccepted"]
 
 
@@ -354,7 +357,7 @@ def test_a_relative_configuration_folder_is_uncertain(places, tmp_path, monkeypa
     save(tmp_path)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "config")
-    assert trust.missing(places[1]) is None
+    assert trust.missing(worker(places[1])) is None
 
 
 def test_a_stalled_git_never_blocks_a_worker(places, tmp_path, monkeypatch):
@@ -363,7 +366,7 @@ def test_a_stalled_git_never_blocks_a_worker(places, tmp_path, monkeypatch):
 
     save(tmp_path)
     monkeypatch.setattr(trust.worktrees, "git", stall)
-    assert trust.missing(places[1]) is None
+    assert trust.missing(worker(places[1])) is None
 
 
 def test_unusual_layouts_match_the_folder_claude_code_names(places, tmp_path):
@@ -374,14 +377,132 @@ def test_unusual_layouts_match_the_folder_claude_code_names(places, tmp_path):
         branch = tmp_path / "trees" / name
         git("clone", "-q", "--bare", repo, bare)
         git("-C", bare, "worktree", "add", "-q", "-b", name, branch)
-        assert trust.missing(branch) == str((bare.parent if bare.name == ".git" else bare).resolve())
-        folder = trust.missing(branch)
-        trust.accept(worker(branch), folder, trust.seen(branch, folder), lambda: True)
-        assert trust.missing(branch) is None
+        assert trust.missing(worker(branch)) == str((bare.parent if bare.name == ".git" else bare).resolve())
+        folder = trust.missing(worker(branch))
+        trust.accept(worker(branch), folder, trust.seen(CLAUDE, branch, folder), lambda: True)
+        assert trust.missing(worker(branch)) is None
     apart, data = tmp_path / "apart", tmp_path / "data" / ".git"
     data.parent.mkdir()
     git("init", "-q", f"--separate-git-dir={data}", apart)
     git("-C", apart, "commit", "-q", "--allow-empty", "-m", "x")
     git("-C", apart, "worktree", "add", "-q", tmp_path / "trees" / "four")
-    assert trust.missing(apart) == str(apart.resolve())
-    assert trust.missing(tmp_path / "trees" / "four") == str(data.parent.resolve())
+    assert trust.missing(worker(apart)) == str(apart.resolve())
+    assert trust.missing(worker(tmp_path / "trees" / "four")) == str(data.parent.resolve())
+
+
+@pytest.fixture
+def codex(monkeypatch):
+    """Stands in for Codex's App Server, which owns config.toml. Behaves as Codex 0.180 did."""
+    state = {"projects": {}, "version": "v1", "seen": []}
+
+    @contextmanager
+    def session():
+        def ask(method, params):
+            state["seen"].append(method)
+            if method == "config/read":
+                layers = [{"name": {"type": "user", "profile": None}, "version": state["version"]}]
+                return {"config": {"projects": dict(state["projects"])}, "layers": layers}
+            if params["expectedVersion"] != state["version"]:
+                raise ValueError("Codex refused: the version changed")
+            state["projects"].update(params["value"])
+            return {"status": "ok"}
+        yield ask
+
+    monkeypatch.setattr(records.Codex, "session", session)
+    return state
+
+
+def test_codex_trust_covers_worktrees_but_no_subfolder(places, tmp_path, codex):
+    repo, tree = places
+    plain = tmp_path / "plain" / "sub"
+    plain.mkdir(parents=True)
+    for folder in (repo.parent, plain.parent):
+        codex["projects"][str(folder.resolve())] = {"trust_level": "trusted"}
+    asked = {folder: trust.missing(worker(folder, backend="codex")) for folder in (repo, tree, plain, plain.parent)}
+    assert asked == {repo: str(repo), tree: str(repo), plain: str(plain.resolve()), plain.parent: None}
+    codex["projects"][str(repo)] = {"trust_level": "trusted"}
+    assert trust.missing(worker(tree, backend="managed", harness="codex")) is None
+
+
+def test_a_bare_repository_means_nothing_to_codex(places, tmp_path, codex):
+    repo, _ = places
+    git("clone", "-q", "--bare", repo, tmp_path / "bare.git")
+    git("-C", tmp_path / "bare.git", "worktree", "add", "-q", "-b", "other", tmp_path / "bare-tree")
+    lacking = worker(tmp_path / "bare-tree", backend="codex")
+    assert trust.missing(lacking) == str((tmp_path / "bare-tree").resolve())
+    assert "covers that worktree" in trust.first(lacking)["trust_first"]
+
+
+def test_a_folder_marked_as_untrusted_in_codex_stays_so(places, tmp_path, codex):
+    repo, tree = places
+    codex["projects"][str(repo)] = {"trust_level": "untrusted"}
+    assert trust.first(worker(tree, "worktree", repo, backend="codex"), home(tmp_path)) == {}
+    assert codex["projects"] == {str(repo): {"trust_level": "untrusted"}}
+
+
+def test_a_made_worktree_is_trusted_alone_in_codex(places, tmp_path, codex):
+    repo, tree = places
+    assert trust.first(worker(tree, "worktree", repo, backend="managed"), home(tmp_path)) == {}
+    assert [trust.same(path) for path in codex["projects"]] == [trust.same(tree)]
+    assert trust.missing(worker(repo, backend="codex")) == str(repo)
+
+
+def test_a_change_of_the_codex_file_meanwhile_is_not_overwritten(places, codex):
+    def change():
+        codex["version"] = "v2"
+        return True
+
+    with pytest.raises(ValueError, match="version changed"):
+        records.Codex.save(places[0], change)
+    assert not codex["projects"]
+
+
+@pytest.fixture
+def copilot(tmp_path, monkeypatch):
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot"))
+    path = tmp_path / "copilot" / "config.json"
+    path.parent.mkdir()
+    path.write_text('// This file is managed automatically.\n{"trustedFolders": ["/old"], "other": 1}\n', encoding="utf-8")
+    return path
+
+
+def test_copilot_trust_goes_by_path_and_covers_everything_below(places, copilot):
+    repo, tree = places
+    records.Copilot.save(repo.parent)
+    assert trust.missing(worker(repo, backend="copilot")) is None
+    assert trust.missing(worker(tree, backend="copilot")) == str(tree)
+    head, text = copilot.read_text(encoding="utf-8").split("\n", 1)
+    assert head == "// This file is managed automatically."
+    assert json.loads(text) == {"trustedFolders": ["/old", str(repo.parent)], "other": 1}
+    assert [p.name for p in copilot.parent.iterdir()] == ["config.json"]
+
+
+def test_a_made_worktree_is_trusted_in_copilot(places, tmp_path, copilot):
+    repo, tree = places
+    assert trust.first(worker(tree, "worktree", repo, backend="copilot"), home(tmp_path)) == {}
+    assert trust.missing(worker(tree, backend="copilot")) is None and trust.missing(worker(repo, backend="copilot"))
+
+
+def test_a_change_of_the_copilot_file_meanwhile_is_not_overwritten(places, copilot):
+    def change():
+        copilot.write_text("{}", encoding="utf-8")
+        return True
+
+    with pytest.raises(ValueError, match="changed meanwhile"):
+        records.Copilot.save(places[0], change)
+    assert copilot.read_text(encoding="utf-8") == "{}"
+
+
+@pytest.mark.parametrize("backend", ["codex", "copilot"])
+def test_other_clis_start_when_their_record_cannot_be_read(places, tmp_path, monkeypatch, backend):
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "none"))
+    monkeypatch.setattr(records, "binary", lambda name: str(tmp_path / "none"))
+    lacking = worker(places[0], backend=backend)
+    assert trust.first(lacking) == {}
+    with pytest.raises(ValueError, match="--declined"):
+        trust.accept(lacking, str(places[0]), "mark", lambda: True)
+
+
+def test_the_home_folder_brings_up_no_question_where_none_is_needed(places, tmp_path, copilot, monkeypatch):
+    monkeypatch.setattr(trust.Path, "home", lambda: tmp_path)
+    assert trust.first(worker(tmp_path.resolve(), backend="copilot")) == {}
