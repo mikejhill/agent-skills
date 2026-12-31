@@ -231,7 +231,7 @@ def upgrade(db):
     """)
     def absent():
         columns = {row["name"] for row in db.execute("PRAGMA table_info(workers)")}
-        return [name for name in ("harness", "model", "effort", "pr", "feedback", "repository", "branch", "made")
+        return [name for name in ("harness", "model", "effort", "pr", "feedback", "repository", "branch", "made", "trust")
                 if name not in columns]
 
     if absent():
@@ -416,6 +416,12 @@ def reserve(db, args, harness, made=None):
     if made:
         db.execute("UPDATE workers SET made=?, repository=?, branch=? WHERE name=?",
                    ("worktree" if "repository" in made else "folder", made.get("repository"), made.get("branch"), args.worker))
+
+
+def note_trust(db, name, state):
+    """Keep where the question about the worker's folder stands: asked, declined, or None once nothing is open."""
+    with db:
+        db.execute("UPDATE workers SET trust=? WHERE name=?", (state, name))
 
 
 def capacity(db, joining=None, started=False):

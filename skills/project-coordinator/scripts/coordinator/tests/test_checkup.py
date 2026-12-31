@@ -103,9 +103,10 @@ def test_a_question_about_an_open_pull_request_is_for_the_user(state, live, gith
 def test_a_folder_without_trust_waits_for_the_user(state, live, github, monkeypatch):  # noqa: F811
     monkeypatch.setattr(trust, "missing", lambda w: w["workspace"])
     create(state, workers=[("one", "Reserved", {"workspace": "/x", "updated": ago(minutes=5)}),
-                           ("two", "Reserved", {"workspace": "/x", "updated": ago(minutes=5), "backend": "managed"}),
+                           ("two", "Reserved", {"workspace": "/x", "updated": ago(minutes=5), "backend": "managed",
+                                                "made": "worktree", "trust": "asked"}),
                            ("own", "Reserved", {"workspace": "/x", "updated": ago(minutes=5), "backend": "managed",
-                                                "made": "worktree"}),
+                                                "trust": "declined"}),
                            ("new", "Reserved", {"workspace": "/x", "updated": ago(seconds=5)})])
     assert needs(check()) == {"one": "needs_you", "two": "needs_you", "own": "in_progress", "new": "in_progress"}
 

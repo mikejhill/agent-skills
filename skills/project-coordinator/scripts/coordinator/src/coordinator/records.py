@@ -3,7 +3,7 @@
 Everything that differs between the CLIs in this matter is here. Tested on Claude Code 2.1.358, Codex 0.180, and
 Copilot 1.0.129.
 """
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import json
 import os
 from pathlib import Path
@@ -67,14 +67,12 @@ def alone():
     """Let one helper at a time change a CLI's record. The system frees this lock when a process ends."""
     folder = board.home()
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    db = sqlite3.connect(folder / "trust.sqlite3", timeout=30, isolation_level=None)
     try:
-        db.execute("BEGIN EXCLUSIVE")
-        yield
+        with closing(sqlite3.connect(folder / "trust.sqlite3", timeout=30, isolation_level=None)) as db:
+            db.execute("BEGIN EXCLUSIVE")
+            yield
     except sqlite3.Error as error:
-        raise ValueError(f"Another command kept the trust records busy: {error}") from error
-    finally:
-        db.close()
+        raise ValueError(f"The trust records could not be locked: {error}") from error
 
 
 def persistently(save):
@@ -91,6 +89,10 @@ def persistently(save):
 
 class Changed(ValueError):
     """Another program changed the record since it was read."""
+
+
+class Refused(ValueError):
+    """The CLI answered with an error, as opposed to no answer."""
 
 
 def swap(target, before, after, still):
@@ -210,9 +212,12 @@ class Codex:
     @classmethod
     def decided(cls):
         with cls.session() as ask:
-            projects = ask("config/read", {})["config"].get("projects") or {}
-        return {cls.key(path): entry["trust_level"] == "trusted" for path, entry in projects.items()
-                if entry.get("trust_level")}
+            return cls.levels(ask("config/read", {}))
+
+    @classmethod
+    def levels(cls, found):
+        return {cls.key(path): entry["trust_level"] == "trusted"
+                for path, entry in (found["config"].get("projects") or {}).items() if entry.get("trust_level")}
 
     @staticmethod
     def key(path):
@@ -228,8 +233,10 @@ class Codex:
         """Codex writes its own file, which keeps the user's comments, and refuses when the file changed meanwhile."""
         with cls.session() as ask:
             now = ask("config/read", {"includeLayers": True})
+            if (answer := cls.levels(now).get(cls.key(path))) is not None:
+                return answer  # Settled since it was asked, and an untrusted mark is the user's own.
             user = [layer for layer in now["layers"] if layer["name"].get("type") == "user" and not layer["name"].get("profile")]
-            target = Path(user[0]["name"]["file"]) if user else None
+            target = Path(user[0]["name"]["file"]).resolve() if user else None
             before = target.read_bytes() if target and target.is_file() else b""
             # Codex 0.180 breaks the file when it adds to a table that is written on one line below a comment.
             if re.search(rb"(?m)^\s*projects\s*=", before):
@@ -239,10 +246,11 @@ class Codex:
             ask("config/value/write", {"keyPath": f"projects.{json.dumps(cls.key(path), ensure_ascii=False)}.trust_level",
                                        "value": "trusted", "mergeStrategy": "replace",
                                        "expectedVersion": user[0]["version"] if user else None})
+            after = target.read_bytes() if before else b""
             try:
                 ask("config/read", {})
-            except ValueError:
-                if before:
+            except Refused:  # Codex cannot read its file any more. Without an answer, nothing is known to be wrong.
+                if before and target.read_bytes() == after:
                     target.write_bytes(before)
                 raise
         return True
@@ -270,7 +278,7 @@ class Codex:
                     if "configVersionConflict" in str(event.get("error")):
                         raise Changed("Codex's configuration changed meanwhile.")
                     if "error" in event:
-                        raise ValueError(f"Codex refused {method}: {str(event['error'])[:300]}")
+                        raise Refused(f"Codex refused {method}: {str(event['error'])[:300]}")
                     return event["result"]
             raise ValueError(f"Codex ended before it answered {method}.")
 
@@ -335,6 +343,8 @@ class Copilot:
         """GitHub documents this list as the user's to edit. Copilot has no command for it."""
         target = cls.record().resolve()
         before, head, config = cls.read(target)
+        if same(path) in map(same, config.get("trustedFolders") or []):
+            return True
         config["trustedFolders"] = [*(config.get("trustedFolders") or []), str(path)]
         return swap(target, before, head + json.dumps(config, indent=2) + "\n", still)
 

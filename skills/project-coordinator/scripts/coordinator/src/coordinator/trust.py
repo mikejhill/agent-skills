@@ -45,6 +45,18 @@ def is_trusted(w):
         return False
 
 
+def overtaken(w):
+    """Refuse to start a worker after a no when its folder is trusted by now, since it would load that folder's settings."""
+    if not is_trusted(w):
+        return
+    cli, folder, workspace = records.of(w), look(w)[0], Path(w["workspace"]).resolve()
+    command, note = answer_command(w, folder, seen(cli, workspace, folder))
+    raise ValueError(
+        f"The user did not want {w['name']} to run with the settings, hooks, and commands of {folder}, but {cli.name} trusts "
+        f"that folder by now, perhaps after a yes for another worker. Tell the user. If they agree to it for this worker "
+        f"after all, run {command}{note}. Otherwise resolve {w['name']}.")
+
+
 def owned(w, home):
     """The worker's workspace if it is still what start made for it below home, its project's folder for workspaces. Or None.
 
@@ -156,6 +168,15 @@ def refusal(folder):
             "Resolve this worker and start one in a folder of its own.")
 
 
+def answer_command(w, folder, mark):
+    """The command that saves a yes, and what to add when the folder cannot be quoted for every shell."""
+    command = f"trust {w['name']} {mark}"
+    try:
+        return f"{command} {adapters.quoted(folder)}", ""
+    except ValueError:
+        return command, ", with that path as one more argument, quoted for your shell"
+
+
 def first(w, home=None, current=lambda: True):
     """What the coordinator must settle with the user before the worker starts, or nothing.
 
@@ -178,11 +199,7 @@ def first(w, home=None, current=lambda: True):
         return {}  # The user settled these workspaces for good, and the worker can start without the trust.
     found = active(cli, workspace, folder)
     holds = f" Name these files too, which can do so: {', '.join(found)}." if found else ""
-    command = f"trust {w['name']} {seen(cli, workspace, folder, found)}"
-    try:
-        command, note = f"{command} {adapters.quoted(folder)}", ""
-    except ValueError:
-        note = ", with that path as one more argument, quoted for your shell"
+    command, note = answer_command(w, folder, seen(cli, workspace, folder, found))
     no = ("After a no, do not start the worker there, and do not use a managed worker to get around it." if cli.is_required
           else "After a no, run the same command with --declined at the end, which saves nothing and starts the worker's setup "
                "without the trust.")

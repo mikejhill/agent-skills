@@ -45,8 +45,8 @@ def check(project, session):
     live, problem = running(workers)
     live.update({w["name"]: "untrusted" if w["backend"] == "claude" else "undecided" for w in workers
                  if w["status"] == "Reserved" and w["workspace"] and not w["address"] and not w["run"]
-                 # The other CLIs start in a workspace that start made, trusted or not.
-                 and (w["backend"] == "claude" or not w["made"]) and trust.missing(w)})
+                 # The other CLIs can start without trust, so only an open question holds such a worker up.
+                 and (w["backend"] == "claude" or w["trust"] == "asked") and trust.missing(w)})
     asked = [w for w in workers if w["pr"]]
     with ThreadPoolExecutor(REQUESTS) as pool:
         states = dict(pool.map(lambda w: (w["name"], pull(w)), asked))
@@ -69,7 +69,7 @@ def read(project, session):
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
         owner = db.execute("SELECT session FROM owner").fetchone()
-        rows, _, _, undelivered = view.read(db, False, (*view.FIELDS, "feedback", "run", "made"))
+        rows, _, _, undelivered = view.read(db, False, (*view.FIELDS, "feedback", "run", "trust"))
     if not owner or owner["session"] != session and not sessions.moved(owner["session"], session):
         raise ValueError("Another session coordinates this project now.")
     return rows, undelivered

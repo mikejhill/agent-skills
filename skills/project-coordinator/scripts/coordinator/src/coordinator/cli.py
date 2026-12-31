@@ -194,6 +194,9 @@ def trust_first(db, w, a):
     """The question that the user must answer before this worker starts, or nothing."""
     if w["address"] or not trust.records.of(w):
         return {}
+    if w["trust"] == "declined":  # The no stands, so the user is not asked again.
+        trust.overtaken(w)
+        return {}
 
     def is_on():
         return board.settings(db).get("trust_workspaces") != "off"
@@ -204,6 +207,7 @@ def trust_first(db, w, a):
     # The check can take a while, and the user can resolve a worker from a panel meanwhile.
     if not current():
         raise ValueError("The worker or its coordinator changed. Read status again.")
+    board.note_trust(db, w["name"], "asked" if ask else None)
     return ask
 
 
@@ -227,15 +231,15 @@ def accept_trust(db, directory, a):
     message = None if managed else briefs.saved(directory, w)
     if a.declined and cli.is_required:
         raise ValueError(f"{cli.name} starts no worker in a folder without trust. Do not start this one there.")
-    if a.declined and trust.is_trusted(w):
-        raise ValueError(f"{cli.name} trusts this folder by now, perhaps after a yes for another worker, so this worker would "
-                         f"run with its settings, hooks, and commands. Tell the user. If they want that after all, run the "
-                         "same command without --declined. Otherwise resolve this worker.")
-    if not a.declined:
+    if a.declined:
+        board.note_trust(db, w["name"], "declined")
+        trust.overtaken(w)
+    else:
         current = unchanged(db, w, a)
         trust.accept(w, a.folder, a.mark, current)
         if not current():
             raise ValueError("The worker or its coordinator changed. Read status again.")
+        board.note_trust(db, w["name"], None)
     ready = managed_next(w) if managed else {"message": message, **adapters.create(w, a.project, message)}
     return {"worker": w["name"], "trusted": None if a.declined else a.folder, **ready}
 
@@ -353,6 +357,10 @@ def execute(a):
             return write_brief(db, directory, a)
         if a.action == "trust":
             return accept_trust(db, directory, a)
+        if a.action == "run":  # Another worker's yes can have come after this one's no.
+            w = board.worker(db, a.worker)
+            if w["trust"] == "declined" and not w["address"]:
+                trust.overtaken(w)
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
             "resolve", "reopen") else None

@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import sys
 
@@ -380,9 +381,33 @@ def test_a_no_is_not_ignored_when_another_yes_came_first(call, monkeypatch):
     monkeypatch.setattr(records.Codex, "decided", lambda: known)
     call("init", "codex", project="web")
     call("start", "one", "managed", "R", "N", "--workspace", str(call.root), project="web")
+    call("start", "two", "managed", "R", "N", "--workspace", str(call.root), project="web")
+    assert call("trust", "two", "mark", str(call.root), "--declined", project="web")["trusted"] is None
     known[trust.same(call.root.resolve())] = True
-    with pytest.raises(ValueError, match="trusts this folder by now"):
+    with pytest.raises(ValueError, match="trusts that folder by now") as refused:
         call("trust", "one", "mark", str(call.root), "--declined", project="web")
+    with pytest.raises(ValueError, match="trusts that folder by now"):
+        call("run", "two", "Work", project="web")
+    # The user can still agree, with the command that the refusal names.
+    mark = re.search(r"trust one (\S+)", str(refused.value)).group(1)
+    assert "next" in call("trust", "one", mark, str(call.root.resolve()), project="web")
+    monkeypatch.setattr(server, "run", lambda *args, **kwargs: "ran")
+    assert call("run", "one", "Work", project="web") == "ran"
+
+
+def test_a_no_is_not_asked_again(call, monkeypatch):
+    monkeypatch.setattr(records.Codex, "decided", dict)
+    call("init", "codex", project="web")
+    assert "trust_first" in call("start", "one", "codex", "R", "N", "A", "--workspace", str(call.root), project="web")
+    call("trust", "one", "mark", str(call.root), "--declined", project="web")
+    assert "trust_first" not in call("brief", "one", "B", project="web")
+
+
+def test_a_lock_that_cannot_be_opened_does_not_hold_up_a_made_workspace(call, monkeypatch):
+    monkeypatch.setattr(records.Codex, "decided", dict)
+    (board.home() / "trust.sqlite3").mkdir(parents=True)
+    call("init", "codex", project="web")
+    assert "next" in call("start", "one", "managed", "R", "N", project="web")
 
 
 def test_a_made_workspace_never_brings_up_a_question_elsewhere(call, monkeypatch):

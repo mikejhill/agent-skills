@@ -399,14 +399,14 @@ def test_unusual_layouts_match_the_folder_claude_code_names(places, tmp_path):
 @pytest.fixture
 def codex(tmp_path, monkeypatch):
     """Stands in for Codex's App Server, which owns config.toml. Behaves as Codex 0.180 did."""
-    state = {"projects": {}, "version": "v1", "file": tmp_path / "config.toml", "breaks": False}
+    state = {"projects": {}, "version": "v1", "file": tmp_path / "config.toml", "breaks": False, "error": records.Refused}
 
     @contextmanager
     def session():
         def ask(method, params):
             if method == "config/read":
                 if state["file"].is_file() and "BROKEN" in state["file"].read_text(encoding="utf-8"):
-                    raise ValueError("Codex cannot read its file")
+                    raise state["error"]("Codex cannot read its file")
                 name = {"type": "user", "profile": None, "file": str(state["file"])}
                 layers = [{"name": name, "version": state["version"]}]
                 return {"config": {"projects": dict(state["projects"])}, "layers": layers}
@@ -545,6 +545,26 @@ def test_a_broken_codex_file_is_put_back(places, codex):
     with pytest.raises(ValueError, match="cannot read"):
         records.Codex.save(places[0])
     assert codex["file"].read_text(encoding="utf-8") == "# Mine\n"
+
+
+def test_a_codex_file_is_left_alone_when_codex_gave_no_answer(places, codex):
+    codex["file"].write_text("# Mine\n", encoding="utf-8")
+    codex.update(breaks=True, error=ValueError)  # The new text may be fine and hold what others saved since.
+    with pytest.raises(ValueError, match="cannot read"):
+        records.Codex.save(places[0])
+    assert codex["file"].read_text(encoding="utf-8") == "BROKEN"
+
+
+def test_a_retry_keeps_an_untrusted_mark_that_came_meanwhile(places, codex, monkeypatch):
+    waiting(monkeypatch, lambda _: None)
+    key = records.Codex.key(places[0])
+
+    def change():
+        codex["version"], codex["projects"][key] = "v2", {"trust_level": "untrusted"}
+        return True
+
+    assert not records.Codex.save(places[0], change)
+    assert codex["projects"] == {key: {"trust_level": "untrusted"}}
 
 
 @pytest.mark.parametrize("backend", ["codex", "copilot"])
