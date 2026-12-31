@@ -3,7 +3,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface, Timer } from 'claude-code'
 
 import type { Board, Context, Group, Page, View, Work, Worker } from '../types'
-import { chatLink } from './chat'
+import { chatOf, showFolder } from './chat'
 import { COMPACT_FROM, contextLines, instructions, waitMs } from './compact'
 import { costSource, readCosts } from './costs'
 import {
@@ -479,7 +479,7 @@ async function useSession($: EngineInterface, project: string, name: string, to:
     const find = (from: View | null) => (from?.board?.project === project ? findWorker(from.board, name) : undefined)
     // Before the look at the board, since a turn could start while this searches.
     const drawn = surface === 'vscode' && to === 'tab' ? find(await read($, view)) : undefined
-    const link = drawn ? await chatLink($, drawn) : null
+    const chat = drawn ? await chatOf($, drawn) : null
     await refresh($, 'user')
     const now = await read($, view)
     const worker = find(now)
@@ -489,22 +489,33 @@ async function useSession($: EngineInterface, project: string, name: string, to:
     if (now.problem && worker.backend === 'managed') return await tell($, `${name} cannot be opened. ${oneLine(now.problem)}`)
     if (to === 'clipboard') return await copy($, surface, session.argv.join(' '))
     const isManaged = worker.backend === 'managed'
-    let reason = ''
-    if (link && drawn?.address === worker.address && drawn?.workspace === worker.workspace) {
+    // From VS Code never a terminal, which the user did not ask for there. The command is copied for one instead.
+    if (surface === 'vscode' && to === 'tab') {
+      const isSame = drawn?.address === worker.address && drawn?.workspace === worker.workspace
+      if (!chat || !isSame) return await copy($, surface, session.argv.join(' '), 'Not opened, because the extension cannot show it.')
       const released: Released = isManaged ? { was: 'closed' } : await release($, worker.address ?? '')
-      if ('was' in released) {
-        if (!(await openLink($, link))) return await copy($, surface, session.argv.join(' '), 'VS Code could not be reached.')
-        return await tell($, isManaged ? `Close the tab of ${name} before the coordinator gives it more work.` : `${name} ${ASKED[released.was]}`, 8000)
+      if ('reason' in released) return await copy($, surface, session.argv.join(' '), `Not opened in VS Code. ${oneLine(released.reason)}`)
+      const failed = `VS Code could not be reached.${released.was === 'background' ? ' Its background process has ended, and the coordinator can wake it in a minute.' : ''}`
+      if (chat.window) {
+        if (!(await showFolder($, chat.window))) return await copy($, surface, session.argv.join(' '), failed)
+        if (isManaged) {
+          await refresh($, 'user') // Nothing holds the coordinator back from a managed turn, and the window took a while.
+          const later = find(await read($, view))
+          if (!later || typeof sessionOf(later) === 'string') return await tell($, `${name} has just started to work. Open it afterwards.`)
+        }
       }
-      reason = `Not opened in VS Code. ${oneLine(released.reason)}`
-      if ((await $.session.info()).platform !== 'windows') return await copy($, surface, session.argv.join(' '), reason)
+      if (!(await openLink($, chat.link))) return await copy($, surface, session.argv.join(' '), failed)
+      return await tell($, [
+        chat.window && released.was !== 'open' ? `${name} opens in a VS Code window of its own folder. If that shows Restricted Mode, trust the folder and press Open again.`
+          : !isManaged && `${name} ${ASKED[released.was]}`,
+        isManaged && `Close the tab of ${name} before the coordinator gives it more work.`,
+      ].filter(Boolean).join(' '), chat.window ? 12_000 : 8000)
     }
     try {
       await openSession($, session, to)
     } catch (error) {
       return await copy($, surface, session.argv.join(' '), error instanceof Error ? error.message : String(error))
     }
-    if (reason) return await tell($, `${name} opened in Windows Terminal. ${reason}`, 8000)
     if (worker.backend === 'managed') await tell($, `Exit ${name} before the coordinator gives it more work.`, 8000)
   } finally {
     isOpening = false
@@ -1071,7 +1082,7 @@ export const register: Register = (on, options) => {
       act($, now.session, board.project, action, isEditor ? target?.name : undefined)
     )
     const canOpen = target !== undefined && typeof sessionOf(target) !== 'string'
-    const hasOpen = isActing && (isWindows || (isEditor && (await chatLink($, target)) !== null))
+    const hasOpen = isActing && (isEditor ? (await chatOf($, target)) !== null : isWindows)
     // In the terminal a key can act on another worker than the one it was drawn for.
     const asSeen = (worker: Worker) => (target?.name === worker.name ? target : worker)
     const { report } = state
@@ -1189,8 +1200,8 @@ export const register: Register = (on, options) => {
     const nameWidth = Math.min(nameRoom, Math.max(0, ...all.map(worker => oneLine(worker.name).length)))
     // In VS Code a click on a row shows the details, so opening has a button of its own there.
     const usable = !isEditor ? [] : all.filter(worker => typeof sessionOf(worker) !== 'string')
-    const links = isWindows ? [] : await Promise.all(usable.map(worker => chatLink($, worker)))
-    const quick = new Set(usable.filter((_, index) => isWindows || links[index]).map(worker => worker.name))
+    const chats = await Promise.all(usable.map(worker => chatOf($, worker)))
+    const quick = new Set(usable.filter((_, index) => chats[index]).map(worker => worker.name))
     const flagsOf = (worker: Worker) => [
       workOn(doing, board.project, worker, now.nowMinute), isStale(board, worker, now.nowMinute) && 'Stale',
       worker.undelivered && `${worker.undelivered} Undelivered`,

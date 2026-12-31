@@ -4,7 +4,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Worker } from '../types'
 import { claudeFile } from './costs'
 import { claudeId } from './format'
-import { isThere } from './helper'
+import { isThere, searchPath } from './helper'
 
 /** How much of each end of a session file the extension reads. */
 const END = 1 << 16
@@ -13,17 +13,54 @@ const HIDDEN = new Set(['sdk-cli', 'sdk-ts', 'sdk-py'])
 
 /** The client named at the start of each session, by ID. It stays the same as long as the file is there. */
 const clients = new Map<string, { path: string; client: string }>()
+/** When a session file was not found, by ID. Looking through every project folder is too much for each drawing. */
+const misses = new Map<string, number>()
+const MISS_MS = 30_000
+
+/** How to open a session in the extension: with a link, for some in a window of this folder, which that program shows. */
+export type Chat = { link: string; window: { program: string; folder: string } | null }
 
 /**
- * The link that opens a worker's session in the extension, or null if it would not find it. A background session has to be
- * released first, because the extension can only start a process of its own. Other CLIs it does not know.
+ * How to open a worker's session in the extension, or null if that hides it or has no window for it. A background session
+ * has to be released first, because the extension can only start a process of its own. Other CLIs it does not know.
  */
-export async function chatLink($: EngineInterface, worker: Worker): Promise<string | null> {
+export async function chatOf($: EngineInterface, worker: Worker): Promise<Chat | null> {
   const id = claudeId(worker)
   if (!id) return null
   const client = await clientOf($, id, worker.workspace ?? '')
   if (client === undefined || HIDDEN.has(client)) return null
-  return (await isSearched($, worker.workspace ?? '')) ? `vscode://anthropic.claude-code/open?session=${id}` : null
+  const link = `vscode://anthropic.claude-code/open?session=${id}`
+  const folder = worker.workspace ?? ''
+  if (await isSearched($, folder)) return { link, window: null }
+  const canHaveWindow = (await $.session.info()).platform === 'windows' && /^[a-z]:[\\/]/i.test(folder) && (await $.fs.stat(folder).catch(() => null))?.kind === 'dir'
+  // Looked for now, because a background process that was ended for a window that cannot open would be ended for nothing.
+  const program = canHaveWindow ? await visualStudioCode($) : null
+  return program ? { link, window: { program, folder } } : null
+}
+
+/**
+ * Shows a folder in a window of VS Code on Windows: its own if it has one, else a new one. That window is then the one
+ * that gets the next link, also while it still loads (tested with 1.151.1). Started as the program itself, because
+ * `code` is a script that would hand this session's environment on to the window.
+ */
+export async function showFolder($: EngineInterface, { program, folder }: NonNullable<Chat['window']>): Promise<boolean> {
+  try {
+    // Without the flag, a setting can put the folder in place of the coordinator's window.
+    return (await $.process.run([program, '--new-window', folder], { cwd: $.plugin.root })).exitCode === 0
+  } catch {
+    return false
+  }
+}
+
+/** Beside the folder that VS Code puts in PATH, or where its installers put it. */
+async function visualStudioCode($: EngineInterface): Promise<string | null> {
+  const inPath = (await searchPath($)).map(folder => /^(.+[\\/]Microsoft VS Code)[\\/]bin[\\/]*$/i.exec(folder)?.[1])
+  const local = await $.env.get('LOCALAPPDATA')
+  const shared = await $.env.get('ProgramFiles')
+  for (const folder of [...inPath, local && `${local}\\Programs\\Microsoft VS Code`, shared && `${shared}\\Microsoft VS Code`]) {
+    if (folder && (await isThere($, `${folder}\\Code.exe`))) return `${folder}\\Code.exe`
+  }
+  return null
 }
 
 /** The first client that the start of a session names, or else the last one that its end names. Undefined without its file. */
@@ -32,8 +69,14 @@ async function clientOf($: EngineInterface, id: string, workspace: string): Prom
   if (known && (await isThere($, known.path))) return known.client
   clients.delete(id)
   const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
+  const now = await $.clock.now()
+  if (now - (misses.get(id) ?? -Infinity) < MISS_MS) return undefined
+  misses.delete(id)
   const path = await claudeFile($, home, id, workspace)
-  if (!path) return undefined
+  if (!path) {
+    misses.set(id, now)
+    return undefined
+  }
   try {
     const client = named(await $.fs.read(path, { offset: 0, length: END }))[0]
     if (client) {
