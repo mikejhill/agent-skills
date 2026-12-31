@@ -412,6 +412,10 @@ def test_a_worker_does_not_start_before_the_answer(call, monkeypatch):
         broken.setattr(records.Codex, "decided", unknown)
         with pytest.raises(ValueError, match="cannot be read"):
             call("run", "one", "Work", project="web")
+        broken.setattr(cli.trust, "missing", lambda w: broken.setattr(records.Codex, "decided", unknown))
+        broken.setattr(records.Codex, "decided", dict)  # Now only the second read fails.
+        with pytest.raises(ValueError, match="cannot be read"):
+            call("run", "one", "Work", project="web")
     answered = call("trust", "one", "mark", str(call.root), "--declined", project="web")
     assert answered["revision"] == asked["revision"] + 1 == call("status", "one", project="web")["workers"][0]["revision"]
     monkeypatch.setattr(server, "run", lambda *args, **kwargs: "ran")

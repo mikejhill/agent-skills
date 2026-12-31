@@ -197,8 +197,10 @@ def trust_first(db, w, a):
     if w["trust"] == "declined":  # The no stands, so the user is not asked again.
         trust.overtaken(w)
         return {}
-    if w["trust"] == "asked" and not trust.records.of(w).is_required:
-        trust.look(w)  # Refuses while the record cannot be read, since that is no answer. Claude Code asks by itself.
+    # A record that cannot be read is no answer, so look refuses then. Claude Code asks by itself.
+    is_open = w["trust"] == "asked" and not trust.records.of(w).is_required
+    if is_open:
+        trust.look(w)
 
     def is_on():
         return board.settings(db).get("trust_workspaces") != "off"
@@ -206,6 +208,8 @@ def trust_first(db, w, a):
     current = unchanged(db, w, a)
     home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project
     ask = trust.first(w, home if is_on() else None, lambda: current() and is_on())
+    if is_open and not ask:
+        trust.look(w)
     # The check can take a while, and the user can resolve a worker from a panel meanwhile.
     if not current():
         raise ValueError("The worker or its coordinator changed. Read status again.")
@@ -363,10 +367,12 @@ def execute(a):
             return accept_trust(db, directory, a)
         if a.action in ("run", "deliver"):
             w = board.worker(db, a.worker)
+            checked = w["trust"]
             # A question can still be open, and another worker's yes can have come after this one's no.
-            if w["trust"] and w["status"] == "Reserved" and not w["run"] and (ask := trust_first(db, w, a)):
-                raise ValueError(f"The user has not answered yet, so {w['name']} did not start. {ask['trust_first']}")
-            checked = board.worker(db, a.worker)["trust"]
+            if checked and w["status"] == "Reserved" and not w["run"]:
+                if ask := trust_first(db, w, a):
+                    raise ValueError(f"The user has not answered yet, so {w['name']} did not start. {ask['trust_first']}")
+                checked = board.worker(db, a.worker)["trust"]
         restored = None
         home = Path(board.settings(db).get("worktree_root") or board.worktree_home()) / a.project if a.action in (
             "resolve", "reopen") else None
