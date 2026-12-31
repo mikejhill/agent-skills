@@ -1126,13 +1126,13 @@ test('VS Code: a click on a worker shows its details with the actions that it ha
   await start($, state)
   expect(state.opened).toHaveLength(1)
   const ui = await editorPane($)
-  expect(await labels(ui)).toEqual(['Status Update', '▼', 'Open', 'Details', 'Resolve', '▼', 'Details', 'Resolve', '▶'])
+  expect(await labels(ui)).toEqual(['Status Update', '▼', 'Details', 'Resolve', '▼', 'Details', 'Resolve', '▶'])
   expect(await words(ui)).toContain('Project: demo')
   expect(await words(ui)).toContain('Resolved (1)')
   expect(await words(ui)).toContain('Review · Updated 30m ago · #7')
   expect(await words(ui)).not.toMatch(/Esc|Tab|click to enter/)
   await ui.press({ key: 'worker:one' })
-  expect(await labels(ui)).toEqual(['Back', 'Open', 'Copy Command', 'Open PR', 'Ask Coordinator', 'Resolve'])
+  expect(await labels(ui)).toEqual(['Back', 'Copy Command', 'Open PR', 'Ask Coordinator', 'Resolve'])
   await ui.press({ key: 'ask' })
   expect(state.draft).toContain('worker "one"')
   await ui.press({ key: 'copy' })
@@ -1203,27 +1203,60 @@ test('VS Code: only a managed Claude worker that the extension lists opens in a 
   const ui = await editorPane($)
   const open = async (name: string) => {
     await ui.press({ key: `worker:${name}` })
-    await ui.press({ key: 'session' })
+    const isOffered = (await labels(ui)).includes('Open')
+    if (isOffered) await ui.press({ key: 'session' })
     await ui.press({ key: 'back' })
-    return state.runs.at(-1)
+    return isOffered ? state.runs.at(-1)?.[0] : null
   }
-  expect(await open('shown')).toEqual(['rundll32.exe', 'url.dll,FileProtocolHandler', `vscode://anthropic.claude-code/open?session=${ids[0]}`])
-  expect(state.toasts.at(-1)).toContain('Close the tab of shown')
-  for (const name of ['hidden', 'codex', 'native', 'unknown', 'late']) expect((await open(name))?.[0]).toBe('wt.exe')
+  expect(await open('shown')).toBe('rundll32.exe')
+  expect(state.runs.at(-1)).toEqual(['rundll32.exe', 'url.dll,FileProtocolHandler', `vscode://anthropic.claude-code/open?session=${ids[0]}`])
+  expect(state.toasts.at(-1)).toBe('Close the tab of shown before the coordinator gives it more work.')
+  for (const name of ['hidden', 'codex', 'native', 'unknown', 'late']) expect([name, await open(name)]).toEqual([name, null])
   state.openerExit = 1
   await open('shown')
   expect(state.toasts.at(-1)).toBe(`VS Code could not be reached. Copied: claude --resume ${ids[0]}`)
   state.texts[`${folder}/${ids[4]}.jsonl`] = `${brief}\n`
-  expect((await open('late'))?.[0]).toBe('rundll32.exe')
+  expect(await open('late')).toBe('rundll32.exe')
   // The extension also lists a session that names no client, and allows a space before the name.
   state.texts[`${folder}/${ids[3]}.jsonl`] = '{}\n'
-  expect((await open('unknown'))?.[0]).toBe('rundll32.exe')
+  expect(await open('unknown')).toBe('rundll32.exe')
   state.texts[`${folder}/${ids[3]}.jsonl`] = '{"entrypoint": "sdk-ts"}\n'
-  expect((await open('unknown'))?.[0]).toBe('wt.exe')
-  state.cwd = 'C:/Users/me/other'
-  expect((await open('shown'))?.[0]).toBe('wt.exe')
+  expect(await open('unknown')).toBe(null)
+  expect(tabs(state)).toEqual([])
   await ui.unmount()
 })
+
+const CODE = 'C:\\Users\\me\\AppData\\Local\\Programs\\Microsoft VS Code'
+
+for (const where of ['PATH', 'its usual folder', 'nowhere']) {
+  test(`VS Code on Windows: a worker in a folder of its own opens in a window for it, with the program from ${where}`, async ($, on) => {
+    const base = terminals()
+    const log = `C:/Users/me/.claude/projects/${TREE.replace(/[^A-Za-z0-9]/g, '-')}/${ID}.jsonl`
+    const one = worker('one', 'Active', { address: ID, workspace: TREE })
+    const program = where === 'PATH' ? 'D:\\apps\\Microsoft VS Code' : CODE
+    const state = world(on, { board: board([one]) }, {
+      ...base, surface: 'vscode', texts: { [log]: startedBy('cli') }, cwd: 'C:/Users/me/other',
+      env: { ...base.env, LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local', PATH: `${where === 'PATH' ? `${program}\\bin;` : ''}${base.env?.PATH}` },
+      files: [...(base.files ?? []), ...(where === 'nowhere' ? [] : [slashes(`${program}\\Code.exe`)])],
+    })
+    await start($, state)
+    const ui = await editorPane($)
+    await ui.press({ key: 'open:one' })
+    const runs = state.runs.filter(argv => !argv.includes('workers') && !argv.includes('release'))
+    if (where === 'nowhere') {
+      expect(runs).toEqual([])
+      expect(state.toasts.at(-1)).toBe('VS Code could not be reached. Copied: claude attach 0123abcd')
+    } else {
+      expect(runs).toEqual([[`${program}\\Code.exe`, TREE], ['rundll32.exe', 'url.dll,FileProtocolHandler', linkTo(ID)]])
+      expect(state.toasts.at(-1)).toContain('one opens in a VS Code window of its own folder.')
+    }
+    // A folder that is gone has no window.
+    state.files = state.files.filter(file => file !== slashes(TREE))
+    await ui.press({ key: 'worker:one' })
+    expect(await labels(ui)).not.toContain('Open')
+    await ui.unmount()
+  })
+}
 
 /** An idle background worker whose session VS Code lists. */
 function background($: Engine, on: On, more: Partial<World> = {}) {
@@ -1441,7 +1474,7 @@ test('VS Code: a background worker that is not released stays with its process',
   await ui.unmount()
 })
 
-test('VS Code on Windows: a working background worker opens in Windows Terminal, which says why', async ($, on) => {
+test('VS Code on Windows: a working background worker opens nothing, and says why', async ($, on) => {
   const log = `C:/Users/me/.claude/projects/${TREE.replace(/[^A-Za-z0-9]/g, '-')}/${ID.replace('1111', '5555')}.jsonl`
   const one = worker('one', 'Active', { address: ID.replace('1111', '5555'), workspace: TREE })
   const more = { texts: { [log]: startedBy('cli') }, cwd: TREE, release: { released: false, reason: 'It is working.' } }
@@ -1449,8 +1482,8 @@ test('VS Code on Windows: a working background worker opens in Windows Terminal,
   await start($, state)
   const ui = await editorPane($)
   await ui.press({ key: 'open:one' })
-  expect(tabs(state)).toHaveLength(1)
-  expect(state.toasts.at(-1)).toBe('one opened in Windows Terminal. Not opened in VS Code. It is working.')
+  expect(tabs(state)).toEqual([])
+  expect(state.toasts.at(-1)).toMatch(/^Not opened in VS Code\. It is working\. Copied: claude attach /)
   await ui.unmount()
 })
 
@@ -1497,16 +1530,14 @@ test('VS Code: a session is looked for in the folder of the window and at the to
   await ui.unmount()
 })
 
-for (const [client, digits] of [['sdk-cli', '3333'], ['project-coordinator', '4444']] as const) test(`VS Code: a turn that starts during the search for a session of ${client} keeps it closed`, async ($, on) => {
-  const more = { backend: 'managed', address: ID.replace('1111', digits), workspace: TREE }
+test('VS Code: a turn that started since the panel was drawn keeps the session closed', async ($, on) => {
+  const more = { backend: 'managed', address: ID.replace('1111', '4444'), workspace: TREE }
   const log = `C:/Users/me/.claude/projects/${TREE.replace(/[^A-Za-z0-9]/g, '-')}/${more.address}.jsonl`
-  const state = world(on, { board: board([worker('one', 'Idle', more)]) }, { ...terminals(), surface: 'vscode', texts: { [log]: startedBy(client), ...repository('C:/Users/me/repo', TREE) }, cwd: 'C:/Users/me/repo' })
+  const state = world(on, { board: board([worker('one', 'Idle', more)]) }, { ...terminals(), surface: 'vscode', texts: { [log]: startedBy('project-coordinator'), ...repository('C:/Users/me/repo', TREE) }, cwd: 'C:/Users/me/repo' })
   await start($, state)
   const ui = await editorPane($)
   await ui.press({ key: 'worker:one' })
-  state.onRead = path => {
-    if (path === log) state.answer = { board: board([worker('one', 'Active', more)]) }
-  }
+  state.answer = { board: board([worker('one', 'Active', more)]) }
   await ui.press({ key: 'session' })
   expect(state.runs.filter(argv => !argv.includes('workers'))).toEqual([])
   expect(state.toasts.at(-1)).toContain('turn is still running')

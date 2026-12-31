@@ -4,7 +4,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Worker } from '../types'
 import { claudeFile } from './costs'
 import { claudeId } from './format'
-import { isThere } from './helper'
+import { isThere, searchPath } from './helper'
 
 /** How much of each end of a session file the extension reads. */
 const END = 1 << 16
@@ -14,16 +14,49 @@ const HIDDEN = new Set(['sdk-cli', 'sdk-ts', 'sdk-py'])
 /** The client named at the start of each session, by ID. It stays the same as long as the file is there. */
 const clients = new Map<string, { path: string; client: string }>()
 
+/** How to open a session in the extension: with a link, for some in a window that shows this folder. */
+export type Chat = { link: string; folder: string | null }
+
 /**
- * The link that opens a worker's session in the extension, or null if it would not find it. A background session has to be
- * released first, because the extension can only start a process of its own. Other CLIs it does not know.
+ * How to open a worker's session in the extension, or null if that hides it or has no window for it. A background session
+ * has to be released first, because the extension can only start a process of its own. Other CLIs it does not know.
  */
-export async function chatLink($: EngineInterface, worker: Worker): Promise<string | null> {
+export async function chatOf($: EngineInterface, worker: Worker): Promise<Chat | null> {
   const id = claudeId(worker)
   if (!id) return null
   const client = await clientOf($, id, worker.workspace ?? '')
   if (client === undefined || HIDDEN.has(client)) return null
-  return (await isSearched($, worker.workspace ?? '')) ? `vscode://anthropic.claude-code/open?session=${id}` : null
+  const link = `vscode://anthropic.claude-code/open?session=${id}`
+  const folder = worker.workspace ?? ''
+  if (await isSearched($, folder)) return { link, folder: null }
+  const canHaveWindow = (await $.session.info()).platform === 'windows' && /^[a-z]:[\\/]/i.test(folder) && (await isThere($, folder))
+  return canHaveWindow ? { link, folder } : null
+}
+
+/**
+ * Shows a folder in a window of VS Code on Windows: its own if it has one, else a new one. That window is then the one
+ * that gets the next link, also while it still loads (tested with 1.151.1). Started as the program itself, because
+ * `code` is a script that would hand this session's environment on to the window.
+ */
+export async function showFolder($: EngineInterface, folder: string): Promise<boolean> {
+  const code = await visualStudioCode($)
+  if (!code) return false
+  try {
+    return (await $.process.run([code, folder], { cwd: $.plugin.root })).exitCode === 0
+  } catch {
+    return false
+  }
+}
+
+/** Beside the folder that VS Code puts in PATH, or where its installers put it. */
+async function visualStudioCode($: EngineInterface): Promise<string | null> {
+  const inPath = (await searchPath($)).map(folder => /^(.+[\\/]Microsoft VS Code)[\\/]bin[\\/]*$/i.exec(folder)?.[1])
+  const local = await $.env.get('LOCALAPPDATA')
+  const shared = await $.env.get('ProgramFiles')
+  for (const folder of [...inPath, local && `${local}\\Programs\\Microsoft VS Code`, shared && `${shared}\\Microsoft VS Code`]) {
+    if (folder && (await isThere($, `${folder}\\Code.exe`))) return `${folder}\\Code.exe`
+  }
+  return null
 }
 
 /** The first client that the start of a session names, or else the last one that its end names. Undefined without its file. */
