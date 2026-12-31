@@ -1339,14 +1339,14 @@
           "full": {
             "score": 1.0,
             "fired_rate": null,
-            "tokens": 17946,
-            "uncached": 6259,
+            "tokens": 17958,
+            "uncached": 6254,
             "runs": 3,
             "effort": "medium",
             "install": "home",
             "descriptions": true,
             "delta": 0.542,
-            "tokens_without": 13569
+            "tokens_without": 13850
           }
         },
         "project-coordinator/untrusted-repository": {
