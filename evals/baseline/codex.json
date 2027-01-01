@@ -451,6 +451,20 @@
             "descriptions": true
           }
         },
+        "github-actions/auto-merge-stalls": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 90078,
+            "uncached": 20942,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.4,
+            "tokens_without": 193361
+          }
+        },
         "github-actions/dependabot-auto-merge": {
           "full": {
             "score": 1.0,
