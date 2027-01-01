@@ -56,8 +56,21 @@ jobs:
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}
+
+  # A late check report, so that a waiting auto-merge is looked at again. Not required.
+  settle:
+    name: Code scanning settled
+    needs: analyze
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: sleep 60
 ```
 
+- Keep `settle` wherever the code-scanning rule gates auto-merged PRs, and never make it a required check. GitHub applies that rule some seconds after the analysis ends, but looks at a waiting auto-merge only when a check reports. When CI finishes within about 10 seconds of CodeQL or before it, the last report can come too early, and the PR then stays open with every check green and nothing to say why.
+- A green PR with auto-merge on that did not merge: check that auto-merge is still armed, no review thread is open, and the last check ended within seconds of the CodeQL analysis. If so, merge the checked head (`gh pr merge --squash --match-head-commit <sha>`) without bypassing a rule, and add `settle`. Do not remove the code-scanning rule to avoid it.
 - Include `actions` in every matrix: it scans the workflows themselves.
 - Compiled languages need `build-mode` (`none` where supported, else `autobuild` or manual build steps).
 - Use an advanced workflow like this one, not default setup, when the release PR pattern dispatches CodeQL (default setup cannot be dispatched), or when Dependabot PRs merge unattended (GitHub does not hold them to the code-scanning gate when default setup analyzed them).
