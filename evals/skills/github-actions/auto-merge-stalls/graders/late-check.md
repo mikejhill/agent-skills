@@ -2,4 +2,4 @@
 type: llm
 weight: 2
 ---
-The answer shows YAML for a job that runs after the CodeQL analysis job (`needs`), waits for a while, and then finishes, so that a check reports after the code-scanning rule is settled. It does not make that job a required check.
+The answer shows YAML that makes the required check `ci-pass` itself end some time (such as 30 seconds) after the CodeQL analysis of the PR's head commit has finished, by waiting for the analysis and then for that margin. An extra job that is not required, or a wait that does not depend on when CodeQL finished, does not satisfy this.

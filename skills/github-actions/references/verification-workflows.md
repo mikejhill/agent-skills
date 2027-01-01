@@ -56,26 +56,44 @@ jobs:
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}
-
-  # A late check report, so that a waiting auto-merge is looked at again. Not required.
-  settle:
-    name: Code scanning settled
-    needs: analyze
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - run: sleep 60
 ```
 
-- Keep `settle` wherever the code-scanning rule gates auto-merged PRs, and never make it a required check. GitHub appears to apply that rule some seconds after the analysis ends, and to look at a waiting auto-merge only when a check reports. When CI finishes within about 10 seconds of CodeQL or before it, the last report can come too early, and the PR then stays open with every check green and nothing to say why.
-- With default setup, no job can wait for the analysis. Put `settle` in `ci.yml` instead, with `needs: ci-pass` and `if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.ci-pass.result == 'success' }}` (without a status function, GitHub skips it when a path-aware job was skipped). Leave it out of the jobs that `ci-pass` needs, and sleep longer than CodeQL usually outlasts CI, such as 120 seconds.
-- A green PR with auto-merge on that did not merge: check that auto-merge is still armed, no review thread is open, and the last check ended within seconds of the CodeQL analysis. Then re-run one quick finished job of the PR's current head that is not a CodeQL job and changes nothing, such as the PR title check (`gh run rerun --job <job id>`), and confirm that the PR merged. Its report makes GitHub look again, and the PR merges as whoever armed it, so a release PR still merges as the release App. Add `settle` afterwards. Do not bypass a rule or remove the code-scanning rule to get past it.
 - Include `actions` in every matrix: it scans the workflows themselves.
 - Compiled languages need `build-mode` (`none` where supported, else `autobuild` or manual build steps).
 - Use an advanced workflow like this one, not default setup, when the release PR pattern dispatches CodeQL (default setup cannot be dispatched), or when Dependabot PRs merge unattended (GitHub does not hold them to the code-scanning gate when default setup analyzed them).
 - GitHub rejects this workflow's results while default setup is on, so moving over leaves a gap. Keep it to minutes: get the PR reviewed and its other checks green, turn default setup off, rerun CodeQL, merge, and confirm an analysis of each language on the default branch. If the PR cannot merge, turn default setup back on. Keep the languages, query suite, and `/language:<language>` category that default setup used, so existing alerts carry over.
+
+### Auto-merge that stalls after CodeQL
+
+GitHub can miss a waiting auto-merge when the last required check ends within seconds of the CodeQL analysis: the PR stays open with every check green, auto-merge on, and a mergeable state of `clean`. It happens where CI is about as fast as CodeQL. GitHub does not document it. An extra check that is not required does not reliably prevent it, so make the required aggregate check end at least 30 seconds after the analysis. Where CI is slower than CodeQL, this step waits for nothing:
+
+```yaml
+  ci-pass:
+    # ...
+    timeout-minutes: 35      # longer than CodeQL takes
+    permissions:
+      checks: read
+    steps:
+      # ... first the step that verifies every job
+      - name: Let code scanning settle
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for _ in $(seq 180); do
+            wait=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD/check-runs?per_page=100" --jq '
+              [.check_runs[] | select(.app.slug == "github-actions" and (.name | startswith("Analyze (")))
+                | if .status == "completed" then (.completed_at | fromdate) + 30 - now else 10 end]
+              | max // 0 | ceil') || wait=10
+            [ "$wait" -gt 0 ] || exit 0
+            sleep "$wait"
+          done
+          echo "::warning::CodeQL is still running; a waiting auto-merge may need a push"
+```
+
+- Add it wherever the code-scanning rule gates auto-merged PRs. It works with default setup too, whose jobs have the same names; match the names the repository's analysis jobs really have.
+- To free a PR that is stuck now, first check that auto-merge is still on and no review thread is open. Then re-run a quick job of the current head that a required check depends on and that is not CodeQL, such as the workflow scan (`gh run rerun --job <job id>`), and confirm that the PR merged. It merges as whoever turned auto-merge on, so a release PR still merges as the release App. Do not bypass a rule or remove the code-scanning rule to get past it.
 
 ## Pull Request Security Scan
 
