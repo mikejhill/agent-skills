@@ -451,6 +451,20 @@
             "descriptions": true
           }
         },
+        "github-actions/auto-merge-stalls": {
+          "full": {
+            "score": 1.0,
+            "fired_rate": 1.0,
+            "tokens": 120094,
+            "uncached": 21943,
+            "runs": 3,
+            "effort": "medium",
+            "install": "home",
+            "descriptions": true,
+            "delta": 0.333,
+            "tokens_without": 138171
+          }
+        },
         "github-actions/dependabot-auto-merge": {
           "full": {
             "score": 1.0,
@@ -2163,7 +2177,7 @@
         }
       },
       "cli_version": "0.180.0",
-      "updated": "2026-12-31"
+      "updated": "2027-01-01"
     }
   }
 }
