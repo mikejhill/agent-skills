@@ -192,11 +192,17 @@ jobs:
           new=$(awk -v s="$SCORE" -v m="$RATCHET_MARGIN" 'BEGIN { printf "%d", s - m }')
           awk -v n="$new" -v f="$FLOOR" 'BEGIN { exit !(n > f) }' || { echo "Floor $FLOOR stays"; exit 0; }
           [ -z "$GH_TOKEN" ] && { echo "::warning::Raise .mutation-floor to $new (no App token or PAT for a PR)"; exit 0; }
+          bot=mutation-ratchet@users.noreply.github.com
+          old=$(git ls-remote origin refs/heads/mutation-floor | cut -f1)
+          if [ -n "$old" ]; then   # never overwrite someone else's commit
+            git fetch --depth=1 origin "$old"
+            [ "$(git log -1 --format=%ae "$old")" = "$bot" ] || { echo "::warning::mutation-floor has other commits"; exit 0; }
+          fi
           git switch -C mutation-floor
           echo "$new" > .mutation-floor
-          git -c user.name="mutation-ratchet" -c user.email="mutation-ratchet@users.noreply.github.com" \
+          git -c user.name="mutation-ratchet" -c user.email="$bot" \
             commit -am "test: raise mutation floor to $new"
-          git push --force origin mutation-floor
+          git push --force-with-lease="mutation-floor:$old" origin mutation-floor
           title="test: raise mutation floor to $new"
           body="Weekly score $SCORE; the floor rises from $FLOOR to $new, keeping a $RATCHET_MARGIN-point margin."
           gh pr create --head mutation-floor --title "$title" --body "$body" 2>/dev/null \
@@ -214,7 +220,7 @@ jobs:
 - Verify the unmutated baseline first, so a broken suite is reported as an execution failure, not a low score.
 - The ratchet only moves the floor up, by PR, with the same App identity releases use. A full rewrite can lower the score legitimately; that PR lowers `.mutation-floor` itself and carries the `floor-decrease` label.
 - Use incremental or cached mutation where the tool supports it.
-- When a run nears the timeout, split it into matrix shards that cover every mutant by construction: the tool's own shard option, or a split on the mutant's number. Never list modules by hand: a new module then belongs to no shard, and nothing reports it. Each shard uploads its own mutants' results, and one job scores the combined counts against the floor; a failed or missing shard is an execution failure. Set `max-parallel` so the shards leave runners free for CI: GitHub limits concurrent jobs per account, not per repository.
+- When a run nears the timeout, split it into matrix shards that cover every mutant by construction: the tool's own shard option, or a split on the mutant's number. Never list modules by hand: a new module then belongs to no shard, and nothing reports it. Every shard must generate the same mutants, so turn off options that filter them by a coverage run. Each shard uploads its own mutants' results, and one job scores the combined counts against the floor; a failed or missing shard is an execution failure. Set `max-parallel` so the shards leave runners free for CI: GitHub limits concurrent jobs per account, not per repository.
 
 ## Diff run on pull requests
 
