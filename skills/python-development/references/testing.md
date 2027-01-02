@@ -103,3 +103,12 @@ class TestProcessor:
 | Mutation | mutmut on a schedule and as an advisory PR diff run, never in `poe check` ([project-setup.md](project-setup.md#tools-by-suite)) |
 
 Keep slower suites runnable on their own, by directory and marker.
+
+### mutmut
+
+mutmut copies the project to its output folder (`mutants_dir`, by default `mutants/`) and runs the suite there. With the default `process_isolation`, it does so several times in one process. A test can pass in CI and still stop every mutation run:
+
+- `also_copy` in `[tool.mutmut]` lists every path that a selected test reads and that mutmut does not copy itself (it copies the source, `tests/`, and `pyproject.toml`), for example `docs/`, `scripts/`, or `.github/`. List a nested file's folder, not the file. A missing path shows as `failed to collect stats`.
+- Each test passes the second time too. A failure shows as `Failed to run clean test`. Usual causes: `pop` on a parametrized list, a temporary package left in `sys.modules`, and a library default bound to `sys.stderr` at import, which pytest closes after the first run.
+- After adding a test that reads a new path or changes shared state, run `mutmut run '<package>.<small module>.*'` in a fresh clone or worktree. In a used one, mutmut reuses its saved stats and skips the first of the two runs, so a broken test can look fixed. The fresh run finds the first kind in the whole suite, and the second kind only in tests that cover the chosen module.
+- To split a run into CI shards, select mutants by the last digit of their number: `mutmut run "*__mutmut_*$DIGIT"`, for the digits 0 to 9. That covers new modules without a change. mutmut fails a shard that matches nothing, so digit 0 needs a function with at least ten mutants. `mutmut results --all true` lists every mutant, so keep only the lines whose name matches the shard's pattern before scoring them together. Leave `mutate_only_covered_lines` off: mutmut numbers mutants after that filter, so runners with slightly different coverage would test one mutant twice and miss another.

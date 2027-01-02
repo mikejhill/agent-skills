@@ -192,17 +192,21 @@ jobs:
           new=$(awk -v s="$SCORE" -v m="$RATCHET_MARGIN" 'BEGIN { printf "%d", s - m }')
           awk -v n="$new" -v f="$FLOOR" 'BEGIN { exit !(n > f) }' || { echo "Floor $FLOOR stays"; exit 0; }
           [ -z "$GH_TOKEN" ] && { echo "::warning::Raise .mutation-floor to $new (no App token or PAT for a PR)"; exit 0; }
+          # Never overwrite a branch: someone may have added commits to an open floor PR.
+          if git ls-remote --exit-code origin refs/heads/mutation-floor > /dev/null; then
+            echo "::warning::The mutation-floor branch exists. Merge or close its PR and delete it; the next run raises the floor again"
+            exit 0
+          fi
           git switch -C mutation-floor
           echo "$new" > .mutation-floor
-          git -c user.name="mutation-ratchet" -c user.email="mutation-ratchet@users.noreply.github.com" \
+          git -c user.name="mutation-ratchet" -c user.email=mutation-ratchet@users.noreply.github.com \
             commit -am "test: raise mutation floor to $new"
-          git push --force origin mutation-floor
+          git push origin mutation-floor
           title="test: raise mutation floor to $new"
           body="Weekly score $SCORE; the floor rises from $FLOOR to $new, keeping a $RATCHET_MARGIN-point margin."
-          gh pr create --head mutation-floor --title "$title" --body "$body" 2>/dev/null \
-            || gh pr edit mutation-floor --title "$title" --body "$body"
+          gh pr create --head mutation-floor --title "$title" --body "$body"
           method=$(gh api "repos/$GITHUB_REPOSITORY" --jq 'if .allow_squash_merge then "--squash" elif .allow_rebase_merge then "--rebase" else "" end')
-          { [ -n "$method" ] && gh pr merge mutation-floor --auto "$method"; } \
+          { [ -n "$method" ] && gh pr merge mutation-floor --auto "$method" --match-head-commit "$(git rev-parse HEAD)"; } \
             || echo "::notice::Auto-merge unavailable; merge the floor PR when green"
 ```
 
@@ -213,7 +217,8 @@ jobs:
 - `agent-ready` marks the issue as a self-contained task: whatever works the repository's agent queue (a scheduled agent task, or an agent workflow triggered by the label) takes it and opens a PR that kills or justifies each survivor. Justify an equivalent mutant with the tool's skip annotation and a reason, not by deleting the mutant from the report.
 - Verify the unmutated baseline first, so a broken suite is reported as an execution failure, not a low score.
 - The ratchet only moves the floor up, by PR, with the same App identity releases use. A full rewrite can lower the score legitimately; that PR lowers `.mutation-floor` itself and carries the `floor-decrease` label.
-- Use incremental or cached mutation where the tool supports it, and split by module when a run nears the timeout.
+- Use incremental or cached mutation where the tool supports it.
+- When a run nears the timeout, split it into matrix shards that cover every mutant by construction: the tool's own shard option, or a split on the mutant's number. Never list modules by hand: a new module then belongs to no shard, and nothing reports it. Every shard must generate the same mutants, so turn off options that filter them by a coverage run. Each shard uploads its own mutants' results, and one job scores the combined counts against the floor; a failed or missing shard is an execution failure. Set `max-parallel` so the shards leave runners free for CI: GitHub limits concurrent jobs per account, not per repository.
 
 ## Diff run on pull requests
 
