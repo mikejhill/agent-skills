@@ -214,7 +214,7 @@ jobs:
 - Verify the unmutated baseline first, so a broken suite is reported as an execution failure, not a low score.
 - The ratchet only moves the floor up, by PR, with the same App identity releases use. A full rewrite can lower the score legitimately; that PR lowers `.mutation-floor` itself and carries the `floor-decrease` label.
 - Use incremental or cached mutation where the tool supports it.
-- When a run nears the timeout, split it into matrix shards that cover every mutant by construction: the tool's own shard option, or a split on the mutant's number. Never list modules by hand: a new module then belongs to no shard, and nothing reports it. Each shard uploads its results, and one job scores them together against the floor; a failed or missing shard is an execution failure.
+- When a run nears the timeout, split it into matrix shards that cover every mutant by construction: the tool's own shard option, or a split on the mutant's number. Never list modules by hand: a new module then belongs to no shard, and nothing reports it. Each shard uploads its own mutants' results, and one job scores the combined counts against the floor; a failed or missing shard is an execution failure. Set `max-parallel` so the shards leave runners free for CI: GitHub limits concurrent jobs per account, not per repository.
 
 ## Diff run on pull requests
 
