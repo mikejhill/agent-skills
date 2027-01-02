@@ -213,7 +213,8 @@ jobs:
 - `agent-ready` marks the issue as a self-contained task: whatever works the repository's agent queue (a scheduled agent task, or an agent workflow triggered by the label) takes it and opens a PR that kills or justifies each survivor. Justify an equivalent mutant with the tool's skip annotation and a reason, not by deleting the mutant from the report.
 - Verify the unmutated baseline first, so a broken suite is reported as an execution failure, not a low score.
 - The ratchet only moves the floor up, by PR, with the same App identity releases use. A full rewrite can lower the score legitimately; that PR lowers `.mutation-floor` itself and carries the `floor-decrease` label.
-- Use incremental or cached mutation where the tool supports it, and split by module when a run nears the timeout.
+- Use incremental or cached mutation where the tool supports it.
+- When a run nears the timeout, split it into matrix shards that cover every mutant by construction: the tool's own shard option, or a split on the mutant's number. Never list modules by hand: a new module then belongs to no shard, and nothing reports it. Each shard uploads its results, and one job scores them together against the floor; a failed or missing shard is an execution failure.
 
 ## Diff run on pull requests
 

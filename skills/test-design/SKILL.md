@@ -49,6 +49,7 @@ Write tests that each prove one behavior and, on failure, say exactly what broke
 
 - Unit tests replace databases, networks, file systems, and clocks with stubs, fakes, or in-memory versions.
 - Prefer per-test setup to shared mutable fixtures.
+- A test passes again when the suite runs twice in one process, as some mutation tools run it. Copy a parametrized or module-level value before changing it, and undo module imports and registrations.
 - Keep integration tests separable from unit tests by directory or naming, and document their external dependencies.
 - For code that imports a framework that is not installed, read [isolation.md](references/isolation.md).
 

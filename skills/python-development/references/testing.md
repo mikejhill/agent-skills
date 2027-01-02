@@ -103,3 +103,12 @@ class TestProcessor:
 | Mutation | mutmut on a schedule and as an advisory PR diff run, never in `poe check` ([project-setup.md](project-setup.md#tools-by-suite)) |
 
 Keep slower suites runnable on their own, by directory and marker.
+
+### mutmut
+
+mutmut copies the project to `mutants/` and runs the suite there, several times in one process. A test can pass in CI and still stop every mutation run:
+
+- `also_copy` in `[tool.mutmut]` lists every path outside the source that a selected test reads: `tests/`, and for example `docs/`, `scripts/`, or `.github/`. A missing one shows as `failed to collect stats`.
+- Each test passes the second time too. A failure shows as `Failed to run clean test`. Usual causes: `pop` on a parametrized list, a temporary package left in `sys.modules`, and a library default bound to `sys.stderr` at import, which pytest closes after the first run.
+- After adding a test that reads a new path or changes shared state, run `mutmut run '<package>.<small module>.*'`. It collects stats from the whole suite first, so it finds the first kind quickly; the second kind shows only for tests that cover the chosen module.
+- To split a run into CI shards, select mutants by the last digit of their number: `mutmut run "*__mutmut_*$DIGIT"`, for the digits 0 to 9. That covers new modules without a change.
