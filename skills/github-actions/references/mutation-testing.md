@@ -192,23 +192,21 @@ jobs:
           new=$(awk -v s="$SCORE" -v m="$RATCHET_MARGIN" 'BEGIN { printf "%d", s - m }')
           awk -v n="$new" -v f="$FLOOR" 'BEGIN { exit !(n > f) }' || { echo "Floor $FLOOR stays"; exit 0; }
           [ -z "$GH_TOKEN" ] && { echo "::warning::Raise .mutation-floor to $new (no App token or PAT for a PR)"; exit 0; }
-          bot=mutation-ratchet@users.noreply.github.com
-          old=$(git ls-remote origin refs/heads/mutation-floor | cut -f1)
-          if [ -n "$old" ]; then   # never overwrite someone else's commit
-            git fetch --depth=1 origin "$old"
-            [ "$(git log -1 --format=%ae "$old")" = "$bot" ] || { echo "::warning::mutation-floor has other commits"; exit 0; }
+          # Never overwrite a branch: someone may have added commits to an open floor PR.
+          if git ls-remote --exit-code origin refs/heads/mutation-floor > /dev/null; then
+            echo "::warning::The mutation-floor branch exists. Merge or close its PR and delete it; the next run raises the floor again"
+            exit 0
           fi
           git switch -C mutation-floor
           echo "$new" > .mutation-floor
-          git -c user.name="mutation-ratchet" -c user.email="$bot" \
+          git -c user.name="mutation-ratchet" -c user.email=mutation-ratchet@users.noreply.github.com \
             commit -am "test: raise mutation floor to $new"
-          git push --force-with-lease="mutation-floor:$old" origin mutation-floor
+          git push origin mutation-floor
           title="test: raise mutation floor to $new"
           body="Weekly score $SCORE; the floor rises from $FLOOR to $new, keeping a $RATCHET_MARGIN-point margin."
-          gh pr create --head mutation-floor --title "$title" --body "$body" 2>/dev/null \
-            || gh pr edit mutation-floor --title "$title" --body "$body"
+          gh pr create --head mutation-floor --title "$title" --body "$body"
           method=$(gh api "repos/$GITHUB_REPOSITORY" --jq 'if .allow_squash_merge then "--squash" elif .allow_rebase_merge then "--rebase" else "" end')
-          { [ -n "$method" ] && gh pr merge mutation-floor --auto "$method"; } \
+          { [ -n "$method" ] && gh pr merge mutation-floor --auto "$method" --match-head-commit "$(git rev-parse HEAD)"; } \
             || echo "::notice::Auto-merge unavailable; merge the floor PR when green"
 ```
 
